@@ -70,6 +70,11 @@ type Options struct {
 	// ThumbnailCacheDir holds rendered thumbnails; empty uses
 	// thumbcache.DefaultDir ($NIPA_THUMBNAIL_CACHE_DIR or <user cache>/nipa/thumbs).
 	ThumbnailCacheDir string
+	// PreviewCacheBytes bounds the in-memory cache of rendered previews,
+	// image compare summaries and multi-surface texture bytes that lets the
+	// image viewer switch level, face or threshold without decoding again.
+	// Zero uses 256 MiB; a negative value disables the cache.
+	PreviewCacheBytes int64
 }
 
 // Server hosts the loopback gRPC API for GUI clients. It owns no working-copy
@@ -89,6 +94,7 @@ type Server struct {
 	bridge   *jsonBridge
 	repos    *registry
 	thumbs   *thumbnails
+	previews *previewCache
 	ready    chan struct{}
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -154,6 +160,7 @@ func NewServer(opts Options) (*Server, error) {
 		listener:     listener,
 		repos:        newRegistry(opts.Runners),
 		thumbs:       newThumbnails(opts.ThumbnailCacheDir),
+		previews:     newPreviewCache(opts.PreviewCacheBytes),
 		ready:        make(chan struct{}),
 		stop:         make(chan struct{}),
 		eventEvery:   eventEvery,

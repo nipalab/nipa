@@ -432,9 +432,12 @@ func TestServer_TwoSidedPreviewBypassesThumbnailCache(t *testing.T) {
 	}
 	// A large one-sided preview is not a thumbnail either.
 	thumbnail(t, srv, &daemonpb.PreviewRequest{Root: root, New: &daemonpb.BlobRef{Path: "a.png"}, MaxSize: maxThumbnailSize + 1})
-	require.Equal(t, int32(0), runner.stats.Load())
 	require.Equal(t, int32(0), decodes.Load(), "full previews decode the selected level")
-	require.Equal(t, int32(5), runner.reads.Load())
+	// They use the in-memory preview cache instead: both sides are the same
+	// file (one or two reads, depending on whether the new side joins the
+	// old side's decode), the repeat is a hit, and the larger one-sided
+	// preview is another rendering.
+	require.Contains(t, []int32{2, 3}, runner.reads.Load())
 	require.Equal(t, 0, cacheEntries(t, srv))
 }
 

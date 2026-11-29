@@ -5,6 +5,7 @@ import (
 	"context"
 	"image/color"
 	"io"
+	"sync"
 	"testing"
 	"time"
 
@@ -85,15 +86,23 @@ func TestServer_PreviewDecodesOutsideDiffLock(t *testing.T) {
 	require.NotNil(t, got.diff)
 }
 
-func TestServer_PreviewCancelledStopsBeforeSecondDecode(t *testing.T) {
+// The two sides decode concurrently now, so the new side may already be
+// decoding when the old side's decode sees the cancellation; what must hold
+// is that the call returns the context error and sends nothing.
+func TestServer_PreviewCancelledDuringDecodeSendsNothing(t *testing.T) {
 	data := pngBytes(t, solidImage(4, 4, color.NRGBA{A: 255}))
 	srv, root, _ := serialBlobServer(t, map[string][]byte{"a.png": data, "b.png": data})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var mu sync.Mutex
 	var decoded []string
 	stubDecoders(t, func(path string, b []byte, sel preview.Select) (*preview.Image, error) {
+		mu.Lock()
 		decoded = append(decoded, path)
-		cancel()
+		mu.Unlock()
+		if path == "a.png" {
+			cancel()
+		}
 		return preview.DecodeImageAt(path, b, sel)
 	}, nil)
 
@@ -104,7 +113,9 @@ func TestServer_PreviewCancelledStopsBeforeSecondDecode(t *testing.T) {
 		New:  &daemonpb.BlobRef{Path: "b.png"},
 	}, stream)
 	require.ErrorIs(t, err, context.Canceled)
-	require.Equal(t, []string{"a.png"}, decoded)
+	mu.Lock()
+	require.Contains(t, decoded, "a.png")
+	mu.Unlock()
 	require.Empty(t, stream.all(), "nothing is sent once cancelled")
 }
 
