@@ -38,6 +38,10 @@ func TestPushRepositorySQLite_FirstPush(t *testing.T) {
 	repo, branchRepo, _, projectID, branchID := newPushTestEnv(t)
 
 	chunkHash, size, fileHash := chunkRow(t, "hello world")
+	// Nodes carry the hashes of their content: reads share rows between nodes
+	// of one hash.
+	assetsHash := treehash.TreeHash([]treehash.FileEntry{{Name: "logo.bin", Mode: 0o644, Hash: fileHash}}, nil)
+	rootHash := treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "assets", Hash: assetsHash}})
 	commitID := snow.ID(12345)
 
 	require.NoError(t, repo.InsertChunksIfNotExist(ctx, projectID, []usecase.ChunkRef{{Hash: chunkHash, SizeBytes: size}}))
@@ -49,8 +53,8 @@ func TestPushRepositorySQLite_FirstPush(t *testing.T) {
 		UserID:     snow.ID(1),
 		Message:    "first commit",
 		Nodes: []usecase.PushNodeRow{
-			{ID: 1, Hash: treehash.TreeHash(nil, nil), Name: "root", Mode: 0o444},
-			{ID: 2, Hash: treehash.TreeHash(nil, nil), Name: "assets", Mode: 0o444, ParentID: ptr(int64(1))},
+			{ID: 1, Hash: rootHash, Name: "root", Mode: 0o444},
+			{ID: 2, Hash: assetsHash, Name: "assets", Mode: 0o444, ParentID: ptr(int64(1))},
 		},
 		Files: []usecase.PushFileRow{
 			{Name: "logo.bin", Mode: 0o644, SizeBytes: size, IsBinary: true, Hash: fileHash, TreeID: 2, ChunkHashes: []domain.Hash{chunkHash}},

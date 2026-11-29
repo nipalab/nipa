@@ -13,7 +13,7 @@ REVISION   ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 LDFLAGS    := $(if $(VERSION),-X 'github.com/nipalab/nipa/internal/version.Version=$(VERSION)') \
               $(if $(REVISION),-X 'github.com/nipalab/nipa/internal/version.Revision=$(REVISION)')
 
-.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-unit fuzz load-test release release-server
+.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server
 
 GOLANGCI_LINT_IMAGE ?= docker.io/golangci/golangci-lint:latest
 GCOVR ?= gcovr
@@ -271,6 +271,10 @@ bench-blame:
 ## The same on postgres + MinIO (needs Docker).
 bench-blame-ee:
 	NIPA_BENCH_FILES=$(files) go test ./ee/e2e -run TestEnterpriseBlameScale -v -count=1 -timeout 60m
+
+## The load test's everyday mix (branches, log, manifest, update, switch, lock, push, unlock, sparse clone) by 8 and 32 closed-loop clients on one project of N files and H commits, with per-operation statements and database time from pg_stat_statements when the extension is loaded (needs Docker; e.g. make bench-everyday-ee files=100000 history=3000).
+bench-everyday-ee:
+	NIPA_BENCH_FILES=$(files) NIPA_BENCH_HISTORY=$(or $(history),3000) go test ./ee/e2e -run TestEnterpriseEverydayMixScale -v -count=1 -timeout 120m
 
 ## Run the package micro-benchmarks (chunker, diff, treehash).
 bench-unit:

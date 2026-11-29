@@ -322,13 +322,26 @@ type Querier interface {
 	TreeNodeGet(ctx context.Context, id int64) (TreeNode, error)
 	TreeNodeGetChildByName(ctx context.Context, arg TreeNodeGetChildByNameParams) (TreeNode, error)
 	TreeNodeInsert(ctx context.Context, arg TreeNodeInsertParams) (int64, error)
+	// TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
+	// inserted by an earlier call), in array order. Names are unique per parent,
+	// so (parent_tree_id, name) maps the returned ids back; the root has no parent.
+	TreeNodeInsertMany(ctx context.Context, nodeRows interface{}) ([]TreeNodeInsertManyRow, error)
 	TreeNodeListChildren(ctx context.Context, parentTreeID int64) ([]TreeNode, error)
 	// The *ByTrees queries are the batched twins of TreeNodeListChildren,
 	// FileListByTree and ChunkListByTree: one statement serves a whole tree level.
 	// Each requested id is a "ref" and is resolved to its content node exactly as
-	// the single-directory queries do (lowest id sharing the hash that owns rows;
-	// files OR children for the children variant, files only for the files
-	// variant). Rows carry ref_id so the caller can group them per requested node.
+	// the single-directory queries do: the lowest id sharing the hash that owns
+	// rows (files or children). Rows carry ref_id so the caller can group them per
+	// requested node.
+	//
+	// The files queries resolve the content node by files OR children too, not by
+	// files alone: nodes that share a hash hold the same files and subdirectories
+	// (the hash covers both), so the oldest node with any rows holds the files if
+	// any node of the hash does. Resolving by files alone scanned every node of
+	// the hash for a directory without files (a root or a folder of folders),
+	// and every push writes one more such node for each directory it keeps, so
+	// the read grew with the number of pushes (~10,000 nodes and ~32 ms for one
+	// top-level folder after 40,000 pushes).
 	TreeNodeListChildrenByTrees(ctx context.Context, treeIds []int64) ([]TreeNodeListChildrenByTreesRow, error)
 	TreeNodeMaxID(ctx context.Context) (int64, error)
 	TreeNodeSetHash(ctx context.Context, arg TreeNodeSetHashParams) error

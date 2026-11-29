@@ -97,7 +97,10 @@ WHERE f.tree_id = (
         FROM tree_nodes content
         JOIN tree_nodes ref ON ref.hash = content.hash
         WHERE ref.id = :tree_id
-          AND EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
+          AND (
+              EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
+              OR EXISTS (SELECT 1 FROM tree_nodes cc WHERE cc.parent_tree_id = content.id)
+          )
         ORDER BY content.id
         LIMIT 1
     )
@@ -115,7 +118,10 @@ WHERE file_chunks.file_id IN (
                 FROM tree_nodes content
                 JOIN tree_nodes ref ON ref.hash = content.hash
                 WHERE ref.id = :tree_id
-                  AND EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
+                  AND (
+                      EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
+                      OR EXISTS (SELECT 1 FROM tree_nodes cc WHERE cc.parent_tree_id = content.id)
+                  )
                 ORDER BY content.id
                 LIMIT 1
             )
@@ -125,9 +131,18 @@ ORDER BY file_chunks.file_id, file_chunks.chunk_index;
 -- The *ByTrees queries are the batched twins of TreeNodeListChildren,
 -- FileListByTree and ChunkListByTree: one statement serves a whole tree level.
 -- Each requested id is a "ref" and is resolved to its content node exactly as
--- the single-directory queries do (lowest id sharing the hash that owns rows;
--- files OR children for the children variant, files only for the files
--- variant). Rows carry ref_id so the caller can group them per requested node.
+-- the single-directory queries do: the lowest id sharing the hash that owns
+-- rows (files or children). Rows carry ref_id so the caller can group them per
+-- requested node.
+--
+-- The files queries resolve the content node by files OR children too, not by
+-- files alone: nodes that share a hash hold the same files and subdirectories
+-- (the hash covers both), so the oldest node with any rows holds the files if
+-- any node of the hash does. Resolving by files alone scanned every node of
+-- the hash for a directory without files (a root or a folder of folders),
+-- and every push writes one more such node for each directory it keeps, so
+-- the read grew with the number of pushes (~10,000 nodes and ~32 ms for one
+-- top-level folder after 40,000 pushes).
 -- name: TreeNodeListChildrenByTrees :many
 SELECT ref.id AS ref_id, t.*
 FROM tree_nodes ref
@@ -152,7 +167,10 @@ JOIN files f ON f.tree_id = (
         SELECT content.id
         FROM tree_nodes content
         WHERE content.hash = ref.hash
-          AND EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
+          AND (
+              EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
+              OR EXISTS (SELECT 1 FROM tree_nodes cc WHERE cc.parent_tree_id = content.id)
+          )
         ORDER BY content.id
         LIMIT 1
     )

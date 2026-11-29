@@ -16,6 +16,9 @@ import (
 
 type PushRepository struct {
 	db *sql.DB
+	// wrapTx, when set (tests only), wraps the push transaction, so a test
+	// can count the statements a push sends.
+	wrapTx func(sqlcSqlite.DBTX) sqlcSqlite.DBTX
 }
 
 func NewPushRepository(db *sql.DB) *PushRepository {
@@ -99,7 +102,11 @@ func (p *PushRepository) ApplyPushAll(ctx context.Context, reqs []usecase.ApplyP
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	q := sqlcSqlite.New(tx)
+	var conn sqlcSqlite.DBTX = tx
+	if p.wrapTx != nil {
+		conn = p.wrapTx(conn)
+	}
+	q := sqlcSqlite.New(conn)
 	for _, req := range reqs {
 		if err := applyPush(ctx, q, req); err != nil {
 			return err
@@ -183,27 +190,13 @@ func insertCommit(ctx context.Context, q *sqlcSqlite.Queries, req usecase.ApplyP
 		return err
 	}
 
-	nodeIDs := map[int64]int64{}
-	for _, n := range req.Nodes {
-		var parent sql.NullInt64
-		if n.ParentID != nil {
-			parent = sql.NullInt64{Int64: nodeIDs[*n.ParentID], Valid: true}
-		}
-		id, err := q.TreeNodeInsert(ctx, sqlcSqlite.TreeNodeInsertParams{
-			Hash:         n.Hash.Bytes(),
-			Name:         n.Name,
-			Mode:         int64(n.Mode),
-			ParentTreeID: parent,
-		})
-		if err != nil {
-			return handleError(err)
-		}
-		nodeIDs[n.ID] = id
-	}
 	if len(req.Nodes) == 0 {
 		return domain.NewErrorDatabase("push produced no tree nodes")
 	}
-
+	nodeIDs, err := pushbatch.InsertNodes(ctx, batch, req.Nodes)
+	if err != nil {
+		return err
+	}
 	if err := pushbatch.InsertFiles(ctx, batch, req.Files, nodeIDs, chunkIDs); err != nil {
 		return err
 	}
@@ -272,6 +265,18 @@ func (s pushBatchStore) InsertFiles(ctx context.Context, payload []byte) (map[pu
 	ids := make(map[pushbatch.FileKey]int64, len(rows))
 	for _, row := range rows {
 		ids[pushbatch.FileKey{TreeID: row.TreeID.Int64, Name: row.Name}] = row.ID
+	}
+	return ids, nil
+}
+
+func (s pushBatchStore) InsertNodes(ctx context.Context, payload []byte) (map[pushbatch.NodeKey]int64, error) {
+	rows, err := s.q.TreeNodeInsertMany(ctx, string(payload))
+	if err != nil {
+		return nil, handleError(err)
+	}
+	ids := make(map[pushbatch.NodeKey]int64, len(rows))
+	for _, row := range rows {
+		ids[pushbatch.NodeKey{ParentID: row.ParentTreeID.Int64, Name: row.Name}] = row.ID
 	}
 	return ids, nil
 }

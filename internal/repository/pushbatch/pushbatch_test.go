@@ -258,3 +258,7 @@ func TestInsertFiles_Errors(t *testing.T) {
 		require.Empty(t, store.linkBatches, "no links are written for an incomplete insert")
 	})
 }
+
+func (s *fakeStore) InsertNodes(_ context.Context, _ []byte) (map[NodeKey]int64, error) {
+	return nil, errors.New("fakeStore does not insert nodes")
+}
