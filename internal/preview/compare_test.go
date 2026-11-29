@@ -3,6 +3,7 @@ package preview
 import (
 	"image"
 	"image/color"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,4 +63,56 @@ func TestCompareImagesMetadataChanges(t *testing.T) {
 	assert.Zero(t, d.TotalPixels)
 	assert.Equal(t, 8, d.NewWidth)
 	assert.Equal(t, 4, d.OldWidth)
+}
+
+// referenceCompare is the original per-threshold scan, kept to check that
+// DiffSummary.At reports exactly the same statistics.
+func referenceCompare(a, b *image.NRGBA, threshold uint8) ImageDiff {
+	w, h := b.Rect.Dx(), b.Rect.Dy()
+	d := ImageDiff{TotalPixels: w * h}
+	for y := range h {
+		for x := range w {
+			delta := pixelDelta(a.Pix[y*a.Stride+x*4:], b.Pix[y*b.Stride+x*4:])
+			d.MaxDelta = max(d.MaxDelta, delta)
+			if delta > threshold {
+				d.ChangedPixels++
+				d.Bounds = d.Bounds.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	d.ChangedRatio = float64(d.ChangedPixels) / float64(d.TotalPixels)
+	return d
+}
+
+func TestDiffSummaryMatchesPerThresholdScan(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	for range 20 {
+		w, h := 1+r.IntN(17), 1+r.IntN(13)
+		a, b := image.NewNRGBA(image.Rect(0, 0, w, h)), image.NewNRGBA(image.Rect(0, 0, w, h))
+		for i := range a.Pix {
+			a.Pix[i] = byte(r.UintN(256))
+			b.Pix[i] = a.Pix[i]
+			if r.IntN(4) == 0 {
+				b.Pix[i] = byte(r.UintN(256))
+			}
+		}
+		s := SummarizeDiff(wrap(a), wrap(b))
+		for _, th := range []uint8{0, 1, 7, 64, 128, 200, 254, 255} {
+			got, want := s.At(th), referenceCompare(a, b, th)
+			assert.Equal(t, want.ChangedPixels, got.ChangedPixels, "threshold %d", th)
+			assert.Equal(t, want.MaxDelta, got.MaxDelta, "threshold %d", th)
+			assert.Equal(t, want.Bounds, got.Bounds, "threshold %d", th)
+			assert.InDelta(t, want.ChangedRatio, got.ChangedRatio, 1e-12, "threshold %d", th)
+			assert.Equal(t, want.TotalPixels, got.TotalPixels)
+			assert.Equal(t, got, CompareImages(wrap(a), wrap(b), th))
+		}
+	}
+}
+
+func TestDiffSummarySizeChanged(t *testing.T) {
+	s := SummarizeDiff(wrap(sampleNRGBA(4, 4)), wrap(sampleNRGBA(4, 3)))
+	d := s.At(0)
+	assert.True(t, d.SizeChanged)
+	assert.Zero(t, d.TotalPixels)
+	assert.Zero(t, d.MaxDelta)
 }

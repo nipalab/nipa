@@ -10,7 +10,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `DecodeImageForSize` is the thumbnail variant: DDS/KTX2 decode the smallest
   mip whose longer side still covers the requested size and report the
   selected level and its size through `Image.SurfaceSize`, other formats
-  decode in full; EXR, Radiance
+  decode in full; `CompareImages` counts changed pixels for one threshold
+  and is `SummarizeDiff(...).At(threshold)`: a `DiffSummary` keeps per-delta
+  pixel counts and bounds from one scan, so any threshold is answered
+  without the pixels (the daemon caches it); EXR, Radiance
   HDR and PSD/PSB composite + layer list; float sources keep `Image.HDR`;
   `DecodeModel` glTF/GLB/OBJ stats with world bounds and referenced files;
   `DecodeAudio` WAV/AIFF/FLAC/Vorbis/MP3 analysis (peaks, spectrogram,

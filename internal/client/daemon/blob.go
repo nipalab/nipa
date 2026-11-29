@@ -8,7 +8,9 @@ import (
 	"image/png"
 	"io"
 	"strings"
+	"sync"
 
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/proto"
 
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
@@ -117,10 +119,62 @@ var (
 	decodeThumbnail    = preview.DecodeThumbnail
 )
 
+// decoders is a snapshot of the decoder seams, taken once per request so
+// the goroutines of a preview never read the package variables.
+type decoders struct {
+	imageAt   func(string, []byte, preview.Select) (*preview.Image, error)
+	forSize   func(string, []byte, preview.Select, int) (*preview.Image, error)
+	thumbnail func(string, []byte) (*preview.Image, error)
+}
+
+func currentDecoders() decoders {
+	return decoders{imageAt: decodeImageAt, forSize: decodeImageForSize, thumbnail: decodeThumbnail}
+}
+
+// previewJob is one requested side of a Preview: its identity for the
+// cache, its rendering once known (cached or produced) and, while the
+// compare still needs them, its full-resolution pixels.
+type previewJob struct {
+	side  string
+	ref   *daemonpb.BlobRef
+	stat  usecase.BlobStat
+	ident string // blobIdentity; empty when the side cannot be cached
+
+	rendered *renderedSide
+	image    *sideImage
+}
+
+// sideImage is a decoded side. current reports that the read matched the
+// stat the identity came from, so results may be cached under it.
+type sideImage struct {
+	entry     diff.Entry
+	image     *preview.Image
+	thumbnail bool
+	current   bool
+}
+
+// renderError marks a failure to encode a rendering; Preview returns it as
+// an RPC error rather than a failure event, as before.
+type renderError struct{ err error }
+
+func (e renderError) Error() string { return e.err.Error() }
+
 // Preview decodes the requested image sides, sends a downscaled PNG for each
-// and, when both are present, the pixel diff statistics. Only reading the
-// bytes holds the repository's diff lock; decoding, downscaling and the
-// compare run outside it, and a cancelled call stops between those steps.
+// and, when both are present, the pixel diff statistics.
+//
+// Only reading the bytes holds the repository's diff lock, and the reads
+// stay one after the other (old, then new). Each side decodes and renders
+// in its own goroutine as soon as its bytes are in, so the old side decodes
+// while the new one is read and both decodes overlap. The first failure
+// cancels the other side. The compare then runs once at full resolution
+// and the pixels are dropped before anything is sent; events keep their
+// order (old preview, new preview, diff). A cancelled call returns its
+// context error and sends nothing further.
+//
+// Renderings, compare summaries and multi-surface texture bytes are kept in
+// the server's previewCache, keyed through StatBlob, so repeating a request
+// or changing the threshold decodes nothing, and changing a texture's level
+// or face decodes without reading the file again.
 func (s *Server) Preview(req *daemonpb.PreviewRequest, stream daemonpb.NipaDaemon_PreviewServer) error {
 	ctx := stream.Context()
 	maxSize, threshold, err := previewOptions(req)
@@ -137,47 +191,212 @@ func (s *Server) Preview(req *daemonpb.PreviewRequest, stream daemonpb.NipaDaemo
 	if side, ref, ok := thumbnailRequest(req, maxSize); ok {
 		return s.previewThumbnail(ctx, stream, rp, side, ref, sel, maxSize)
 	}
-	var sides []decodedSide
-	for _, ref := range []struct {
-		side string
-		ref  *daemonpb.BlobRef
-	}{{previewSideOld, req.GetOld()}, {previewSideNew, req.GetNew()}} {
-		if ref.ref == nil {
-			continue
+	var jobs []*previewJob
+	for _, j := range []*previewJob{{side: previewSideOld, ref: req.GetOld()}, {side: previewSideNew, ref: req.GetNew()}} {
+		if j.ref != nil {
+			jobs = append(jobs, j)
 		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		decoded, err := decodePreviewSide(ctx, rp.diff, rp.root, ref.side, ref.ref, sel, 0)
-		if err != nil {
+	}
+	pair := len(jobs) == 2
+	summary, cmpKey := s.lookupPreview(ctx, rp, jobs, sel, maxSize)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	needCompare := pair && summary == nil
+	if needCompare || jobs[0].rendered == nil || (pair && jobs[1].rendered == nil) {
+		if err := s.decodePreviewJobs(ctx, rp, jobs, sel, maxSize, needCompare, currentDecoders()); err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
 			}
+			var re renderError
+			if errors.As(err, &re) {
+				return re.err
+			}
 			return stream.Send(previewFailureEvent(err))
 		}
-		sides = append(sides, decoded)
+		if needCompare {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			summary = preview.SummarizeDiff(jobs[0].image.image, jobs[1].image.image)
+			if cmpKey != "" && jobs[0].image.current && jobs[1].image.current {
+				s.previews.putSummary(cmpKey, summary)
+			}
+		}
+		for _, j := range jobs {
+			j.image = nil // release the full-resolution pixels before sending
+		}
 	}
 
-	for _, side := range sides {
+	for _, j := range jobs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		rendered, err := renderPreviewSide(side, maxSize)
-		if err != nil {
-			return err
-		}
-		if err := sendRenderedSide(stream, side.side, rendered); err != nil {
+		if err := sendRenderedSide(stream, j.side, *j.rendered); err != nil {
 			return err
 		}
 	}
-	if len(sides) == 2 {
+	if pair {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		d := preview.CompareImages(sides[0].image, sides[1].image, threshold)
+		d := summary.At(threshold)
 		return stream.Send(&daemonpb.PreviewEvent{Event: &daemonpb.PreviewEvent_Diff{Diff: imageDiffToPB(d)}})
 	}
 	return nil
+}
+
+// lookupPreview resolves each side's identity (StatBlob reads no content)
+// and fills in what the cache already has: renderings and, for a pair, the
+// compare summary. It returns the summary (nil on a miss) and the key to
+// store one under (empty when a side has no identity).
+func (s *Server) lookupPreview(ctx context.Context, rp *repo, jobs []*previewJob, sel preview.Select, maxSize int) (*preview.DiffSummary, string) {
+	if s.previews == nil {
+		return nil, ""
+	}
+	for _, j := range jobs {
+		st, err := rp.diff.StatBlob(ctx, rp.root, blobRequest(j.ref))
+		if err != nil {
+			continue
+		}
+		if ident, ok := blobIdentity(st); ok {
+			j.stat, j.ident = st, ident
+			j.rendered = s.previews.rendered(renderKey(ident, sel, maxSize))
+		}
+	}
+	if len(jobs) != 2 || jobs[0].ident == "" || jobs[1].ident == "" {
+		return nil, ""
+	}
+	key := compareKey(jobs[0].ident, jobs[1].ident, sel)
+	return s.previews.summary(key), key
+}
+
+// decodePreviewJobs decodes and renders the sides that need it, at most two
+// at once. Reads are chained so they keep the request's order; a side's
+// decode starts as soon as its own read is done. keepPixels leaves each
+// side's full-resolution image on the job for the compare; otherwise it is
+// dropped as soon as the side is rendered.
+func (s *Server) decodePreviewJobs(ctx context.Context, rp *repo, jobs []*previewJob, sel preview.Select, maxSize int, keepPixels bool, dec decoders) error {
+	g, gctx := errgroup.WithContext(ctx)
+	prevRead := make(chan struct{})
+	close(prevRead)
+	for _, j := range jobs {
+		if j.rendered != nil && !keepPixels {
+			continue
+		}
+		waitFor, readDone := prevRead, make(chan struct{})
+		prevRead = readDone
+		g.Go(func() error {
+			var once sync.Once
+			markRead := func() { once.Do(func() { close(readDone) }) }
+			defer markRead()
+			// Wait for the previous side's read outside any shared decode, so
+			// a decode shared with another request (or with the other side of
+			// this one) never waits on a read that waits on it.
+			select {
+			case <-waitFor:
+			case <-gctx.Done():
+				return gctx.Err()
+			}
+			img, err := s.loadSideImage(gctx, rp, j, sel, dec, markRead)
+			if err != nil {
+				return err
+			}
+			if j.rendered == nil {
+				if err := gctx.Err(); err != nil {
+					return err
+				}
+				r, err := renderPreviewSide(decodedSide{side: j.side, entry: img.entry, image: img.image, thumbnail: img.thumbnail}, maxSize)
+				if err != nil {
+					return renderError{err}
+				}
+				j.rendered = &r
+				if s.previews != nil && j.ident != "" && img.current {
+					s.previews.putRendered(renderKey(j.ident, sel, maxSize), r)
+				}
+			}
+			if keepPixels {
+				j.image = img
+			}
+			return nil
+		})
+	}
+	return g.Wait()
+}
+
+// loadSideImage decodes one side. A side with an identity shares the decode
+// with concurrent requests for the same surface; when the shared decode was
+// cancelled by its owner while this request still runs, it starts over.
+func (s *Server) loadSideImage(ctx context.Context, rp *repo, j *previewJob, sel preview.Select, dec decoders, markRead func()) (*sideImage, error) {
+	if s.previews == nil || j.ident == "" {
+		return s.readDecodeSide(ctx, rp, j, sel, dec, markRead)
+	}
+	key := imageFlightKey(j.ident, sel)
+	for {
+		ch := s.previews.flight.DoChan(key, func() (any, error) {
+			return s.readDecodeSide(ctx, rp, j, sel, dec, markRead)
+		})
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case res := <-ch:
+			if res.Err != nil {
+				if isContextErr(res.Err) && ctx.Err() == nil {
+					continue
+				}
+				return nil, res.Err
+			}
+			return res.Val.(*sideImage), nil
+		}
+	}
+}
+
+func isContextErr(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// readDecodeSide reads a side's bytes (under the runner's lock) or takes
+// cached texture bytes, then decodes them outside the lock.
+// Textures with several levels or faces keep their bytes in the cache so
+// another surface of the same file decodes without a read.
+func (s *Server) readDecodeSide(ctx context.Context, rp *repo, j *previewJob, sel preview.Select, dec decoders, markRead func()) (*sideImage, error) {
+	var raw rawSide
+	cached := false
+	if s.previews != nil && j.ident != "" {
+		raw, cached = s.previews.raw(rawKey(j.ident))
+	}
+	current := cached
+	if cached {
+		markRead()
+	} else {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var err error
+		raw, err = readPreviewSide(ctx, rp.diff, rp.root, j.ref)
+		markRead()
+		if err != nil {
+			return nil, err
+		}
+		current = j.ident != "" && s.readStillCurrent(ctx, rp, j.ref, j.stat, raw.entry)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var img *preview.Image
+	var err error
+	if raw.thumbnail {
+		img, err = decodeThumbnailSide(dec, raw.entry.Path, raw.data)
+	} else {
+		img, err = decodeImageSide(dec, raw.entry.Path, raw.data, sel, 0)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !cached && current && !raw.thumbnail && (img.Levels > 1 || img.Faces > 1) {
+		s.previews.putRaw(rawKey(j.ident), raw)
+	}
+	return &sideImage{entry: raw.entry, image: img, thumbnail: raw.thumbnail, current: current}, nil
 }
 
 func previewOptions(req *daemonpb.PreviewRequest) (int, uint8, error) {
@@ -210,10 +429,11 @@ func decodePreviewSide(ctx context.Context, runner DiffRunner, root, side string
 		return decodedSide{side: side}, err
 	}
 	out := decodedSide{side: side, entry: raw.entry, thumbnail: raw.thumbnail}
+	dec := currentDecoders()
 	if raw.thumbnail {
-		out.image, err = decodeThumbnailSide(raw.entry.Path, raw.data)
+		out.image, err = decodeThumbnailSide(dec, raw.entry.Path, raw.data)
 	} else {
-		out.image, err = decodeImageSide(raw.entry.Path, raw.data, sel, thumbSize)
+		out.image, err = decodeImageSide(dec, raw.entry.Path, raw.data, sel, thumbSize)
 	}
 	return out, err
 }
@@ -248,13 +468,13 @@ func readPreviewSide(ctx context.Context, runner DiffRunner, root string, ref *d
 	return raw, err
 }
 
-func decodeImageSide(path string, data []byte, sel preview.Select, thumbSize int) (*preview.Image, error) {
+func decodeImageSide(dec decoders, path string, data []byte, sel preview.Select, thumbSize int) (*preview.Image, error) {
 	var img *preview.Image
 	var err error
 	if thumbSize > 0 {
-		img, err = decodeImageForSize(path, data, sel, thumbSize)
+		img, err = dec.forSize(path, data, sel, thumbSize)
 	} else {
-		img, err = decodeImageAt(path, data, sel)
+		img, err = dec.imageAt(path, data, sel)
 	}
 	switch {
 	case errors.Is(err, preview.ErrUnsupported):
@@ -267,8 +487,8 @@ func decodeImageSide(path string, data []byte, sel preview.Select, thumbSize int
 	return img, nil
 }
 
-func decodeThumbnailSide(path string, data []byte) (*preview.Image, error) {
-	img, err := decodeThumbnail(path, data)
+func decodeThumbnailSide(dec decoders, path string, data []byte) (*preview.Image, error) {
+	img, err := dec.thumbnail(path, data)
 	switch {
 	case errors.Is(err, preview.ErrNoThumbnail):
 		return nil, unsupportedPreview(fmt.Sprintf("%s has no embedded thumbnail", path))

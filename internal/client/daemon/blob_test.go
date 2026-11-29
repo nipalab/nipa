@@ -208,7 +208,7 @@ func TestServer_ReadBlobCancelled(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
-func pngBytes(t *testing.T, img image.Image) []byte {
+func pngBytes(t testing.TB, img image.Image) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	require.NoError(t, png.Encode(&buf, img))

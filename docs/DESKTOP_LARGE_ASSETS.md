@@ -1,6 +1,6 @@
 # Desktop app: large asset performance
 
-Status: findings 1, 2, 3, 5, 6 and 7 addressed; 4 is still open.
+Status: all seven findings addressed; the open questions below remain.
 Written 2026-11-28 on branch `update-by-delta`.
 
 This lists where the desktop app (and the `nipa serve` daemon behind it) gets
@@ -156,6 +156,37 @@ Fix direction: cache the decoded or downscaled result per (hash, level,
 face) for the open viewer, release the full-resolution pixels as soon as the
 stats and preview are produced, and decode the two sides in parallel.
 
+**Addressed.** The two sides of `Preview` now run in an errgroup: reads stay
+one after the other under the diff lock, but the old side decodes while the
+new one is read and the two decodes overlap (at most two); the first error
+cancels the other side, a cancelled call still returns its context error
+and sends nothing, and the events keep their order. The compare scans the
+pixels once into a `preview.DiffSummary` (per-delta counts and bounds, about
+10 KiB), after which the full-resolution images are dropped before
+anything is sent. An in-memory, byte-bounded LRU in the daemon
+(`previewCache`, 256 MiB, `Options.PreviewCacheBytes`) keeps no pixels: it
+holds each side's rendered preview, the pair's summary (which answers any
+threshold) and, for DDS/KTX2 with several levels or faces, the texture
+bytes, keyed like the thumbnail cache (content hash, or path + size + mtime
+for working files) and stored only when the read matched `StatBlob`.
+Concurrent identical decodes are shared. Measured on noise PNGs (worst case
+for PNG size) and DXT1 textures with mips:
+
+| Case | Before | After |
+|---|---|---|
+| 4096² PNG pair, cold | 2.28 s, 1.12 GB | 1.48 s, 1.12 GB |
+| 8192² PNG pair, cold | 6.58 s, 2.93 GB | 4.09 s, 2.93 GB |
+| Same request again (or a threshold change) | same as cold | 0.06 ms, 96 KB |
+| 8192² DXT1 pair, first switch to level 1 | 1.96 s, 1.01 GB | 1.21 s, 0.79 GB (no read) |
+| 8192² DXT1 pair, back to a seen level | 3.43 s, 1.48 GB | 0.06 ms, 96 KB |
+
+(`BenchmarkPreviewPair*` in `internal/client/daemon`, 8192² with
+`NIPA_BENCH_8K=1`.) Cold allocation does not move: decoding is the cost, and the peak is two
+full-resolution images as before (now briefly, not until the last send).
+Statistics on a downscaled copy for very large images (a `sampled` flag) was
+not done; the one full-resolution scan is a small part of a cold compare.
+EXR float footprints are still not measured.
+
 ### 5. Models and audio cross the Wails bridge as base64 inside JSON
 
 `loadModel` (`desktop/internal/service/models.go:155`) base64-encodes the
@@ -268,6 +299,8 @@ binary among 10,000 files: 314 ms and 296 MB allocated per click before,
    working videos directly (finding 6).
 5. Scope the working diff and reuse cached hashes (finding 7).
 6. Image compare caching and memory (finding 4).
+
+All six steps are done; what is left is in the open questions.
 
 ## Open questions
 

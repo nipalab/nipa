@@ -13,6 +13,7 @@ import (
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
 	"github.com/nipalab/nipa/internal/client/thumbcache"
 	"github.com/nipalab/nipa/internal/client/usecase"
+	"github.com/nipalab/nipa/internal/diff"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/preview"
 )
@@ -89,20 +90,30 @@ func thumbnailRequest(req *daemonpb.PreviewRequest, maxSize int) (string, *daemo
 	return "", nil, false
 }
 
-// thumbnailKey builds the cache key of one rendering. Stored versions are
-// keyed by content hash (plus the extension, which picks the decoder);
-// working files, whose hash is unknown without reading them, by absolute
-// path, size and modification time. ok is false when neither is known.
-func thumbnailKey(st usecase.BlobStat, sel preview.Select, maxSize int) (string, bool) {
-	tail := fmt.Sprintf("%d|%d|%d", maxSize, sel.Level, sel.Face)
+// blobIdentity names the content StatBlob resolved, for cache keys. Stored
+// versions are named by content hash (plus the extension, which picks the
+// decoder) and size; working files, whose hash is unknown without reading
+// them, by absolute path, size and modification time. ok is false when
+// neither is known.
+func blobIdentity(st usecase.BlobStat) (string, bool) {
 	switch {
 	case st.Working():
-		return fmt.Sprintf("v%d|w|%s|%d|%d|%s", thumbnailFormatVersion, st.AbsPath, st.Entry.SizeBytes, st.ModTimeNS, tail), true
+		return fmt.Sprintf("w|%s|%d|%d", st.AbsPath, st.Entry.SizeBytes, st.ModTimeNS), true
 	case st.Entry.Hash != (serverDomain.Hash{}):
 		ext := strings.ToLower(filepath.Ext(st.Entry.Path))
-		return fmt.Sprintf("v%d|h|%s|%s|%d|%s", thumbnailFormatVersion, st.Entry.Hash, ext, st.Entry.SizeBytes, tail), true
+		return fmt.Sprintf("h|%s|%s|%d", st.Entry.Hash, ext, st.Entry.SizeBytes), true
 	}
 	return "", false
+}
+
+// thumbnailKey builds the on-disk cache key of one rendering: the side's
+// identity (blobIdentity) plus size, level, face and the format version.
+func thumbnailKey(st usecase.BlobStat, sel preview.Select, maxSize int) (string, bool) {
+	ident, ok := blobIdentity(st)
+	if !ok {
+		return "", false
+	}
+	return fmt.Sprintf("v%d|%s|%d|%d|%d", thumbnailFormatVersion, ident, maxSize, sel.Level, sel.Face), true
 }
 
 // previewThumbnail serves a one-sided small preview. It resolves the side's
@@ -160,29 +171,30 @@ func (s *Server) previewThumbnail(ctx context.Context, stream daemonpb.NipaDaemo
 	if err != nil {
 		return err
 	}
-	if keyed && s.thumbnailStillCurrent(ctx, rp, ref, st, decoded, sel, maxSize, key) {
+	if keyed && s.readStillCurrent(ctx, rp, ref, st, decoded.entry) {
 		// A failed write only costs a decode next time.
 		_ = storeThumbnail(cache, key, r)
 	}
 	return sendRenderedSide(stream, side, r)
 }
 
-// thumbnailStillCurrent guards against caching a rendering under a key that
-// no longer describes what was read: the read must match the stat'ed size
-// and hash, and a working file must stat the same after the read.
-func (s *Server) thumbnailStillCurrent(ctx context.Context, rp *repo, ref *daemonpb.BlobRef, before usecase.BlobStat, decoded decodedSide, sel preview.Select, maxSize int, key string) bool {
-	if decoded.entry.SizeBytes != before.Entry.SizeBytes {
+// readStillCurrent guards against caching a result under a key that no
+// longer describes what was read: the read must match the stat'ed size and
+// hash, and a working file must stat the same after the read.
+func (s *Server) readStillCurrent(ctx context.Context, rp *repo, ref *daemonpb.BlobRef, before usecase.BlobStat, read diff.Entry) bool {
+	if read.SizeBytes != before.Entry.SizeBytes {
 		return false
 	}
 	if !before.Working() {
-		return decoded.entry.Hash == before.Entry.Hash
+		return read.Hash == before.Entry.Hash
 	}
 	after, err := rp.diff.StatBlob(ctx, rp.root, blobRequest(ref))
 	if err != nil {
 		return false
 	}
-	again, ok := thumbnailKey(after, sel, maxSize)
-	return ok && again == key
+	was, _ := blobIdentity(before)
+	now, ok := blobIdentity(after)
+	return ok && now == was
 }
 
 // A cached rendering is the marshalled ImagePreview (without its side),
