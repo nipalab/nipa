@@ -111,3 +111,39 @@ func TestLoadConfig_ChunkPacks(t *testing.T) {
 	_, err = LoadConfig()
 	require.ErrorContains(t, err, `invalid CHUNK_PACKS "sometimes"`)
 }
+
+func TestParseChunkVerifyMode(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":           ChunkVerifyModeReadback,
+		"readback":   ChunkVerifyModeReadback,
+		" ReadBack ": ChunkVerifyModeReadback,
+		"head":       ChunkVerifyModeHead,
+		"\tHEAD":     ChunkVerifyModeHead,
+	} {
+		got, err := ParseChunkVerifyMode(raw)
+		require.NoError(t, err, raw)
+		require.Equal(t, want, got, raw)
+	}
+	_, err := ParseChunkVerifyMode("none")
+	require.ErrorContains(t, err, "invalid CHUNK_VERIFY_MODE")
+}
+
+func TestLoadConfig_ChunkVerifyMode(t *testing.T) {
+	clearConfigEnv(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	writeFile(t, dir, "config.yaml", "DATABASE_DSN: nipa.db\n")
+	cfg, err := LoadConfig()
+	require.NoError(t, err)
+	require.Equal(t, ChunkVerifyModeReadback, cfg.ChunkVerifyMode)
+
+	writeFile(t, dir, "config.yaml", "DATABASE_DSN: nipa.db\nCHUNK_VERIFY_MODE: Head\n")
+	cfg, err = LoadConfig()
+	require.NoError(t, err)
+	require.Equal(t, ChunkVerifyModeHead, cfg.ChunkVerifyMode)
+
+	t.Setenv("CHUNK_VERIFY_MODE", "skip")
+	_, err = LoadConfig()
+	require.ErrorContains(t, err, `invalid CHUNK_VERIFY_MODE "skip"`)
+}

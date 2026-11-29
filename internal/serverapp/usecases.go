@@ -131,7 +131,7 @@ func BuildUsecases(repos usecase.Repositories, deps UsecaseDeps) Usecases {
 		PresignTTL:  time.Duration(cfg.ChunkPresignTTLSeconds) * time.Second,
 		MaxPageSize: cfg.ChunkMaxPageSize,
 	}).WithChunkStores(chunkStores).WithMetrics(deps.Metrics).WithVerifyLimit(cfg.ChunkVerifyConcurrency).
-		WithUploadMode(usecase.UploadMode(cfg.ChunkUploadMode)).WithProxyBuffer(cfg.ChunkProxyBufferBytes()).WithBundleMax(cfg.ChunkBundleMaxBytes()).
+		WithUploadMode(usecase.UploadMode(cfg.ChunkUploadMode)).WithVerifyMode(usecase.VerifyMode(cfg.ChunkVerifyMode)).WithProxyBuffer(cfg.ChunkProxyBufferBytes()).WithBundleMax(cfg.ChunkBundleMaxBytes()).
 		WithTransactor(transactor).WithStoreWriteLimit(cfg.ChunkStoreWriteConcurrency)
 	if cfg.ChunkPacksEnabled() {
 		chunkUsecase = chunkUsecase.WithPacks(node)

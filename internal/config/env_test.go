@@ -81,6 +81,8 @@ func TestLoadConfig_EveryFieldFromEnv(t *testing.T) {
 			case "CHUNK_UPLOAD_MODE":
 				// Validated at load: only a known mode is accepted.
 				raw = ChunkUploadModeProxy
+			case "CHUNK_VERIFY_MODE":
+				raw = ChunkVerifyModeHead
 			case "CHUNK_PACKS":
 				raw = ChunkPacksOn
 			}

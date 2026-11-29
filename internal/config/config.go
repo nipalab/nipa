@@ -69,6 +69,7 @@ type Config struct {
 	ChunkMaxPageSize                int     `mapstructure:"CHUNK_MAX_PAGE_SIZE"`
 	ChunkVerifyConcurrency          int     `mapstructure:"CHUNK_VERIFY_CONCURRENCY"`
 	ChunkUploadMode                 string  `mapstructure:"CHUNK_UPLOAD_MODE"`
+	ChunkVerifyMode                 string  `mapstructure:"CHUNK_VERIFY_MODE"`
 	ChunkProxyBufferMiB             int     `mapstructure:"CHUNK_PROXY_BUFFER_MIB"`
 	ChunkBundleMaxMiB               int     `mapstructure:"CHUNK_BUNDLE_MAX_MIB"`
 	ChunkPacks                      string  `mapstructure:"CHUNK_PACKS"`
@@ -175,6 +176,7 @@ func LoadConfig() (*Config, error) {
 	v.SetDefault("CHUNK_MAX_PAGE_SIZE", 1000)
 	v.SetDefault("CHUNK_VERIFY_CONCURRENCY", 64)
 	v.SetDefault("CHUNK_UPLOAD_MODE", ChunkUploadModeDirect)
+	v.SetDefault("CHUNK_VERIFY_MODE", ChunkVerifyModeReadback)
 	v.SetDefault("CHUNK_PROXY_BUFFER_MIB", DefaultChunkProxyBufferMiB)
 	v.SetDefault("CHUNK_BUNDLE_MAX_MIB", DefaultChunkBundleMaxMiB)
 	v.SetDefault("CHUNK_PACKS", ChunkPacksOff)
@@ -265,6 +267,11 @@ func LoadConfig() (*Config, error) {
 		return nil, err
 	}
 	cfg.ChunkUploadMode = mode
+	verifyMode, err := ParseChunkVerifyMode(cfg.ChunkVerifyMode)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ChunkVerifyMode = verifyMode
 	packs, err := ParseChunkPacks(cfg.ChunkPacks)
 	if err != nil {
 		return nil, err

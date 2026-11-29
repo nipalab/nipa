@@ -27,6 +27,10 @@ Status: Phase 0 and Phase 1 implemented; Phase 2 deferred.
   hashes the bytes, overwrites the object and returns a signed receipt;
   confirm accepts the receipt instead of reading the chunk back (one store
   request per new chunk). Own-storage projects stay direct.
+- Later (confirm without read-back): `CHUNK_VERIFY_MODE=head` (opt-in, default
+  `readback`) makes confirm check a direct upload's size with one HEAD instead
+  of reading and hashing it, trusting the client's hash; a bad object only
+  breaks its own project and clients catch it on download.
 - Later (bundle uploads, chunk protocol 3): uploads through the server (free
   `nipad`, proxy mode) go in bundles, one `PUT /api/chunk-bundles/{org}/{project}`
   per upload window carrying many chunks (`internal/chunkbundle`, at most

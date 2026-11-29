@@ -215,9 +215,25 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   the plain BLAKE3 hash; an object larger than `chunker.MaxChunkSize()` or
   not matching its hash counts as missing and is deleted from a
   `DirectTransferStore` (garbage at a create-only key would block the real
-  content). All confirms share one server-wide semaphore of
-  `CHUNK_VERIFY_CONCURRENCY` read-backs (default 64, `<= 0` = default,
-  `Chunk.WithVerifyLimit` via `UsecaseDeps.Config`). Then, in one
+  content). `CHUNK_VERIFY_MODE` (`readback` default | `head`, validated at
+  config load, `Chunk.WithVerifyMode`; an unknown mode keeps `readback`)
+  can replace that read-back with a metadata-only check (`Chunk.headCheck`):
+  `ChunkStore.Size` on the raw store (a `StatObject`/HEAD on S3, a stat on
+  disk; confirm unwraps the pack-aware reader first, so a row never answers
+  for the object), missing = reported missing, size `<= 0` or over
+  `chunker.MaxChunkSize()` = treated as a failed read-back
+  (`nipa_chunk_verify_failures_total{stage="confirm"}`, deleted from a
+  `DirectTransferStore`, reported missing), otherwise present with the
+  store-measured size. Every `ChunkStore` has `Size`, so there is no store
+  for which head mode could skip the check altogether. The trade-off: in
+  `head` mode nothing on the server checks that directly uploaded bytes match
+  their hash; a bad object stays at its create-only key with a row saying it
+  is stored, the damage is limited to that one project (chunks are per
+  project), and clients detect it on download by the hash mismatch.
+  Receipted chunks are unaffected by the mode. All confirms share one
+  server-wide semaphore of `CHUNK_VERIFY_CONCURRENCY` read-backs or size
+  checks (default 64, `<= 0` = default, `Chunk.WithVerifyLimit` via
+  `UsecaseDeps.Config`). Then, in one
   transaction (`Chunk.WithTransactor`, the `dbtx` transactor), the ledger
   attributes the new rows (`ledger.Attribute`, quota, S5) and the project's
   rows are inserted (`InsertChunkRows`: chunk rows with their location,
