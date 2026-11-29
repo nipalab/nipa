@@ -2,6 +2,18 @@
 INSERT INTO tree_nodes (hash, name, mode, parent_tree_id) VALUES (?, ?, ?, ?)
 RETURNING id;
 
+-- TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
+-- inserted by an earlier call), in array order. Names are unique per parent,
+-- so (parent_tree_id, name) maps the returned ids back; the root has no parent.
+-- name: TreeNodeInsertMany :many
+INSERT INTO tree_nodes (hash, name, mode, parent_tree_id)
+SELECT unhex(json_extract(value, '$.hash')), json_extract(value, '$.name'), json_extract(value, '$.mode'),
+       json_extract(value, '$.parent_tree_id')
+FROM json_each(sqlc.arg(node_rows))
+WHERE true
+ORDER BY key
+RETURNING id, parent_tree_id, name;
+
 -- name: TreeNodeSetParent :exec
 UPDATE tree_nodes
 SET parent_tree_id = :parent_tree_id

@@ -427,6 +427,48 @@ func (q *Queries) TreeNodeInsert(ctx context.Context, arg TreeNodeInsertParams) 
 	return id, err
 }
 
+const treeNodeInsertMany = `-- name: TreeNodeInsertMany :many
+INSERT INTO tree_nodes (hash, name, mode, parent_tree_id)
+SELECT unhex(json_extract(value, '$.hash')), json_extract(value, '$.name'), json_extract(value, '$.mode'),
+       json_extract(value, '$.parent_tree_id')
+FROM json_each(?1)
+WHERE true
+ORDER BY key
+RETURNING id, parent_tree_id, name
+`
+
+type TreeNodeInsertManyRow struct {
+	ID           int64         `json:"id"`
+	ParentTreeID sql.NullInt64 `json:"parent_tree_id"`
+	Name         string        `json:"name"`
+}
+
+// TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
+// inserted by an earlier call), in array order. Names are unique per parent,
+// so (parent_tree_id, name) maps the returned ids back; the root has no parent.
+func (q *Queries) TreeNodeInsertMany(ctx context.Context, nodeRows interface{}) ([]TreeNodeInsertManyRow, error) {
+	rows, err := q.db.QueryContext(ctx, treeNodeInsertMany, nodeRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TreeNodeInsertManyRow
+	for rows.Next() {
+		var i TreeNodeInsertManyRow
+		if err := rows.Scan(&i.ID, &i.ParentTreeID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const treeNodeSetParent = `-- name: TreeNodeSetParent :exec
 UPDATE tree_nodes
 SET parent_tree_id = ?1

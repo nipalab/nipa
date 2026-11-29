@@ -671,3 +671,59 @@ commit for folder history); it now reads `commit_path_changes`
   `d00` 12.2 s -> 38 ms, `d00/s00` 4.1 s -> 38 ms. The first read over 500
   unindexed commits costs 0.56 s (SQLite) / 1.4 s (postgres), once. A 20-file
   push or merge writes 20 rows; its time stayed within run-to-run noise.
+
+## Everyday mix cost (postgres)
+
+`make bench-everyday-ee` (`ee/e2e/bench_everyday_test.go`, see
+`operations.md`) drives the load test's everyday mix through the real client
+usecases and attributes postgres time to statements and operations with
+`pg_stat_statements`. Findings at 100,000 files on 1,676 directories (25 top
+folders of 66 leaves), postgres capped at 4 CPUs:
+
+- **File reads of a folder of folders grew with every push.** A push writes a
+  `tree_nodes` row for every directory it rebuilds and for every sibling
+  directory a rebuilt one keeps (`KeepDirs`), all sharing the kept
+  directory's hash. The files reads (`FileListByTree`, `FileListByTrees`,
+  `ChunkListByTree`) resolved a node to "the oldest node of its hash that owns
+  files", so for a directory with no files of its own (the root, a folder of
+  folders) they probed every node of the hash: ~10,000 nodes, 33,600 buffers
+  and 32 ms for one top-level folder after ~40,000 pushes, and the read is in
+  every manifest, sparse clone, switch and push. They now resolve like the
+  children reads, by files or children (same hash, same content, so the
+  result is the same) and stop at the oldest node: 55 buffers. Pinned by
+  `TestFileReads_FolderOfFoldersCostDoesNotGrowWithPushes` (postgres, buffers
+  of the recorded statements under `EXPLAIN (ANALYZE, BUFFERS)`).
+- **Tree nodes were one `INSERT` each.** A one-file push into that tree writes
+  92 node rows (root, 25 top folders, 66 leaves), a 20-file push ~1,000; now
+  one statement per tree level (`pushbatch.InsertNodes`, see `protocol.md`).
+  Postgres, one-file push alone: 428 -> 339 statements (the rest are
+  foreign-key checks inside the statements), 12.4 -> 8.9 ms postgres CPU.
+- **Measured A/B** (same database, back to back, ~42,000-48,000 commits and
+  ~4 M tree nodes, `log -n 50`): 32 clients 28.1 -> 54.7 loops/s, postgres
+  CPU 3.99 (saturated) -> 2.44 cores, database time per loop 308 -> 35 ms,
+  push p50 399 -> 137 ms, clone p50 191 -> 153 ms; 8 clients 37.5 -> 49.8
+  loops/s, postgres CPU per loop 88 -> 34 ms. Alone: switch 13.6 -> 1.5 ms and
+  sparse clone 14.8 -> 2.3 ms of database time. On a fresh 3,000-commit
+  database (full `nipa log`) 32 clients went 41.1 -> 44.8 loops/s and 88 ->
+  67 ms postgres CPU per loop; the file read growth had not set in yet.
+- **What grows with what.** Table size alone (10x tree nodes and files at the
+  same branch depth) left per-operation database time flat. History depth on
+  the branch only matters to `nipa log` without `-n`, which pages through the
+  whole first-parent chain (500 commits, ~2.2 ms of database time and ~1 ms
+  of server CPU per page): 25 ms at 3,000 commits, 220 ms at 29,000, and then
+  50-80% of all database time of the mix. The number of pushes made the
+  folder file reads above grow until they were fixed. Concurrency raised
+  postgres CPU per loop by 30-60% from 8 to 32 clients at the same work.
+- **Left as decisions** (not changed): planning is 15-35% of database time,
+  because the `= ANY($1::bigint[])` tree reads are re-planned on every call
+  (the generic plan's estimate of 10 array elements loses to the custom plan
+  for 1-3 ids); `plan_cache_mode=force_generic_plan` on the pool removed it
+  (32 clients: 35 -> 22 ms database time and 45 -> 32 ms postgres CPU per
+  loop) but applies to every statement. `nipa log` reading the full history
+  by default. Every RPC reads the user, the organisation and the project
+  (3 of ~6 statements of a small RPC). A push rewrites every file row and
+  chunk link of each directory it rebuilds (63 files and links for a
+  one-file push into a 63-file leaf, ~2.2 ms) and a node row per kept
+  sibling directory, which is what grows `tree_nodes` by ~92 rows per push;
+  sharing unchanged rows needs a schema change. A sparse working copy
+  re-fetches its manifest after every push.

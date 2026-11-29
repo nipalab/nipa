@@ -323,6 +323,27 @@ on a 20-file push and merge (see `server.md` "Path change index"). Databases
 from before the index need no operator step: the first history read over a
 commit indexes it.
 
+`make bench-everyday-ee files=100000 history=3000`
+(`TestEnterpriseEverydayMixScale`, postgres + MinIO) is the load test's
+everyday mix: closed-loop clients (8 and 32 by default, `NIPA_BENCH_WORKERS`)
+each on its own branch with a sparse working copy of one leaf directory loop
+over branches, log, manifest, update (no-op), switch (to main and back), lock,
+push of one text file, unlock and a sparse clone, through the real client
+usecases, for `NIPA_BENCH_SECONDS` (30) per concurrency. Before that it runs
+each operation alone `NIPA_BENCH_ISO_RUNS` (10) times. It reports throughput,
+p50/p95/p99 per operation, process and postgres CPU
+(`NIPA_BENCH_PG_CPUSTAT=<the container cgroup's cpu.stat>`), and, when the
+database has `pg_stat_statements` loaded (point `NIPA_TEST_POSTGRES_DSN` at a
+server started with `shared_preload_libraries=pg_stat_statements` and
+`pg_stat_statements.track_planning=on`; the default testcontainer has
+neither), statements, database time and planning time per operation and the
+top statements by total time. `NIPA_BENCH_LOG_LIMIT` is the log's `-n` (0, the
+CLI default, reads the full history), `NIPA_BENCH_PROFILE=<dir>` writes a CPU
+profile per concurrency. A kept database is reused: the seed is skipped and
+the history only grows to `NIPA_BENCH_HISTORY` on main, and each depth gets
+its own worker branches (`wNN-h<history>`), so one seed serves several
+depths. Findings and numbers: `server.md` "Everyday mix cost".
+
 - `make bench-upload mb=512` (or `NIPA_BENCH_MB=512 go test ./internal/e2e
   -run TestEndToEnd_UploadThroughput -v`) measures upload throughput against an
   in-process server: it pushes a repetitive text file, a random binary file and

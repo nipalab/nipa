@@ -598,8 +598,12 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `TreeNodeListChildrenByTrees`, `FileListByTrees` and
   `ChunkListByContentTrees`: the first two resolve every requested ref id to
   its content node exactly like the single-directory queries (lowest id
-  sharing the hash that owns rows; files OR children for children, files only
-  for files) and return `ref_id` so rows are grouped per requested node, files
+  sharing the hash that owns rows, files OR children, for the children and the
+  files reads alike: nodes sharing a hash hold the same files and folders, so
+  that node holds the files if any node of the hash does; resolving the files
+  reads by files alone probed every node of the hash for a directory without
+  files, and every push adds one such node per directory it keeps, see
+  `server.md` "Everyday mix cost") and return `ref_id` so rows are grouped per requested node, files
   and children ordered by name; the chunk query takes the content ids the file
   rows carry (`files.tree_id`) and only guarantees chunk-index order within a
   file. Permission (`filter.Allow`/`CanDescend`) and sparse filtering happen
@@ -659,7 +663,16 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `internal/repository/pushbatch`: one JSON document per batch of 5000 files or
   20000 links, expanded by `json_each` on sqlite and `jsonb_array_elements` on
   postgres, with ids matched back by `(tree_id, name)`. A 10k-file push is a
-  handful of statements instead of ~30k round trips.
+  handful of statements instead of ~30k round trips. The tree nodes go the
+  same way (`pushbatch.InsertNodes`, `TreeNodeInsertMany`): one statement per
+  tree level, ids matched back by `(parent_tree_id, name)`. A push writes a
+  node row for every rebuilt directory and for every sibling directory a
+  rebuilt one keeps (`KeepDirs`), so a one-file push into a 25 x 66 tree is
+  92 rows and a 20-file push about 1,000; they used to be one `INSERT` round
+  trip each (on postgres ~2.4 ms and 92 statements of a one-file push, the
+  largest write cost of the push). `TestApplyPush_StatementCountFollowsDepthNotWidth`
+  (both repositories) pins the push transaction at 10 statements for 4 and for
+  40 top-level directories.
   `DownloadChunksStream` is `DownloadChunks` plus an optional
   `domain.ChunkStream`: a chunk its `Wants` picks is not buffered, the
   response body (capped at `chunker.MaxChunkSize()`) is handed to `Write`,

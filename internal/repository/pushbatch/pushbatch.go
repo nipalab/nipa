@@ -22,6 +22,8 @@ var (
 	// single statement a moderate size on very large pushes.
 	fileBatch = 5000
 	linkBatch = 20000
+	// nodeBatch bounds the tree nodes of one bulk insert.
+	nodeBatch = 5000
 )
 
 // FileKey identifies an inserted file: names are unique within a tree node.
@@ -30,8 +32,18 @@ type FileKey struct {
 	Name   string
 }
 
+// NodeKey identifies an inserted tree node: names are unique within a parent
+// node. ParentID is 0 for the root, which has no parent.
+type NodeKey struct {
+	ParentID int64
+	Name     string
+}
+
 // Store runs the bulk statements of one dialect inside the push transaction.
 type Store interface {
+	// InsertNodes inserts the JSON array of tree node rows, in array order,
+	// and returns their ids.
+	InsertNodes(ctx context.Context, payload []byte) (map[NodeKey]int64, error)
 	// ChunkIDs returns the ids of the chunks the project holds, for the hashes
 	// that exist; unknown or unlinked hashes are simply absent.
 	ChunkIDs(ctx context.Context, hashes [][]byte) (map[domain.Hash]int64, error)
@@ -39,6 +51,13 @@ type Store interface {
 	InsertFiles(ctx context.Context, payload []byte) (map[FileKey]int64, error)
 	// InsertLinks inserts the JSON array of [file_id, chunk_id, chunk_index].
 	InsertLinks(ctx context.Context, payload []byte) error
+}
+
+type nodeRow struct {
+	Hash     string `json:"hash"`
+	Name     string `json:"name"`
+	Mode     int64  `json:"mode"`
+	ParentID *int64 `json:"parent_tree_id"`
 }
 
 type fileRow struct {
@@ -49,6 +68,72 @@ type fileRow struct {
 	SizeBytes int64  `json:"size_bytes"`
 	IsBinary  bool   `json:"is_binary"`
 	Encoding  string `json:"encoding"`
+}
+
+// InsertNodes inserts the tree nodes of a push and maps their logical ids to
+// the real ones. A node's parent must come before it (the push builds them
+// breadth first), so the nodes go in one statement per tree level, not one
+// per node: a push that rebuilds a directory of a wide tree writes a row for
+// every sibling directory it keeps, which used to be one round trip each.
+// Within a level, rows keep the request order, and so do their ids.
+func InsertNodes(ctx context.Context, store Store, nodes []usecase.PushNodeRow) (map[int64]int64, error) {
+	ids := make(map[int64]int64, len(nodes))
+	pending := nodes
+	for len(pending) > 0 {
+		var level, later []usecase.PushNodeRow
+		for _, n := range pending {
+			if n.ParentID != nil {
+				if _, ok := ids[*n.ParentID]; !ok {
+					later = append(later, n)
+					continue
+				}
+			}
+			level = append(level, n)
+		}
+		if len(level) == 0 {
+			return nil, domain.NewErrorInternalServer("push tree nodes reference a parent that is not in the push")
+		}
+		for start := 0; start < len(level); start += nodeBatch {
+			batch := level[start:min(start+nodeBatch, len(level))]
+			rows := make([]nodeRow, 0, len(batch))
+			keys := make(map[NodeKey]struct{}, len(batch))
+			for _, n := range batch {
+				row := nodeRow{Hash: hex.EncodeToString(n.Hash.Bytes()), Name: n.Name, Mode: int64(n.Mode)}
+				key := NodeKey{Name: n.Name}
+				if n.ParentID != nil {
+					parent := ids[*n.ParentID]
+					row.ParentID = &parent
+					key.ParentID = parent
+				}
+				if _, dup := keys[key]; dup {
+					return nil, domain.NewErrorInternalServer(fmt.Sprintf("push has two tree nodes named %q under one parent", n.Name))
+				}
+				keys[key] = struct{}{}
+				rows = append(rows, row)
+			}
+			payload, err := json.Marshal(rows)
+			if err != nil {
+				return nil, domain.NewErrorInternalServer(err.Error())
+			}
+			inserted, err := store.InsertNodes(ctx, payload)
+			if err != nil {
+				return nil, err
+			}
+			for i, n := range batch {
+				key := NodeKey{Name: n.Name}
+				if rows[i].ParentID != nil {
+					key.ParentID = *rows[i].ParentID
+				}
+				id, ok := inserted[key]
+				if !ok {
+					return nil, domain.NewErrorDatabase(fmt.Sprintf("inserted tree node %q was not returned", n.Name))
+				}
+				ids[n.ID] = id
+			}
+		}
+		pending = later
+	}
+	return ids, nil
 }
 
 // ResolveChunks looks up every chunk the files reference in as few queries as
