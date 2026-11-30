@@ -186,6 +186,7 @@ func TestMaintenanceInterceptorRules(t *testing.T) {
 			{"GetChunkDownloadUrls", &pb.GetChunkDownloadUrlsRequest{Context: pctx("acme", "game")}, true},
 			{"Push", &pb.PushRequest{Context: pctx("acme", "game")}, false},
 			{"GetChunkUploadUrls", &pb.GetChunkUploadUrlsRequest{Context: pctx("acme", "game")}, false},
+			{"ReportCorruptChunks", &pb.ReportCorruptChunksRequest{Context: pctx("acme", "game")}, false},
 			{"LockFile", &pb.LockFileRequest{Context: pctx("acme", "game")}, false},
 			{"LoginWithUsernamePassword", &pb.LoginUsernamePasswordRequest{}, false},
 			{"LoginWithRefreshToken", &pb.LoginWithRefreshRequest{}, false},

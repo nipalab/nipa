@@ -126,6 +126,7 @@ nodes so a grant below a denied directory stays reachable.
 | `Push` | write per pushed and removed path; protected branches always refuse direct pushes and changes must land through a merge request |
 | `GetChunkDownloadUrls` | hash must be in the permitted chunk set for the given commits and path prefixes; hidden hashes are omitted from the response |
 | `GetChunkUploadUrls`, `ConfirmChunkUploads` | project write |
+| `ReportCorruptChunks` | same as `GetChunkDownloadUrls`: hashes outside the permitted chunk set are ignored and get no result |
 | rule/group management | admin or `PermissionAdmin` on the prefix |
 
 Admin mutations invalidate the project cache.

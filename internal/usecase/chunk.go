@@ -185,6 +185,9 @@ type Chunk struct {
 	// project's store holds packs; packIDs names them.
 	packs   bool
 	packIDs snow.Node
+	// reportLocks serializes the read-and-delete of corrupt chunk reports
+	// for the same hash on this instance (ReportCorruptChunks).
+	reportLocks [corruptReportStripes]sync.Mutex
 }
 
 // ChunkGCGuard keeps a chunk garbage collector from deleting content a caller
@@ -1063,22 +1066,45 @@ func (c *Chunk) headCheck(ctx context.Context, store storage.ChunkStore, project
 // match its key is deleted (it is garbage that would otherwise block the real
 // content at a create-only key) and reported missing, like an absent object.
 func (c *Chunk) readBack(ctx context.Context, store storage.ChunkStore, projectID snow.ID, hash domain.Hash) (chunkCheck, error) {
+	size, state, err := hashStored(ctx, store, projectID, hash)
+	switch {
+	case err != nil || state == storedMissing:
+		return chunkCheck{}, err
+	case state == storedInvalid:
+		c.metrics.ObserveChunkVerifyFailure("confirm")
+		return chunkCheck{}, c.dropInvalidChunk(ctx, store, projectID, hash)
+	}
+	return chunkCheck{size: size, present: true}, nil
+}
+
+// storedState is what hashStored found at a chunk's key.
+type storedState int
+
+const (
+	storedMissing storedState = iota
+	storedValid
+	storedInvalid
+)
+
+// hashStored streams the project's stored object through a plain BLAKE3
+// check: missing, valid (with its size) or invalid (wrong hash or larger
+// than any legal chunk). It deletes nothing.
+func hashStored(ctx context.Context, store storage.ChunkStore, projectID snow.ID, hash domain.Hash) (int64, storedState, error) {
 	verifier := chunkproof.NewVerifier()
 	err := readChunk(ctx, store, projectID, hash, verifier)
 	if domain.IsErrorNotFound(err) {
-		return chunkCheck{}, nil
+		return 0, storedMissing, nil
 	}
 	if err != nil {
-		return chunkCheck{}, domain.NewErrorDatabase(fmt.Sprintf("read chunk %s: %v", hash, err))
+		return 0, storedMissing, domain.NewErrorDatabase(fmt.Sprintf("read chunk %s: %v", hash, err))
 	}
 	// A legitimate chunk is never larger than the maximum: presign rejects
 	// larger refs and direct uploads pin the signed length. readChunk stops
 	// one byte past it, so a larger object fails here without being read whole.
 	if verifier.Size() > chunker.MaxChunkSize() || verifier.Sum() != hash {
-		c.metrics.ObserveChunkVerifyFailure("confirm")
-		return chunkCheck{}, c.dropInvalidChunk(ctx, store, projectID, hash)
+		return 0, storedInvalid, nil
 	}
-	return chunkCheck{size: verifier.Size(), present: true}, nil
+	return verifier.Size(), storedValid, nil
 }
 
 // uniqueHashes drops repeated hashes, keeping the first occurrence's order.

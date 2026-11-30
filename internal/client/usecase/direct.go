@@ -266,10 +266,10 @@ func receiveTarget(t directTarget, h domain.Hash, body io.Reader) (int64, error)
 		}
 	}
 	if n != t.size {
-		return n, fmt.Errorf("content length mismatch for %s: chunk %s does not have %d bytes", t.file.job.file.Path, h, t.size)
+		return n, clientDomain.NewCorruptChunkError(h, fmt.Sprintf("content length mismatch for %s: chunk %s does not have %d bytes", t.file.job.file.Path, h, t.size))
 	}
 	if hasher.Sum() != h {
-		return n, fmt.Errorf("chunk hash mismatch for %s", h)
+		return n, clientDomain.NewCorruptChunkError(h, fmt.Sprintf("chunk hash mismatch for %s", h))
 	}
 	return n, nil
 }

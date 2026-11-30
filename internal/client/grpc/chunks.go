@@ -658,8 +658,13 @@ var errChunkTooLarge = errors.New("chunk body exceeds the maximum chunk size")
 
 // oversizedChunkError is final: no chunk any profile produces is that large,
 // so a retry would only download the same oversized body again.
+// It is a corrupt chunk: the object at the chunk's key is not the chunk.
 func oversizedChunkError(hash serverDomain.Hash, limit int64) error {
-	return fmt.Errorf("download chunk %s: %w of %d bytes", hash, errChunkTooLarge, limit)
+	return &domain.CorruptChunkError{
+		Hash:    hash,
+		Message: fmt.Sprintf("download chunk %s: %v of %d bytes", hash, errChunkTooLarge, limit),
+		Cause:   errChunkTooLarge,
+	}
 }
 
 // readChunkBody reads at most limit bytes of a chunk body. A known length

@@ -141,9 +141,9 @@ with the standard Go/process/build-info collectors and:
 | `nipa_http_request_duration_seconds` | histogram | `route`, `method` | same filter |
 | `nipa_grpc_requests_total` | counter | `method`, `code` | `MetricsUnary` / `MetricsStream` interceptors in `internal/grpc/server/metrics_interceptor.go` |
 | `nipa_grpc_request_duration_seconds` | histogram | `method` | same |
-| `nipa_chunk_ops_total` | counter | `op=put\|upload\|get\|confirm\|presign_upload\|presign_download`, `result` | `usecase.Chunk` (single source for REST and gRPC) |
+| `nipa_chunk_ops_total` | counter | `op=put\|upload\|get\|confirm\|presign_upload\|presign_download\|report_corrupt`, `result` | `usecase.Chunk` (single source for REST and gRPC) |
 | `nipa_chunk_bytes_total` | counter | `op=put\|upload\|get\|confirm` | same |
-| `nipa_chunk_verify_failures_total` | counter | `stage=store\|confirm\|download` | `usecase.Chunk` verification paths |
+| `nipa_chunk_verify_failures_total` | counter | `stage=store\|confirm\|download\|report` | `usecase.Chunk` verification paths |
 | `nipa_chunk_gc_chunks_total` | counter | `phase=marked\|adopted\|deleted\|dry_run` | `ee/chunkgc.Collector` (`nipad-ee`; dry_run = would delete) |
 | `nipa_chunk_gc_bytes_total` | counter | `phase=marked\|adopted\|deleted\|dry_run` | stored bytes of the same chunks |
 | `nipa_visible_chunks_cache_total` | counter | `result=hit\|miss\|oversize\|error` | `usecase.Branch` download visibility cache (path-restricted readers; `oversize` = set larger than `CHUNK_VISIBILITY_CACHE_HASHES`, recomputed per window) |

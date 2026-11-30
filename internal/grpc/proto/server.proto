@@ -230,6 +230,39 @@ message ConfirmChunkUploadsResponse {
     uint32 chunk_protocol = 2;
 }
 
+// ReportCorruptChunksRequest names chunks whose downloaded bytes did not match
+// their hash. The caller needs the same access as downloading them: hashes are
+// filtered to the ones visible in commit_ids/paths first (as in
+// GetChunkDownloadUrls) and the others are ignored. The server never trusts
+// the report: it reads each chunk back itself and only removes an object
+// that fails its own hash check.
+message ReportCorruptChunksRequest {
+    ProjectContext context = 1;
+    repeated string commit_ids = 2; // base36 snow IDs; visible chunks are the union of these trees
+    repeated string paths = 3; // optional path prefixes narrowing the visible chunks
+    repeated string hashes = 4; // hex-encoded BLAKE3 hashes, at most 100
+    uint32 chunk_protocol = 5;
+}
+
+enum CorruptChunkOutcome {
+    CORRUPT_CHUNK_OUTCOME_UNSPECIFIED = 0;
+    CORRUPT_CHUNK_OUTCOME_REMOVED = 1; // damaged; the object was deleted, so the chunk can be uploaded again
+    CORRUPT_CHUNK_OUTCOME_INTACT = 2; // the stored bytes match the hash; nothing was changed
+    CORRUPT_CHUNK_OUTCOME_MISSING = 3; // nothing is stored for the hash; nothing to remove
+    CORRUPT_CHUNK_OUTCOME_SKIPPED = 4; // stored in a pack; not checked, packs are never modified
+    CORRUPT_CHUNK_OUTCOME_DAMAGED = 5; // damaged, but the project's store cannot drop the object (local or read-only store)
+}
+
+message CorruptChunkResult {
+    string hash = 1;
+    CorruptChunkOutcome outcome = 2;
+}
+
+message ReportCorruptChunksResponse {
+    repeated CorruptChunkResult results = 1; // one per visible reported hash
+    uint32 chunk_protocol = 2;
+}
+
 message PushRequest {
     ProjectContext context = 1;
     string branch = 2;
@@ -1526,6 +1559,7 @@ service NipaService {
     rpc GetChunkUploadUrls(GetChunkUploadUrlsRequest) returns (GetChunkUploadUrlsResponse);
     rpc GetChunkDownloadUrls(GetChunkDownloadUrlsRequest) returns (GetChunkDownloadUrlsResponse);
     rpc ConfirmChunkUploads(ConfirmChunkUploadsRequest) returns (ConfirmChunkUploadsResponse);
+    rpc ReportCorruptChunks(ReportCorruptChunksRequest) returns (ReportCorruptChunksResponse);
 
     rpc LockFile(LockFileRequest) returns (LockFileResponse);
     rpc UnlockFile(UnlockFileRequest) returns (UnlockFileResponse);

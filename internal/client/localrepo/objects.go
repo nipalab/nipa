@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nipalab/nipa/internal/chunker"
+	"github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/fsperm"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
 )
@@ -118,7 +119,7 @@ func (l *LocalRepo) StoreChunkFrom(hash serverDomain.Hash, r io.Reader) (int64, 
 		return n, err
 	}
 	if hasher.Sum() != hash {
-		return n, fmt.Errorf("chunk hash mismatch for %s", hash)
+		return n, domain.NewCorruptChunkError(hash, fmt.Sprintf("chunk hash mismatch for %s", hash))
 	}
 	return n, dir.Rename(tmpName, name)
 }

@@ -234,7 +234,10 @@ Caddy proxy); it is not part of the Netlify deployment.
    mode, bring-your-own storage) are read back and hashed at confirm; with
    `CHUNK_VERIFY_MODE=head` confirm only HEADs them for their size and trusts
    the client's hash (a bad object breaks only its own project, clients
-   catch it on download; see `docs/internals/protocol.md`, Confirm).
+   catch it on download and report it with `ReportCorruptChunks`, which
+   re-hashes the object and deletes it when it is really bad so a push of
+   the content uploads it again; see `docs/internals/protocol.md`, Confirm
+   and Corrupt chunk reports).
 
    `upgrade.sh` refuses to run while `MARKETING_UPSTREAM` is empty and passes
    `/etc/caddy/caddy.env` to `caddy validate --envfile`, so the check sees

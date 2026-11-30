@@ -126,6 +126,57 @@ func (n *nipaServer) ConfirmChunkUploads(ctx context.Context, req *pb.ConfirmChu
 	return &pb.ConfirmChunkUploadsResponse{MissingHashes: missingHashes, ChunkProtocol: chunkproof.Protocol}, nil
 }
 
+// ReportCorruptChunks re-checks chunks a client found damaged on download and
+// removes the stored objects that fail the server's own hash check, so they
+// can be uploaded again. The caller needs the same access as downloading the
+// chunks: requested hashes are filtered to the visible ones first and the
+// others get no result.
+func (n *nipaServer) ReportCorruptChunks(ctx context.Context, req *pb.ReportCorruptChunksRequest) (*pb.ReportCorruptChunksResponse, error) {
+	if err := checkChunkProtocol(req.GetChunkProtocol()); err != nil {
+		return nil, err
+	}
+	if err := usecase.CheckCorruptChunkReport(len(req.GetHashes())); err != nil {
+		return nil, handleError(err)
+	}
+	_, project, err := n.resolveChunkProject(ctx, req.GetContext())
+	if err != nil {
+		return nil, err
+	}
+	requested, err := toChunkHashes(req.GetHashes())
+	if err != nil {
+		return nil, handleError(err)
+	}
+	hashes, _, err := n.uc.Branch().DownloadableChunks(ctx, project.ID, req.GetCommitIds(), req.GetPaths(), requested)
+	if err != nil {
+		return nil, handleError(err)
+	}
+	results, err := n.uc.Chunk().ReportCorruptChunks(ctx, project, hashes)
+	if err != nil {
+		return nil, handleError(err)
+	}
+	out := make([]*pb.CorruptChunkResult, 0, len(results))
+	for _, result := range results {
+		out = append(out, &pb.CorruptChunkResult{Hash: result.Hash.String(), Outcome: toPBCorruptOutcome(result.Outcome)})
+	}
+	return &pb.ReportCorruptChunksResponse{Results: out, ChunkProtocol: chunkproof.Protocol}, nil
+}
+
+func toPBCorruptOutcome(outcome usecase.CorruptChunkOutcome) pb.CorruptChunkOutcome {
+	switch outcome {
+	case usecase.CorruptChunkRemoved:
+		return pb.CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_REMOVED
+	case usecase.CorruptChunkIntact:
+		return pb.CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_INTACT
+	case usecase.CorruptChunkMissing:
+		return pb.CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_MISSING
+	case usecase.CorruptChunkSkipped:
+		return pb.CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_SKIPPED
+	case usecase.CorruptChunkDamaged:
+		return pb.CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_DAMAGED
+	}
+	return pb.CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_UNSPECIFIED
+}
+
 func (n *nipaServer) resolveChunkProject(ctx context.Context, projectCtx *pb.ProjectContext) (*domain.Organization, *domain.Project, error) {
 	if projectCtx == nil {
 		return nil, nil, handleError(domain.NewErrorUser("project context is required"))
