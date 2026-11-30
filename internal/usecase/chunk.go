@@ -562,7 +562,8 @@ func (c *Chunk) presignUploadURLs(ctx context.Context, uploader ChunkUploader, o
 	if err != nil {
 		return UploadPresign{}, err
 	}
-	if recorded, err = c.visibleRecords(ctx, project.ID, uploader, recorded); err != nil {
+	recorded, grantedRows, err := c.visibleRecords(ctx, project.ID, uploader, recorded)
+	if err != nil {
 		return UploadPresign{}, err
 	}
 	// Recorded chunks are protected from GC before they are checked: confirm
@@ -589,10 +590,14 @@ func (c *Chunk) presignUploadURLs(ctx context.Context, uploader ChunkUploader, o
 	direct, isDirect := c.directUploads(resolved, uploader)
 	presign := UploadPresign{URLs: make([]ChunkURL, 0, len(page)), NextPageToken: next}
 	bundled := 0
+	var stored []domain.Hash
 	for i, ref := range page {
 		switch {
 		case exists[i]:
 			presign.URLs = append(presign.URLs, ChunkURL{Hash: ref.Hash, AlreadyStored: true})
+			if _, ok := grantedRows[ref.Hash]; !ok {
+				stored = append(stored, ref.Hash)
+			}
 		case !isDirect:
 			presign.URLs = append(presign.URLs, ChunkURL{Hash: ref.Hash})
 			bundled++
@@ -602,6 +607,16 @@ func (c *Chunk) presignUploadURLs(ctx context.Context, uploader ChunkUploader, o
 				return UploadPresign{}, domain.NewErrorInternalServer(fmt.Sprintf("presign upload for chunk %s: %v", ref.Hash, err))
 			}
 			presign.URLs = append(presign.URLs, ChunkURL{Hash: ref.Hash, URL: target.URL, Headers: target.Headers})
+		}
+	}
+	// The client skips confirm for a chunk answered AlreadyStored, and the
+	// rows answered to a path-restricted caller are only the ones known to
+	// them (visibleRecords), so grant them here: the push check, which sees
+	// only the head and second parent, then accepts content reintroduced
+	// from a named commit (revert, restore).
+	if uploader.restricted() && c.grants != nil && len(stored) > 0 {
+		if err := c.grants.GrantChunks(ctx, project.ID, uploader.UserID, stored); err != nil {
+			return UploadPresign{}, err
 		}
 	}
 	if bundled > 0 {

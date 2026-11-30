@@ -441,13 +441,22 @@ func TestChunk_PresignUploadURLsAs_VisibleRowsAreStored(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, visible.calls)
 
+	// Presign grants the visible chunk it answered as stored: the client skips
+	// confirm for it, and the push check only sees the head and second parent.
+	require.True(t, f.grants.granted(testProject.ID, restrictedUserID, publicHash))
+	require.False(t, f.grants.granted(testProject.ID, restrictedUserID, chunker.Sum(f.hidden)), "hidden: no grant")
+
 	// No commits: grants only.
-	presign, err = f.uc.PresignUploadURLsAs(ctx, restrictedUploader, testOrg, testProject, refsOf(public), 0, "")
+	other := []byte("another chunk the writer can read")
+	otherHash := chunker.Sum(other)
+	stub.data[ck(otherHash)] = other
+	f.repo.record(testProject.ID, otherHash, int64(len(other)))
+	presign, err = f.uc.PresignUploadURLsAs(ctx, restrictedUploader, testOrg, testProject, refsOf(other), 0, "")
 	require.NoError(t, err)
 	require.False(t, presign.URLs[0].AlreadyStored)
 
 	visible.err = errors.New("walk timed out")
-	_, err = f.uc.PresignUploadURLsAs(ctx, visibleUploader(visible), testOrg, testProject, refsOf(public), 0, "")
+	_, err = f.uc.PresignUploadURLsAs(ctx, visibleUploader(visible), testOrg, testProject, refsOf(other), 0, "")
 	require.ErrorContains(t, err, "walk timed out")
 }
 

@@ -105,21 +105,22 @@ func (c *Chunk) knownChunks(ctx context.Context, projectID snow.ID, uploader Chu
 // ones (knownChunks) for a path-restricted caller (one batched grant lookup,
 // none when no row was found, plus the visible set when some row is not
 // granted). The rows left out are answered exactly as if they did not exist.
-func (c *Chunk) visibleRecords(ctx context.Context, projectID snow.ID, uploader ChunkUploader, recorded map[domain.Hash]ChunkRecord) (map[domain.Hash]ChunkRecord, error) {
+func (c *Chunk) visibleRecords(ctx context.Context, projectID snow.ID, uploader ChunkUploader, recorded map[domain.Hash]ChunkRecord) (visible map[domain.Hash]ChunkRecord, granted map[domain.Hash]struct{}, err error) {
 	if !uploader.restricted() || len(recorded) == 0 {
-		return recorded, nil
+		return recorded, nil, nil
 	}
-	_, known, err := c.knownChunks(ctx, projectID, uploader, hashesOfRecords(recorded))
+	var known map[domain.Hash]struct{}
+	granted, known, err = c.knownChunks(ctx, projectID, uploader, hashesOfRecords(recorded))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	visible := make(map[domain.Hash]ChunkRecord, len(known))
+	visible = make(map[domain.Hash]ChunkRecord, len(known))
 	for hash, record := range recorded {
 		if _, ok := known[hash]; ok {
 			visible[hash] = record
 		}
 	}
-	return visible, nil
+	return visible, granted, nil
 }
 
 func hashesOfRecords(recorded map[domain.Hash]ChunkRecord) []domain.Hash {
