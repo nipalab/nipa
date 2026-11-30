@@ -93,6 +93,8 @@ var methodClass = buildMethodClasses(map[maintenance.Class][]string{
 		nipaSvc + "ImportSetRefs",
 		nipaSvc + "GetChunkUploadUrls",
 		nipaSvc + "ConfirmChunkUploads",
+		// It may delete a stored object.
+		nipaSvc + "ReportCorruptChunks",
 		nipaSvc + "LockFile",
 		nipaSvc + "UnlockFile",
 		nipaSvc + "RequestFileLockRelease",

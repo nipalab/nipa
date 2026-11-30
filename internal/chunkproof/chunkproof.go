@@ -13,8 +13,8 @@ import (
 )
 
 // Protocol is the chunk transfer protocol version (chunk_protocol on the
-// GetChunkUploadUrls, GetChunkDownloadUrls and ConfirmChunkUploads requests
-// and responses). Version 2 is per-project scope without possession proofs;
+// GetChunkUploadUrls, GetChunkDownloadUrls, ConfirmChunkUploads and
+// ReportCorruptChunks requests and responses). Version 2 is per-project scope without possession proofs;
 // version 3 uploads through the server in bundles (one signed bundle URL per
 // presign, receipts v2 with a location) instead of one PUT per chunk;
 // version 4 adds chunk packs: download URLs carry an offset and length (a

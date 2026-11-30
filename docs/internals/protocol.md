@@ -23,7 +23,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `ResolveMergeRequestThread`, `DeleteMergeRequestThread`,
   `ListMergeRequestReviewRequests`, `RequestMergeRequestReview`,
   `RemoveMergeRequestReviewRequest`, `ListMergeRequestTimeline`, `StreamMergeRequestDiff`; transfer RPCs `Push`, `PushStream`, `StreamTreeManifest`,
-  `GetChunkUploadUrls`, `GetChunkDownloadUrls`, `ConfirmChunkUploads`; file-lock
+  `GetChunkUploadUrls`, `GetChunkDownloadUrls`, `ConfirmChunkUploads`,
+  `ReportCorruptChunks`; file-lock
   RPCs `LockFile`, `UnlockFile`, `ListFileLocks`; browsing RPCs
   `ListMyProjects` (readable projects of the caller's orgs) and
   `ListDirectory` (one directory of a branch or commit, via `Branch.TreeAt`),
@@ -181,7 +182,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   belongs to exactly one project (`chunks.project_id`, `UNIQUE (project_id,
   hash)`), two projects holding the same bytes store them twice, and the
   project's chunk row is its link to the content (no possession proofs, no
-  challenges, no claim round). The three chunk RPCs carry `chunk_protocol`
+  challenges, no claim round). The chunk RPCs (the three transfer RPCs and
+  `ReportCorruptChunks`) carry `chunk_protocol`
   (`chunkproof.Protocol`, 4: per-project scope, bundle uploads with v2
   receipts, chunk packs with ranged download URLs) on request and response: the server answers an
   older or missing version with `FailedPrecondition` and an "upgrade nipa"
@@ -215,9 +217,26 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   the plain BLAKE3 hash; an object larger than `chunker.MaxChunkSize()` or
   not matching its hash counts as missing and is deleted from a
   `DirectTransferStore` (garbage at a create-only key would block the real
-  content). All confirms share one server-wide semaphore of
-  `CHUNK_VERIFY_CONCURRENCY` read-backs (default 64, `<= 0` = default,
-  `Chunk.WithVerifyLimit` via `UsecaseDeps.Config`). Then, in one
+  content). `CHUNK_VERIFY_MODE` (`readback` default | `head`, validated at
+  config load, `Chunk.WithVerifyMode`; an unknown mode keeps `readback`)
+  can replace that read-back with a metadata-only check (`Chunk.headCheck`):
+  `ChunkStore.Size` on the raw store (a `StatObject`/HEAD on S3, a stat on
+  disk; confirm unwraps the pack-aware reader first, so a row never answers
+  for the object), missing = reported missing, size `<= 0` or over
+  `chunker.MaxChunkSize()` = treated as a failed read-back
+  (`nipa_chunk_verify_failures_total{stage="confirm"}`, deleted from a
+  `DirectTransferStore`, reported missing), otherwise present with the
+  store-measured size. Every `ChunkStore` has `Size`, so there is no store
+  for which head mode could skip the check altogether. The trade-off: in
+  `head` mode nothing on the server checks that directly uploaded bytes match
+  their hash; a bad object stays at its create-only key with a row saying it
+  is stored, the damage is limited to that one project (chunks are per
+  project), and clients detect it on download by the hash mismatch and
+  report it (**Corrupt chunk reports**, below), which removes it.
+  Receipted chunks are unaffected by the mode. All confirms share one
+  server-wide semaphore of `CHUNK_VERIFY_CONCURRENCY` read-backs or size
+  checks (default 64, `<= 0` = default, `Chunk.WithVerifyLimit` via
+  `UsecaseDeps.Config`). Then, in one
   transaction (`Chunk.WithTransactor`, the `dbtx` transactor), the ledger
   attributes the new rows (`ledger.Attribute`, quota, S5) and the project's
   rows are inserted (`InsertChunkRows`: chunk rows with their location,
@@ -247,6 +266,64 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   a confirm would read them back); chunks reported missing are presigned and sent again (up to
   `maxUploadAttempts`, 3). A 412 on a create-only PUT means the object was
   stored meanwhile; the confirm reads it back.
+  **Corrupt chunk reports** (`ReportCorruptChunks`, `Chunk.ReportCorruptChunks`
+  in `internal/usecase/chunk_report.go`; it adds an RPC but does not change
+  the chunk wire contract, so `chunkproof.Protocol` stays 4). A client whose
+  downloaded chunk fails its hash or length check reports the hash; the
+  server never trusts the report. Request: project context, the download's
+  `commit_ids`/`paths` and at most `MaxCorruptChunkReport` (100) hashes (more
+  = 400, checked before anything else); authorization is exactly the
+  download's: `Branch.DownloadableChunks` (project read, then the per-path
+  visibility filter or the chunk rows for an unrestricted reader) filters the
+  hashes first, and invisible ones get no result. Per visible hash: no row
+  = `MISSING`; a packed row = `SKIPPED` (not read, nothing deleted: a pack's
+  bytes were hashed by the server when it wrote them and packs are never
+  rewritten; pack bit rot surfaces as the pack-aware reader's hash error);
+  a loose row is read back from the raw store with the confirm read-back's
+  check (`hashStored`: streamed plain BLAKE3, `MaxChunkSize`+1 limit, through
+  `verifySlots`) whatever `CHUNK_VERIFY_MODE` says: missing = `MISSING`,
+  matching = `INTACT`, otherwise `nipa_chunk_verify_failures_total{stage="report"}`,
+  a warning log (project, hash) and `dropInvalidChunk` (`REMOVED`), or
+  `DAMAGED` when the store cannot delete (no `DirectTransferStore`: the free
+  local store, whose bundle writes would also skip an existing file) or the
+  project is read-only. Rows are never deleted or changed: presign finds the
+  loose row's object missing and issues the upload again, and confirm
+  verifies the new bytes like any non-receipted chunk (in `head` mode, again
+  only by size). Maintenance class write; no audit entry, no rate-limit
+  bucket of its own (the per-user gRPC bucket applies). No GC guard is taken:
+  the report records nothing, and a sweep removing the same row or object
+  is harmless. Reports of the same hash on one instance serialize on one of
+  64 locks (`Chunk.reportLock`), so two reports cannot both read the bad
+  bytes and the second delete a correct re-upload. Remaining windows: (1)
+  across `nipad-ee` instances that lock does not hold, so instance B reading
+  the bad object, A deleting it, a client presigning, uploading and
+  confirming the correct bytes, then B deleting them, all inside B's
+  read-to-delete gap, deletes good bytes; (2) on one instance, a proxy-mode
+  bundle `Overwrite` (unconditional) of the correct bytes landing between the
+  report's read and its delete is deleted too (the client presigned while the
+  key was empty, before the bad object arrived). Both leave a row whose
+  object is missing (downloads 404, the next presign uploads again), never
+  wrong bytes. Known edge: the kept row keeps the size measured from the bad
+  object (head mode records the store's size) and confirm keeps a recorded
+  row's size, so a re-upload of a different length leaves the row and the
+  ledger charge at the bad size; with packs on, a packed receipt then
+  relocates that row (`lostRows`) and pack reads use the wrong length.
+  Fixing it needs a size update query (SQL), so it is left open. **Client**:
+  every downloaded chunk check (`downloadChunksStream`'s buffered hash check,
+  the direct-write `receiveTarget` length/hash check, the object-cache
+  `LocalRepo.StoreChunkFrom` and the transport's oversized body) returns a
+  `domain.CorruptChunkError`; `downloadChunksStream` (all downloads go
+  through it) reports it through `grpc.Client.ReportCorruptChunks` (once per
+  org/project/hash per `Client`, answers remembered, failures too; a
+  15 s timeout on a context detached from cancellation) and returns a
+  `domain.ReportedChunkError` that wraps the mismatch unchanged and appends
+  the outcome and what to do. A failed or unimplemented report only changes
+  that advice. There is no re-upload command: a push presigns only the
+  chunks of staged files, `nipa add` skips a file whose stat fingerprint
+  still matches the snapshot, so whoever has the content must stage it again
+  (touch or rewrite it, then add) and push; that push uploads the missing
+  chunk even when the content is unchanged (`ee/e2e`
+  `TestEnterpriseCorruptChunkReportRepairs`).
   **Upload mode, bundles and receipts.** `CHUNK_UPLOAD_MODE` (`direct`
   default | `proxy`, validated at config load, `Chunk.WithUploadMode`) decides
   where a client uploads to a `DirectTransferStore`: `direct` hands out the

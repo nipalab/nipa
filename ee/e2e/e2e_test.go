@@ -186,6 +186,8 @@ type serverOptions struct {
 	uploadMode string
 	// packs turns CHUNK_PACKS on (with uploadMode proxy).
 	packs bool
+	// verifyMode is CHUNK_VERIFY_MODE; empty is readback.
+	verifyMode string
 }
 
 func startEnterpriseServerWith(t *testing.T, dbConn *sql.DB, chunkStore storage.ChunkStore, node snow.Node, opts serverOptions) (string, serverapp.Usecases) {
@@ -210,6 +212,7 @@ func startEnterpriseServerWith(t *testing.T, dbConn *sql.DB, chunkStore storage.
 			ChunkMaxPageSize:       1000,
 			ChunkUploadMode:        opts.uploadMode,
 			ChunkPacks:             packsSetting(opts.packs),
+			ChunkVerifyMode:        opts.verifyMode,
 		},
 		DB:                dbConn,
 		Snow:              node,

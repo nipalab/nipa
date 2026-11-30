@@ -856,10 +856,14 @@ type streamingDownloader interface {
 // the client can stream, the chunks the target wants go from the response body
 // straight to it and are never held in memory; with a client that cannot,
 // every chunk reaches sink.
-func downloadChunksStream(ctx context.Context, client chunkDownloader, scope clientDomain.ChunkScope, missing []domain.Hash, estimatedBytes int64, sink func(*domain.ChunkData) error, stream *chunkStreamTarget, progress ...DownloadProgress) error {
+//
+// A chunk that fails its hash or length check is reported to the server
+// (reportCorruptChunk), which keeps the failure but explains it.
+func downloadChunksStream(ctx context.Context, client chunkDownloader, scope clientDomain.ChunkScope, missing []domain.Hash, estimatedBytes int64, sink func(*domain.ChunkData) error, stream *chunkStreamTarget, progress ...DownloadProgress) (err error) {
 	if len(missing) == 0 {
 		return nil
 	}
+	defer func() { err = reportCorruptChunk(ctx, client, scope, err) }()
 	var prog DownloadProgress
 	if len(progress) > 0 {
 		prog = progress[0]
@@ -885,7 +889,7 @@ func downloadChunksStream(ctx context.Context, client chunkDownloader, scope cli
 					continue
 				}
 				if chunker.Sum(c.Data) != c.Hash {
-					fail(fmt.Errorf("chunk hash mismatch for %s", c.Hash))
+					fail(clientDomain.NewCorruptChunkError(c.Hash, fmt.Sprintf("chunk hash mismatch for %s", c.Hash)))
 					continue
 				}
 				if err := sink(c); err != nil {
@@ -927,7 +931,6 @@ func downloadChunksStream(ctx context.Context, client chunkDownloader, scope cli
 		return nil
 	}
 
-	var err error
 	if streamer, ok := client.(streamingDownloader); ok && stream != nil {
 		err = streamer.DownloadChunksStream(ctx, scope, missing, &clientDomain.ChunkStream{
 			Wants: stream.wants,

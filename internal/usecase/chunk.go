@@ -82,6 +82,23 @@ const (
 	UploadModeProxy UploadMode = "proxy"
 )
 
+// VerifyMode selects how confirm checks a chunk that arrived without a valid
+// receipt, i.e. bytes the server did not see itself (CHUNK_VERIFY_MODE).
+type VerifyMode string
+
+const (
+	// VerifyModeReadback reads the object back and BLAKE3-hashes it; garbage
+	// is deleted and reported missing.
+	VerifyModeReadback VerifyMode = "readback"
+	// VerifyModeHead asks the store only for the object's size
+	// (storage.ChunkStore.Size: a HEAD on S3, a stat on disk) and trusts the
+	// client that the bytes match their hash. Chunks are per project, so a
+	// bad object can only break its own project, and clients hash every
+	// chunk they download. The size is still measured by the store, and an
+	// empty or oversized object is deleted and reported missing.
+	VerifyModeHead VerifyMode = "head"
+)
+
 // presignExistsLimit is the server-wide number of store existence checks
 // presign runs at once.
 var presignExistsLimit int64 = 64
@@ -154,6 +171,7 @@ type Chunk struct {
 	verifySlots *semaphore.Weighted
 	existsSlots *semaphore.Weighted
 	uploadMode  UploadMode
+	verifyMode  VerifyMode
 	// proxyBuffer bounds the bytes of every bundle upload body held in
 	// memory at once, across all requests; proxyBufferSize is its capacity.
 	proxyBuffer     *semaphore.Weighted
@@ -167,6 +185,9 @@ type Chunk struct {
 	// project's store holds packs; packIDs names them.
 	packs   bool
 	packIDs snow.Node
+	// reportLocks serializes the read-and-delete of corrupt chunk reports
+	// for the same hash on this instance (ReportCorruptChunks).
+	reportLocks [corruptReportStripes]sync.Mutex
 }
 
 // ChunkGCGuard keeps a chunk garbage collector from deleting content a caller
@@ -189,6 +210,7 @@ func NewChunk(chunkRepo chunkRepository, chunkStore storage.ChunkStore, transfer
 		verifySlots: semaphore.NewWeighted(DefaultChunkVerifyConcurrency),
 		existsSlots: semaphore.NewWeighted(presignExistsLimit),
 		uploadMode:  UploadModeDirect,
+		verifyMode:  VerifyModeReadback,
 
 		proxyBuffer:     semaphore.NewWeighted(DefaultChunkProxyBufferBytes),
 		proxyBufferSize: DefaultChunkProxyBufferBytes,
@@ -236,6 +258,17 @@ func (c *Chunk) WithUploadMode(mode UploadMode) *Chunk {
 		mode = UploadModeDirect
 	}
 	c.uploadMode = mode
+	return c
+}
+
+// WithVerifyMode selects how confirm checks chunks without a valid receipt;
+// an unknown mode keeps VerifyModeReadback, so nothing but an explicit head
+// skips the hash check.
+func (c *Chunk) WithVerifyMode(mode VerifyMode) *Chunk {
+	if mode != VerifyModeHead {
+		mode = VerifyModeReadback
+	}
+	c.verifyMode = mode
 	return c
 }
 
@@ -870,7 +903,7 @@ func (c *Chunk) confirmUploads(ctx context.Context, org *domain.Organization, pr
 	}
 	err = fanOut(ctx, c.verifySlots, len(hashes), needsCheck, func(ctx context.Context, i int) error {
 		hash := hashes[i]
-		check, err := c.readBack(ctx, store, project.ID, hash)
+		check, err := c.verifyUpload(ctx, store, project.ID, hash)
 		if err != nil {
 			return err
 		}
@@ -996,28 +1029,82 @@ func (c *Chunk) verifyReceipts(projectID snow.ID, receipts []ChunkReceipt) map[d
 	return receipted
 }
 
+// verifyUpload checks one chunk without a valid receipt the way the verify
+// mode says: a read-back (default) or a size-only check.
+func (c *Chunk) verifyUpload(ctx context.Context, store storage.ChunkStore, projectID snow.ID, hash domain.Hash) (chunkCheck, error) {
+	if c.verifyMode == VerifyModeHead {
+		return c.headCheck(ctx, store, projectID, hash)
+	}
+	return c.readBack(ctx, store, projectID, hash)
+}
+
+// headCheck asks the store for the size of the project's object without
+// reading its bytes (VerifyModeHead). Nothing checks that the bytes match the
+// hash: a bad direct upload stays at its create-only key with a row, limited
+// to its own project, and clients detect it on download by its hash. An
+// empty or oversized object is treated like a failed read-back: deleted from
+// a direct-transfer store and reported missing. The recorded size is the
+// store's, never the client's.
+func (c *Chunk) headCheck(ctx context.Context, store storage.ChunkStore, projectID snow.ID, hash domain.Hash) (chunkCheck, error) {
+	size, err := store.Size(ctx, projectID, hash)
+	if domain.IsErrorNotFound(err) {
+		return chunkCheck{}, nil
+	}
+	if err != nil {
+		return chunkCheck{}, domain.NewErrorDatabase(fmt.Sprintf("stat chunk %s: %v", hash, err))
+	}
+	if size <= 0 || size > chunker.MaxChunkSize() {
+		c.metrics.ObserveChunkVerifyFailure("confirm")
+		return chunkCheck{}, c.dropInvalidChunk(ctx, store, projectID, hash)
+	}
+	return chunkCheck{size: size, present: true}, nil
+}
+
 // readBack streams the project's stored object through a plain BLAKE3 check
 // and returns its size. Direct uploads land in the store without passing
 // through the server, so the bytes are hashed here: an object that does not
 // match its key is deleted (it is garbage that would otherwise block the real
 // content at a create-only key) and reported missing, like an absent object.
 func (c *Chunk) readBack(ctx context.Context, store storage.ChunkStore, projectID snow.ID, hash domain.Hash) (chunkCheck, error) {
+	size, state, err := hashStored(ctx, store, projectID, hash)
+	switch {
+	case err != nil || state == storedMissing:
+		return chunkCheck{}, err
+	case state == storedInvalid:
+		c.metrics.ObserveChunkVerifyFailure("confirm")
+		return chunkCheck{}, c.dropInvalidChunk(ctx, store, projectID, hash)
+	}
+	return chunkCheck{size: size, present: true}, nil
+}
+
+// storedState is what hashStored found at a chunk's key.
+type storedState int
+
+const (
+	storedMissing storedState = iota
+	storedValid
+	storedInvalid
+)
+
+// hashStored streams the project's stored object through a plain BLAKE3
+// check: missing, valid (with its size) or invalid (wrong hash or larger
+// than any legal chunk). It deletes nothing.
+func hashStored(ctx context.Context, store storage.ChunkStore, projectID snow.ID, hash domain.Hash) (int64, storedState, error) {
 	verifier := chunkproof.NewVerifier()
 	err := readChunk(ctx, store, projectID, hash, verifier)
 	if domain.IsErrorNotFound(err) {
-		return chunkCheck{}, nil
+		return 0, storedMissing, nil
 	}
 	if err != nil {
-		return chunkCheck{}, domain.NewErrorDatabase(fmt.Sprintf("read chunk %s: %v", hash, err))
+		return 0, storedMissing, domain.NewErrorDatabase(fmt.Sprintf("read chunk %s: %v", hash, err))
 	}
 	// A legitimate chunk is never larger than the maximum: presign rejects
 	// larger refs and direct uploads pin the signed length. readChunk stops
 	// one byte past it, so a larger object fails here without being read whole.
 	if verifier.Size() > chunker.MaxChunkSize() || verifier.Sum() != hash {
-		c.metrics.ObserveChunkVerifyFailure("confirm")
-		return chunkCheck{}, c.dropInvalidChunk(ctx, store, projectID, hash)
+		return 0, storedInvalid, nil
 	}
-	return chunkCheck{size: verifier.Size(), present: true}, nil
+	return verifier.Size(), storedValid, nil
 }
 
 // uniqueHashes drops repeated hashes, keeping the first occurrence's order.

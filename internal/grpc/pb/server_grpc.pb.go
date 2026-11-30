@@ -89,6 +89,7 @@ const (
 	NipaService_GetChunkUploadUrls_FullMethodName              = "/greet.NipaService/GetChunkUploadUrls"
 	NipaService_GetChunkDownloadUrls_FullMethodName            = "/greet.NipaService/GetChunkDownloadUrls"
 	NipaService_ConfirmChunkUploads_FullMethodName             = "/greet.NipaService/ConfirmChunkUploads"
+	NipaService_ReportCorruptChunks_FullMethodName             = "/greet.NipaService/ReportCorruptChunks"
 	NipaService_LockFile_FullMethodName                        = "/greet.NipaService/LockFile"
 	NipaService_UnlockFile_FullMethodName                      = "/greet.NipaService/UnlockFile"
 	NipaService_ListFileLocks_FullMethodName                   = "/greet.NipaService/ListFileLocks"
@@ -180,6 +181,7 @@ type NipaServiceClient interface {
 	GetChunkUploadUrls(ctx context.Context, in *GetChunkUploadUrlsRequest, opts ...grpc.CallOption) (*GetChunkUploadUrlsResponse, error)
 	GetChunkDownloadUrls(ctx context.Context, in *GetChunkDownloadUrlsRequest, opts ...grpc.CallOption) (*GetChunkDownloadUrlsResponse, error)
 	ConfirmChunkUploads(ctx context.Context, in *ConfirmChunkUploadsRequest, opts ...grpc.CallOption) (*ConfirmChunkUploadsResponse, error)
+	ReportCorruptChunks(ctx context.Context, in *ReportCorruptChunksRequest, opts ...grpc.CallOption) (*ReportCorruptChunksResponse, error)
 	LockFile(ctx context.Context, in *LockFileRequest, opts ...grpc.CallOption) (*LockFileResponse, error)
 	UnlockFile(ctx context.Context, in *UnlockFileRequest, opts ...grpc.CallOption) (*UnlockFileResponse, error)
 	ListFileLocks(ctx context.Context, in *ListFileLocksRequest, opts ...grpc.CallOption) (*ListFileLocksResponse, error)
@@ -929,6 +931,16 @@ func (c *nipaServiceClient) ConfirmChunkUploads(ctx context.Context, in *Confirm
 	return out, nil
 }
 
+func (c *nipaServiceClient) ReportCorruptChunks(ctx context.Context, in *ReportCorruptChunksRequest, opts ...grpc.CallOption) (*ReportCorruptChunksResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportCorruptChunksResponse)
+	err := c.cc.Invoke(ctx, NipaService_ReportCorruptChunks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *nipaServiceClient) LockFile(ctx context.Context, in *LockFileRequest, opts ...grpc.CallOption) (*LockFileResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(LockFileResponse)
@@ -1153,6 +1165,7 @@ type NipaServiceServer interface {
 	GetChunkUploadUrls(context.Context, *GetChunkUploadUrlsRequest) (*GetChunkUploadUrlsResponse, error)
 	GetChunkDownloadUrls(context.Context, *GetChunkDownloadUrlsRequest) (*GetChunkDownloadUrlsResponse, error)
 	ConfirmChunkUploads(context.Context, *ConfirmChunkUploadsRequest) (*ConfirmChunkUploadsResponse, error)
+	ReportCorruptChunks(context.Context, *ReportCorruptChunksRequest) (*ReportCorruptChunksResponse, error)
 	LockFile(context.Context, *LockFileRequest) (*LockFileResponse, error)
 	UnlockFile(context.Context, *UnlockFileRequest) (*UnlockFileResponse, error)
 	ListFileLocks(context.Context, *ListFileLocksRequest) (*ListFileLocksResponse, error)
@@ -1387,6 +1400,9 @@ func (UnimplementedNipaServiceServer) GetChunkDownloadUrls(context.Context, *Get
 }
 func (UnimplementedNipaServiceServer) ConfirmChunkUploads(context.Context, *ConfirmChunkUploadsRequest) (*ConfirmChunkUploadsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ConfirmChunkUploads not implemented")
+}
+func (UnimplementedNipaServiceServer) ReportCorruptChunks(context.Context, *ReportCorruptChunksRequest) (*ReportCorruptChunksResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReportCorruptChunks not implemented")
 }
 func (UnimplementedNipaServiceServer) LockFile(context.Context, *LockFileRequest) (*LockFileResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method LockFile not implemented")
@@ -2678,6 +2694,24 @@ func _NipaService_ConfirmChunkUploads_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NipaService_ReportCorruptChunks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportCorruptChunksRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NipaServiceServer).ReportCorruptChunks(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NipaService_ReportCorruptChunks_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NipaServiceServer).ReportCorruptChunks(ctx, req.(*ReportCorruptChunksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _NipaService_LockFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(LockFileRequest)
 	if err := dec(in); err != nil {
@@ -3218,6 +3252,10 @@ var NipaService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ConfirmChunkUploads",
 			Handler:    _NipaService_ConfirmChunkUploads_Handler,
+		},
+		{
+			MethodName: "ReportCorruptChunks",
+			Handler:    _NipaService_ReportCorruptChunks_Handler,
 		},
 		{
 			MethodName: "LockFile",

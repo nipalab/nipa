@@ -136,6 +136,20 @@ CHUNK_MAX_PAGE_SIZE: 1000
 # high per-request latency (R2, S3) want it high; lower it for a small
 # self-hosted MinIO or local disk whose I/O suffers.
 CHUNK_VERIFY_CONCURRENCY: 64
+# How confirm checks a chunk a client uploaded directly (no server receipt):
+#   readback (default): reads the object back and BLAKE3-hashes it; garbage is
+#     deleted and reported missing.
+#   head: asks the store only for the object's size (a HEAD on S3) and trusts
+#     the client that the bytes match their hash. Nothing on the server checks
+#     directly uploaded bytes then: a bad object stays stored for its project,
+#     which only that project sees (chunks are per project), and clients detect
+#     it on download by the hash mismatch and report it; the server then hashes
+#     that object itself and deletes it if it is bad, so a push of the content
+#     uploads it again. Empty or oversized objects are still deleted and
+#     reported missing.
+# Proxied (bundle) uploads carry receipts and are never read back either way.
+# Invalid values are rejected at startup.
+CHUNK_VERIFY_MODE: readback
 # How clients upload chunk bytes to a direct-transfer store (S3/R2):
 #   direct (default): clients PUT to presigned object store URLs; confirm
 #     reads every new chunk back to verify it.

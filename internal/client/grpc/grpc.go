@@ -281,6 +281,8 @@ type Client struct {
 	confirmSlots chan struct{}
 	// stallTimeout is how long a chunk transfer may make no progress.
 	stallTimeout time.Duration
+	// corrupt remembers the corrupt chunks this client reported.
+	corrupt corruptReports
 }
 
 func NewClient(transport *Transport, session tokenSession, opts ...ClientOption) *Client {

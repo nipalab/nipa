@@ -19,6 +19,20 @@ const (
 	ChunkUploadModeProxy = "proxy"
 )
 
+// Chunk verify modes (CHUNK_VERIFY_MODE): how confirm checks a chunk that
+// arrived without a server receipt (a direct upload).
+const (
+	// ChunkVerifyModeReadback reads every such chunk back from the store and
+	// BLAKE3-hashes it; an object that does not match its hash is deleted
+	// and reported missing.
+	ChunkVerifyModeReadback = "readback"
+	// ChunkVerifyModeHead only asks the store for the object's size (a HEAD
+	// on S3) and trusts the client that the bytes match their hash: chunks
+	// are per project, so a bad object only breaks its own project, and
+	// clients verify every chunk's hash on download.
+	ChunkVerifyModeHead = "head"
+)
+
 // CHUNK_PACKS values.
 const (
 	// ChunkPacksOff stores every bundle entry as its own (loose) object.
@@ -51,6 +65,20 @@ func ParseChunkUploadMode(raw string) (string, error) {
 		return ChunkUploadModeProxy, nil
 	default:
 		return "", fmt.Errorf("invalid CHUNK_UPLOAD_MODE %q: want %q or %q", raw, ChunkUploadModeDirect, ChunkUploadModeProxy)
+	}
+}
+
+// ParseChunkVerifyMode normalizes CHUNK_VERIFY_MODE; empty is readback and
+// any other unknown value is an error, so a typo never silently weakens the
+// verification.
+func ParseChunkVerifyMode(raw string) (string, error) {
+	switch mode := strings.ToLower(strings.TrimSpace(raw)); mode {
+	case "", ChunkVerifyModeReadback:
+		return ChunkVerifyModeReadback, nil
+	case ChunkVerifyModeHead:
+		return ChunkVerifyModeHead, nil
+	default:
+		return "", fmt.Errorf("invalid CHUNK_VERIFY_MODE %q: want %q or %q", raw, ChunkVerifyModeReadback, ChunkVerifyModeHead)
 	}
 }
 

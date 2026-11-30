@@ -74,6 +74,64 @@ func (FileMode) EnumDescriptor() ([]byte, []int) {
 	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{0}
 }
 
+type CorruptChunkOutcome int32
+
+const (
+	CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_UNSPECIFIED CorruptChunkOutcome = 0
+	CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_REMOVED     CorruptChunkOutcome = 1 // damaged; the object was deleted, so the chunk can be uploaded again
+	CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_INTACT      CorruptChunkOutcome = 2 // the stored bytes match the hash; nothing was changed
+	CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_MISSING     CorruptChunkOutcome = 3 // nothing is stored for the hash; nothing to remove
+	CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_SKIPPED     CorruptChunkOutcome = 4 // stored in a pack; not checked, packs are never modified
+	CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_DAMAGED     CorruptChunkOutcome = 5 // damaged, but the project's store cannot drop the object (local or read-only store)
+)
+
+// Enum value maps for CorruptChunkOutcome.
+var (
+	CorruptChunkOutcome_name = map[int32]string{
+		0: "CORRUPT_CHUNK_OUTCOME_UNSPECIFIED",
+		1: "CORRUPT_CHUNK_OUTCOME_REMOVED",
+		2: "CORRUPT_CHUNK_OUTCOME_INTACT",
+		3: "CORRUPT_CHUNK_OUTCOME_MISSING",
+		4: "CORRUPT_CHUNK_OUTCOME_SKIPPED",
+		5: "CORRUPT_CHUNK_OUTCOME_DAMAGED",
+	}
+	CorruptChunkOutcome_value = map[string]int32{
+		"CORRUPT_CHUNK_OUTCOME_UNSPECIFIED": 0,
+		"CORRUPT_CHUNK_OUTCOME_REMOVED":     1,
+		"CORRUPT_CHUNK_OUTCOME_INTACT":      2,
+		"CORRUPT_CHUNK_OUTCOME_MISSING":     3,
+		"CORRUPT_CHUNK_OUTCOME_SKIPPED":     4,
+		"CORRUPT_CHUNK_OUTCOME_DAMAGED":     5,
+	}
+)
+
+func (x CorruptChunkOutcome) Enum() *CorruptChunkOutcome {
+	p := new(CorruptChunkOutcome)
+	*p = x
+	return p
+}
+
+func (x CorruptChunkOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CorruptChunkOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_internal_grpc_proto_server_proto_enumTypes[1].Descriptor()
+}
+
+func (CorruptChunkOutcome) Type() protoreflect.EnumType {
+	return &file_internal_grpc_proto_server_proto_enumTypes[1]
+}
+
+func (x CorruptChunkOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CorruptChunkOutcome.Descriptor instead.
+func (CorruptChunkOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{1}
+}
+
 type ProjectContext struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -1621,6 +1679,192 @@ func (x *ConfirmChunkUploadsResponse) GetChunkProtocol() uint32 {
 	return 0
 }
 
+// ReportCorruptChunksRequest names chunks whose downloaded bytes did not match
+// their hash. The caller needs the same access as downloading them: hashes are
+// filtered to the ones visible in commit_ids/paths first (as in
+// GetChunkDownloadUrls) and the others are ignored. The server never trusts
+// the report: it reads each chunk back itself and only removes an object
+// that fails its own hash check.
+type ReportCorruptChunksRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Context       *ProjectContext        `protobuf:"bytes,1,opt,name=context,proto3" json:"context,omitempty"`
+	CommitIds     []string               `protobuf:"bytes,2,rep,name=commit_ids,json=commitIds,proto3" json:"commit_ids,omitempty"` // base36 snow IDs; visible chunks are the union of these trees
+	Paths         []string               `protobuf:"bytes,3,rep,name=paths,proto3" json:"paths,omitempty"`                          // optional path prefixes narrowing the visible chunks
+	Hashes        []string               `protobuf:"bytes,4,rep,name=hashes,proto3" json:"hashes,omitempty"`                        // hex-encoded BLAKE3 hashes, at most 100
+	ChunkProtocol uint32                 `protobuf:"varint,5,opt,name=chunk_protocol,json=chunkProtocol,proto3" json:"chunk_protocol,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportCorruptChunksRequest) Reset() {
+	*x = ReportCorruptChunksRequest{}
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportCorruptChunksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportCorruptChunksRequest) ProtoMessage() {}
+
+func (x *ReportCorruptChunksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportCorruptChunksRequest.ProtoReflect.Descriptor instead.
+func (*ReportCorruptChunksRequest) Descriptor() ([]byte, []int) {
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ReportCorruptChunksRequest) GetContext() *ProjectContext {
+	if x != nil {
+		return x.Context
+	}
+	return nil
+}
+
+func (x *ReportCorruptChunksRequest) GetCommitIds() []string {
+	if x != nil {
+		return x.CommitIds
+	}
+	return nil
+}
+
+func (x *ReportCorruptChunksRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *ReportCorruptChunksRequest) GetHashes() []string {
+	if x != nil {
+		return x.Hashes
+	}
+	return nil
+}
+
+func (x *ReportCorruptChunksRequest) GetChunkProtocol() uint32 {
+	if x != nil {
+		return x.ChunkProtocol
+	}
+	return 0
+}
+
+type CorruptChunkResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Hash          string                 `protobuf:"bytes,1,opt,name=hash,proto3" json:"hash,omitempty"`
+	Outcome       CorruptChunkOutcome    `protobuf:"varint,2,opt,name=outcome,proto3,enum=greet.CorruptChunkOutcome" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CorruptChunkResult) Reset() {
+	*x = CorruptChunkResult{}
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CorruptChunkResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CorruptChunkResult) ProtoMessage() {}
+
+func (x *CorruptChunkResult) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CorruptChunkResult.ProtoReflect.Descriptor instead.
+func (*CorruptChunkResult) Descriptor() ([]byte, []int) {
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *CorruptChunkResult) GetHash() string {
+	if x != nil {
+		return x.Hash
+	}
+	return ""
+}
+
+func (x *CorruptChunkResult) GetOutcome() CorruptChunkOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return CorruptChunkOutcome_CORRUPT_CHUNK_OUTCOME_UNSPECIFIED
+}
+
+type ReportCorruptChunksResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Results       []*CorruptChunkResult  `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"` // one per visible reported hash
+	ChunkProtocol uint32                 `protobuf:"varint,2,opt,name=chunk_protocol,json=chunkProtocol,proto3" json:"chunk_protocol,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportCorruptChunksResponse) Reset() {
+	*x = ReportCorruptChunksResponse{}
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportCorruptChunksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportCorruptChunksResponse) ProtoMessage() {}
+
+func (x *ReportCorruptChunksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportCorruptChunksResponse.ProtoReflect.Descriptor instead.
+func (*ReportCorruptChunksResponse) Descriptor() ([]byte, []int) {
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ReportCorruptChunksResponse) GetResults() []*CorruptChunkResult {
+	if x != nil {
+		return x.Results
+	}
+	return nil
+}
+
+func (x *ReportCorruptChunksResponse) GetChunkProtocol() uint32 {
+	if x != nil {
+		return x.ChunkProtocol
+	}
+	return 0
+}
+
 type PushRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Context            *ProjectContext        `protobuf:"bytes,1,opt,name=context,proto3" json:"context,omitempty"`
@@ -1637,7 +1881,7 @@ type PushRequest struct {
 
 func (x *PushRequest) Reset() {
 	*x = PushRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[20]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1649,7 +1893,7 @@ func (x *PushRequest) String() string {
 func (*PushRequest) ProtoMessage() {}
 
 func (x *PushRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[20]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1662,7 +1906,7 @@ func (x *PushRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushRequest.ProtoReflect.Descriptor instead.
 func (*PushRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{20}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PushRequest) GetContext() *ProjectContext {
@@ -1739,7 +1983,7 @@ type PushStreamHeader struct {
 
 func (x *PushStreamHeader) Reset() {
 	*x = PushStreamHeader{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[21]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1751,7 +1995,7 @@ func (x *PushStreamHeader) String() string {
 func (*PushStreamHeader) ProtoMessage() {}
 
 func (x *PushStreamHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[21]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1764,7 +2008,7 @@ func (x *PushStreamHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushStreamHeader.ProtoReflect.Descriptor instead.
 func (*PushStreamHeader) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{21}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PushStreamHeader) GetContext() *ProjectContext {
@@ -1824,7 +2068,7 @@ type PushStreamFile struct {
 
 func (x *PushStreamFile) Reset() {
 	*x = PushStreamFile{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[22]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1836,7 +2080,7 @@ func (x *PushStreamFile) String() string {
 func (*PushStreamFile) ProtoMessage() {}
 
 func (x *PushStreamFile) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[22]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1849,7 +2093,7 @@ func (x *PushStreamFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushStreamFile.ProtoReflect.Descriptor instead.
 func (*PushStreamFile) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{22}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *PushStreamFile) GetPath() string {
@@ -1910,7 +2154,7 @@ type PushStreamFiles struct {
 
 func (x *PushStreamFiles) Reset() {
 	*x = PushStreamFiles{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[23]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1922,7 +2166,7 @@ func (x *PushStreamFiles) String() string {
 func (*PushStreamFiles) ProtoMessage() {}
 
 func (x *PushStreamFiles) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[23]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1935,7 +2179,7 @@ func (x *PushStreamFiles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushStreamFiles.ProtoReflect.Descriptor instead.
 func (*PushStreamFiles) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{23}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *PushStreamFiles) GetFiles() []*PushStreamFile {
@@ -1956,7 +2200,7 @@ type PushStreamChunks struct {
 
 func (x *PushStreamChunks) Reset() {
 	*x = PushStreamChunks{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[24]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1968,7 +2212,7 @@ func (x *PushStreamChunks) String() string {
 func (*PushStreamChunks) ProtoMessage() {}
 
 func (x *PushStreamChunks) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[24]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1981,7 +2225,7 @@ func (x *PushStreamChunks) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushStreamChunks.ProtoReflect.Descriptor instead.
 func (*PushStreamChunks) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{24}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PushStreamChunks) GetChunkHashes() [][]byte {
@@ -2000,7 +2244,7 @@ type PushStreamRemoved struct {
 
 func (x *PushStreamRemoved) Reset() {
 	*x = PushStreamRemoved{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[25]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2012,7 +2256,7 @@ func (x *PushStreamRemoved) String() string {
 func (*PushStreamRemoved) ProtoMessage() {}
 
 func (x *PushStreamRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[25]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2025,7 +2269,7 @@ func (x *PushStreamRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushStreamRemoved.ProtoReflect.Descriptor instead.
 func (*PushStreamRemoved) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{25}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PushStreamRemoved) GetPaths() []string {
@@ -2050,7 +2294,7 @@ type PushStreamRequest struct {
 
 func (x *PushStreamRequest) Reset() {
 	*x = PushStreamRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[26]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2062,7 +2306,7 @@ func (x *PushStreamRequest) String() string {
 func (*PushStreamRequest) ProtoMessage() {}
 
 func (x *PushStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[26]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2075,7 +2319,7 @@ func (x *PushStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushStreamRequest.ProtoReflect.Descriptor instead.
 func (*PushStreamRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{26}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PushStreamRequest) GetPart() isPushStreamRequest_Part {
@@ -2171,7 +2415,7 @@ type PushResponse struct {
 
 func (x *PushResponse) Reset() {
 	*x = PushResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[27]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2183,7 +2427,7 @@ func (x *PushResponse) String() string {
 func (*PushResponse) ProtoMessage() {}
 
 func (x *PushResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[27]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2196,7 +2440,7 @@ func (x *PushResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushResponse.ProtoReflect.Descriptor instead.
 func (*PushResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{27}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *PushResponse) GetCommitId() string {
@@ -2256,7 +2500,7 @@ type ImportLookupRequest struct {
 
 func (x *ImportLookupRequest) Reset() {
 	*x = ImportLookupRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[28]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2268,7 +2512,7 @@ func (x *ImportLookupRequest) String() string {
 func (*ImportLookupRequest) ProtoMessage() {}
 
 func (x *ImportLookupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[28]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2281,7 +2525,7 @@ func (x *ImportLookupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportLookupRequest.ProtoReflect.Descriptor instead.
 func (*ImportLookupRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{28}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ImportLookupRequest) GetContext() *ProjectContext {
@@ -2316,7 +2560,7 @@ type ImportedCommit struct {
 
 func (x *ImportedCommit) Reset() {
 	*x = ImportedCommit{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[29]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2328,7 +2572,7 @@ func (x *ImportedCommit) String() string {
 func (*ImportedCommit) ProtoMessage() {}
 
 func (x *ImportedCommit) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[29]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2341,7 +2585,7 @@ func (x *ImportedCommit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportedCommit.ProtoReflect.Descriptor instead.
 func (*ImportedCommit) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{29}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ImportedCommit) GetOrigin() string {
@@ -2375,7 +2619,7 @@ type ImportLookupResponse struct {
 
 func (x *ImportLookupResponse) Reset() {
 	*x = ImportLookupResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[30]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2387,7 +2631,7 @@ func (x *ImportLookupResponse) String() string {
 func (*ImportLookupResponse) ProtoMessage() {}
 
 func (x *ImportLookupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[30]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2400,7 +2644,7 @@ func (x *ImportLookupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportLookupResponse.ProtoReflect.Descriptor instead.
 func (*ImportLookupResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{30}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ImportLookupResponse) GetCommits() []*ImportedCommit {
@@ -2435,7 +2679,7 @@ type ImportCommitHeader struct {
 
 func (x *ImportCommitHeader) Reset() {
 	*x = ImportCommitHeader{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[31]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2447,7 +2691,7 @@ func (x *ImportCommitHeader) String() string {
 func (*ImportCommitHeader) ProtoMessage() {}
 
 func (x *ImportCommitHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[31]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2460,7 +2704,7 @@ func (x *ImportCommitHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportCommitHeader.ProtoReflect.Descriptor instead.
 func (*ImportCommitHeader) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{31}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ImportCommitHeader) GetContext() *ProjectContext {
@@ -2527,7 +2771,7 @@ type ImportCommitEnd struct {
 
 func (x *ImportCommitEnd) Reset() {
 	*x = ImportCommitEnd{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[32]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2539,7 +2783,7 @@ func (x *ImportCommitEnd) String() string {
 func (*ImportCommitEnd) ProtoMessage() {}
 
 func (x *ImportCommitEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[32]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2552,7 +2796,7 @@ func (x *ImportCommitEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportCommitEnd.ProtoReflect.Descriptor instead.
 func (*ImportCommitEnd) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{32}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{35}
 }
 
 type ImportStreamRequest struct {
@@ -2571,7 +2815,7 @@ type ImportStreamRequest struct {
 
 func (x *ImportStreamRequest) Reset() {
 	*x = ImportStreamRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[33]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2583,7 +2827,7 @@ func (x *ImportStreamRequest) String() string {
 func (*ImportStreamRequest) ProtoMessage() {}
 
 func (x *ImportStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[33]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2596,7 +2840,7 @@ func (x *ImportStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportStreamRequest.ProtoReflect.Descriptor instead.
 func (*ImportStreamRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{33}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ImportStreamRequest) GetPart() isImportStreamRequest_Part {
@@ -2696,7 +2940,7 @@ type ImportStreamResponse struct {
 
 func (x *ImportStreamResponse) Reset() {
 	*x = ImportStreamResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[34]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2708,7 +2952,7 @@ func (x *ImportStreamResponse) String() string {
 func (*ImportStreamResponse) ProtoMessage() {}
 
 func (x *ImportStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[34]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2721,7 +2965,7 @@ func (x *ImportStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportStreamResponse.ProtoReflect.Descriptor instead.
 func (*ImportStreamResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{34}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ImportStreamResponse) GetOrigin() string {
@@ -2756,7 +3000,7 @@ type ImportRef struct {
 
 func (x *ImportRef) Reset() {
 	*x = ImportRef{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[35]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2768,7 +3012,7 @@ func (x *ImportRef) String() string {
 func (*ImportRef) ProtoMessage() {}
 
 func (x *ImportRef) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[35]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2781,7 +3025,7 @@ func (x *ImportRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportRef.ProtoReflect.Descriptor instead.
 func (*ImportRef) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{35}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ImportRef) GetName() string {
@@ -2819,7 +3063,7 @@ type ImportSetRefsRequest struct {
 
 func (x *ImportSetRefsRequest) Reset() {
 	*x = ImportSetRefsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[36]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2831,7 +3075,7 @@ func (x *ImportSetRefsRequest) String() string {
 func (*ImportSetRefsRequest) ProtoMessage() {}
 
 func (x *ImportSetRefsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[36]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2844,7 +3088,7 @@ func (x *ImportSetRefsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportSetRefsRequest.ProtoReflect.Descriptor instead.
 func (*ImportSetRefsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{36}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ImportSetRefsRequest) GetContext() *ProjectContext {
@@ -2902,7 +3146,7 @@ type ImportRefResult struct {
 
 func (x *ImportRefResult) Reset() {
 	*x = ImportRefResult{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[37]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2914,7 +3158,7 @@ func (x *ImportRefResult) String() string {
 func (*ImportRefResult) ProtoMessage() {}
 
 func (x *ImportRefResult) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[37]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2927,7 +3171,7 @@ func (x *ImportRefResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportRefResult.ProtoReflect.Descriptor instead.
 func (*ImportRefResult) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{37}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ImportRefResult) GetKind() string {
@@ -2974,7 +3218,7 @@ type ImportSetRefsResponse struct {
 
 func (x *ImportSetRefsResponse) Reset() {
 	*x = ImportSetRefsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[38]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2986,7 +3230,7 @@ func (x *ImportSetRefsResponse) String() string {
 func (*ImportSetRefsResponse) ProtoMessage() {}
 
 func (x *ImportSetRefsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[38]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2999,7 +3243,7 @@ func (x *ImportSetRefsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportSetRefsResponse.ProtoReflect.Descriptor instead.
 func (*ImportSetRefsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{38}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ImportSetRefsResponse) GetRefs() []*ImportRefResult {
@@ -3030,7 +3274,7 @@ type Branch struct {
 
 func (x *Branch) Reset() {
 	*x = Branch{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[39]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3042,7 +3286,7 @@ func (x *Branch) String() string {
 func (*Branch) ProtoMessage() {}
 
 func (x *Branch) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[39]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3055,7 +3299,7 @@ func (x *Branch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Branch.ProtoReflect.Descriptor instead.
 func (*Branch) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{39}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *Branch) GetCreatedAt() *timestamppb.Timestamp {
@@ -3161,7 +3405,7 @@ type GetListBranchRequest struct {
 
 func (x *GetListBranchRequest) Reset() {
 	*x = GetListBranchRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[40]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3173,7 +3417,7 @@ func (x *GetListBranchRequest) String() string {
 func (*GetListBranchRequest) ProtoMessage() {}
 
 func (x *GetListBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[40]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3186,7 +3430,7 @@ func (x *GetListBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetListBranchRequest.ProtoReflect.Descriptor instead.
 func (*GetListBranchRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{40}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *GetListBranchRequest) GetContext() *ProjectContext {
@@ -3226,7 +3470,7 @@ type GetListBranchResponse struct {
 
 func (x *GetListBranchResponse) Reset() {
 	*x = GetListBranchResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[41]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3238,7 +3482,7 @@ func (x *GetListBranchResponse) String() string {
 func (*GetListBranchResponse) ProtoMessage() {}
 
 func (x *GetListBranchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[41]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3251,7 +3495,7 @@ func (x *GetListBranchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetListBranchResponse.ProtoReflect.Descriptor instead.
 func (*GetListBranchResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{41}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *GetListBranchResponse) GetBranches() []*Branch {
@@ -3271,7 +3515,7 @@ type GetBranchRequest struct {
 
 func (x *GetBranchRequest) Reset() {
 	*x = GetBranchRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[42]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3283,7 +3527,7 @@ func (x *GetBranchRequest) String() string {
 func (*GetBranchRequest) ProtoMessage() {}
 
 func (x *GetBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[42]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3296,7 +3540,7 @@ func (x *GetBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBranchRequest.ProtoReflect.Descriptor instead.
 func (*GetBranchRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{42}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetBranchRequest) GetContext() *ProjectContext {
@@ -3323,7 +3567,7 @@ type GetBranchByNameRequest struct {
 
 func (x *GetBranchByNameRequest) Reset() {
 	*x = GetBranchByNameRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[43]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3335,7 +3579,7 @@ func (x *GetBranchByNameRequest) String() string {
 func (*GetBranchByNameRequest) ProtoMessage() {}
 
 func (x *GetBranchByNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[43]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3348,7 +3592,7 @@ func (x *GetBranchByNameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBranchByNameRequest.ProtoReflect.Descriptor instead.
 func (*GetBranchByNameRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{43}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GetBranchByNameRequest) GetContext() *ProjectContext {
@@ -3374,7 +3618,7 @@ type GetBranchByNameResponse struct {
 
 func (x *GetBranchByNameResponse) Reset() {
 	*x = GetBranchByNameResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[44]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3386,7 +3630,7 @@ func (x *GetBranchByNameResponse) String() string {
 func (*GetBranchByNameResponse) ProtoMessage() {}
 
 func (x *GetBranchByNameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[44]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3399,7 +3643,7 @@ func (x *GetBranchByNameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBranchByNameResponse.ProtoReflect.Descriptor instead.
 func (*GetBranchByNameResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{44}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *GetBranchByNameResponse) GetBranch() *Branch {
@@ -3418,7 +3662,7 @@ type GetDefaultBranchRequest struct {
 
 func (x *GetDefaultBranchRequest) Reset() {
 	*x = GetDefaultBranchRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[45]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3430,7 +3674,7 @@ func (x *GetDefaultBranchRequest) String() string {
 func (*GetDefaultBranchRequest) ProtoMessage() {}
 
 func (x *GetDefaultBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[45]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3443,7 +3687,7 @@ func (x *GetDefaultBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDefaultBranchRequest.ProtoReflect.Descriptor instead.
 func (*GetDefaultBranchRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{45}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GetDefaultBranchRequest) GetContext() *ProjectContext {
@@ -3462,7 +3706,7 @@ type GetBranchResponse struct {
 
 func (x *GetBranchResponse) Reset() {
 	*x = GetBranchResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[46]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3474,7 +3718,7 @@ func (x *GetBranchResponse) String() string {
 func (*GetBranchResponse) ProtoMessage() {}
 
 func (x *GetBranchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[46]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3487,7 +3731,7 @@ func (x *GetBranchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBranchResponse.ProtoReflect.Descriptor instead.
 func (*GetBranchResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{46}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *GetBranchResponse) GetBranch() *Branch {
@@ -3510,7 +3754,7 @@ type CreateBranchRequest struct {
 
 func (x *CreateBranchRequest) Reset() {
 	*x = CreateBranchRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[47]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3522,7 +3766,7 @@ func (x *CreateBranchRequest) String() string {
 func (*CreateBranchRequest) ProtoMessage() {}
 
 func (x *CreateBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[47]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3535,7 +3779,7 @@ func (x *CreateBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBranchRequest.ProtoReflect.Descriptor instead.
 func (*CreateBranchRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{47}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *CreateBranchRequest) GetContext() *ProjectContext {
@@ -3582,7 +3826,7 @@ type CreateBranchResponse struct {
 
 func (x *CreateBranchResponse) Reset() {
 	*x = CreateBranchResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[48]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3594,7 +3838,7 @@ func (x *CreateBranchResponse) String() string {
 func (*CreateBranchResponse) ProtoMessage() {}
 
 func (x *CreateBranchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[48]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3607,7 +3851,7 @@ func (x *CreateBranchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBranchResponse.ProtoReflect.Descriptor instead.
 func (*CreateBranchResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{48}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *CreateBranchResponse) GetBranch() *Branch {
@@ -3628,7 +3872,7 @@ type RenameBranchRequest struct {
 
 func (x *RenameBranchRequest) Reset() {
 	*x = RenameBranchRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[49]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3640,7 +3884,7 @@ func (x *RenameBranchRequest) String() string {
 func (*RenameBranchRequest) ProtoMessage() {}
 
 func (x *RenameBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[49]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3653,7 +3897,7 @@ func (x *RenameBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameBranchRequest.ProtoReflect.Descriptor instead.
 func (*RenameBranchRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{49}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *RenameBranchRequest) GetContext() *ProjectContext {
@@ -3686,7 +3930,7 @@ type RenameBranchResponse struct {
 
 func (x *RenameBranchResponse) Reset() {
 	*x = RenameBranchResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[50]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3698,7 +3942,7 @@ func (x *RenameBranchResponse) String() string {
 func (*RenameBranchResponse) ProtoMessage() {}
 
 func (x *RenameBranchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[50]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3711,7 +3955,7 @@ func (x *RenameBranchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameBranchResponse.ProtoReflect.Descriptor instead.
 func (*RenameBranchResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{50}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *RenameBranchResponse) GetBranch() *Branch {
@@ -3731,7 +3975,7 @@ type DeleteBranchRequest struct {
 
 func (x *DeleteBranchRequest) Reset() {
 	*x = DeleteBranchRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[51]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3743,7 +3987,7 @@ func (x *DeleteBranchRequest) String() string {
 func (*DeleteBranchRequest) ProtoMessage() {}
 
 func (x *DeleteBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[51]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3756,7 +4000,7 @@ func (x *DeleteBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteBranchRequest.ProtoReflect.Descriptor instead.
 func (*DeleteBranchRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{51}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *DeleteBranchRequest) GetContext() *ProjectContext {
@@ -3781,7 +4025,7 @@ type DeleteBranchResponse struct {
 
 func (x *DeleteBranchResponse) Reset() {
 	*x = DeleteBranchResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[52]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3793,7 +4037,7 @@ func (x *DeleteBranchResponse) String() string {
 func (*DeleteBranchResponse) ProtoMessage() {}
 
 func (x *DeleteBranchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[52]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3806,7 +4050,7 @@ func (x *DeleteBranchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteBranchResponse.ProtoReflect.Descriptor instead.
 func (*DeleteBranchResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{52}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{55}
 }
 
 type SetDefaultBranchRequest struct {
@@ -3819,7 +4063,7 @@ type SetDefaultBranchRequest struct {
 
 func (x *SetDefaultBranchRequest) Reset() {
 	*x = SetDefaultBranchRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[53]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3831,7 +4075,7 @@ func (x *SetDefaultBranchRequest) String() string {
 func (*SetDefaultBranchRequest) ProtoMessage() {}
 
 func (x *SetDefaultBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[53]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3844,7 +4088,7 @@ func (x *SetDefaultBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetDefaultBranchRequest.ProtoReflect.Descriptor instead.
 func (*SetDefaultBranchRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{53}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *SetDefaultBranchRequest) GetContext() *ProjectContext {
@@ -3870,7 +4114,7 @@ type SetDefaultBranchResponse struct {
 
 func (x *SetDefaultBranchResponse) Reset() {
 	*x = SetDefaultBranchResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[54]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3882,7 +4126,7 @@ func (x *SetDefaultBranchResponse) String() string {
 func (*SetDefaultBranchResponse) ProtoMessage() {}
 
 func (x *SetDefaultBranchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[54]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3895,7 +4139,7 @@ func (x *SetDefaultBranchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetDefaultBranchResponse.ProtoReflect.Descriptor instead.
 func (*SetDefaultBranchResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{54}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *SetDefaultBranchResponse) GetBranch() *Branch {
@@ -3921,7 +4165,7 @@ type SetBranchProtectionRequest struct {
 
 func (x *SetBranchProtectionRequest) Reset() {
 	*x = SetBranchProtectionRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[55]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3933,7 +4177,7 @@ func (x *SetBranchProtectionRequest) String() string {
 func (*SetBranchProtectionRequest) ProtoMessage() {}
 
 func (x *SetBranchProtectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[55]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3946,7 +4190,7 @@ func (x *SetBranchProtectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetBranchProtectionRequest.ProtoReflect.Descriptor instead.
 func (*SetBranchProtectionRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{55}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *SetBranchProtectionRequest) GetContext() *ProjectContext {
@@ -4014,7 +4258,7 @@ type SetBranchProtectionResponse struct {
 
 func (x *SetBranchProtectionResponse) Reset() {
 	*x = SetBranchProtectionResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[56]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4026,7 +4270,7 @@ func (x *SetBranchProtectionResponse) String() string {
 func (*SetBranchProtectionResponse) ProtoMessage() {}
 
 func (x *SetBranchProtectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[56]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4039,7 +4283,7 @@ func (x *SetBranchProtectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetBranchProtectionResponse.ProtoReflect.Descriptor instead.
 func (*SetBranchProtectionResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{56}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *SetBranchProtectionResponse) GetBranch() *Branch {
@@ -4064,7 +4308,7 @@ type Tag struct {
 
 func (x *Tag) Reset() {
 	*x = Tag{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[57]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4076,7 +4320,7 @@ func (x *Tag) String() string {
 func (*Tag) ProtoMessage() {}
 
 func (x *Tag) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[57]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4089,7 +4333,7 @@ func (x *Tag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Tag.ProtoReflect.Descriptor instead.
 func (*Tag) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{57}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *Tag) GetCreatedAt() *timestamppb.Timestamp {
@@ -4155,7 +4399,7 @@ type CreateTagRequest struct {
 
 func (x *CreateTagRequest) Reset() {
 	*x = CreateTagRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[58]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4167,7 +4411,7 @@ func (x *CreateTagRequest) String() string {
 func (*CreateTagRequest) ProtoMessage() {}
 
 func (x *CreateTagRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[58]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4180,7 +4424,7 @@ func (x *CreateTagRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTagRequest.ProtoReflect.Descriptor instead.
 func (*CreateTagRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{58}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *CreateTagRequest) GetContext() *ProjectContext {
@@ -4234,7 +4478,7 @@ type CreateTagResponse struct {
 
 func (x *CreateTagResponse) Reset() {
 	*x = CreateTagResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[59]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4246,7 +4490,7 @@ func (x *CreateTagResponse) String() string {
 func (*CreateTagResponse) ProtoMessage() {}
 
 func (x *CreateTagResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[59]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4259,7 +4503,7 @@ func (x *CreateTagResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTagResponse.ProtoReflect.Descriptor instead.
 func (*CreateTagResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{59}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *CreateTagResponse) GetTag() *Tag {
@@ -4279,7 +4523,7 @@ type GetTagByNameRequest struct {
 
 func (x *GetTagByNameRequest) Reset() {
 	*x = GetTagByNameRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[60]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4291,7 +4535,7 @@ func (x *GetTagByNameRequest) String() string {
 func (*GetTagByNameRequest) ProtoMessage() {}
 
 func (x *GetTagByNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[60]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4304,7 +4548,7 @@ func (x *GetTagByNameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagByNameRequest.ProtoReflect.Descriptor instead.
 func (*GetTagByNameRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{60}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *GetTagByNameRequest) GetContext() *ProjectContext {
@@ -4330,7 +4574,7 @@ type GetTagByNameResponse struct {
 
 func (x *GetTagByNameResponse) Reset() {
 	*x = GetTagByNameResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[61]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4342,7 +4586,7 @@ func (x *GetTagByNameResponse) String() string {
 func (*GetTagByNameResponse) ProtoMessage() {}
 
 func (x *GetTagByNameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[61]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4355,7 +4599,7 @@ func (x *GetTagByNameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagByNameResponse.ProtoReflect.Descriptor instead.
 func (*GetTagByNameResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{61}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GetTagByNameResponse) GetTag() *Tag {
@@ -4377,7 +4621,7 @@ type ListTagsRequest struct {
 
 func (x *ListTagsRequest) Reset() {
 	*x = ListTagsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[62]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4389,7 +4633,7 @@ func (x *ListTagsRequest) String() string {
 func (*ListTagsRequest) ProtoMessage() {}
 
 func (x *ListTagsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[62]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4402,7 +4646,7 @@ func (x *ListTagsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTagsRequest.ProtoReflect.Descriptor instead.
 func (*ListTagsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{62}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ListTagsRequest) GetContext() *ProjectContext {
@@ -4442,7 +4686,7 @@ type ListTagsResponse struct {
 
 func (x *ListTagsResponse) Reset() {
 	*x = ListTagsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[63]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4454,7 +4698,7 @@ func (x *ListTagsResponse) String() string {
 func (*ListTagsResponse) ProtoMessage() {}
 
 func (x *ListTagsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[63]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4467,7 +4711,7 @@ func (x *ListTagsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTagsResponse.ProtoReflect.Descriptor instead.
 func (*ListTagsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{63}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ListTagsResponse) GetTags() []*Tag {
@@ -4487,7 +4731,7 @@ type DeleteTagRequest struct {
 
 func (x *DeleteTagRequest) Reset() {
 	*x = DeleteTagRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[64]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4499,7 +4743,7 @@ func (x *DeleteTagRequest) String() string {
 func (*DeleteTagRequest) ProtoMessage() {}
 
 func (x *DeleteTagRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[64]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4512,7 +4756,7 @@ func (x *DeleteTagRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTagRequest.ProtoReflect.Descriptor instead.
 func (*DeleteTagRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{64}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *DeleteTagRequest) GetContext() *ProjectContext {
@@ -4537,7 +4781,7 @@ type DeleteTagResponse struct {
 
 func (x *DeleteTagResponse) Reset() {
 	*x = DeleteTagResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[65]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4549,7 +4793,7 @@ func (x *DeleteTagResponse) String() string {
 func (*DeleteTagResponse) ProtoMessage() {}
 
 func (x *DeleteTagResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[65]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4562,7 +4806,7 @@ func (x *DeleteTagResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTagResponse.ProtoReflect.Descriptor instead.
 func (*DeleteTagResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{65}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{68}
 }
 
 type GetMergeBaseRequest struct {
@@ -4579,7 +4823,7 @@ type GetMergeBaseRequest struct {
 
 func (x *GetMergeBaseRequest) Reset() {
 	*x = GetMergeBaseRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[66]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4591,7 +4835,7 @@ func (x *GetMergeBaseRequest) String() string {
 func (*GetMergeBaseRequest) ProtoMessage() {}
 
 func (x *GetMergeBaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[66]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4604,7 +4848,7 @@ func (x *GetMergeBaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMergeBaseRequest.ProtoReflect.Descriptor instead.
 func (*GetMergeBaseRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{66}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *GetMergeBaseRequest) GetContext() *ProjectContext {
@@ -4665,7 +4909,7 @@ type GetMergeBaseResponse struct {
 
 func (x *GetMergeBaseResponse) Reset() {
 	*x = GetMergeBaseResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[67]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4677,7 +4921,7 @@ func (x *GetMergeBaseResponse) String() string {
 func (*GetMergeBaseResponse) ProtoMessage() {}
 
 func (x *GetMergeBaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[67]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4690,7 +4934,7 @@ func (x *GetMergeBaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMergeBaseResponse.ProtoReflect.Descriptor instead.
 func (*GetMergeBaseResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{67}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *GetMergeBaseResponse) GetTargetBranch() string {
@@ -4760,7 +5004,7 @@ type MergeFastForwardRequest struct {
 
 func (x *MergeFastForwardRequest) Reset() {
 	*x = MergeFastForwardRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[68]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4772,7 +5016,7 @@ func (x *MergeFastForwardRequest) String() string {
 func (*MergeFastForwardRequest) ProtoMessage() {}
 
 func (x *MergeFastForwardRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[68]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4785,7 +5029,7 @@ func (x *MergeFastForwardRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeFastForwardRequest.ProtoReflect.Descriptor instead.
 func (*MergeFastForwardRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{68}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *MergeFastForwardRequest) GetContext() *ProjectContext {
@@ -4819,7 +5063,7 @@ type MergeFastForwardResponse struct {
 
 func (x *MergeFastForwardResponse) Reset() {
 	*x = MergeFastForwardResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[69]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4831,7 +5075,7 @@ func (x *MergeFastForwardResponse) String() string {
 func (*MergeFastForwardResponse) ProtoMessage() {}
 
 func (x *MergeFastForwardResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[69]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4844,7 +5088,7 @@ func (x *MergeFastForwardResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeFastForwardResponse.ProtoReflect.Descriptor instead.
 func (*MergeFastForwardResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{69}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *MergeFastForwardResponse) GetBranch() *Branch {
@@ -4879,7 +5123,7 @@ type CommitLogEntry struct {
 
 func (x *CommitLogEntry) Reset() {
 	*x = CommitLogEntry{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[70]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4891,7 +5135,7 @@ func (x *CommitLogEntry) String() string {
 func (*CommitLogEntry) ProtoMessage() {}
 
 func (x *CommitLogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[70]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4904,7 +5148,7 @@ func (x *CommitLogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitLogEntry.ProtoReflect.Descriptor instead.
 func (*CommitLogEntry) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{70}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *CommitLogEntry) GetCommitId() string {
@@ -4990,7 +5234,7 @@ type GetCommitLogRequest struct {
 
 func (x *GetCommitLogRequest) Reset() {
 	*x = GetCommitLogRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[71]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5002,7 +5246,7 @@ func (x *GetCommitLogRequest) String() string {
 func (*GetCommitLogRequest) ProtoMessage() {}
 
 func (x *GetCommitLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[71]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5015,7 +5259,7 @@ func (x *GetCommitLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCommitLogRequest.ProtoReflect.Descriptor instead.
 func (*GetCommitLogRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{71}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *GetCommitLogRequest) GetContext() *ProjectContext {
@@ -5063,7 +5307,7 @@ type GetCommitLogResponse struct {
 
 func (x *GetCommitLogResponse) Reset() {
 	*x = GetCommitLogResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[72]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5075,7 +5319,7 @@ func (x *GetCommitLogResponse) String() string {
 func (*GetCommitLogResponse) ProtoMessage() {}
 
 func (x *GetCommitLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[72]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5088,7 +5332,7 @@ func (x *GetCommitLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCommitLogResponse.ProtoReflect.Descriptor instead.
 func (*GetCommitLogResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{72}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *GetCommitLogResponse) GetBranch() string {
@@ -5123,7 +5367,7 @@ type CommitDetail struct {
 
 func (x *CommitDetail) Reset() {
 	*x = CommitDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[73]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5135,7 +5379,7 @@ func (x *CommitDetail) String() string {
 func (*CommitDetail) ProtoMessage() {}
 
 func (x *CommitDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[73]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5148,7 +5392,7 @@ func (x *CommitDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitDetail.ProtoReflect.Descriptor instead.
 func (*CommitDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{73}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *CommitDetail) GetCommitId() string {
@@ -5231,7 +5475,7 @@ type GetCommitRequest struct {
 
 func (x *GetCommitRequest) Reset() {
 	*x = GetCommitRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[74]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5243,7 +5487,7 @@ func (x *GetCommitRequest) String() string {
 func (*GetCommitRequest) ProtoMessage() {}
 
 func (x *GetCommitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[74]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5256,7 +5500,7 @@ func (x *GetCommitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCommitRequest.ProtoReflect.Descriptor instead.
 func (*GetCommitRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{74}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *GetCommitRequest) GetContext() *ProjectContext {
@@ -5283,7 +5527,7 @@ type GetCommitResponse struct {
 
 func (x *GetCommitResponse) Reset() {
 	*x = GetCommitResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[75]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5295,7 +5539,7 @@ func (x *GetCommitResponse) String() string {
 func (*GetCommitResponse) ProtoMessage() {}
 
 func (x *GetCommitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[75]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5308,7 +5552,7 @@ func (x *GetCommitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCommitResponse.ProtoReflect.Descriptor instead.
 func (*GetCommitResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{75}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *GetCommitResponse) GetCommit() *CommitDetail {
@@ -5342,7 +5586,7 @@ type CommitWalkEntry struct {
 
 func (x *CommitWalkEntry) Reset() {
 	*x = CommitWalkEntry{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[76]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5354,7 +5598,7 @@ func (x *CommitWalkEntry) String() string {
 func (*CommitWalkEntry) ProtoMessage() {}
 
 func (x *CommitWalkEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[76]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5367,7 +5611,7 @@ func (x *CommitWalkEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitWalkEntry.ProtoReflect.Descriptor instead.
 func (*CommitWalkEntry) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{76}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *CommitWalkEntry) GetCommitId() string {
@@ -5445,7 +5689,7 @@ type WalkCommitsRequest struct {
 
 func (x *WalkCommitsRequest) Reset() {
 	*x = WalkCommitsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[77]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5457,7 +5701,7 @@ func (x *WalkCommitsRequest) String() string {
 func (*WalkCommitsRequest) ProtoMessage() {}
 
 func (x *WalkCommitsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[77]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5470,7 +5714,7 @@ func (x *WalkCommitsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WalkCommitsRequest.ProtoReflect.Descriptor instead.
 func (*WalkCommitsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{77}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *WalkCommitsRequest) GetContext() *ProjectContext {
@@ -5510,7 +5754,7 @@ type WalkCommitsResponse struct {
 
 func (x *WalkCommitsResponse) Reset() {
 	*x = WalkCommitsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[78]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5522,7 +5766,7 @@ func (x *WalkCommitsResponse) String() string {
 func (*WalkCommitsResponse) ProtoMessage() {}
 
 func (x *WalkCommitsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[78]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5535,7 +5779,7 @@ func (x *WalkCommitsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WalkCommitsResponse.ProtoReflect.Descriptor instead.
 func (*WalkCommitsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{78}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *WalkCommitsResponse) GetCommits() []*CommitWalkEntry {
@@ -5558,7 +5802,7 @@ type LoginUsernamePasswordRequest struct {
 
 func (x *LoginUsernamePasswordRequest) Reset() {
 	*x = LoginUsernamePasswordRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[79]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5570,7 +5814,7 @@ func (x *LoginUsernamePasswordRequest) String() string {
 func (*LoginUsernamePasswordRequest) ProtoMessage() {}
 
 func (x *LoginUsernamePasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[79]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5583,7 +5827,7 @@ func (x *LoginUsernamePasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginUsernamePasswordRequest.ProtoReflect.Descriptor instead.
 func (*LoginUsernamePasswordRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{79}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *LoginUsernamePasswordRequest) GetUsername() string {
@@ -5618,7 +5862,7 @@ type CompleteLoginMFARequest struct {
 
 func (x *CompleteLoginMFARequest) Reset() {
 	*x = CompleteLoginMFARequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[80]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5630,7 +5874,7 @@ func (x *CompleteLoginMFARequest) String() string {
 func (*CompleteLoginMFARequest) ProtoMessage() {}
 
 func (x *CompleteLoginMFARequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[80]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5643,7 +5887,7 @@ func (x *CompleteLoginMFARequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteLoginMFARequest.ProtoReflect.Descriptor instead.
 func (*CompleteLoginMFARequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{80}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *CompleteLoginMFARequest) GetChallenge() string {
@@ -5669,7 +5913,7 @@ type LoginWithRefreshRequest struct {
 
 func (x *LoginWithRefreshRequest) Reset() {
 	*x = LoginWithRefreshRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[81]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5681,7 +5925,7 @@ func (x *LoginWithRefreshRequest) String() string {
 func (*LoginWithRefreshRequest) ProtoMessage() {}
 
 func (x *LoginWithRefreshRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[81]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5694,7 +5938,7 @@ func (x *LoginWithRefreshRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginWithRefreshRequest.ProtoReflect.Descriptor instead.
 func (*LoginWithRefreshRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{81}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *LoginWithRefreshRequest) GetRefreshToken() string {
@@ -5713,7 +5957,7 @@ type BeginLoginSSHKeyRequest struct {
 
 func (x *BeginLoginSSHKeyRequest) Reset() {
 	*x = BeginLoginSSHKeyRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[82]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5725,7 +5969,7 @@ func (x *BeginLoginSSHKeyRequest) String() string {
 func (*BeginLoginSSHKeyRequest) ProtoMessage() {}
 
 func (x *BeginLoginSSHKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[82]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5738,7 +5982,7 @@ func (x *BeginLoginSSHKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginLoginSSHKeyRequest.ProtoReflect.Descriptor instead.
 func (*BeginLoginSSHKeyRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{82}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *BeginLoginSSHKeyRequest) GetEmail() string {
@@ -5759,7 +6003,7 @@ type BeginLoginSSHKeyResponse struct {
 
 func (x *BeginLoginSSHKeyResponse) Reset() {
 	*x = BeginLoginSSHKeyResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[83]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5771,7 +6015,7 @@ func (x *BeginLoginSSHKeyResponse) String() string {
 func (*BeginLoginSSHKeyResponse) ProtoMessage() {}
 
 func (x *BeginLoginSSHKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[83]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5784,7 +6028,7 @@ func (x *BeginLoginSSHKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginLoginSSHKeyResponse.ProtoReflect.Descriptor instead.
 func (*BeginLoginSSHKeyResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{83}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *BeginLoginSSHKeyResponse) GetNonce() string {
@@ -5820,7 +6064,7 @@ type CompleteLoginSSHKeyRequest struct {
 
 func (x *CompleteLoginSSHKeyRequest) Reset() {
 	*x = CompleteLoginSSHKeyRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[84]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5832,7 +6076,7 @@ func (x *CompleteLoginSSHKeyRequest) String() string {
 func (*CompleteLoginSSHKeyRequest) ProtoMessage() {}
 
 func (x *CompleteLoginSSHKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[84]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5845,7 +6089,7 @@ func (x *CompleteLoginSSHKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteLoginSSHKeyRequest.ProtoReflect.Descriptor instead.
 func (*CompleteLoginSSHKeyRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{84}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *CompleteLoginSSHKeyRequest) GetEmail() string {
@@ -5891,7 +6135,7 @@ type LoginResponse struct {
 
 func (x *LoginResponse) Reset() {
 	*x = LoginResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[85]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5903,7 +6147,7 @@ func (x *LoginResponse) String() string {
 func (*LoginResponse) ProtoMessage() {}
 
 func (x *LoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[85]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5916,7 +6160,7 @@ func (x *LoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginResponse.ProtoReflect.Descriptor instead.
 func (*LoginResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{85}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *LoginResponse) GetAccessToken() string {
@@ -5957,7 +6201,7 @@ type PermissionEntry struct {
 
 func (x *PermissionEntry) Reset() {
 	*x = PermissionEntry{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[86]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5969,7 +6213,7 @@ func (x *PermissionEntry) String() string {
 func (*PermissionEntry) ProtoMessage() {}
 
 func (x *PermissionEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[86]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5982,7 +6226,7 @@ func (x *PermissionEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionEntry.ProtoReflect.Descriptor instead.
 func (*PermissionEntry) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{86}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *PermissionEntry) GetPathPrefix() string {
@@ -6015,7 +6259,7 @@ type PBACRuleDetail struct {
 
 func (x *PBACRuleDetail) Reset() {
 	*x = PBACRuleDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[87]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6027,7 +6271,7 @@ func (x *PBACRuleDetail) String() string {
 func (*PBACRuleDetail) ProtoMessage() {}
 
 func (x *PBACRuleDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[87]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6040,7 +6284,7 @@ func (x *PBACRuleDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PBACRuleDetail.ProtoReflect.Descriptor instead.
 func (*PBACRuleDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{87}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *PBACRuleDetail) GetId() int64 {
@@ -6112,7 +6356,7 @@ type CreatePBACRuleRequest struct {
 
 func (x *CreatePBACRuleRequest) Reset() {
 	*x = CreatePBACRuleRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[88]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6124,7 +6368,7 @@ func (x *CreatePBACRuleRequest) String() string {
 func (*CreatePBACRuleRequest) ProtoMessage() {}
 
 func (x *CreatePBACRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[88]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6137,7 +6381,7 @@ func (x *CreatePBACRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePBACRuleRequest.ProtoReflect.Descriptor instead.
 func (*CreatePBACRuleRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{88}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *CreatePBACRuleRequest) GetContext() *ProjectContext {
@@ -6184,7 +6428,7 @@ type CreatePBACRuleResponse struct {
 
 func (x *CreatePBACRuleResponse) Reset() {
 	*x = CreatePBACRuleResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[89]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6196,7 +6440,7 @@ func (x *CreatePBACRuleResponse) String() string {
 func (*CreatePBACRuleResponse) ProtoMessage() {}
 
 func (x *CreatePBACRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[89]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6209,7 +6453,7 @@ func (x *CreatePBACRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePBACRuleResponse.ProtoReflect.Descriptor instead.
 func (*CreatePBACRuleResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{89}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *CreatePBACRuleResponse) GetRule() *PBACRuleDetail {
@@ -6228,7 +6472,7 @@ type ListPBACRulesRequest struct {
 
 func (x *ListPBACRulesRequest) Reset() {
 	*x = ListPBACRulesRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[90]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6240,7 +6484,7 @@ func (x *ListPBACRulesRequest) String() string {
 func (*ListPBACRulesRequest) ProtoMessage() {}
 
 func (x *ListPBACRulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[90]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6253,7 +6497,7 @@ func (x *ListPBACRulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPBACRulesRequest.ProtoReflect.Descriptor instead.
 func (*ListPBACRulesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{90}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *ListPBACRulesRequest) GetContext() *ProjectContext {
@@ -6272,7 +6516,7 @@ type ListPBACRulesResponse struct {
 
 func (x *ListPBACRulesResponse) Reset() {
 	*x = ListPBACRulesResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[91]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6284,7 +6528,7 @@ func (x *ListPBACRulesResponse) String() string {
 func (*ListPBACRulesResponse) ProtoMessage() {}
 
 func (x *ListPBACRulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[91]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6297,7 +6541,7 @@ func (x *ListPBACRulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPBACRulesResponse.ProtoReflect.Descriptor instead.
 func (*ListPBACRulesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{91}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *ListPBACRulesResponse) GetRules() []*PBACRuleDetail {
@@ -6317,7 +6561,7 @@ type DeletePBACRuleRequest struct {
 
 func (x *DeletePBACRuleRequest) Reset() {
 	*x = DeletePBACRuleRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[92]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6329,7 +6573,7 @@ func (x *DeletePBACRuleRequest) String() string {
 func (*DeletePBACRuleRequest) ProtoMessage() {}
 
 func (x *DeletePBACRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[92]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6342,7 +6586,7 @@ func (x *DeletePBACRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePBACRuleRequest.ProtoReflect.Descriptor instead.
 func (*DeletePBACRuleRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{92}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *DeletePBACRuleRequest) GetContext() *ProjectContext {
@@ -6367,7 +6611,7 @@ type DeletePBACRuleResponse struct {
 
 func (x *DeletePBACRuleResponse) Reset() {
 	*x = DeletePBACRuleResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[93]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6379,7 +6623,7 @@ func (x *DeletePBACRuleResponse) String() string {
 func (*DeletePBACRuleResponse) ProtoMessage() {}
 
 func (x *DeletePBACRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[93]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6392,7 +6636,7 @@ func (x *DeletePBACRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePBACRuleResponse.ProtoReflect.Descriptor instead.
 func (*DeletePBACRuleResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{93}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{96}
 }
 
 type ListProjectPathPermissionsRequest struct {
@@ -6404,7 +6648,7 @@ type ListProjectPathPermissionsRequest struct {
 
 func (x *ListProjectPathPermissionsRequest) Reset() {
 	*x = ListProjectPathPermissionsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[94]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6416,7 +6660,7 @@ func (x *ListProjectPathPermissionsRequest) String() string {
 func (*ListProjectPathPermissionsRequest) ProtoMessage() {}
 
 func (x *ListProjectPathPermissionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[94]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6429,7 +6673,7 @@ func (x *ListProjectPathPermissionsRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListProjectPathPermissionsRequest.ProtoReflect.Descriptor instead.
 func (*ListProjectPathPermissionsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{94}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *ListProjectPathPermissionsRequest) GetContext() *ProjectContext {
@@ -6448,7 +6692,7 @@ type ListProjectPathPermissionsResponse struct {
 
 func (x *ListProjectPathPermissionsResponse) Reset() {
 	*x = ListProjectPathPermissionsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[95]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6460,7 +6704,7 @@ func (x *ListProjectPathPermissionsResponse) String() string {
 func (*ListProjectPathPermissionsResponse) ProtoMessage() {}
 
 func (x *ListProjectPathPermissionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[95]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6473,7 +6717,7 @@ func (x *ListProjectPathPermissionsResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ListProjectPathPermissionsResponse.ProtoReflect.Descriptor instead.
 func (*ListProjectPathPermissionsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{95}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *ListProjectPathPermissionsResponse) GetPermissions() []*PermissionEntry {
@@ -6494,7 +6738,7 @@ type SetProjectPathPermissionRequest struct {
 
 func (x *SetProjectPathPermissionRequest) Reset() {
 	*x = SetProjectPathPermissionRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[96]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6506,7 +6750,7 @@ func (x *SetProjectPathPermissionRequest) String() string {
 func (*SetProjectPathPermissionRequest) ProtoMessage() {}
 
 func (x *SetProjectPathPermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[96]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6519,7 +6763,7 @@ func (x *SetProjectPathPermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetProjectPathPermissionRequest.ProtoReflect.Descriptor instead.
 func (*SetProjectPathPermissionRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{96}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *SetProjectPathPermissionRequest) GetContext() *ProjectContext {
@@ -6552,7 +6796,7 @@ type SetProjectPathPermissionResponse struct {
 
 func (x *SetProjectPathPermissionResponse) Reset() {
 	*x = SetProjectPathPermissionResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[97]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6564,7 +6808,7 @@ func (x *SetProjectPathPermissionResponse) String() string {
 func (*SetProjectPathPermissionResponse) ProtoMessage() {}
 
 func (x *SetProjectPathPermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[97]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6577,7 +6821,7 @@ func (x *SetProjectPathPermissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetProjectPathPermissionResponse.ProtoReflect.Descriptor instead.
 func (*SetProjectPathPermissionResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{97}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *SetProjectPathPermissionResponse) GetPermission() *PermissionEntry {
@@ -6597,7 +6841,7 @@ type DeleteProjectPathPermissionRequest struct {
 
 func (x *DeleteProjectPathPermissionRequest) Reset() {
 	*x = DeleteProjectPathPermissionRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[98]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6609,7 +6853,7 @@ func (x *DeleteProjectPathPermissionRequest) String() string {
 func (*DeleteProjectPathPermissionRequest) ProtoMessage() {}
 
 func (x *DeleteProjectPathPermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[98]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6622,7 +6866,7 @@ func (x *DeleteProjectPathPermissionRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use DeleteProjectPathPermissionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteProjectPathPermissionRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{98}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *DeleteProjectPathPermissionRequest) GetContext() *ProjectContext {
@@ -6647,7 +6891,7 @@ type DeleteProjectPathPermissionResponse struct {
 
 func (x *DeleteProjectPathPermissionResponse) Reset() {
 	*x = DeleteProjectPathPermissionResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[99]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6659,7 +6903,7 @@ func (x *DeleteProjectPathPermissionResponse) String() string {
 func (*DeleteProjectPathPermissionResponse) ProtoMessage() {}
 
 func (x *DeleteProjectPathPermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[99]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6672,7 +6916,7 @@ func (x *DeleteProjectPathPermissionResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use DeleteProjectPathPermissionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteProjectPathPermissionResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{99}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{102}
 }
 
 type GetMyPermissionsRequest struct {
@@ -6684,7 +6928,7 @@ type GetMyPermissionsRequest struct {
 
 func (x *GetMyPermissionsRequest) Reset() {
 	*x = GetMyPermissionsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[100]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6696,7 +6940,7 @@ func (x *GetMyPermissionsRequest) String() string {
 func (*GetMyPermissionsRequest) ProtoMessage() {}
 
 func (x *GetMyPermissionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[100]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6709,7 +6953,7 @@ func (x *GetMyPermissionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMyPermissionsRequest.ProtoReflect.Descriptor instead.
 func (*GetMyPermissionsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{100}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *GetMyPermissionsRequest) GetContext() *ProjectContext {
@@ -6730,7 +6974,7 @@ type GetMyPermissionsResponse struct {
 
 func (x *GetMyPermissionsResponse) Reset() {
 	*x = GetMyPermissionsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[101]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6742,7 +6986,7 @@ func (x *GetMyPermissionsResponse) String() string {
 func (*GetMyPermissionsResponse) ProtoMessage() {}
 
 func (x *GetMyPermissionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[101]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6755,7 +6999,7 @@ func (x *GetMyPermissionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMyPermissionsResponse.ProtoReflect.Descriptor instead.
 func (*GetMyPermissionsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{101}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *GetMyPermissionsResponse) GetProjectPermission() uint64 {
@@ -6791,7 +7035,7 @@ type GroupDetail struct {
 
 func (x *GroupDetail) Reset() {
 	*x = GroupDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[102]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6803,7 +7047,7 @@ func (x *GroupDetail) String() string {
 func (*GroupDetail) ProtoMessage() {}
 
 func (x *GroupDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[102]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6816,7 +7060,7 @@ func (x *GroupDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupDetail.ProtoReflect.Descriptor instead.
 func (*GroupDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{102}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *GroupDetail) GetId() string {
@@ -6858,7 +7102,7 @@ type CreateGroupRequest struct {
 
 func (x *CreateGroupRequest) Reset() {
 	*x = CreateGroupRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[103]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6870,7 +7114,7 @@ func (x *CreateGroupRequest) String() string {
 func (*CreateGroupRequest) ProtoMessage() {}
 
 func (x *CreateGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[103]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6883,7 +7127,7 @@ func (x *CreateGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateGroupRequest.ProtoReflect.Descriptor instead.
 func (*CreateGroupRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{103}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *CreateGroupRequest) GetOrg() string {
@@ -6916,7 +7160,7 @@ type CreateGroupResponse struct {
 
 func (x *CreateGroupResponse) Reset() {
 	*x = CreateGroupResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[104]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6928,7 +7172,7 @@ func (x *CreateGroupResponse) String() string {
 func (*CreateGroupResponse) ProtoMessage() {}
 
 func (x *CreateGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[104]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6941,7 +7185,7 @@ func (x *CreateGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateGroupResponse.ProtoReflect.Descriptor instead.
 func (*CreateGroupResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{104}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *CreateGroupResponse) GetGroup() *GroupDetail {
@@ -6960,7 +7204,7 @@ type ListGroupsRequest struct {
 
 func (x *ListGroupsRequest) Reset() {
 	*x = ListGroupsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[105]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6972,7 +7216,7 @@ func (x *ListGroupsRequest) String() string {
 func (*ListGroupsRequest) ProtoMessage() {}
 
 func (x *ListGroupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[105]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6985,7 +7229,7 @@ func (x *ListGroupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGroupsRequest.ProtoReflect.Descriptor instead.
 func (*ListGroupsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{105}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *ListGroupsRequest) GetOrg() string {
@@ -7004,7 +7248,7 @@ type ListGroupsResponse struct {
 
 func (x *ListGroupsResponse) Reset() {
 	*x = ListGroupsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[106]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7016,7 +7260,7 @@ func (x *ListGroupsResponse) String() string {
 func (*ListGroupsResponse) ProtoMessage() {}
 
 func (x *ListGroupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[106]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7029,7 +7273,7 @@ func (x *ListGroupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGroupsResponse.ProtoReflect.Descriptor instead.
 func (*ListGroupsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{106}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ListGroupsResponse) GetGroups() []*GroupDetail {
@@ -7050,7 +7294,7 @@ type AddGroupMemberRequest struct {
 
 func (x *AddGroupMemberRequest) Reset() {
 	*x = AddGroupMemberRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[107]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7062,7 +7306,7 @@ func (x *AddGroupMemberRequest) String() string {
 func (*AddGroupMemberRequest) ProtoMessage() {}
 
 func (x *AddGroupMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[107]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7075,7 +7319,7 @@ func (x *AddGroupMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddGroupMemberRequest.ProtoReflect.Descriptor instead.
 func (*AddGroupMemberRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{107}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *AddGroupMemberRequest) GetOrg() string {
@@ -7107,7 +7351,7 @@ type AddGroupMemberResponse struct {
 
 func (x *AddGroupMemberResponse) Reset() {
 	*x = AddGroupMemberResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[108]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7119,7 +7363,7 @@ func (x *AddGroupMemberResponse) String() string {
 func (*AddGroupMemberResponse) ProtoMessage() {}
 
 func (x *AddGroupMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[108]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7132,7 +7376,7 @@ func (x *AddGroupMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddGroupMemberResponse.ProtoReflect.Descriptor instead.
 func (*AddGroupMemberResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{108}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{111}
 }
 
 type RemoveGroupMemberRequest struct {
@@ -7146,7 +7390,7 @@ type RemoveGroupMemberRequest struct {
 
 func (x *RemoveGroupMemberRequest) Reset() {
 	*x = RemoveGroupMemberRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[109]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7158,7 +7402,7 @@ func (x *RemoveGroupMemberRequest) String() string {
 func (*RemoveGroupMemberRequest) ProtoMessage() {}
 
 func (x *RemoveGroupMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[109]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7171,7 +7415,7 @@ func (x *RemoveGroupMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveGroupMemberRequest.ProtoReflect.Descriptor instead.
 func (*RemoveGroupMemberRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{109}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *RemoveGroupMemberRequest) GetOrg() string {
@@ -7203,7 +7447,7 @@ type RemoveGroupMemberResponse struct {
 
 func (x *RemoveGroupMemberResponse) Reset() {
 	*x = RemoveGroupMemberResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[110]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7215,7 +7459,7 @@ func (x *RemoveGroupMemberResponse) String() string {
 func (*RemoveGroupMemberResponse) ProtoMessage() {}
 
 func (x *RemoveGroupMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[110]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7228,7 +7472,7 @@ func (x *RemoveGroupMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveGroupMemberResponse.ProtoReflect.Descriptor instead.
 func (*RemoveGroupMemberResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{110}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{113}
 }
 
 type MergeabilityDetail struct {
@@ -7244,7 +7488,7 @@ type MergeabilityDetail struct {
 
 func (x *MergeabilityDetail) Reset() {
 	*x = MergeabilityDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[111]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7256,7 +7500,7 @@ func (x *MergeabilityDetail) String() string {
 func (*MergeabilityDetail) ProtoMessage() {}
 
 func (x *MergeabilityDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[111]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7269,7 +7513,7 @@ func (x *MergeabilityDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeabilityDetail.ProtoReflect.Descriptor instead.
 func (*MergeabilityDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{111}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *MergeabilityDetail) GetStatus() string {
@@ -7333,7 +7577,7 @@ type MergeRequestDetail struct {
 
 func (x *MergeRequestDetail) Reset() {
 	*x = MergeRequestDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[112]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7345,7 +7589,7 @@ func (x *MergeRequestDetail) String() string {
 func (*MergeRequestDetail) ProtoMessage() {}
 
 func (x *MergeRequestDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[112]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7358,7 +7602,7 @@ func (x *MergeRequestDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequestDetail.ProtoReflect.Descriptor instead.
 func (*MergeRequestDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{112}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *MergeRequestDetail) GetId() string {
@@ -7503,7 +7747,7 @@ type CreateMergeRequestRequest struct {
 
 func (x *CreateMergeRequestRequest) Reset() {
 	*x = CreateMergeRequestRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[113]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7515,7 +7759,7 @@ func (x *CreateMergeRequestRequest) String() string {
 func (*CreateMergeRequestRequest) ProtoMessage() {}
 
 func (x *CreateMergeRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[113]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7528,7 +7772,7 @@ func (x *CreateMergeRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMergeRequestRequest.ProtoReflect.Descriptor instead.
 func (*CreateMergeRequestRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{113}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *CreateMergeRequestRequest) GetContext() *ProjectContext {
@@ -7596,7 +7840,7 @@ type CreateMergeRequestResponse struct {
 
 func (x *CreateMergeRequestResponse) Reset() {
 	*x = CreateMergeRequestResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[114]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7608,7 +7852,7 @@ func (x *CreateMergeRequestResponse) String() string {
 func (*CreateMergeRequestResponse) ProtoMessage() {}
 
 func (x *CreateMergeRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[114]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7621,7 +7865,7 @@ func (x *CreateMergeRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMergeRequestResponse.ProtoReflect.Descriptor instead.
 func (*CreateMergeRequestResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{114}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *CreateMergeRequestResponse) GetMergeRequest() *MergeRequestDetail {
@@ -7644,7 +7888,7 @@ type UpdateMergeRequestRequest struct {
 
 func (x *UpdateMergeRequestRequest) Reset() {
 	*x = UpdateMergeRequestRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[115]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7656,7 +7900,7 @@ func (x *UpdateMergeRequestRequest) String() string {
 func (*UpdateMergeRequestRequest) ProtoMessage() {}
 
 func (x *UpdateMergeRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[115]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7669,7 +7913,7 @@ func (x *UpdateMergeRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMergeRequestRequest.ProtoReflect.Descriptor instead.
 func (*UpdateMergeRequestRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{115}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *UpdateMergeRequestRequest) GetContext() *ProjectContext {
@@ -7716,7 +7960,7 @@ type UpdateMergeRequestResponse struct {
 
 func (x *UpdateMergeRequestResponse) Reset() {
 	*x = UpdateMergeRequestResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[116]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7728,7 +7972,7 @@ func (x *UpdateMergeRequestResponse) String() string {
 func (*UpdateMergeRequestResponse) ProtoMessage() {}
 
 func (x *UpdateMergeRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[116]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7741,7 +7985,7 @@ func (x *UpdateMergeRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMergeRequestResponse.ProtoReflect.Descriptor instead.
 func (*UpdateMergeRequestResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{116}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *UpdateMergeRequestResponse) GetMergeRequest() *MergeRequestDetail {
@@ -7769,7 +8013,7 @@ type ListMergeRequestsRequest struct {
 
 func (x *ListMergeRequestsRequest) Reset() {
 	*x = ListMergeRequestsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[117]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7781,7 +8025,7 @@ func (x *ListMergeRequestsRequest) String() string {
 func (*ListMergeRequestsRequest) ProtoMessage() {}
 
 func (x *ListMergeRequestsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[117]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7794,7 +8038,7 @@ func (x *ListMergeRequestsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestsRequest.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{117}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *ListMergeRequestsRequest) GetContext() *ProjectContext {
@@ -7877,7 +8121,7 @@ type ListMergeRequestsResponse struct {
 
 func (x *ListMergeRequestsResponse) Reset() {
 	*x = ListMergeRequestsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[118]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7889,7 +8133,7 @@ func (x *ListMergeRequestsResponse) String() string {
 func (*ListMergeRequestsResponse) ProtoMessage() {}
 
 func (x *ListMergeRequestsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[118]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7902,7 +8146,7 @@ func (x *ListMergeRequestsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestsResponse.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{118}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *ListMergeRequestsResponse) GetMergeRequests() []*MergeRequestDetail {
@@ -7929,7 +8173,7 @@ type GetMergeRequestRequest struct {
 
 func (x *GetMergeRequestRequest) Reset() {
 	*x = GetMergeRequestRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[119]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7941,7 +8185,7 @@ func (x *GetMergeRequestRequest) String() string {
 func (*GetMergeRequestRequest) ProtoMessage() {}
 
 func (x *GetMergeRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[119]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7954,7 +8198,7 @@ func (x *GetMergeRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMergeRequestRequest.ProtoReflect.Descriptor instead.
 func (*GetMergeRequestRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{119}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *GetMergeRequestRequest) GetContext() *ProjectContext {
@@ -7981,7 +8225,7 @@ type GetMergeRequestResponse struct {
 
 func (x *GetMergeRequestResponse) Reset() {
 	*x = GetMergeRequestResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[120]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7993,7 +8237,7 @@ func (x *GetMergeRequestResponse) String() string {
 func (*GetMergeRequestResponse) ProtoMessage() {}
 
 func (x *GetMergeRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[120]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8006,7 +8250,7 @@ func (x *GetMergeRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMergeRequestResponse.ProtoReflect.Descriptor instead.
 func (*GetMergeRequestResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{120}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *GetMergeRequestResponse) GetMergeRequest() *MergeRequestDetail {
@@ -8034,7 +8278,7 @@ type SetMergeRequestAssigneesRequest struct {
 
 func (x *SetMergeRequestAssigneesRequest) Reset() {
 	*x = SetMergeRequestAssigneesRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[121]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8046,7 +8290,7 @@ func (x *SetMergeRequestAssigneesRequest) String() string {
 func (*SetMergeRequestAssigneesRequest) ProtoMessage() {}
 
 func (x *SetMergeRequestAssigneesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[121]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8059,7 +8303,7 @@ func (x *SetMergeRequestAssigneesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMergeRequestAssigneesRequest.ProtoReflect.Descriptor instead.
 func (*SetMergeRequestAssigneesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{121}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *SetMergeRequestAssigneesRequest) GetContext() *ProjectContext {
@@ -8092,7 +8336,7 @@ type SetMergeRequestAssigneesResponse struct {
 
 func (x *SetMergeRequestAssigneesResponse) Reset() {
 	*x = SetMergeRequestAssigneesResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[122]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8104,7 +8348,7 @@ func (x *SetMergeRequestAssigneesResponse) String() string {
 func (*SetMergeRequestAssigneesResponse) ProtoMessage() {}
 
 func (x *SetMergeRequestAssigneesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[122]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8117,7 +8361,7 @@ func (x *SetMergeRequestAssigneesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMergeRequestAssigneesResponse.ProtoReflect.Descriptor instead.
 func (*SetMergeRequestAssigneesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{122}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *SetMergeRequestAssigneesResponse) GetMergeRequest() *MergeRequestDetail {
@@ -8139,7 +8383,7 @@ type MergeMergeRequestRequest struct {
 
 func (x *MergeMergeRequestRequest) Reset() {
 	*x = MergeMergeRequestRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[123]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8151,7 +8395,7 @@ func (x *MergeMergeRequestRequest) String() string {
 func (*MergeMergeRequestRequest) ProtoMessage() {}
 
 func (x *MergeMergeRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[123]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8164,7 +8408,7 @@ func (x *MergeMergeRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeMergeRequestRequest.ProtoReflect.Descriptor instead.
 func (*MergeMergeRequestRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{123}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *MergeMergeRequestRequest) GetContext() *ProjectContext {
@@ -8205,7 +8449,7 @@ type MergeMergeRequestResponse struct {
 
 func (x *MergeMergeRequestResponse) Reset() {
 	*x = MergeMergeRequestResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[124]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8217,7 +8461,7 @@ func (x *MergeMergeRequestResponse) String() string {
 func (*MergeMergeRequestResponse) ProtoMessage() {}
 
 func (x *MergeMergeRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[124]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8230,7 +8474,7 @@ func (x *MergeMergeRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeMergeRequestResponse.ProtoReflect.Descriptor instead.
 func (*MergeMergeRequestResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{124}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *MergeMergeRequestResponse) GetMergeRequest() *MergeRequestDetail {
@@ -8257,7 +8501,7 @@ type CloseMergeRequestRequest struct {
 
 func (x *CloseMergeRequestRequest) Reset() {
 	*x = CloseMergeRequestRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[125]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8269,7 +8513,7 @@ func (x *CloseMergeRequestRequest) String() string {
 func (*CloseMergeRequestRequest) ProtoMessage() {}
 
 func (x *CloseMergeRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[125]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8282,7 +8526,7 @@ func (x *CloseMergeRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseMergeRequestRequest.ProtoReflect.Descriptor instead.
 func (*CloseMergeRequestRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{125}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *CloseMergeRequestRequest) GetContext() *ProjectContext {
@@ -8308,7 +8552,7 @@ type CloseMergeRequestResponse struct {
 
 func (x *CloseMergeRequestResponse) Reset() {
 	*x = CloseMergeRequestResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[126]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8320,7 +8564,7 @@ func (x *CloseMergeRequestResponse) String() string {
 func (*CloseMergeRequestResponse) ProtoMessage() {}
 
 func (x *CloseMergeRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[126]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8333,7 +8577,7 @@ func (x *CloseMergeRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseMergeRequestResponse.ProtoReflect.Descriptor instead.
 func (*CloseMergeRequestResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{126}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *CloseMergeRequestResponse) GetMergeRequest() *MergeRequestDetail {
@@ -8353,7 +8597,7 @@ type ReopenMergeRequestRequest struct {
 
 func (x *ReopenMergeRequestRequest) Reset() {
 	*x = ReopenMergeRequestRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[127]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8365,7 +8609,7 @@ func (x *ReopenMergeRequestRequest) String() string {
 func (*ReopenMergeRequestRequest) ProtoMessage() {}
 
 func (x *ReopenMergeRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[127]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8378,7 +8622,7 @@ func (x *ReopenMergeRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenMergeRequestRequest.ProtoReflect.Descriptor instead.
 func (*ReopenMergeRequestRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{127}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *ReopenMergeRequestRequest) GetContext() *ProjectContext {
@@ -8404,7 +8648,7 @@ type ReopenMergeRequestResponse struct {
 
 func (x *ReopenMergeRequestResponse) Reset() {
 	*x = ReopenMergeRequestResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[128]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8416,7 +8660,7 @@ func (x *ReopenMergeRequestResponse) String() string {
 func (*ReopenMergeRequestResponse) ProtoMessage() {}
 
 func (x *ReopenMergeRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[128]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8429,7 +8673,7 @@ func (x *ReopenMergeRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenMergeRequestResponse.ProtoReflect.Descriptor instead.
 func (*ReopenMergeRequestResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{128}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *ReopenMergeRequestResponse) GetMergeRequest() *MergeRequestDetail {
@@ -8449,7 +8693,7 @@ type CheckMergeRequestRequest struct {
 
 func (x *CheckMergeRequestRequest) Reset() {
 	*x = CheckMergeRequestRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[129]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8461,7 +8705,7 @@ func (x *CheckMergeRequestRequest) String() string {
 func (*CheckMergeRequestRequest) ProtoMessage() {}
 
 func (x *CheckMergeRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[129]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8474,7 +8718,7 @@ func (x *CheckMergeRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckMergeRequestRequest.ProtoReflect.Descriptor instead.
 func (*CheckMergeRequestRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{129}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *CheckMergeRequestRequest) GetContext() *ProjectContext {
@@ -8500,7 +8744,7 @@ type CheckMergeRequestResponse struct {
 
 func (x *CheckMergeRequestResponse) Reset() {
 	*x = CheckMergeRequestResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[130]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8512,7 +8756,7 @@ func (x *CheckMergeRequestResponse) String() string {
 func (*CheckMergeRequestResponse) ProtoMessage() {}
 
 func (x *CheckMergeRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[130]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8525,7 +8769,7 @@ func (x *CheckMergeRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckMergeRequestResponse.ProtoReflect.Descriptor instead.
 func (*CheckMergeRequestResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{130}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *CheckMergeRequestResponse) GetMergeability() *MergeabilityDetail {
@@ -8550,7 +8794,7 @@ type MergeRequestCheckDetail struct {
 
 func (x *MergeRequestCheckDetail) Reset() {
 	*x = MergeRequestCheckDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[131]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8562,7 +8806,7 @@ func (x *MergeRequestCheckDetail) String() string {
 func (*MergeRequestCheckDetail) ProtoMessage() {}
 
 func (x *MergeRequestCheckDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[131]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8575,7 +8819,7 @@ func (x *MergeRequestCheckDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequestCheckDetail.ProtoReflect.Descriptor instead.
 func (*MergeRequestCheckDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{131}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *MergeRequestCheckDetail) GetId() string {
@@ -8641,7 +8885,7 @@ type ReportMergeRequestCheckRequest struct {
 
 func (x *ReportMergeRequestCheckRequest) Reset() {
 	*x = ReportMergeRequestCheckRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[132]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8653,7 +8897,7 @@ func (x *ReportMergeRequestCheckRequest) String() string {
 func (*ReportMergeRequestCheckRequest) ProtoMessage() {}
 
 func (x *ReportMergeRequestCheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[132]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8666,7 +8910,7 @@ func (x *ReportMergeRequestCheckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportMergeRequestCheckRequest.ProtoReflect.Descriptor instead.
 func (*ReportMergeRequestCheckRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{132}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *ReportMergeRequestCheckRequest) GetContext() *ProjectContext {
@@ -8720,7 +8964,7 @@ type ReportMergeRequestCheckResponse struct {
 
 func (x *ReportMergeRequestCheckResponse) Reset() {
 	*x = ReportMergeRequestCheckResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[133]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8732,7 +8976,7 @@ func (x *ReportMergeRequestCheckResponse) String() string {
 func (*ReportMergeRequestCheckResponse) ProtoMessage() {}
 
 func (x *ReportMergeRequestCheckResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[133]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8745,7 +8989,7 @@ func (x *ReportMergeRequestCheckResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportMergeRequestCheckResponse.ProtoReflect.Descriptor instead.
 func (*ReportMergeRequestCheckResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{133}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *ReportMergeRequestCheckResponse) GetCheck() *MergeRequestCheckDetail {
@@ -8765,7 +9009,7 @@ type ListMergeRequestChecksRequest struct {
 
 func (x *ListMergeRequestChecksRequest) Reset() {
 	*x = ListMergeRequestChecksRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[134]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8777,7 +9021,7 @@ func (x *ListMergeRequestChecksRequest) String() string {
 func (*ListMergeRequestChecksRequest) ProtoMessage() {}
 
 func (x *ListMergeRequestChecksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[134]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8790,7 +9034,7 @@ func (x *ListMergeRequestChecksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestChecksRequest.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestChecksRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{134}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *ListMergeRequestChecksRequest) GetContext() *ProjectContext {
@@ -8816,7 +9060,7 @@ type ListMergeRequestChecksResponse struct {
 
 func (x *ListMergeRequestChecksResponse) Reset() {
 	*x = ListMergeRequestChecksResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[135]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8828,7 +9072,7 @@ func (x *ListMergeRequestChecksResponse) String() string {
 func (*ListMergeRequestChecksResponse) ProtoMessage() {}
 
 func (x *ListMergeRequestChecksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[135]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8841,7 +9085,7 @@ func (x *ListMergeRequestChecksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestChecksResponse.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestChecksResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{135}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *ListMergeRequestChecksResponse) GetChecks() []*MergeRequestCheckDetail {
@@ -8861,7 +9105,7 @@ type ListMergeRequestCommitsRequest struct {
 
 func (x *ListMergeRequestCommitsRequest) Reset() {
 	*x = ListMergeRequestCommitsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[136]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8873,7 +9117,7 @@ func (x *ListMergeRequestCommitsRequest) String() string {
 func (*ListMergeRequestCommitsRequest) ProtoMessage() {}
 
 func (x *ListMergeRequestCommitsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[136]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8886,7 +9130,7 @@ func (x *ListMergeRequestCommitsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestCommitsRequest.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestCommitsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{136}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *ListMergeRequestCommitsRequest) GetContext() *ProjectContext {
@@ -8912,7 +9156,7 @@ type ListMergeRequestCommitsResponse struct {
 
 func (x *ListMergeRequestCommitsResponse) Reset() {
 	*x = ListMergeRequestCommitsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[137]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8924,7 +9168,7 @@ func (x *ListMergeRequestCommitsResponse) String() string {
 func (*ListMergeRequestCommitsResponse) ProtoMessage() {}
 
 func (x *ListMergeRequestCommitsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[137]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8937,7 +9181,7 @@ func (x *ListMergeRequestCommitsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestCommitsResponse.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestCommitsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{137}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *ListMergeRequestCommitsResponse) GetCommits() []*CommitLogEntry {
@@ -8960,7 +9204,7 @@ type DiffLineDetail struct {
 
 func (x *DiffLineDetail) Reset() {
 	*x = DiffLineDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[138]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8972,7 +9216,7 @@ func (x *DiffLineDetail) String() string {
 func (*DiffLineDetail) ProtoMessage() {}
 
 func (x *DiffLineDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[138]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8985,7 +9229,7 @@ func (x *DiffLineDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiffLineDetail.ProtoReflect.Descriptor instead.
 func (*DiffLineDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{138}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *DiffLineDetail) GetKind() string {
@@ -9036,7 +9280,7 @@ type DiffHunkDetail struct {
 
 func (x *DiffHunkDetail) Reset() {
 	*x = DiffHunkDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[139]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9048,7 +9292,7 @@ func (x *DiffHunkDetail) String() string {
 func (*DiffHunkDetail) ProtoMessage() {}
 
 func (x *DiffHunkDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[139]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9061,7 +9305,7 @@ func (x *DiffHunkDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiffHunkDetail.ProtoReflect.Descriptor instead.
 func (*DiffHunkDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{139}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *DiffHunkDetail) GetOldStart() int64 {
@@ -9124,7 +9368,7 @@ type DiffFileDetail struct {
 
 func (x *DiffFileDetail) Reset() {
 	*x = DiffFileDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[140]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9136,7 +9380,7 @@ func (x *DiffFileDetail) String() string {
 func (*DiffFileDetail) ProtoMessage() {}
 
 func (x *DiffFileDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[140]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9149,7 +9393,7 @@ func (x *DiffFileDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiffFileDetail.ProtoReflect.Descriptor instead.
 func (*DiffFileDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{140}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *DiffFileDetail) GetPath() string {
@@ -9232,7 +9476,7 @@ type GetMergeRequestDiffRequest struct {
 
 func (x *GetMergeRequestDiffRequest) Reset() {
 	*x = GetMergeRequestDiffRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[141]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9244,7 +9488,7 @@ func (x *GetMergeRequestDiffRequest) String() string {
 func (*GetMergeRequestDiffRequest) ProtoMessage() {}
 
 func (x *GetMergeRequestDiffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[141]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9257,7 +9501,7 @@ func (x *GetMergeRequestDiffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMergeRequestDiffRequest.ProtoReflect.Descriptor instead.
 func (*GetMergeRequestDiffRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{141}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *GetMergeRequestDiffRequest) GetContext() *ProjectContext {
@@ -9283,7 +9527,7 @@ type GetMergeRequestDiffResponse struct {
 
 func (x *GetMergeRequestDiffResponse) Reset() {
 	*x = GetMergeRequestDiffResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[142]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9295,7 +9539,7 @@ func (x *GetMergeRequestDiffResponse) String() string {
 func (*GetMergeRequestDiffResponse) ProtoMessage() {}
 
 func (x *GetMergeRequestDiffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[142]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9308,7 +9552,7 @@ func (x *GetMergeRequestDiffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMergeRequestDiffResponse.ProtoReflect.Descriptor instead.
 func (*GetMergeRequestDiffResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{142}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *GetMergeRequestDiffResponse) GetFiles() []*DiffFileDetail {
@@ -9328,7 +9572,7 @@ type MergeRequestDiffPart struct {
 
 func (x *MergeRequestDiffPart) Reset() {
 	*x = MergeRequestDiffPart{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[143]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9340,7 +9584,7 @@ func (x *MergeRequestDiffPart) String() string {
 func (*MergeRequestDiffPart) ProtoMessage() {}
 
 func (x *MergeRequestDiffPart) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[143]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9353,7 +9597,7 @@ func (x *MergeRequestDiffPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequestDiffPart.ProtoReflect.Descriptor instead.
 func (*MergeRequestDiffPart) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{143}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *MergeRequestDiffPart) GetFiles() []*DiffFileDetail {
@@ -9374,7 +9618,7 @@ type ReviewActor struct {
 
 func (x *ReviewActor) Reset() {
 	*x = ReviewActor{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[144]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9386,7 +9630,7 @@ func (x *ReviewActor) String() string {
 func (*ReviewActor) ProtoMessage() {}
 
 func (x *ReviewActor) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[144]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9399,7 +9643,7 @@ func (x *ReviewActor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewActor.ProtoReflect.Descriptor instead.
 func (*ReviewActor) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{144}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *ReviewActor) GetUserId() string {
@@ -9438,7 +9682,7 @@ type ReviewCommentDetail struct {
 
 func (x *ReviewCommentDetail) Reset() {
 	*x = ReviewCommentDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[145]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9450,7 +9694,7 @@ func (x *ReviewCommentDetail) String() string {
 func (*ReviewCommentDetail) ProtoMessage() {}
 
 func (x *ReviewCommentDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[145]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9463,7 +9707,7 @@ func (x *ReviewCommentDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewCommentDetail.ProtoReflect.Descriptor instead.
 func (*ReviewCommentDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{145}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *ReviewCommentDetail) GetId() string {
@@ -9537,7 +9781,7 @@ type MergeRequestThreadDetail struct {
 
 func (x *MergeRequestThreadDetail) Reset() {
 	*x = MergeRequestThreadDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[146]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9549,7 +9793,7 @@ func (x *MergeRequestThreadDetail) String() string {
 func (*MergeRequestThreadDetail) ProtoMessage() {}
 
 func (x *MergeRequestThreadDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[146]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9562,7 +9806,7 @@ func (x *MergeRequestThreadDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequestThreadDetail.ProtoReflect.Descriptor instead.
 func (*MergeRequestThreadDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{146}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *MergeRequestThreadDetail) GetId() string {
@@ -9683,7 +9927,7 @@ type MergeRequestReviewDetail struct {
 
 func (x *MergeRequestReviewDetail) Reset() {
 	*x = MergeRequestReviewDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[147]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9695,7 +9939,7 @@ func (x *MergeRequestReviewDetail) String() string {
 func (*MergeRequestReviewDetail) ProtoMessage() {}
 
 func (x *MergeRequestReviewDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[147]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9708,7 +9952,7 @@ func (x *MergeRequestReviewDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequestReviewDetail.ProtoReflect.Descriptor instead.
 func (*MergeRequestReviewDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{147}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *MergeRequestReviewDetail) GetId() string {
@@ -9808,7 +10052,7 @@ type MergeRequestReviewState struct {
 
 func (x *MergeRequestReviewState) Reset() {
 	*x = MergeRequestReviewState{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[148]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9820,7 +10064,7 @@ func (x *MergeRequestReviewState) String() string {
 func (*MergeRequestReviewState) ProtoMessage() {}
 
 func (x *MergeRequestReviewState) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[148]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9833,7 +10077,7 @@ func (x *MergeRequestReviewState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequestReviewState.ProtoReflect.Descriptor instead.
 func (*MergeRequestReviewState) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{148}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *MergeRequestReviewState) GetApprovals() int32 {
@@ -9884,7 +10128,7 @@ type ReviewRequestDetail struct {
 
 func (x *ReviewRequestDetail) Reset() {
 	*x = ReviewRequestDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[149]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9896,7 +10140,7 @@ func (x *ReviewRequestDetail) String() string {
 func (*ReviewRequestDetail) ProtoMessage() {}
 
 func (x *ReviewRequestDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[149]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9909,7 +10153,7 @@ func (x *ReviewRequestDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewRequestDetail.ProtoReflect.Descriptor instead.
 func (*ReviewRequestDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{149}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *ReviewRequestDetail) GetId() string {
@@ -9963,7 +10207,7 @@ type MergeRequestTimelineItem struct {
 
 func (x *MergeRequestTimelineItem) Reset() {
 	*x = MergeRequestTimelineItem{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[150]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9975,7 +10219,7 @@ func (x *MergeRequestTimelineItem) String() string {
 func (*MergeRequestTimelineItem) ProtoMessage() {}
 
 func (x *MergeRequestTimelineItem) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[150]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9988,7 +10232,7 @@ func (x *MergeRequestTimelineItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequestTimelineItem.ProtoReflect.Descriptor instead.
 func (*MergeRequestTimelineItem) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{150}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *MergeRequestTimelineItem) GetId() string {
@@ -10059,7 +10303,7 @@ type ReviewCommentInput struct {
 
 func (x *ReviewCommentInput) Reset() {
 	*x = ReviewCommentInput{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[151]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10071,7 +10315,7 @@ func (x *ReviewCommentInput) String() string {
 func (*ReviewCommentInput) ProtoMessage() {}
 
 func (x *ReviewCommentInput) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[151]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10084,7 +10328,7 @@ func (x *ReviewCommentInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewCommentInput.ProtoReflect.Descriptor instead.
 func (*ReviewCommentInput) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{151}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *ReviewCommentInput) GetFilePath() string {
@@ -10128,7 +10372,7 @@ type SubmitMergeRequestReviewRequest struct {
 
 func (x *SubmitMergeRequestReviewRequest) Reset() {
 	*x = SubmitMergeRequestReviewRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[152]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10140,7 +10384,7 @@ func (x *SubmitMergeRequestReviewRequest) String() string {
 func (*SubmitMergeRequestReviewRequest) ProtoMessage() {}
 
 func (x *SubmitMergeRequestReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[152]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10153,7 +10397,7 @@ func (x *SubmitMergeRequestReviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitMergeRequestReviewRequest.ProtoReflect.Descriptor instead.
 func (*SubmitMergeRequestReviewRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{152}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *SubmitMergeRequestReviewRequest) GetContext() *ProjectContext {
@@ -10200,7 +10444,7 @@ type SubmitMergeRequestReviewResponse struct {
 
 func (x *SubmitMergeRequestReviewResponse) Reset() {
 	*x = SubmitMergeRequestReviewResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[153]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10212,7 +10456,7 @@ func (x *SubmitMergeRequestReviewResponse) String() string {
 func (*SubmitMergeRequestReviewResponse) ProtoMessage() {}
 
 func (x *SubmitMergeRequestReviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[153]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10225,7 +10469,7 @@ func (x *SubmitMergeRequestReviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitMergeRequestReviewResponse.ProtoReflect.Descriptor instead.
 func (*SubmitMergeRequestReviewResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{153}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *SubmitMergeRequestReviewResponse) GetReview() *MergeRequestReviewDetail {
@@ -10245,7 +10489,7 @@ type ListMergeRequestReviewsRequest struct {
 
 func (x *ListMergeRequestReviewsRequest) Reset() {
 	*x = ListMergeRequestReviewsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[154]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10257,7 +10501,7 @@ func (x *ListMergeRequestReviewsRequest) String() string {
 func (*ListMergeRequestReviewsRequest) ProtoMessage() {}
 
 func (x *ListMergeRequestReviewsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[154]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10270,7 +10514,7 @@ func (x *ListMergeRequestReviewsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestReviewsRequest.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestReviewsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{154}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *ListMergeRequestReviewsRequest) GetContext() *ProjectContext {
@@ -10296,7 +10540,7 @@ type ListMergeRequestReviewsResponse struct {
 
 func (x *ListMergeRequestReviewsResponse) Reset() {
 	*x = ListMergeRequestReviewsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[155]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10308,7 +10552,7 @@ func (x *ListMergeRequestReviewsResponse) String() string {
 func (*ListMergeRequestReviewsResponse) ProtoMessage() {}
 
 func (x *ListMergeRequestReviewsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[155]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10321,7 +10565,7 @@ func (x *ListMergeRequestReviewsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestReviewsResponse.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestReviewsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{155}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *ListMergeRequestReviewsResponse) GetReviews() []*MergeRequestReviewDetail {
@@ -10341,7 +10585,7 @@ type GetMergeRequestReviewStateRequest struct {
 
 func (x *GetMergeRequestReviewStateRequest) Reset() {
 	*x = GetMergeRequestReviewStateRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[156]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10353,7 +10597,7 @@ func (x *GetMergeRequestReviewStateRequest) String() string {
 func (*GetMergeRequestReviewStateRequest) ProtoMessage() {}
 
 func (x *GetMergeRequestReviewStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[156]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10366,7 +10610,7 @@ func (x *GetMergeRequestReviewStateRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetMergeRequestReviewStateRequest.ProtoReflect.Descriptor instead.
 func (*GetMergeRequestReviewStateRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{156}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *GetMergeRequestReviewStateRequest) GetContext() *ProjectContext {
@@ -10392,7 +10636,7 @@ type GetMergeRequestReviewStateResponse struct {
 
 func (x *GetMergeRequestReviewStateResponse) Reset() {
 	*x = GetMergeRequestReviewStateResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[157]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10404,7 +10648,7 @@ func (x *GetMergeRequestReviewStateResponse) String() string {
 func (*GetMergeRequestReviewStateResponse) ProtoMessage() {}
 
 func (x *GetMergeRequestReviewStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[157]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10417,7 +10661,7 @@ func (x *GetMergeRequestReviewStateResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetMergeRequestReviewStateResponse.ProtoReflect.Descriptor instead.
 func (*GetMergeRequestReviewStateResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{157}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *GetMergeRequestReviewStateResponse) GetState() *MergeRequestReviewState {
@@ -10438,7 +10682,7 @@ type WithdrawMergeRequestReviewRequest struct {
 
 func (x *WithdrawMergeRequestReviewRequest) Reset() {
 	*x = WithdrawMergeRequestReviewRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[158]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10450,7 +10694,7 @@ func (x *WithdrawMergeRequestReviewRequest) String() string {
 func (*WithdrawMergeRequestReviewRequest) ProtoMessage() {}
 
 func (x *WithdrawMergeRequestReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[158]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10463,7 +10707,7 @@ func (x *WithdrawMergeRequestReviewRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use WithdrawMergeRequestReviewRequest.ProtoReflect.Descriptor instead.
 func (*WithdrawMergeRequestReviewRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{158}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *WithdrawMergeRequestReviewRequest) GetContext() *ProjectContext {
@@ -10495,7 +10739,7 @@ type WithdrawMergeRequestReviewResponse struct {
 
 func (x *WithdrawMergeRequestReviewResponse) Reset() {
 	*x = WithdrawMergeRequestReviewResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[159]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10507,7 +10751,7 @@ func (x *WithdrawMergeRequestReviewResponse) String() string {
 func (*WithdrawMergeRequestReviewResponse) ProtoMessage() {}
 
 func (x *WithdrawMergeRequestReviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[159]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10520,7 +10764,7 @@ func (x *WithdrawMergeRequestReviewResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use WithdrawMergeRequestReviewResponse.ProtoReflect.Descriptor instead.
 func (*WithdrawMergeRequestReviewResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{159}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{162}
 }
 
 type DismissMergeRequestReviewRequest struct {
@@ -10534,7 +10778,7 @@ type DismissMergeRequestReviewRequest struct {
 
 func (x *DismissMergeRequestReviewRequest) Reset() {
 	*x = DismissMergeRequestReviewRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[160]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10546,7 +10790,7 @@ func (x *DismissMergeRequestReviewRequest) String() string {
 func (*DismissMergeRequestReviewRequest) ProtoMessage() {}
 
 func (x *DismissMergeRequestReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[160]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10559,7 +10803,7 @@ func (x *DismissMergeRequestReviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissMergeRequestReviewRequest.ProtoReflect.Descriptor instead.
 func (*DismissMergeRequestReviewRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{160}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *DismissMergeRequestReviewRequest) GetContext() *ProjectContext {
@@ -10592,7 +10836,7 @@ type DismissMergeRequestReviewResponse struct {
 
 func (x *DismissMergeRequestReviewResponse) Reset() {
 	*x = DismissMergeRequestReviewResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[161]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10604,7 +10848,7 @@ func (x *DismissMergeRequestReviewResponse) String() string {
 func (*DismissMergeRequestReviewResponse) ProtoMessage() {}
 
 func (x *DismissMergeRequestReviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[161]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10617,7 +10861,7 @@ func (x *DismissMergeRequestReviewResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use DismissMergeRequestReviewResponse.ProtoReflect.Descriptor instead.
 func (*DismissMergeRequestReviewResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{161}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *DismissMergeRequestReviewResponse) GetReview() *MergeRequestReviewDetail {
@@ -10638,7 +10882,7 @@ type ListMergeRequestThreadsRequest struct {
 
 func (x *ListMergeRequestThreadsRequest) Reset() {
 	*x = ListMergeRequestThreadsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[162]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10650,7 +10894,7 @@ func (x *ListMergeRequestThreadsRequest) String() string {
 func (*ListMergeRequestThreadsRequest) ProtoMessage() {}
 
 func (x *ListMergeRequestThreadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[162]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10663,7 +10907,7 @@ func (x *ListMergeRequestThreadsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestThreadsRequest.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestThreadsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{162}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *ListMergeRequestThreadsRequest) GetContext() *ProjectContext {
@@ -10696,7 +10940,7 @@ type ListMergeRequestThreadsResponse struct {
 
 func (x *ListMergeRequestThreadsResponse) Reset() {
 	*x = ListMergeRequestThreadsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[163]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10708,7 +10952,7 @@ func (x *ListMergeRequestThreadsResponse) String() string {
 func (*ListMergeRequestThreadsResponse) ProtoMessage() {}
 
 func (x *ListMergeRequestThreadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[163]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10721,7 +10965,7 @@ func (x *ListMergeRequestThreadsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestThreadsResponse.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestThreadsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{163}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *ListMergeRequestThreadsResponse) GetThreads() []*MergeRequestThreadDetail {
@@ -10745,7 +10989,7 @@ type AddMergeRequestCommentRequest struct {
 
 func (x *AddMergeRequestCommentRequest) Reset() {
 	*x = AddMergeRequestCommentRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[164]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10757,7 +11001,7 @@ func (x *AddMergeRequestCommentRequest) String() string {
 func (*AddMergeRequestCommentRequest) ProtoMessage() {}
 
 func (x *AddMergeRequestCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[164]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10770,7 +11014,7 @@ func (x *AddMergeRequestCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddMergeRequestCommentRequest.ProtoReflect.Descriptor instead.
 func (*AddMergeRequestCommentRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{164}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *AddMergeRequestCommentRequest) GetContext() *ProjectContext {
@@ -10824,7 +11068,7 @@ type AddMergeRequestCommentResponse struct {
 
 func (x *AddMergeRequestCommentResponse) Reset() {
 	*x = AddMergeRequestCommentResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[165]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10836,7 +11080,7 @@ func (x *AddMergeRequestCommentResponse) String() string {
 func (*AddMergeRequestCommentResponse) ProtoMessage() {}
 
 func (x *AddMergeRequestCommentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[165]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10849,7 +11093,7 @@ func (x *AddMergeRequestCommentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddMergeRequestCommentResponse.ProtoReflect.Descriptor instead.
 func (*AddMergeRequestCommentResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{165}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *AddMergeRequestCommentResponse) GetThread() *MergeRequestThreadDetail {
@@ -10871,7 +11115,7 @@ type ReplyMergeRequestThreadRequest struct {
 
 func (x *ReplyMergeRequestThreadRequest) Reset() {
 	*x = ReplyMergeRequestThreadRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[166]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10883,7 +11127,7 @@ func (x *ReplyMergeRequestThreadRequest) String() string {
 func (*ReplyMergeRequestThreadRequest) ProtoMessage() {}
 
 func (x *ReplyMergeRequestThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[166]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10896,7 +11140,7 @@ func (x *ReplyMergeRequestThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplyMergeRequestThreadRequest.ProtoReflect.Descriptor instead.
 func (*ReplyMergeRequestThreadRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{166}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *ReplyMergeRequestThreadRequest) GetContext() *ProjectContext {
@@ -10936,7 +11180,7 @@ type ReplyMergeRequestThreadResponse struct {
 
 func (x *ReplyMergeRequestThreadResponse) Reset() {
 	*x = ReplyMergeRequestThreadResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[167]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10948,7 +11192,7 @@ func (x *ReplyMergeRequestThreadResponse) String() string {
 func (*ReplyMergeRequestThreadResponse) ProtoMessage() {}
 
 func (x *ReplyMergeRequestThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[167]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10961,7 +11205,7 @@ func (x *ReplyMergeRequestThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplyMergeRequestThreadResponse.ProtoReflect.Descriptor instead.
 func (*ReplyMergeRequestThreadResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{167}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *ReplyMergeRequestThreadResponse) GetComment() *ReviewCommentDetail {
@@ -10984,7 +11228,7 @@ type UpdateMergeRequestCommentRequest struct {
 
 func (x *UpdateMergeRequestCommentRequest) Reset() {
 	*x = UpdateMergeRequestCommentRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[168]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10996,7 +11240,7 @@ func (x *UpdateMergeRequestCommentRequest) String() string {
 func (*UpdateMergeRequestCommentRequest) ProtoMessage() {}
 
 func (x *UpdateMergeRequestCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[168]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11009,7 +11253,7 @@ func (x *UpdateMergeRequestCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMergeRequestCommentRequest.ProtoReflect.Descriptor instead.
 func (*UpdateMergeRequestCommentRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{168}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *UpdateMergeRequestCommentRequest) GetContext() *ProjectContext {
@@ -11056,7 +11300,7 @@ type UpdateMergeRequestCommentResponse struct {
 
 func (x *UpdateMergeRequestCommentResponse) Reset() {
 	*x = UpdateMergeRequestCommentResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[169]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11068,7 +11312,7 @@ func (x *UpdateMergeRequestCommentResponse) String() string {
 func (*UpdateMergeRequestCommentResponse) ProtoMessage() {}
 
 func (x *UpdateMergeRequestCommentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[169]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11081,7 +11325,7 @@ func (x *UpdateMergeRequestCommentResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use UpdateMergeRequestCommentResponse.ProtoReflect.Descriptor instead.
 func (*UpdateMergeRequestCommentResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{169}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *UpdateMergeRequestCommentResponse) GetComment() *ReviewCommentDetail {
@@ -11103,7 +11347,7 @@ type DeleteMergeRequestCommentRequest struct {
 
 func (x *DeleteMergeRequestCommentRequest) Reset() {
 	*x = DeleteMergeRequestCommentRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[170]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11115,7 +11359,7 @@ func (x *DeleteMergeRequestCommentRequest) String() string {
 func (*DeleteMergeRequestCommentRequest) ProtoMessage() {}
 
 func (x *DeleteMergeRequestCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[170]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11128,7 +11372,7 @@ func (x *DeleteMergeRequestCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMergeRequestCommentRequest.ProtoReflect.Descriptor instead.
 func (*DeleteMergeRequestCommentRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{170}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *DeleteMergeRequestCommentRequest) GetContext() *ProjectContext {
@@ -11167,7 +11411,7 @@ type DeleteMergeRequestCommentResponse struct {
 
 func (x *DeleteMergeRequestCommentResponse) Reset() {
 	*x = DeleteMergeRequestCommentResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[171]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11179,7 +11423,7 @@ func (x *DeleteMergeRequestCommentResponse) String() string {
 func (*DeleteMergeRequestCommentResponse) ProtoMessage() {}
 
 func (x *DeleteMergeRequestCommentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[171]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11192,7 +11436,7 @@ func (x *DeleteMergeRequestCommentResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use DeleteMergeRequestCommentResponse.ProtoReflect.Descriptor instead.
 func (*DeleteMergeRequestCommentResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{171}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{174}
 }
 
 type ResolveMergeRequestThreadRequest struct {
@@ -11207,7 +11451,7 @@ type ResolveMergeRequestThreadRequest struct {
 
 func (x *ResolveMergeRequestThreadRequest) Reset() {
 	*x = ResolveMergeRequestThreadRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[172]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11219,7 +11463,7 @@ func (x *ResolveMergeRequestThreadRequest) String() string {
 func (*ResolveMergeRequestThreadRequest) ProtoMessage() {}
 
 func (x *ResolveMergeRequestThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[172]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11232,7 +11476,7 @@ func (x *ResolveMergeRequestThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveMergeRequestThreadRequest.ProtoReflect.Descriptor instead.
 func (*ResolveMergeRequestThreadRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{172}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *ResolveMergeRequestThreadRequest) GetContext() *ProjectContext {
@@ -11272,7 +11516,7 @@ type ResolveMergeRequestThreadResponse struct {
 
 func (x *ResolveMergeRequestThreadResponse) Reset() {
 	*x = ResolveMergeRequestThreadResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[173]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11284,7 +11528,7 @@ func (x *ResolveMergeRequestThreadResponse) String() string {
 func (*ResolveMergeRequestThreadResponse) ProtoMessage() {}
 
 func (x *ResolveMergeRequestThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[173]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11297,7 +11541,7 @@ func (x *ResolveMergeRequestThreadResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ResolveMergeRequestThreadResponse.ProtoReflect.Descriptor instead.
 func (*ResolveMergeRequestThreadResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{173}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *ResolveMergeRequestThreadResponse) GetThread() *MergeRequestThreadDetail {
@@ -11318,7 +11562,7 @@ type DeleteMergeRequestThreadRequest struct {
 
 func (x *DeleteMergeRequestThreadRequest) Reset() {
 	*x = DeleteMergeRequestThreadRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[174]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11330,7 +11574,7 @@ func (x *DeleteMergeRequestThreadRequest) String() string {
 func (*DeleteMergeRequestThreadRequest) ProtoMessage() {}
 
 func (x *DeleteMergeRequestThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[174]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11343,7 +11587,7 @@ func (x *DeleteMergeRequestThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMergeRequestThreadRequest.ProtoReflect.Descriptor instead.
 func (*DeleteMergeRequestThreadRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{174}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *DeleteMergeRequestThreadRequest) GetContext() *ProjectContext {
@@ -11375,7 +11619,7 @@ type DeleteMergeRequestThreadResponse struct {
 
 func (x *DeleteMergeRequestThreadResponse) Reset() {
 	*x = DeleteMergeRequestThreadResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[175]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11387,7 +11631,7 @@ func (x *DeleteMergeRequestThreadResponse) String() string {
 func (*DeleteMergeRequestThreadResponse) ProtoMessage() {}
 
 func (x *DeleteMergeRequestThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[175]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11400,7 +11644,7 @@ func (x *DeleteMergeRequestThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMergeRequestThreadResponse.ProtoReflect.Descriptor instead.
 func (*DeleteMergeRequestThreadResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{175}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{178}
 }
 
 type ListMergeRequestReviewRequestsRequest struct {
@@ -11413,7 +11657,7 @@ type ListMergeRequestReviewRequestsRequest struct {
 
 func (x *ListMergeRequestReviewRequestsRequest) Reset() {
 	*x = ListMergeRequestReviewRequestsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[176]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11425,7 +11669,7 @@ func (x *ListMergeRequestReviewRequestsRequest) String() string {
 func (*ListMergeRequestReviewRequestsRequest) ProtoMessage() {}
 
 func (x *ListMergeRequestReviewRequestsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[176]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11438,7 +11682,7 @@ func (x *ListMergeRequestReviewRequestsRequest) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use ListMergeRequestReviewRequestsRequest.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestReviewRequestsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{176}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *ListMergeRequestReviewRequestsRequest) GetContext() *ProjectContext {
@@ -11464,7 +11708,7 @@ type ListMergeRequestReviewRequestsResponse struct {
 
 func (x *ListMergeRequestReviewRequestsResponse) Reset() {
 	*x = ListMergeRequestReviewRequestsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[177]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11476,7 +11720,7 @@ func (x *ListMergeRequestReviewRequestsResponse) String() string {
 func (*ListMergeRequestReviewRequestsResponse) ProtoMessage() {}
 
 func (x *ListMergeRequestReviewRequestsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[177]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11489,7 +11733,7 @@ func (x *ListMergeRequestReviewRequestsResponse) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use ListMergeRequestReviewRequestsResponse.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestReviewRequestsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{177}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *ListMergeRequestReviewRequestsResponse) GetReviewRequests() []*ReviewRequestDetail {
@@ -11510,7 +11754,7 @@ type RequestMergeRequestReviewRequest struct {
 
 func (x *RequestMergeRequestReviewRequest) Reset() {
 	*x = RequestMergeRequestReviewRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[178]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11522,7 +11766,7 @@ func (x *RequestMergeRequestReviewRequest) String() string {
 func (*RequestMergeRequestReviewRequest) ProtoMessage() {}
 
 func (x *RequestMergeRequestReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[178]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11535,7 +11779,7 @@ func (x *RequestMergeRequestReviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestMergeRequestReviewRequest.ProtoReflect.Descriptor instead.
 func (*RequestMergeRequestReviewRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{178}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *RequestMergeRequestReviewRequest) GetContext() *ProjectContext {
@@ -11568,7 +11812,7 @@ type RequestMergeRequestReviewResponse struct {
 
 func (x *RequestMergeRequestReviewResponse) Reset() {
 	*x = RequestMergeRequestReviewResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[179]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11580,7 +11824,7 @@ func (x *RequestMergeRequestReviewResponse) String() string {
 func (*RequestMergeRequestReviewResponse) ProtoMessage() {}
 
 func (x *RequestMergeRequestReviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[179]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11593,7 +11837,7 @@ func (x *RequestMergeRequestReviewResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use RequestMergeRequestReviewResponse.ProtoReflect.Descriptor instead.
 func (*RequestMergeRequestReviewResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{179}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *RequestMergeRequestReviewResponse) GetReviewRequest() *ReviewRequestDetail {
@@ -11614,7 +11858,7 @@ type RemoveMergeRequestReviewRequestRequest struct {
 
 func (x *RemoveMergeRequestReviewRequestRequest) Reset() {
 	*x = RemoveMergeRequestReviewRequestRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[180]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11626,7 +11870,7 @@ func (x *RemoveMergeRequestReviewRequestRequest) String() string {
 func (*RemoveMergeRequestReviewRequestRequest) ProtoMessage() {}
 
 func (x *RemoveMergeRequestReviewRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[180]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11639,7 +11883,7 @@ func (x *RemoveMergeRequestReviewRequestRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use RemoveMergeRequestReviewRequestRequest.ProtoReflect.Descriptor instead.
 func (*RemoveMergeRequestReviewRequestRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{180}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *RemoveMergeRequestReviewRequestRequest) GetContext() *ProjectContext {
@@ -11671,7 +11915,7 @@ type RemoveMergeRequestReviewRequestResponse struct {
 
 func (x *RemoveMergeRequestReviewRequestResponse) Reset() {
 	*x = RemoveMergeRequestReviewRequestResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[181]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11683,7 +11927,7 @@ func (x *RemoveMergeRequestReviewRequestResponse) String() string {
 func (*RemoveMergeRequestReviewRequestResponse) ProtoMessage() {}
 
 func (x *RemoveMergeRequestReviewRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[181]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11696,7 +11940,7 @@ func (x *RemoveMergeRequestReviewRequestResponse) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use RemoveMergeRequestReviewRequestResponse.ProtoReflect.Descriptor instead.
 func (*RemoveMergeRequestReviewRequestResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{181}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{184}
 }
 
 type ListMergeRequestTimelineRequest struct {
@@ -11709,7 +11953,7 @@ type ListMergeRequestTimelineRequest struct {
 
 func (x *ListMergeRequestTimelineRequest) Reset() {
 	*x = ListMergeRequestTimelineRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[182]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11721,7 +11965,7 @@ func (x *ListMergeRequestTimelineRequest) String() string {
 func (*ListMergeRequestTimelineRequest) ProtoMessage() {}
 
 func (x *ListMergeRequestTimelineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[182]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11734,7 +11978,7 @@ func (x *ListMergeRequestTimelineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestTimelineRequest.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestTimelineRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{182}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *ListMergeRequestTimelineRequest) GetContext() *ProjectContext {
@@ -11760,7 +12004,7 @@ type ListMergeRequestTimelineResponse struct {
 
 func (x *ListMergeRequestTimelineResponse) Reset() {
 	*x = ListMergeRequestTimelineResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[183]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11772,7 +12016,7 @@ func (x *ListMergeRequestTimelineResponse) String() string {
 func (*ListMergeRequestTimelineResponse) ProtoMessage() {}
 
 func (x *ListMergeRequestTimelineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[183]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11785,7 +12029,7 @@ func (x *ListMergeRequestTimelineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeRequestTimelineResponse.ProtoReflect.Descriptor instead.
 func (*ListMergeRequestTimelineResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{183}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *ListMergeRequestTimelineResponse) GetItems() []*MergeRequestTimelineItem {
@@ -11813,7 +12057,7 @@ type FileLockDetail struct {
 
 func (x *FileLockDetail) Reset() {
 	*x = FileLockDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[184]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11825,7 +12069,7 @@ func (x *FileLockDetail) String() string {
 func (*FileLockDetail) ProtoMessage() {}
 
 func (x *FileLockDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[184]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11838,7 +12082,7 @@ func (x *FileLockDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileLockDetail.ProtoReflect.Descriptor instead.
 func (*FileLockDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{184}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *FileLockDetail) GetId() string {
@@ -11924,7 +12168,7 @@ type FileLockRequestDetail struct {
 
 func (x *FileLockRequestDetail) Reset() {
 	*x = FileLockRequestDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[185]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11936,7 +12180,7 @@ func (x *FileLockRequestDetail) String() string {
 func (*FileLockRequestDetail) ProtoMessage() {}
 
 func (x *FileLockRequestDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[185]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11949,7 +12193,7 @@ func (x *FileLockRequestDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileLockRequestDetail.ProtoReflect.Descriptor instead.
 func (*FileLockRequestDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{185}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *FileLockRequestDetail) GetId() string {
@@ -11998,7 +12242,7 @@ type RequestFileLockReleaseRequest struct {
 
 func (x *RequestFileLockReleaseRequest) Reset() {
 	*x = RequestFileLockReleaseRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[186]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12010,7 +12254,7 @@ func (x *RequestFileLockReleaseRequest) String() string {
 func (*RequestFileLockReleaseRequest) ProtoMessage() {}
 
 func (x *RequestFileLockReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[186]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12023,7 +12267,7 @@ func (x *RequestFileLockReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestFileLockReleaseRequest.ProtoReflect.Descriptor instead.
 func (*RequestFileLockReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{186}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *RequestFileLockReleaseRequest) GetContext() *ProjectContext {
@@ -12056,7 +12300,7 @@ type RequestFileLockReleaseResponse struct {
 
 func (x *RequestFileLockReleaseResponse) Reset() {
 	*x = RequestFileLockReleaseResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[187]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12068,7 +12312,7 @@ func (x *RequestFileLockReleaseResponse) String() string {
 func (*RequestFileLockReleaseResponse) ProtoMessage() {}
 
 func (x *RequestFileLockReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[187]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12081,7 +12325,7 @@ func (x *RequestFileLockReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestFileLockReleaseResponse.ProtoReflect.Descriptor instead.
 func (*RequestFileLockReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{187}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *RequestFileLockReleaseResponse) GetRequest() *FileLockRequestDetail {
@@ -12103,7 +12347,7 @@ type LockFileRequest struct {
 
 func (x *LockFileRequest) Reset() {
 	*x = LockFileRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[188]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12115,7 +12359,7 @@ func (x *LockFileRequest) String() string {
 func (*LockFileRequest) ProtoMessage() {}
 
 func (x *LockFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[188]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12128,7 +12372,7 @@ func (x *LockFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LockFileRequest.ProtoReflect.Descriptor instead.
 func (*LockFileRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{188}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *LockFileRequest) GetContext() *ProjectContext {
@@ -12168,7 +12412,7 @@ type LockFileResponse struct {
 
 func (x *LockFileResponse) Reset() {
 	*x = LockFileResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[189]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12180,7 +12424,7 @@ func (x *LockFileResponse) String() string {
 func (*LockFileResponse) ProtoMessage() {}
 
 func (x *LockFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[189]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12193,7 +12437,7 @@ func (x *LockFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LockFileResponse.ProtoReflect.Descriptor instead.
 func (*LockFileResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{189}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *LockFileResponse) GetLock() *FileLockDetail {
@@ -12214,7 +12458,7 @@ type UnlockFileRequest struct {
 
 func (x *UnlockFileRequest) Reset() {
 	*x = UnlockFileRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[190]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12226,7 +12470,7 @@ func (x *UnlockFileRequest) String() string {
 func (*UnlockFileRequest) ProtoMessage() {}
 
 func (x *UnlockFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[190]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12239,7 +12483,7 @@ func (x *UnlockFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlockFileRequest.ProtoReflect.Descriptor instead.
 func (*UnlockFileRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{190}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *UnlockFileRequest) GetContext() *ProjectContext {
@@ -12271,7 +12515,7 @@ type UnlockFileResponse struct {
 
 func (x *UnlockFileResponse) Reset() {
 	*x = UnlockFileResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[191]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12283,7 +12527,7 @@ func (x *UnlockFileResponse) String() string {
 func (*UnlockFileResponse) ProtoMessage() {}
 
 func (x *UnlockFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[191]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12296,7 +12540,7 @@ func (x *UnlockFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlockFileResponse.ProtoReflect.Descriptor instead.
 func (*UnlockFileResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{191}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{194}
 }
 
 type ListFileLocksRequest struct {
@@ -12308,7 +12552,7 @@ type ListFileLocksRequest struct {
 
 func (x *ListFileLocksRequest) Reset() {
 	*x = ListFileLocksRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[192]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12320,7 +12564,7 @@ func (x *ListFileLocksRequest) String() string {
 func (*ListFileLocksRequest) ProtoMessage() {}
 
 func (x *ListFileLocksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[192]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12333,7 +12577,7 @@ func (x *ListFileLocksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFileLocksRequest.ProtoReflect.Descriptor instead.
 func (*ListFileLocksRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{192}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *ListFileLocksRequest) GetContext() *ProjectContext {
@@ -12352,7 +12596,7 @@ type ListFileLocksResponse struct {
 
 func (x *ListFileLocksResponse) Reset() {
 	*x = ListFileLocksResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[193]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12364,7 +12608,7 @@ func (x *ListFileLocksResponse) String() string {
 func (*ListFileLocksResponse) ProtoMessage() {}
 
 func (x *ListFileLocksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[193]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12377,7 +12621,7 @@ func (x *ListFileLocksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFileLocksResponse.ProtoReflect.Descriptor instead.
 func (*ListFileLocksResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{193}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *ListFileLocksResponse) GetLocks() []*FileLockDetail {
@@ -12395,7 +12639,7 @@ type ListMyProjectsRequest struct {
 
 func (x *ListMyProjectsRequest) Reset() {
 	*x = ListMyProjectsRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[194]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12407,7 +12651,7 @@ func (x *ListMyProjectsRequest) String() string {
 func (*ListMyProjectsRequest) ProtoMessage() {}
 
 func (x *ListMyProjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[194]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12420,7 +12664,7 @@ func (x *ListMyProjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyProjectsRequest.ProtoReflect.Descriptor instead.
 func (*ListMyProjectsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{194}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{197}
 }
 
 type ProjectSummary struct {
@@ -12437,7 +12681,7 @@ type ProjectSummary struct {
 
 func (x *ProjectSummary) Reset() {
 	*x = ProjectSummary{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[195]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12449,7 +12693,7 @@ func (x *ProjectSummary) String() string {
 func (*ProjectSummary) ProtoMessage() {}
 
 func (x *ProjectSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[195]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12462,7 +12706,7 @@ func (x *ProjectSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectSummary.ProtoReflect.Descriptor instead.
 func (*ProjectSummary) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{195}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *ProjectSummary) GetOrg() string {
@@ -12516,7 +12760,7 @@ type ListMyProjectsResponse struct {
 
 func (x *ListMyProjectsResponse) Reset() {
 	*x = ListMyProjectsResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[196]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12528,7 +12772,7 @@ func (x *ListMyProjectsResponse) String() string {
 func (*ListMyProjectsResponse) ProtoMessage() {}
 
 func (x *ListMyProjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[196]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12541,7 +12785,7 @@ func (x *ListMyProjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyProjectsResponse.ProtoReflect.Descriptor instead.
 func (*ListMyProjectsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{196}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *ListMyProjectsResponse) GetProjects() []*ProjectSummary {
@@ -12562,7 +12806,7 @@ type ListProjectMembersRequest struct {
 
 func (x *ListProjectMembersRequest) Reset() {
 	*x = ListProjectMembersRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[197]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12574,7 +12818,7 @@ func (x *ListProjectMembersRequest) String() string {
 func (*ListProjectMembersRequest) ProtoMessage() {}
 
 func (x *ListProjectMembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[197]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12587,7 +12831,7 @@ func (x *ListProjectMembersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProjectMembersRequest.ProtoReflect.Descriptor instead.
 func (*ListProjectMembersRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{197}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *ListProjectMembersRequest) GetContext() *ProjectContext {
@@ -12622,7 +12866,7 @@ type ProjectMember struct {
 
 func (x *ProjectMember) Reset() {
 	*x = ProjectMember{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[198]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12634,7 +12878,7 @@ func (x *ProjectMember) String() string {
 func (*ProjectMember) ProtoMessage() {}
 
 func (x *ProjectMember) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[198]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12647,7 +12891,7 @@ func (x *ProjectMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectMember.ProtoReflect.Descriptor instead.
 func (*ProjectMember) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{198}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *ProjectMember) GetId() string {
@@ -12680,7 +12924,7 @@ type ListProjectMembersResponse struct {
 
 func (x *ListProjectMembersResponse) Reset() {
 	*x = ListProjectMembersResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[199]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12692,7 +12936,7 @@ func (x *ListProjectMembersResponse) String() string {
 func (*ListProjectMembersResponse) ProtoMessage() {}
 
 func (x *ListProjectMembersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[199]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12705,7 +12949,7 @@ func (x *ListProjectMembersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProjectMembersResponse.ProtoReflect.Descriptor instead.
 func (*ListProjectMembersResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{199}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *ListProjectMembersResponse) GetMembers() []*ProjectMember {
@@ -12726,7 +12970,7 @@ type ListDirectoryRequest struct {
 
 func (x *ListDirectoryRequest) Reset() {
 	*x = ListDirectoryRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[200]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12738,7 +12982,7 @@ func (x *ListDirectoryRequest) String() string {
 func (*ListDirectoryRequest) ProtoMessage() {}
 
 func (x *ListDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[200]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12751,7 +12995,7 @@ func (x *ListDirectoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDirectoryRequest.ProtoReflect.Descriptor instead.
 func (*ListDirectoryRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{200}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *ListDirectoryRequest) GetContext() *ProjectContext {
@@ -12786,7 +13030,7 @@ type DirectoryEntry struct {
 
 func (x *DirectoryEntry) Reset() {
 	*x = DirectoryEntry{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[201]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12798,7 +13042,7 @@ func (x *DirectoryEntry) String() string {
 func (*DirectoryEntry) ProtoMessage() {}
 
 func (x *DirectoryEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[201]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12811,7 +13055,7 @@ func (x *DirectoryEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DirectoryEntry.ProtoReflect.Descriptor instead.
 func (*DirectoryEntry) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{201}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *DirectoryEntry) GetName() string {
@@ -12844,7 +13088,7 @@ type ListDirectoryResponse struct {
 
 func (x *ListDirectoryResponse) Reset() {
 	*x = ListDirectoryResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[202]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12856,7 +13100,7 @@ func (x *ListDirectoryResponse) String() string {
 func (*ListDirectoryResponse) ProtoMessage() {}
 
 func (x *ListDirectoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[202]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12869,7 +13113,7 @@ func (x *ListDirectoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDirectoryResponse.ProtoReflect.Descriptor instead.
 func (*ListDirectoryResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{202}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *ListDirectoryResponse) GetEntries() []*DirectoryEntry {
@@ -12887,7 +13131,7 @@ type GetServerVersionRequest struct {
 
 func (x *GetServerVersionRequest) Reset() {
 	*x = GetServerVersionRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[203]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12899,7 +13143,7 @@ func (x *GetServerVersionRequest) String() string {
 func (*GetServerVersionRequest) ProtoMessage() {}
 
 func (x *GetServerVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[203]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12912,7 +13156,7 @@ func (x *GetServerVersionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetServerVersionRequest.ProtoReflect.Descriptor instead.
 func (*GetServerVersionRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{203}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{206}
 }
 
 type GetServerVersionResponse struct {
@@ -12926,7 +13170,7 @@ type GetServerVersionResponse struct {
 
 func (x *GetServerVersionResponse) Reset() {
 	*x = GetServerVersionResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[204]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12938,7 +13182,7 @@ func (x *GetServerVersionResponse) String() string {
 func (*GetServerVersionResponse) ProtoMessage() {}
 
 func (x *GetServerVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[204]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12951,7 +13195,7 @@ func (x *GetServerVersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetServerVersionResponse.ProtoReflect.Descriptor instead.
 func (*GetServerVersionResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{204}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *GetServerVersionResponse) GetVersion() string {
@@ -12992,7 +13236,7 @@ type MaintenanceWindow struct {
 
 func (x *MaintenanceWindow) Reset() {
 	*x = MaintenanceWindow{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[205]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13004,7 +13248,7 @@ func (x *MaintenanceWindow) String() string {
 func (*MaintenanceWindow) ProtoMessage() {}
 
 func (x *MaintenanceWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[205]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13017,7 +13261,7 @@ func (x *MaintenanceWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MaintenanceWindow.ProtoReflect.Descriptor instead.
 func (*MaintenanceWindow) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{205}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *MaintenanceWindow) GetMode() string {
@@ -13078,7 +13322,7 @@ type GetMaintenanceStatusRequest struct {
 
 func (x *GetMaintenanceStatusRequest) Reset() {
 	*x = GetMaintenanceStatusRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[206]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13090,7 +13334,7 @@ func (x *GetMaintenanceStatusRequest) String() string {
 func (*GetMaintenanceStatusRequest) ProtoMessage() {}
 
 func (x *GetMaintenanceStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[206]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13103,7 +13347,7 @@ func (x *GetMaintenanceStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMaintenanceStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetMaintenanceStatusRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{206}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *GetMaintenanceStatusRequest) GetContext() *ProjectContext {
@@ -13127,7 +13371,7 @@ type GetMaintenanceStatusResponse struct {
 
 func (x *GetMaintenanceStatusResponse) Reset() {
 	*x = GetMaintenanceStatusResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[207]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13139,7 +13383,7 @@ func (x *GetMaintenanceStatusResponse) String() string {
 func (*GetMaintenanceStatusResponse) ProtoMessage() {}
 
 func (x *GetMaintenanceStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[207]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13152,7 +13396,7 @@ func (x *GetMaintenanceStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMaintenanceStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetMaintenanceStatusResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{207}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *GetMaintenanceStatusResponse) GetServer() *MaintenanceWindow {
@@ -13195,7 +13439,7 @@ type IssueKey struct {
 
 func (x *IssueKey) Reset() {
 	*x = IssueKey{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[208]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13207,7 +13451,7 @@ func (x *IssueKey) String() string {
 func (*IssueKey) ProtoMessage() {}
 
 func (x *IssueKey) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[208]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13220,7 +13464,7 @@ func (x *IssueKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueKey.ProtoReflect.Descriptor instead.
 func (*IssueKey) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{208}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *IssueKey) GetKey() string {
@@ -13253,7 +13497,7 @@ type IssueDetail struct {
 
 func (x *IssueDetail) Reset() {
 	*x = IssueDetail{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[209]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13265,7 +13509,7 @@ func (x *IssueDetail) String() string {
 func (*IssueDetail) ProtoMessage() {}
 
 func (x *IssueDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[209]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13278,7 +13522,7 @@ func (x *IssueDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueDetail.ProtoReflect.Descriptor instead.
 func (*IssueDetail) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{209}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *IssueDetail) GetKey() string {
@@ -13347,7 +13591,7 @@ type ResolveIssuesRequest struct {
 
 func (x *ResolveIssuesRequest) Reset() {
 	*x = ResolveIssuesRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[210]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13359,7 +13603,7 @@ func (x *ResolveIssuesRequest) String() string {
 func (*ResolveIssuesRequest) ProtoMessage() {}
 
 func (x *ResolveIssuesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[210]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13372,7 +13616,7 @@ func (x *ResolveIssuesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveIssuesRequest.ProtoReflect.Descriptor instead.
 func (*ResolveIssuesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{210}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *ResolveIssuesRequest) GetContext() *ProjectContext {
@@ -13398,7 +13642,7 @@ type ResolveIssuesResponse struct {
 
 func (x *ResolveIssuesResponse) Reset() {
 	*x = ResolveIssuesResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[211]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13410,7 +13654,7 @@ func (x *ResolveIssuesResponse) String() string {
 func (*ResolveIssuesResponse) ProtoMessage() {}
 
 func (x *ResolveIssuesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[211]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13423,7 +13667,7 @@ func (x *ResolveIssuesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveIssuesResponse.ProtoReflect.Descriptor instead.
 func (*ResolveIssuesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{211}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *ResolveIssuesResponse) GetIssues() []*IssueDetail {
@@ -13444,7 +13688,7 @@ type SearchIssuesRequest struct {
 
 func (x *SearchIssuesRequest) Reset() {
 	*x = SearchIssuesRequest{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[212]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13456,7 +13700,7 @@ func (x *SearchIssuesRequest) String() string {
 func (*SearchIssuesRequest) ProtoMessage() {}
 
 func (x *SearchIssuesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[212]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13469,7 +13713,7 @@ func (x *SearchIssuesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchIssuesRequest.ProtoReflect.Descriptor instead.
 func (*SearchIssuesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{212}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *SearchIssuesRequest) GetContext() *ProjectContext {
@@ -13504,7 +13748,7 @@ type SearchIssuesResponse struct {
 
 func (x *SearchIssuesResponse) Reset() {
 	*x = SearchIssuesResponse{}
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[213]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13516,7 +13760,7 @@ func (x *SearchIssuesResponse) String() string {
 func (*SearchIssuesResponse) ProtoMessage() {}
 
 func (x *SearchIssuesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_grpc_proto_server_proto_msgTypes[213]
+	mi := &file_internal_grpc_proto_server_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13529,7 +13773,7 @@ func (x *SearchIssuesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchIssuesResponse.ProtoReflect.Descriptor instead.
 func (*SearchIssuesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{213}
+	return file_internal_grpc_proto_server_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *SearchIssuesResponse) GetIssues() []*IssueDetail {
@@ -13690,6 +13934,19 @@ const file_internal_grpc_proto_server_proto_rawDesc = "" +
 	"\areceipt\x18\x02 \x01(\tR\areceipt\"k\n" +
 	"\x1bConfirmChunkUploadsResponse\x12%\n" +
 	"\x0emissing_hashes\x18\x01 \x03(\tR\rmissingHashes\x12%\n" +
+	"\x0echunk_protocol\x18\x02 \x01(\rR\rchunkProtocol\"\xc1\x01\n" +
+	"\x1aReportCorruptChunksRequest\x12/\n" +
+	"\acontext\x18\x01 \x01(\v2\x15.greet.ProjectContextR\acontext\x12\x1d\n" +
+	"\n" +
+	"commit_ids\x18\x02 \x03(\tR\tcommitIds\x12\x14\n" +
+	"\x05paths\x18\x03 \x03(\tR\x05paths\x12\x16\n" +
+	"\x06hashes\x18\x04 \x03(\tR\x06hashes\x12%\n" +
+	"\x0echunk_protocol\x18\x05 \x01(\rR\rchunkProtocol\"^\n" +
+	"\x12CorruptChunkResult\x12\x12\n" +
+	"\x04hash\x18\x01 \x01(\tR\x04hash\x124\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1a.greet.CorruptChunkOutcomeR\aoutcome\"y\n" +
+	"\x1bReportCorruptChunksResponse\x123\n" +
+	"\aresults\x18\x01 \x03(\v2\x19.greet.CorruptChunkResultR\aresults\x12%\n" +
 	"\x0echunk_protocol\x18\x02 \x01(\rR\rchunkProtocol\"\xef\x02\n" +
 	"\vPushRequest\x12/\n" +
 	"\acontext\x18\x01 \x01(\v2\x15.greet.ProjectContextR\acontext\x12\x16\n" +
@@ -14633,7 +14890,14 @@ const file_internal_grpc_proto_server_proto_rawDesc = "" +
 	"\x15FILE_MODE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13FILE_MODE_READ_ONLY\x10\x01\x12\x18\n" +
 	"\x14FILE_MODE_READ_WRITE\x10\x02\x12\x18\n" +
-	"\x14FILE_MODE_EXECUTABLE\x10\x032\xc0:\n" +
+	"\x14FILE_MODE_EXECUTABLE\x10\x03*\xea\x01\n" +
+	"\x13CorruptChunkOutcome\x12%\n" +
+	"!CORRUPT_CHUNK_OUTCOME_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dCORRUPT_CHUNK_OUTCOME_REMOVED\x10\x01\x12 \n" +
+	"\x1cCORRUPT_CHUNK_OUTCOME_INTACT\x10\x02\x12!\n" +
+	"\x1dCORRUPT_CHUNK_OUTCOME_MISSING\x10\x03\x12!\n" +
+	"\x1dCORRUPT_CHUNK_OUTCOME_SKIPPED\x10\x04\x12!\n" +
+	"\x1dCORRUPT_CHUNK_OUTCOME_DAMAGED\x10\x052\x9e;\n" +
 	"\vNipaService\x12V\n" +
 	"\x19LoginWithUsernamePassword\x12#.greet.LoginUsernamePasswordRequest\x1a\x14.greet.LoginResponse\x12M\n" +
 	"\x15LoginWithRefreshToken\x12\x1e.greet.LoginWithRefreshRequest\x1a\x14.greet.LoginResponse\x12S\n" +
@@ -14705,7 +14969,8 @@ const file_internal_grpc_proto_server_proto_rawDesc = "" +
 	"\rImportSetRefs\x12\x1b.greet.ImportSetRefsRequest\x1a\x1c.greet.ImportSetRefsResponse\x12Y\n" +
 	"\x12GetChunkUploadUrls\x12 .greet.GetChunkUploadUrlsRequest\x1a!.greet.GetChunkUploadUrlsResponse\x12_\n" +
 	"\x14GetChunkDownloadUrls\x12\".greet.GetChunkDownloadUrlsRequest\x1a#.greet.GetChunkDownloadUrlsResponse\x12\\\n" +
-	"\x13ConfirmChunkUploads\x12!.greet.ConfirmChunkUploadsRequest\x1a\".greet.ConfirmChunkUploadsResponse\x12;\n" +
+	"\x13ConfirmChunkUploads\x12!.greet.ConfirmChunkUploadsRequest\x1a\".greet.ConfirmChunkUploadsResponse\x12\\\n" +
+	"\x13ReportCorruptChunks\x12!.greet.ReportCorruptChunksRequest\x1a\".greet.ReportCorruptChunksResponse\x12;\n" +
 	"\bLockFile\x12\x16.greet.LockFileRequest\x1a\x17.greet.LockFileResponse\x12A\n" +
 	"\n" +
 	"UnlockFile\x12\x18.greet.UnlockFileRequest\x1a\x19.greet.UnlockFileResponse\x12J\n" +
@@ -14736,620 +15001,629 @@ func file_internal_grpc_proto_server_proto_rawDescGZIP() []byte {
 	return file_internal_grpc_proto_server_proto_rawDescData
 }
 
-var file_internal_grpc_proto_server_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_internal_grpc_proto_server_proto_msgTypes = make([]protoimpl.MessageInfo, 215)
+var file_internal_grpc_proto_server_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_internal_grpc_proto_server_proto_msgTypes = make([]protoimpl.MessageInfo, 218)
 var file_internal_grpc_proto_server_proto_goTypes = []any{
 	(FileMode)(0),                                   // 0: greet.FileMode
-	(*ProjectContext)(nil),                          // 1: greet.ProjectContext
-	(*FileNode)(nil),                                // 2: greet.FileNode
-	(*TreeManifest)(nil),                            // 3: greet.TreeManifest
-	(*GetTreeManifestRequest)(nil),                  // 4: greet.GetTreeManifestRequest
-	(*GetTreeManifestResponse)(nil),                 // 5: greet.GetTreeManifestResponse
-	(*TreeManifestDir)(nil),                         // 6: greet.TreeManifestDir
-	(*TreeManifestFile)(nil),                        // 7: greet.TreeManifestFile
-	(*TreeManifestChunks)(nil),                      // 8: greet.TreeManifestChunks
-	(*TreeManifestEntry)(nil),                       // 9: greet.TreeManifestEntry
-	(*TreeManifestPart)(nil),                        // 10: greet.TreeManifestPart
-	(*PushFile)(nil),                                // 11: greet.PushFile
-	(*ChunkRef)(nil),                                // 12: greet.ChunkRef
-	(*PresignedChunkUrl)(nil),                       // 13: greet.PresignedChunkUrl
-	(*GetChunkUploadUrlsRequest)(nil),               // 14: greet.GetChunkUploadUrlsRequest
-	(*GetChunkUploadUrlsResponse)(nil),              // 15: greet.GetChunkUploadUrlsResponse
-	(*GetChunkDownloadUrlsRequest)(nil),             // 16: greet.GetChunkDownloadUrlsRequest
-	(*GetChunkDownloadUrlsResponse)(nil),            // 17: greet.GetChunkDownloadUrlsResponse
-	(*ConfirmChunkUploadsRequest)(nil),              // 18: greet.ConfirmChunkUploadsRequest
-	(*ChunkReceipt)(nil),                            // 19: greet.ChunkReceipt
-	(*ConfirmChunkUploadsResponse)(nil),             // 20: greet.ConfirmChunkUploadsResponse
-	(*PushRequest)(nil),                             // 21: greet.PushRequest
-	(*PushStreamHeader)(nil),                        // 22: greet.PushStreamHeader
-	(*PushStreamFile)(nil),                          // 23: greet.PushStreamFile
-	(*PushStreamFiles)(nil),                         // 24: greet.PushStreamFiles
-	(*PushStreamChunks)(nil),                        // 25: greet.PushStreamChunks
-	(*PushStreamRemoved)(nil),                       // 26: greet.PushStreamRemoved
-	(*PushStreamRequest)(nil),                       // 27: greet.PushStreamRequest
-	(*PushResponse)(nil),                            // 28: greet.PushResponse
-	(*ImportLookupRequest)(nil),                     // 29: greet.ImportLookupRequest
-	(*ImportedCommit)(nil),                          // 30: greet.ImportedCommit
-	(*ImportLookupResponse)(nil),                    // 31: greet.ImportLookupResponse
-	(*ImportCommitHeader)(nil),                      // 32: greet.ImportCommitHeader
-	(*ImportCommitEnd)(nil),                         // 33: greet.ImportCommitEnd
-	(*ImportStreamRequest)(nil),                     // 34: greet.ImportStreamRequest
-	(*ImportStreamResponse)(nil),                    // 35: greet.ImportStreamResponse
-	(*ImportRef)(nil),                               // 36: greet.ImportRef
-	(*ImportSetRefsRequest)(nil),                    // 37: greet.ImportSetRefsRequest
-	(*ImportRefResult)(nil),                         // 38: greet.ImportRefResult
-	(*ImportSetRefsResponse)(nil),                   // 39: greet.ImportSetRefsResponse
-	(*Branch)(nil),                                  // 40: greet.Branch
-	(*GetListBranchRequest)(nil),                    // 41: greet.GetListBranchRequest
-	(*GetListBranchResponse)(nil),                   // 42: greet.GetListBranchResponse
-	(*GetBranchRequest)(nil),                        // 43: greet.GetBranchRequest
-	(*GetBranchByNameRequest)(nil),                  // 44: greet.GetBranchByNameRequest
-	(*GetBranchByNameResponse)(nil),                 // 45: greet.GetBranchByNameResponse
-	(*GetDefaultBranchRequest)(nil),                 // 46: greet.GetDefaultBranchRequest
-	(*GetBranchResponse)(nil),                       // 47: greet.GetBranchResponse
-	(*CreateBranchRequest)(nil),                     // 48: greet.CreateBranchRequest
-	(*CreateBranchResponse)(nil),                    // 49: greet.CreateBranchResponse
-	(*RenameBranchRequest)(nil),                     // 50: greet.RenameBranchRequest
-	(*RenameBranchResponse)(nil),                    // 51: greet.RenameBranchResponse
-	(*DeleteBranchRequest)(nil),                     // 52: greet.DeleteBranchRequest
-	(*DeleteBranchResponse)(nil),                    // 53: greet.DeleteBranchResponse
-	(*SetDefaultBranchRequest)(nil),                 // 54: greet.SetDefaultBranchRequest
-	(*SetDefaultBranchResponse)(nil),                // 55: greet.SetDefaultBranchResponse
-	(*SetBranchProtectionRequest)(nil),              // 56: greet.SetBranchProtectionRequest
-	(*SetBranchProtectionResponse)(nil),             // 57: greet.SetBranchProtectionResponse
-	(*Tag)(nil),                                     // 58: greet.Tag
-	(*CreateTagRequest)(nil),                        // 59: greet.CreateTagRequest
-	(*CreateTagResponse)(nil),                       // 60: greet.CreateTagResponse
-	(*GetTagByNameRequest)(nil),                     // 61: greet.GetTagByNameRequest
-	(*GetTagByNameResponse)(nil),                    // 62: greet.GetTagByNameResponse
-	(*ListTagsRequest)(nil),                         // 63: greet.ListTagsRequest
-	(*ListTagsResponse)(nil),                        // 64: greet.ListTagsResponse
-	(*DeleteTagRequest)(nil),                        // 65: greet.DeleteTagRequest
-	(*DeleteTagResponse)(nil),                       // 66: greet.DeleteTagResponse
-	(*GetMergeBaseRequest)(nil),                     // 67: greet.GetMergeBaseRequest
-	(*GetMergeBaseResponse)(nil),                    // 68: greet.GetMergeBaseResponse
-	(*MergeFastForwardRequest)(nil),                 // 69: greet.MergeFastForwardRequest
-	(*MergeFastForwardResponse)(nil),                // 70: greet.MergeFastForwardResponse
-	(*CommitLogEntry)(nil),                          // 71: greet.CommitLogEntry
-	(*GetCommitLogRequest)(nil),                     // 72: greet.GetCommitLogRequest
-	(*GetCommitLogResponse)(nil),                    // 73: greet.GetCommitLogResponse
-	(*CommitDetail)(nil),                            // 74: greet.CommitDetail
-	(*GetCommitRequest)(nil),                        // 75: greet.GetCommitRequest
-	(*GetCommitResponse)(nil),                       // 76: greet.GetCommitResponse
-	(*CommitWalkEntry)(nil),                         // 77: greet.CommitWalkEntry
-	(*WalkCommitsRequest)(nil),                      // 78: greet.WalkCommitsRequest
-	(*WalkCommitsResponse)(nil),                     // 79: greet.WalkCommitsResponse
-	(*LoginUsernamePasswordRequest)(nil),            // 80: greet.LoginUsernamePasswordRequest
-	(*CompleteLoginMFARequest)(nil),                 // 81: greet.CompleteLoginMFARequest
-	(*LoginWithRefreshRequest)(nil),                 // 82: greet.LoginWithRefreshRequest
-	(*BeginLoginSSHKeyRequest)(nil),                 // 83: greet.BeginLoginSSHKeyRequest
-	(*BeginLoginSSHKeyResponse)(nil),                // 84: greet.BeginLoginSSHKeyResponse
-	(*CompleteLoginSSHKeyRequest)(nil),              // 85: greet.CompleteLoginSSHKeyRequest
-	(*LoginResponse)(nil),                           // 86: greet.LoginResponse
-	(*PermissionEntry)(nil),                         // 87: greet.PermissionEntry
-	(*PBACRuleDetail)(nil),                          // 88: greet.PBACRuleDetail
-	(*CreatePBACRuleRequest)(nil),                   // 89: greet.CreatePBACRuleRequest
-	(*CreatePBACRuleResponse)(nil),                  // 90: greet.CreatePBACRuleResponse
-	(*ListPBACRulesRequest)(nil),                    // 91: greet.ListPBACRulesRequest
-	(*ListPBACRulesResponse)(nil),                   // 92: greet.ListPBACRulesResponse
-	(*DeletePBACRuleRequest)(nil),                   // 93: greet.DeletePBACRuleRequest
-	(*DeletePBACRuleResponse)(nil),                  // 94: greet.DeletePBACRuleResponse
-	(*ListProjectPathPermissionsRequest)(nil),       // 95: greet.ListProjectPathPermissionsRequest
-	(*ListProjectPathPermissionsResponse)(nil),      // 96: greet.ListProjectPathPermissionsResponse
-	(*SetProjectPathPermissionRequest)(nil),         // 97: greet.SetProjectPathPermissionRequest
-	(*SetProjectPathPermissionResponse)(nil),        // 98: greet.SetProjectPathPermissionResponse
-	(*DeleteProjectPathPermissionRequest)(nil),      // 99: greet.DeleteProjectPathPermissionRequest
-	(*DeleteProjectPathPermissionResponse)(nil),     // 100: greet.DeleteProjectPathPermissionResponse
-	(*GetMyPermissionsRequest)(nil),                 // 101: greet.GetMyPermissionsRequest
-	(*GetMyPermissionsResponse)(nil),                // 102: greet.GetMyPermissionsResponse
-	(*GroupDetail)(nil),                             // 103: greet.GroupDetail
-	(*CreateGroupRequest)(nil),                      // 104: greet.CreateGroupRequest
-	(*CreateGroupResponse)(nil),                     // 105: greet.CreateGroupResponse
-	(*ListGroupsRequest)(nil),                       // 106: greet.ListGroupsRequest
-	(*ListGroupsResponse)(nil),                      // 107: greet.ListGroupsResponse
-	(*AddGroupMemberRequest)(nil),                   // 108: greet.AddGroupMemberRequest
-	(*AddGroupMemberResponse)(nil),                  // 109: greet.AddGroupMemberResponse
-	(*RemoveGroupMemberRequest)(nil),                // 110: greet.RemoveGroupMemberRequest
-	(*RemoveGroupMemberResponse)(nil),               // 111: greet.RemoveGroupMemberResponse
-	(*MergeabilityDetail)(nil),                      // 112: greet.MergeabilityDetail
-	(*MergeRequestDetail)(nil),                      // 113: greet.MergeRequestDetail
-	(*CreateMergeRequestRequest)(nil),               // 114: greet.CreateMergeRequestRequest
-	(*CreateMergeRequestResponse)(nil),              // 115: greet.CreateMergeRequestResponse
-	(*UpdateMergeRequestRequest)(nil),               // 116: greet.UpdateMergeRequestRequest
-	(*UpdateMergeRequestResponse)(nil),              // 117: greet.UpdateMergeRequestResponse
-	(*ListMergeRequestsRequest)(nil),                // 118: greet.ListMergeRequestsRequest
-	(*ListMergeRequestsResponse)(nil),               // 119: greet.ListMergeRequestsResponse
-	(*GetMergeRequestRequest)(nil),                  // 120: greet.GetMergeRequestRequest
-	(*GetMergeRequestResponse)(nil),                 // 121: greet.GetMergeRequestResponse
-	(*SetMergeRequestAssigneesRequest)(nil),         // 122: greet.SetMergeRequestAssigneesRequest
-	(*SetMergeRequestAssigneesResponse)(nil),        // 123: greet.SetMergeRequestAssigneesResponse
-	(*MergeMergeRequestRequest)(nil),                // 124: greet.MergeMergeRequestRequest
-	(*MergeMergeRequestResponse)(nil),               // 125: greet.MergeMergeRequestResponse
-	(*CloseMergeRequestRequest)(nil),                // 126: greet.CloseMergeRequestRequest
-	(*CloseMergeRequestResponse)(nil),               // 127: greet.CloseMergeRequestResponse
-	(*ReopenMergeRequestRequest)(nil),               // 128: greet.ReopenMergeRequestRequest
-	(*ReopenMergeRequestResponse)(nil),              // 129: greet.ReopenMergeRequestResponse
-	(*CheckMergeRequestRequest)(nil),                // 130: greet.CheckMergeRequestRequest
-	(*CheckMergeRequestResponse)(nil),               // 131: greet.CheckMergeRequestResponse
-	(*MergeRequestCheckDetail)(nil),                 // 132: greet.MergeRequestCheckDetail
-	(*ReportMergeRequestCheckRequest)(nil),          // 133: greet.ReportMergeRequestCheckRequest
-	(*ReportMergeRequestCheckResponse)(nil),         // 134: greet.ReportMergeRequestCheckResponse
-	(*ListMergeRequestChecksRequest)(nil),           // 135: greet.ListMergeRequestChecksRequest
-	(*ListMergeRequestChecksResponse)(nil),          // 136: greet.ListMergeRequestChecksResponse
-	(*ListMergeRequestCommitsRequest)(nil),          // 137: greet.ListMergeRequestCommitsRequest
-	(*ListMergeRequestCommitsResponse)(nil),         // 138: greet.ListMergeRequestCommitsResponse
-	(*DiffLineDetail)(nil),                          // 139: greet.DiffLineDetail
-	(*DiffHunkDetail)(nil),                          // 140: greet.DiffHunkDetail
-	(*DiffFileDetail)(nil),                          // 141: greet.DiffFileDetail
-	(*GetMergeRequestDiffRequest)(nil),              // 142: greet.GetMergeRequestDiffRequest
-	(*GetMergeRequestDiffResponse)(nil),             // 143: greet.GetMergeRequestDiffResponse
-	(*MergeRequestDiffPart)(nil),                    // 144: greet.MergeRequestDiffPart
-	(*ReviewActor)(nil),                             // 145: greet.ReviewActor
-	(*ReviewCommentDetail)(nil),                     // 146: greet.ReviewCommentDetail
-	(*MergeRequestThreadDetail)(nil),                // 147: greet.MergeRequestThreadDetail
-	(*MergeRequestReviewDetail)(nil),                // 148: greet.MergeRequestReviewDetail
-	(*MergeRequestReviewState)(nil),                 // 149: greet.MergeRequestReviewState
-	(*ReviewRequestDetail)(nil),                     // 150: greet.ReviewRequestDetail
-	(*MergeRequestTimelineItem)(nil),                // 151: greet.MergeRequestTimelineItem
-	(*ReviewCommentInput)(nil),                      // 152: greet.ReviewCommentInput
-	(*SubmitMergeRequestReviewRequest)(nil),         // 153: greet.SubmitMergeRequestReviewRequest
-	(*SubmitMergeRequestReviewResponse)(nil),        // 154: greet.SubmitMergeRequestReviewResponse
-	(*ListMergeRequestReviewsRequest)(nil),          // 155: greet.ListMergeRequestReviewsRequest
-	(*ListMergeRequestReviewsResponse)(nil),         // 156: greet.ListMergeRequestReviewsResponse
-	(*GetMergeRequestReviewStateRequest)(nil),       // 157: greet.GetMergeRequestReviewStateRequest
-	(*GetMergeRequestReviewStateResponse)(nil),      // 158: greet.GetMergeRequestReviewStateResponse
-	(*WithdrawMergeRequestReviewRequest)(nil),       // 159: greet.WithdrawMergeRequestReviewRequest
-	(*WithdrawMergeRequestReviewResponse)(nil),      // 160: greet.WithdrawMergeRequestReviewResponse
-	(*DismissMergeRequestReviewRequest)(nil),        // 161: greet.DismissMergeRequestReviewRequest
-	(*DismissMergeRequestReviewResponse)(nil),       // 162: greet.DismissMergeRequestReviewResponse
-	(*ListMergeRequestThreadsRequest)(nil),          // 163: greet.ListMergeRequestThreadsRequest
-	(*ListMergeRequestThreadsResponse)(nil),         // 164: greet.ListMergeRequestThreadsResponse
-	(*AddMergeRequestCommentRequest)(nil),           // 165: greet.AddMergeRequestCommentRequest
-	(*AddMergeRequestCommentResponse)(nil),          // 166: greet.AddMergeRequestCommentResponse
-	(*ReplyMergeRequestThreadRequest)(nil),          // 167: greet.ReplyMergeRequestThreadRequest
-	(*ReplyMergeRequestThreadResponse)(nil),         // 168: greet.ReplyMergeRequestThreadResponse
-	(*UpdateMergeRequestCommentRequest)(nil),        // 169: greet.UpdateMergeRequestCommentRequest
-	(*UpdateMergeRequestCommentResponse)(nil),       // 170: greet.UpdateMergeRequestCommentResponse
-	(*DeleteMergeRequestCommentRequest)(nil),        // 171: greet.DeleteMergeRequestCommentRequest
-	(*DeleteMergeRequestCommentResponse)(nil),       // 172: greet.DeleteMergeRequestCommentResponse
-	(*ResolveMergeRequestThreadRequest)(nil),        // 173: greet.ResolveMergeRequestThreadRequest
-	(*ResolveMergeRequestThreadResponse)(nil),       // 174: greet.ResolveMergeRequestThreadResponse
-	(*DeleteMergeRequestThreadRequest)(nil),         // 175: greet.DeleteMergeRequestThreadRequest
-	(*DeleteMergeRequestThreadResponse)(nil),        // 176: greet.DeleteMergeRequestThreadResponse
-	(*ListMergeRequestReviewRequestsRequest)(nil),   // 177: greet.ListMergeRequestReviewRequestsRequest
-	(*ListMergeRequestReviewRequestsResponse)(nil),  // 178: greet.ListMergeRequestReviewRequestsResponse
-	(*RequestMergeRequestReviewRequest)(nil),        // 179: greet.RequestMergeRequestReviewRequest
-	(*RequestMergeRequestReviewResponse)(nil),       // 180: greet.RequestMergeRequestReviewResponse
-	(*RemoveMergeRequestReviewRequestRequest)(nil),  // 181: greet.RemoveMergeRequestReviewRequestRequest
-	(*RemoveMergeRequestReviewRequestResponse)(nil), // 182: greet.RemoveMergeRequestReviewRequestResponse
-	(*ListMergeRequestTimelineRequest)(nil),         // 183: greet.ListMergeRequestTimelineRequest
-	(*ListMergeRequestTimelineResponse)(nil),        // 184: greet.ListMergeRequestTimelineResponse
-	(*FileLockDetail)(nil),                          // 185: greet.FileLockDetail
-	(*FileLockRequestDetail)(nil),                   // 186: greet.FileLockRequestDetail
-	(*RequestFileLockReleaseRequest)(nil),           // 187: greet.RequestFileLockReleaseRequest
-	(*RequestFileLockReleaseResponse)(nil),          // 188: greet.RequestFileLockReleaseResponse
-	(*LockFileRequest)(nil),                         // 189: greet.LockFileRequest
-	(*LockFileResponse)(nil),                        // 190: greet.LockFileResponse
-	(*UnlockFileRequest)(nil),                       // 191: greet.UnlockFileRequest
-	(*UnlockFileResponse)(nil),                      // 192: greet.UnlockFileResponse
-	(*ListFileLocksRequest)(nil),                    // 193: greet.ListFileLocksRequest
-	(*ListFileLocksResponse)(nil),                   // 194: greet.ListFileLocksResponse
-	(*ListMyProjectsRequest)(nil),                   // 195: greet.ListMyProjectsRequest
-	(*ProjectSummary)(nil),                          // 196: greet.ProjectSummary
-	(*ListMyProjectsResponse)(nil),                  // 197: greet.ListMyProjectsResponse
-	(*ListProjectMembersRequest)(nil),               // 198: greet.ListProjectMembersRequest
-	(*ProjectMember)(nil),                           // 199: greet.ProjectMember
-	(*ListProjectMembersResponse)(nil),              // 200: greet.ListProjectMembersResponse
-	(*ListDirectoryRequest)(nil),                    // 201: greet.ListDirectoryRequest
-	(*DirectoryEntry)(nil),                          // 202: greet.DirectoryEntry
-	(*ListDirectoryResponse)(nil),                   // 203: greet.ListDirectoryResponse
-	(*GetServerVersionRequest)(nil),                 // 204: greet.GetServerVersionRequest
-	(*GetServerVersionResponse)(nil),                // 205: greet.GetServerVersionResponse
-	(*MaintenanceWindow)(nil),                       // 206: greet.MaintenanceWindow
-	(*GetMaintenanceStatusRequest)(nil),             // 207: greet.GetMaintenanceStatusRequest
-	(*GetMaintenanceStatusResponse)(nil),            // 208: greet.GetMaintenanceStatusResponse
-	(*IssueKey)(nil),                                // 209: greet.IssueKey
-	(*IssueDetail)(nil),                             // 210: greet.IssueDetail
-	(*ResolveIssuesRequest)(nil),                    // 211: greet.ResolveIssuesRequest
-	(*ResolveIssuesResponse)(nil),                   // 212: greet.ResolveIssuesResponse
-	(*SearchIssuesRequest)(nil),                     // 213: greet.SearchIssuesRequest
-	(*SearchIssuesResponse)(nil),                    // 214: greet.SearchIssuesResponse
-	nil,                                             // 215: greet.PresignedChunkUrl.HeadersEntry
-	(*timestamppb.Timestamp)(nil),                   // 216: google.protobuf.Timestamp
+	(CorruptChunkOutcome)(0),                        // 1: greet.CorruptChunkOutcome
+	(*ProjectContext)(nil),                          // 2: greet.ProjectContext
+	(*FileNode)(nil),                                // 3: greet.FileNode
+	(*TreeManifest)(nil),                            // 4: greet.TreeManifest
+	(*GetTreeManifestRequest)(nil),                  // 5: greet.GetTreeManifestRequest
+	(*GetTreeManifestResponse)(nil),                 // 6: greet.GetTreeManifestResponse
+	(*TreeManifestDir)(nil),                         // 7: greet.TreeManifestDir
+	(*TreeManifestFile)(nil),                        // 8: greet.TreeManifestFile
+	(*TreeManifestChunks)(nil),                      // 9: greet.TreeManifestChunks
+	(*TreeManifestEntry)(nil),                       // 10: greet.TreeManifestEntry
+	(*TreeManifestPart)(nil),                        // 11: greet.TreeManifestPart
+	(*PushFile)(nil),                                // 12: greet.PushFile
+	(*ChunkRef)(nil),                                // 13: greet.ChunkRef
+	(*PresignedChunkUrl)(nil),                       // 14: greet.PresignedChunkUrl
+	(*GetChunkUploadUrlsRequest)(nil),               // 15: greet.GetChunkUploadUrlsRequest
+	(*GetChunkUploadUrlsResponse)(nil),              // 16: greet.GetChunkUploadUrlsResponse
+	(*GetChunkDownloadUrlsRequest)(nil),             // 17: greet.GetChunkDownloadUrlsRequest
+	(*GetChunkDownloadUrlsResponse)(nil),            // 18: greet.GetChunkDownloadUrlsResponse
+	(*ConfirmChunkUploadsRequest)(nil),              // 19: greet.ConfirmChunkUploadsRequest
+	(*ChunkReceipt)(nil),                            // 20: greet.ChunkReceipt
+	(*ConfirmChunkUploadsResponse)(nil),             // 21: greet.ConfirmChunkUploadsResponse
+	(*ReportCorruptChunksRequest)(nil),              // 22: greet.ReportCorruptChunksRequest
+	(*CorruptChunkResult)(nil),                      // 23: greet.CorruptChunkResult
+	(*ReportCorruptChunksResponse)(nil),             // 24: greet.ReportCorruptChunksResponse
+	(*PushRequest)(nil),                             // 25: greet.PushRequest
+	(*PushStreamHeader)(nil),                        // 26: greet.PushStreamHeader
+	(*PushStreamFile)(nil),                          // 27: greet.PushStreamFile
+	(*PushStreamFiles)(nil),                         // 28: greet.PushStreamFiles
+	(*PushStreamChunks)(nil),                        // 29: greet.PushStreamChunks
+	(*PushStreamRemoved)(nil),                       // 30: greet.PushStreamRemoved
+	(*PushStreamRequest)(nil),                       // 31: greet.PushStreamRequest
+	(*PushResponse)(nil),                            // 32: greet.PushResponse
+	(*ImportLookupRequest)(nil),                     // 33: greet.ImportLookupRequest
+	(*ImportedCommit)(nil),                          // 34: greet.ImportedCommit
+	(*ImportLookupResponse)(nil),                    // 35: greet.ImportLookupResponse
+	(*ImportCommitHeader)(nil),                      // 36: greet.ImportCommitHeader
+	(*ImportCommitEnd)(nil),                         // 37: greet.ImportCommitEnd
+	(*ImportStreamRequest)(nil),                     // 38: greet.ImportStreamRequest
+	(*ImportStreamResponse)(nil),                    // 39: greet.ImportStreamResponse
+	(*ImportRef)(nil),                               // 40: greet.ImportRef
+	(*ImportSetRefsRequest)(nil),                    // 41: greet.ImportSetRefsRequest
+	(*ImportRefResult)(nil),                         // 42: greet.ImportRefResult
+	(*ImportSetRefsResponse)(nil),                   // 43: greet.ImportSetRefsResponse
+	(*Branch)(nil),                                  // 44: greet.Branch
+	(*GetListBranchRequest)(nil),                    // 45: greet.GetListBranchRequest
+	(*GetListBranchResponse)(nil),                   // 46: greet.GetListBranchResponse
+	(*GetBranchRequest)(nil),                        // 47: greet.GetBranchRequest
+	(*GetBranchByNameRequest)(nil),                  // 48: greet.GetBranchByNameRequest
+	(*GetBranchByNameResponse)(nil),                 // 49: greet.GetBranchByNameResponse
+	(*GetDefaultBranchRequest)(nil),                 // 50: greet.GetDefaultBranchRequest
+	(*GetBranchResponse)(nil),                       // 51: greet.GetBranchResponse
+	(*CreateBranchRequest)(nil),                     // 52: greet.CreateBranchRequest
+	(*CreateBranchResponse)(nil),                    // 53: greet.CreateBranchResponse
+	(*RenameBranchRequest)(nil),                     // 54: greet.RenameBranchRequest
+	(*RenameBranchResponse)(nil),                    // 55: greet.RenameBranchResponse
+	(*DeleteBranchRequest)(nil),                     // 56: greet.DeleteBranchRequest
+	(*DeleteBranchResponse)(nil),                    // 57: greet.DeleteBranchResponse
+	(*SetDefaultBranchRequest)(nil),                 // 58: greet.SetDefaultBranchRequest
+	(*SetDefaultBranchResponse)(nil),                // 59: greet.SetDefaultBranchResponse
+	(*SetBranchProtectionRequest)(nil),              // 60: greet.SetBranchProtectionRequest
+	(*SetBranchProtectionResponse)(nil),             // 61: greet.SetBranchProtectionResponse
+	(*Tag)(nil),                                     // 62: greet.Tag
+	(*CreateTagRequest)(nil),                        // 63: greet.CreateTagRequest
+	(*CreateTagResponse)(nil),                       // 64: greet.CreateTagResponse
+	(*GetTagByNameRequest)(nil),                     // 65: greet.GetTagByNameRequest
+	(*GetTagByNameResponse)(nil),                    // 66: greet.GetTagByNameResponse
+	(*ListTagsRequest)(nil),                         // 67: greet.ListTagsRequest
+	(*ListTagsResponse)(nil),                        // 68: greet.ListTagsResponse
+	(*DeleteTagRequest)(nil),                        // 69: greet.DeleteTagRequest
+	(*DeleteTagResponse)(nil),                       // 70: greet.DeleteTagResponse
+	(*GetMergeBaseRequest)(nil),                     // 71: greet.GetMergeBaseRequest
+	(*GetMergeBaseResponse)(nil),                    // 72: greet.GetMergeBaseResponse
+	(*MergeFastForwardRequest)(nil),                 // 73: greet.MergeFastForwardRequest
+	(*MergeFastForwardResponse)(nil),                // 74: greet.MergeFastForwardResponse
+	(*CommitLogEntry)(nil),                          // 75: greet.CommitLogEntry
+	(*GetCommitLogRequest)(nil),                     // 76: greet.GetCommitLogRequest
+	(*GetCommitLogResponse)(nil),                    // 77: greet.GetCommitLogResponse
+	(*CommitDetail)(nil),                            // 78: greet.CommitDetail
+	(*GetCommitRequest)(nil),                        // 79: greet.GetCommitRequest
+	(*GetCommitResponse)(nil),                       // 80: greet.GetCommitResponse
+	(*CommitWalkEntry)(nil),                         // 81: greet.CommitWalkEntry
+	(*WalkCommitsRequest)(nil),                      // 82: greet.WalkCommitsRequest
+	(*WalkCommitsResponse)(nil),                     // 83: greet.WalkCommitsResponse
+	(*LoginUsernamePasswordRequest)(nil),            // 84: greet.LoginUsernamePasswordRequest
+	(*CompleteLoginMFARequest)(nil),                 // 85: greet.CompleteLoginMFARequest
+	(*LoginWithRefreshRequest)(nil),                 // 86: greet.LoginWithRefreshRequest
+	(*BeginLoginSSHKeyRequest)(nil),                 // 87: greet.BeginLoginSSHKeyRequest
+	(*BeginLoginSSHKeyResponse)(nil),                // 88: greet.BeginLoginSSHKeyResponse
+	(*CompleteLoginSSHKeyRequest)(nil),              // 89: greet.CompleteLoginSSHKeyRequest
+	(*LoginResponse)(nil),                           // 90: greet.LoginResponse
+	(*PermissionEntry)(nil),                         // 91: greet.PermissionEntry
+	(*PBACRuleDetail)(nil),                          // 92: greet.PBACRuleDetail
+	(*CreatePBACRuleRequest)(nil),                   // 93: greet.CreatePBACRuleRequest
+	(*CreatePBACRuleResponse)(nil),                  // 94: greet.CreatePBACRuleResponse
+	(*ListPBACRulesRequest)(nil),                    // 95: greet.ListPBACRulesRequest
+	(*ListPBACRulesResponse)(nil),                   // 96: greet.ListPBACRulesResponse
+	(*DeletePBACRuleRequest)(nil),                   // 97: greet.DeletePBACRuleRequest
+	(*DeletePBACRuleResponse)(nil),                  // 98: greet.DeletePBACRuleResponse
+	(*ListProjectPathPermissionsRequest)(nil),       // 99: greet.ListProjectPathPermissionsRequest
+	(*ListProjectPathPermissionsResponse)(nil),      // 100: greet.ListProjectPathPermissionsResponse
+	(*SetProjectPathPermissionRequest)(nil),         // 101: greet.SetProjectPathPermissionRequest
+	(*SetProjectPathPermissionResponse)(nil),        // 102: greet.SetProjectPathPermissionResponse
+	(*DeleteProjectPathPermissionRequest)(nil),      // 103: greet.DeleteProjectPathPermissionRequest
+	(*DeleteProjectPathPermissionResponse)(nil),     // 104: greet.DeleteProjectPathPermissionResponse
+	(*GetMyPermissionsRequest)(nil),                 // 105: greet.GetMyPermissionsRequest
+	(*GetMyPermissionsResponse)(nil),                // 106: greet.GetMyPermissionsResponse
+	(*GroupDetail)(nil),                             // 107: greet.GroupDetail
+	(*CreateGroupRequest)(nil),                      // 108: greet.CreateGroupRequest
+	(*CreateGroupResponse)(nil),                     // 109: greet.CreateGroupResponse
+	(*ListGroupsRequest)(nil),                       // 110: greet.ListGroupsRequest
+	(*ListGroupsResponse)(nil),                      // 111: greet.ListGroupsResponse
+	(*AddGroupMemberRequest)(nil),                   // 112: greet.AddGroupMemberRequest
+	(*AddGroupMemberResponse)(nil),                  // 113: greet.AddGroupMemberResponse
+	(*RemoveGroupMemberRequest)(nil),                // 114: greet.RemoveGroupMemberRequest
+	(*RemoveGroupMemberResponse)(nil),               // 115: greet.RemoveGroupMemberResponse
+	(*MergeabilityDetail)(nil),                      // 116: greet.MergeabilityDetail
+	(*MergeRequestDetail)(nil),                      // 117: greet.MergeRequestDetail
+	(*CreateMergeRequestRequest)(nil),               // 118: greet.CreateMergeRequestRequest
+	(*CreateMergeRequestResponse)(nil),              // 119: greet.CreateMergeRequestResponse
+	(*UpdateMergeRequestRequest)(nil),               // 120: greet.UpdateMergeRequestRequest
+	(*UpdateMergeRequestResponse)(nil),              // 121: greet.UpdateMergeRequestResponse
+	(*ListMergeRequestsRequest)(nil),                // 122: greet.ListMergeRequestsRequest
+	(*ListMergeRequestsResponse)(nil),               // 123: greet.ListMergeRequestsResponse
+	(*GetMergeRequestRequest)(nil),                  // 124: greet.GetMergeRequestRequest
+	(*GetMergeRequestResponse)(nil),                 // 125: greet.GetMergeRequestResponse
+	(*SetMergeRequestAssigneesRequest)(nil),         // 126: greet.SetMergeRequestAssigneesRequest
+	(*SetMergeRequestAssigneesResponse)(nil),        // 127: greet.SetMergeRequestAssigneesResponse
+	(*MergeMergeRequestRequest)(nil),                // 128: greet.MergeMergeRequestRequest
+	(*MergeMergeRequestResponse)(nil),               // 129: greet.MergeMergeRequestResponse
+	(*CloseMergeRequestRequest)(nil),                // 130: greet.CloseMergeRequestRequest
+	(*CloseMergeRequestResponse)(nil),               // 131: greet.CloseMergeRequestResponse
+	(*ReopenMergeRequestRequest)(nil),               // 132: greet.ReopenMergeRequestRequest
+	(*ReopenMergeRequestResponse)(nil),              // 133: greet.ReopenMergeRequestResponse
+	(*CheckMergeRequestRequest)(nil),                // 134: greet.CheckMergeRequestRequest
+	(*CheckMergeRequestResponse)(nil),               // 135: greet.CheckMergeRequestResponse
+	(*MergeRequestCheckDetail)(nil),                 // 136: greet.MergeRequestCheckDetail
+	(*ReportMergeRequestCheckRequest)(nil),          // 137: greet.ReportMergeRequestCheckRequest
+	(*ReportMergeRequestCheckResponse)(nil),         // 138: greet.ReportMergeRequestCheckResponse
+	(*ListMergeRequestChecksRequest)(nil),           // 139: greet.ListMergeRequestChecksRequest
+	(*ListMergeRequestChecksResponse)(nil),          // 140: greet.ListMergeRequestChecksResponse
+	(*ListMergeRequestCommitsRequest)(nil),          // 141: greet.ListMergeRequestCommitsRequest
+	(*ListMergeRequestCommitsResponse)(nil),         // 142: greet.ListMergeRequestCommitsResponse
+	(*DiffLineDetail)(nil),                          // 143: greet.DiffLineDetail
+	(*DiffHunkDetail)(nil),                          // 144: greet.DiffHunkDetail
+	(*DiffFileDetail)(nil),                          // 145: greet.DiffFileDetail
+	(*GetMergeRequestDiffRequest)(nil),              // 146: greet.GetMergeRequestDiffRequest
+	(*GetMergeRequestDiffResponse)(nil),             // 147: greet.GetMergeRequestDiffResponse
+	(*MergeRequestDiffPart)(nil),                    // 148: greet.MergeRequestDiffPart
+	(*ReviewActor)(nil),                             // 149: greet.ReviewActor
+	(*ReviewCommentDetail)(nil),                     // 150: greet.ReviewCommentDetail
+	(*MergeRequestThreadDetail)(nil),                // 151: greet.MergeRequestThreadDetail
+	(*MergeRequestReviewDetail)(nil),                // 152: greet.MergeRequestReviewDetail
+	(*MergeRequestReviewState)(nil),                 // 153: greet.MergeRequestReviewState
+	(*ReviewRequestDetail)(nil),                     // 154: greet.ReviewRequestDetail
+	(*MergeRequestTimelineItem)(nil),                // 155: greet.MergeRequestTimelineItem
+	(*ReviewCommentInput)(nil),                      // 156: greet.ReviewCommentInput
+	(*SubmitMergeRequestReviewRequest)(nil),         // 157: greet.SubmitMergeRequestReviewRequest
+	(*SubmitMergeRequestReviewResponse)(nil),        // 158: greet.SubmitMergeRequestReviewResponse
+	(*ListMergeRequestReviewsRequest)(nil),          // 159: greet.ListMergeRequestReviewsRequest
+	(*ListMergeRequestReviewsResponse)(nil),         // 160: greet.ListMergeRequestReviewsResponse
+	(*GetMergeRequestReviewStateRequest)(nil),       // 161: greet.GetMergeRequestReviewStateRequest
+	(*GetMergeRequestReviewStateResponse)(nil),      // 162: greet.GetMergeRequestReviewStateResponse
+	(*WithdrawMergeRequestReviewRequest)(nil),       // 163: greet.WithdrawMergeRequestReviewRequest
+	(*WithdrawMergeRequestReviewResponse)(nil),      // 164: greet.WithdrawMergeRequestReviewResponse
+	(*DismissMergeRequestReviewRequest)(nil),        // 165: greet.DismissMergeRequestReviewRequest
+	(*DismissMergeRequestReviewResponse)(nil),       // 166: greet.DismissMergeRequestReviewResponse
+	(*ListMergeRequestThreadsRequest)(nil),          // 167: greet.ListMergeRequestThreadsRequest
+	(*ListMergeRequestThreadsResponse)(nil),         // 168: greet.ListMergeRequestThreadsResponse
+	(*AddMergeRequestCommentRequest)(nil),           // 169: greet.AddMergeRequestCommentRequest
+	(*AddMergeRequestCommentResponse)(nil),          // 170: greet.AddMergeRequestCommentResponse
+	(*ReplyMergeRequestThreadRequest)(nil),          // 171: greet.ReplyMergeRequestThreadRequest
+	(*ReplyMergeRequestThreadResponse)(nil),         // 172: greet.ReplyMergeRequestThreadResponse
+	(*UpdateMergeRequestCommentRequest)(nil),        // 173: greet.UpdateMergeRequestCommentRequest
+	(*UpdateMergeRequestCommentResponse)(nil),       // 174: greet.UpdateMergeRequestCommentResponse
+	(*DeleteMergeRequestCommentRequest)(nil),        // 175: greet.DeleteMergeRequestCommentRequest
+	(*DeleteMergeRequestCommentResponse)(nil),       // 176: greet.DeleteMergeRequestCommentResponse
+	(*ResolveMergeRequestThreadRequest)(nil),        // 177: greet.ResolveMergeRequestThreadRequest
+	(*ResolveMergeRequestThreadResponse)(nil),       // 178: greet.ResolveMergeRequestThreadResponse
+	(*DeleteMergeRequestThreadRequest)(nil),         // 179: greet.DeleteMergeRequestThreadRequest
+	(*DeleteMergeRequestThreadResponse)(nil),        // 180: greet.DeleteMergeRequestThreadResponse
+	(*ListMergeRequestReviewRequestsRequest)(nil),   // 181: greet.ListMergeRequestReviewRequestsRequest
+	(*ListMergeRequestReviewRequestsResponse)(nil),  // 182: greet.ListMergeRequestReviewRequestsResponse
+	(*RequestMergeRequestReviewRequest)(nil),        // 183: greet.RequestMergeRequestReviewRequest
+	(*RequestMergeRequestReviewResponse)(nil),       // 184: greet.RequestMergeRequestReviewResponse
+	(*RemoveMergeRequestReviewRequestRequest)(nil),  // 185: greet.RemoveMergeRequestReviewRequestRequest
+	(*RemoveMergeRequestReviewRequestResponse)(nil), // 186: greet.RemoveMergeRequestReviewRequestResponse
+	(*ListMergeRequestTimelineRequest)(nil),         // 187: greet.ListMergeRequestTimelineRequest
+	(*ListMergeRequestTimelineResponse)(nil),        // 188: greet.ListMergeRequestTimelineResponse
+	(*FileLockDetail)(nil),                          // 189: greet.FileLockDetail
+	(*FileLockRequestDetail)(nil),                   // 190: greet.FileLockRequestDetail
+	(*RequestFileLockReleaseRequest)(nil),           // 191: greet.RequestFileLockReleaseRequest
+	(*RequestFileLockReleaseResponse)(nil),          // 192: greet.RequestFileLockReleaseResponse
+	(*LockFileRequest)(nil),                         // 193: greet.LockFileRequest
+	(*LockFileResponse)(nil),                        // 194: greet.LockFileResponse
+	(*UnlockFileRequest)(nil),                       // 195: greet.UnlockFileRequest
+	(*UnlockFileResponse)(nil),                      // 196: greet.UnlockFileResponse
+	(*ListFileLocksRequest)(nil),                    // 197: greet.ListFileLocksRequest
+	(*ListFileLocksResponse)(nil),                   // 198: greet.ListFileLocksResponse
+	(*ListMyProjectsRequest)(nil),                   // 199: greet.ListMyProjectsRequest
+	(*ProjectSummary)(nil),                          // 200: greet.ProjectSummary
+	(*ListMyProjectsResponse)(nil),                  // 201: greet.ListMyProjectsResponse
+	(*ListProjectMembersRequest)(nil),               // 202: greet.ListProjectMembersRequest
+	(*ProjectMember)(nil),                           // 203: greet.ProjectMember
+	(*ListProjectMembersResponse)(nil),              // 204: greet.ListProjectMembersResponse
+	(*ListDirectoryRequest)(nil),                    // 205: greet.ListDirectoryRequest
+	(*DirectoryEntry)(nil),                          // 206: greet.DirectoryEntry
+	(*ListDirectoryResponse)(nil),                   // 207: greet.ListDirectoryResponse
+	(*GetServerVersionRequest)(nil),                 // 208: greet.GetServerVersionRequest
+	(*GetServerVersionResponse)(nil),                // 209: greet.GetServerVersionResponse
+	(*MaintenanceWindow)(nil),                       // 210: greet.MaintenanceWindow
+	(*GetMaintenanceStatusRequest)(nil),             // 211: greet.GetMaintenanceStatusRequest
+	(*GetMaintenanceStatusResponse)(nil),            // 212: greet.GetMaintenanceStatusResponse
+	(*IssueKey)(nil),                                // 213: greet.IssueKey
+	(*IssueDetail)(nil),                             // 214: greet.IssueDetail
+	(*ResolveIssuesRequest)(nil),                    // 215: greet.ResolveIssuesRequest
+	(*ResolveIssuesResponse)(nil),                   // 216: greet.ResolveIssuesResponse
+	(*SearchIssuesRequest)(nil),                     // 217: greet.SearchIssuesRequest
+	(*SearchIssuesResponse)(nil),                    // 218: greet.SearchIssuesResponse
+	nil,                                             // 219: greet.PresignedChunkUrl.HeadersEntry
+	(*timestamppb.Timestamp)(nil),                   // 220: google.protobuf.Timestamp
 }
 var file_internal_grpc_proto_server_proto_depIdxs = []int32{
 	0,   // 0: greet.FileNode.mode:type_name -> greet.FileMode
-	3,   // 1: greet.TreeManifest.sub_trees:type_name -> greet.TreeManifest
-	2,   // 2: greet.TreeManifest.files:type_name -> greet.FileNode
-	1,   // 3: greet.GetTreeManifestRequest.context:type_name -> greet.ProjectContext
-	3,   // 4: greet.GetTreeManifestResponse.root_tree:type_name -> greet.TreeManifest
+	4,   // 1: greet.TreeManifest.sub_trees:type_name -> greet.TreeManifest
+	3,   // 2: greet.TreeManifest.files:type_name -> greet.FileNode
+	2,   // 3: greet.GetTreeManifestRequest.context:type_name -> greet.ProjectContext
+	4,   // 4: greet.GetTreeManifestResponse.root_tree:type_name -> greet.TreeManifest
 	0,   // 5: greet.TreeManifestFile.mode:type_name -> greet.FileMode
-	6,   // 6: greet.TreeManifestEntry.dir:type_name -> greet.TreeManifestDir
-	7,   // 7: greet.TreeManifestEntry.file:type_name -> greet.TreeManifestFile
-	8,   // 8: greet.TreeManifestEntry.chunks:type_name -> greet.TreeManifestChunks
-	74,  // 9: greet.TreeManifestPart.commit:type_name -> greet.CommitDetail
-	9,   // 10: greet.TreeManifestPart.entries:type_name -> greet.TreeManifestEntry
+	7,   // 6: greet.TreeManifestEntry.dir:type_name -> greet.TreeManifestDir
+	8,   // 7: greet.TreeManifestEntry.file:type_name -> greet.TreeManifestFile
+	9,   // 8: greet.TreeManifestEntry.chunks:type_name -> greet.TreeManifestChunks
+	78,  // 9: greet.TreeManifestPart.commit:type_name -> greet.CommitDetail
+	10,  // 10: greet.TreeManifestPart.entries:type_name -> greet.TreeManifestEntry
 	0,   // 11: greet.PushFile.mode:type_name -> greet.FileMode
-	215, // 12: greet.PresignedChunkUrl.headers:type_name -> greet.PresignedChunkUrl.HeadersEntry
-	1,   // 13: greet.GetChunkUploadUrlsRequest.context:type_name -> greet.ProjectContext
-	12,  // 14: greet.GetChunkUploadUrlsRequest.chunks:type_name -> greet.ChunkRef
-	13,  // 15: greet.GetChunkUploadUrlsResponse.urls:type_name -> greet.PresignedChunkUrl
-	1,   // 16: greet.GetChunkDownloadUrlsRequest.context:type_name -> greet.ProjectContext
-	13,  // 17: greet.GetChunkDownloadUrlsResponse.urls:type_name -> greet.PresignedChunkUrl
-	1,   // 18: greet.ConfirmChunkUploadsRequest.context:type_name -> greet.ProjectContext
-	19,  // 19: greet.ConfirmChunkUploadsRequest.receipts:type_name -> greet.ChunkReceipt
-	1,   // 20: greet.PushRequest.context:type_name -> greet.ProjectContext
-	11,  // 21: greet.PushRequest.files:type_name -> greet.PushFile
-	1,   // 22: greet.PushStreamHeader.context:type_name -> greet.ProjectContext
-	0,   // 23: greet.PushStreamFile.mode:type_name -> greet.FileMode
-	23,  // 24: greet.PushStreamFiles.files:type_name -> greet.PushStreamFile
-	22,  // 25: greet.PushStreamRequest.header:type_name -> greet.PushStreamHeader
-	24,  // 26: greet.PushStreamRequest.files:type_name -> greet.PushStreamFiles
-	25,  // 27: greet.PushStreamRequest.chunks:type_name -> greet.PushStreamChunks
-	26,  // 28: greet.PushStreamRequest.removed:type_name -> greet.PushStreamRemoved
-	1,   // 29: greet.ImportLookupRequest.context:type_name -> greet.ProjectContext
-	30,  // 30: greet.ImportLookupResponse.commits:type_name -> greet.ImportedCommit
-	1,   // 31: greet.ImportCommitHeader.context:type_name -> greet.ProjectContext
-	216, // 32: greet.ImportCommitHeader.authored_at:type_name -> google.protobuf.Timestamp
-	32,  // 33: greet.ImportStreamRequest.header:type_name -> greet.ImportCommitHeader
-	24,  // 34: greet.ImportStreamRequest.files:type_name -> greet.PushStreamFiles
-	25,  // 35: greet.ImportStreamRequest.chunks:type_name -> greet.PushStreamChunks
-	26,  // 36: greet.ImportStreamRequest.removed:type_name -> greet.PushStreamRemoved
-	33,  // 37: greet.ImportStreamRequest.end:type_name -> greet.ImportCommitEnd
-	1,   // 38: greet.ImportSetRefsRequest.context:type_name -> greet.ProjectContext
-	36,  // 39: greet.ImportSetRefsRequest.branches:type_name -> greet.ImportRef
-	36,  // 40: greet.ImportSetRefsRequest.tags:type_name -> greet.ImportRef
-	38,  // 41: greet.ImportSetRefsResponse.refs:type_name -> greet.ImportRefResult
-	216, // 42: greet.Branch.created_at:type_name -> google.protobuf.Timestamp
-	216, // 43: greet.Branch.updated_at:type_name -> google.protobuf.Timestamp
-	145, // 44: greet.Branch.required_reviewers:type_name -> greet.ReviewActor
-	209, // 45: greet.Branch.issue_keys:type_name -> greet.IssueKey
-	1,   // 46: greet.GetListBranchRequest.context:type_name -> greet.ProjectContext
-	216, // 47: greet.GetListBranchRequest.last_updated_at:type_name -> google.protobuf.Timestamp
-	40,  // 48: greet.GetListBranchResponse.branches:type_name -> greet.Branch
-	1,   // 49: greet.GetBranchRequest.context:type_name -> greet.ProjectContext
-	1,   // 50: greet.GetBranchByNameRequest.context:type_name -> greet.ProjectContext
-	40,  // 51: greet.GetBranchByNameResponse.branch:type_name -> greet.Branch
-	1,   // 52: greet.GetDefaultBranchRequest.context:type_name -> greet.ProjectContext
-	40,  // 53: greet.GetBranchResponse.branch:type_name -> greet.Branch
-	1,   // 54: greet.CreateBranchRequest.context:type_name -> greet.ProjectContext
-	40,  // 55: greet.CreateBranchResponse.branch:type_name -> greet.Branch
-	1,   // 56: greet.RenameBranchRequest.context:type_name -> greet.ProjectContext
-	40,  // 57: greet.RenameBranchResponse.branch:type_name -> greet.Branch
-	1,   // 58: greet.DeleteBranchRequest.context:type_name -> greet.ProjectContext
-	1,   // 59: greet.SetDefaultBranchRequest.context:type_name -> greet.ProjectContext
-	40,  // 60: greet.SetDefaultBranchResponse.branch:type_name -> greet.Branch
-	1,   // 61: greet.SetBranchProtectionRequest.context:type_name -> greet.ProjectContext
-	40,  // 62: greet.SetBranchProtectionResponse.branch:type_name -> greet.Branch
-	216, // 63: greet.Tag.created_at:type_name -> google.protobuf.Timestamp
-	216, // 64: greet.Tag.updated_at:type_name -> google.protobuf.Timestamp
-	1,   // 65: greet.CreateTagRequest.context:type_name -> greet.ProjectContext
-	58,  // 66: greet.CreateTagResponse.tag:type_name -> greet.Tag
-	1,   // 67: greet.GetTagByNameRequest.context:type_name -> greet.ProjectContext
-	58,  // 68: greet.GetTagByNameResponse.tag:type_name -> greet.Tag
-	1,   // 69: greet.ListTagsRequest.context:type_name -> greet.ProjectContext
-	216, // 70: greet.ListTagsRequest.last_created_at:type_name -> google.protobuf.Timestamp
-	58,  // 71: greet.ListTagsResponse.tags:type_name -> greet.Tag
-	1,   // 72: greet.DeleteTagRequest.context:type_name -> greet.ProjectContext
-	1,   // 73: greet.GetMergeBaseRequest.context:type_name -> greet.ProjectContext
-	3,   // 74: greet.GetMergeBaseResponse.merge_base_tree:type_name -> greet.TreeManifest
-	1,   // 75: greet.MergeFastForwardRequest.context:type_name -> greet.ProjectContext
-	40,  // 76: greet.MergeFastForwardResponse.branch:type_name -> greet.Branch
-	216, // 77: greet.CommitLogEntry.created_at:type_name -> google.protobuf.Timestamp
-	209, // 78: greet.CommitLogEntry.issue_keys:type_name -> greet.IssueKey
-	1,   // 79: greet.GetCommitLogRequest.context:type_name -> greet.ProjectContext
-	71,  // 80: greet.GetCommitLogResponse.commits:type_name -> greet.CommitLogEntry
-	216, // 81: greet.CommitDetail.created_at:type_name -> google.protobuf.Timestamp
-	1,   // 82: greet.GetCommitRequest.context:type_name -> greet.ProjectContext
-	74,  // 83: greet.GetCommitResponse.commit:type_name -> greet.CommitDetail
-	3,   // 84: greet.GetCommitResponse.root_tree:type_name -> greet.TreeManifest
-	216, // 85: greet.CommitWalkEntry.created_at:type_name -> google.protobuf.Timestamp
-	1,   // 86: greet.WalkCommitsRequest.context:type_name -> greet.ProjectContext
-	77,  // 87: greet.WalkCommitsResponse.commits:type_name -> greet.CommitWalkEntry
-	216, // 88: greet.PBACRuleDetail.created_at:type_name -> google.protobuf.Timestamp
-	1,   // 89: greet.CreatePBACRuleRequest.context:type_name -> greet.ProjectContext
-	88,  // 90: greet.CreatePBACRuleResponse.rule:type_name -> greet.PBACRuleDetail
-	1,   // 91: greet.ListPBACRulesRequest.context:type_name -> greet.ProjectContext
-	88,  // 92: greet.ListPBACRulesResponse.rules:type_name -> greet.PBACRuleDetail
-	1,   // 93: greet.DeletePBACRuleRequest.context:type_name -> greet.ProjectContext
-	1,   // 94: greet.ListProjectPathPermissionsRequest.context:type_name -> greet.ProjectContext
-	87,  // 95: greet.ListProjectPathPermissionsResponse.permissions:type_name -> greet.PermissionEntry
-	1,   // 96: greet.SetProjectPathPermissionRequest.context:type_name -> greet.ProjectContext
-	87,  // 97: greet.SetProjectPathPermissionResponse.permission:type_name -> greet.PermissionEntry
-	1,   // 98: greet.DeleteProjectPathPermissionRequest.context:type_name -> greet.ProjectContext
-	1,   // 99: greet.GetMyPermissionsRequest.context:type_name -> greet.ProjectContext
-	87,  // 100: greet.GetMyPermissionsResponse.rules:type_name -> greet.PermissionEntry
-	87,  // 101: greet.GetMyPermissionsResponse.defaults:type_name -> greet.PermissionEntry
-	103, // 102: greet.CreateGroupResponse.group:type_name -> greet.GroupDetail
-	103, // 103: greet.ListGroupsResponse.groups:type_name -> greet.GroupDetail
-	216, // 104: greet.MergeRequestDetail.created_at:type_name -> google.protobuf.Timestamp
-	216, // 105: greet.MergeRequestDetail.updated_at:type_name -> google.protobuf.Timestamp
-	149, // 106: greet.MergeRequestDetail.review:type_name -> greet.MergeRequestReviewState
-	145, // 107: greet.MergeRequestDetail.assignees:type_name -> greet.ReviewActor
-	209, // 108: greet.MergeRequestDetail.issue_keys:type_name -> greet.IssueKey
-	1,   // 109: greet.CreateMergeRequestRequest.context:type_name -> greet.ProjectContext
-	113, // 110: greet.CreateMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
-	1,   // 111: greet.UpdateMergeRequestRequest.context:type_name -> greet.ProjectContext
-	113, // 112: greet.UpdateMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
-	1,   // 113: greet.ListMergeRequestsRequest.context:type_name -> greet.ProjectContext
-	113, // 114: greet.ListMergeRequestsResponse.merge_requests:type_name -> greet.MergeRequestDetail
-	1,   // 115: greet.GetMergeRequestRequest.context:type_name -> greet.ProjectContext
-	113, // 116: greet.GetMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
-	112, // 117: greet.GetMergeRequestResponse.mergeability:type_name -> greet.MergeabilityDetail
-	1,   // 118: greet.SetMergeRequestAssigneesRequest.context:type_name -> greet.ProjectContext
-	113, // 119: greet.SetMergeRequestAssigneesResponse.merge_request:type_name -> greet.MergeRequestDetail
-	1,   // 120: greet.MergeMergeRequestRequest.context:type_name -> greet.ProjectContext
-	113, // 121: greet.MergeMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
-	112, // 122: greet.MergeMergeRequestResponse.mergeability:type_name -> greet.MergeabilityDetail
-	1,   // 123: greet.CloseMergeRequestRequest.context:type_name -> greet.ProjectContext
-	113, // 124: greet.CloseMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
-	1,   // 125: greet.ReopenMergeRequestRequest.context:type_name -> greet.ProjectContext
-	113, // 126: greet.ReopenMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
-	1,   // 127: greet.CheckMergeRequestRequest.context:type_name -> greet.ProjectContext
-	112, // 128: greet.CheckMergeRequestResponse.mergeability:type_name -> greet.MergeabilityDetail
-	145, // 129: greet.MergeRequestCheckDetail.reporter:type_name -> greet.ReviewActor
-	216, // 130: greet.MergeRequestCheckDetail.created_at:type_name -> google.protobuf.Timestamp
-	216, // 131: greet.MergeRequestCheckDetail.updated_at:type_name -> google.protobuf.Timestamp
-	1,   // 132: greet.ReportMergeRequestCheckRequest.context:type_name -> greet.ProjectContext
-	132, // 133: greet.ReportMergeRequestCheckResponse.check:type_name -> greet.MergeRequestCheckDetail
-	1,   // 134: greet.ListMergeRequestChecksRequest.context:type_name -> greet.ProjectContext
-	132, // 135: greet.ListMergeRequestChecksResponse.checks:type_name -> greet.MergeRequestCheckDetail
-	1,   // 136: greet.ListMergeRequestCommitsRequest.context:type_name -> greet.ProjectContext
-	71,  // 137: greet.ListMergeRequestCommitsResponse.commits:type_name -> greet.CommitLogEntry
-	139, // 138: greet.DiffHunkDetail.lines:type_name -> greet.DiffLineDetail
-	140, // 139: greet.DiffFileDetail.hunks:type_name -> greet.DiffHunkDetail
-	1,   // 140: greet.GetMergeRequestDiffRequest.context:type_name -> greet.ProjectContext
-	141, // 141: greet.GetMergeRequestDiffResponse.files:type_name -> greet.DiffFileDetail
-	141, // 142: greet.MergeRequestDiffPart.files:type_name -> greet.DiffFileDetail
-	145, // 143: greet.ReviewCommentDetail.user:type_name -> greet.ReviewActor
-	216, // 144: greet.ReviewCommentDetail.created_at:type_name -> google.protobuf.Timestamp
-	216, // 145: greet.ReviewCommentDetail.updated_at:type_name -> google.protobuf.Timestamp
-	145, // 146: greet.MergeRequestThreadDetail.resolved_by:type_name -> greet.ReviewActor
-	216, // 147: greet.MergeRequestThreadDetail.resolved_at:type_name -> google.protobuf.Timestamp
-	145, // 148: greet.MergeRequestThreadDetail.created_by:type_name -> greet.ReviewActor
-	216, // 149: greet.MergeRequestThreadDetail.created_at:type_name -> google.protobuf.Timestamp
-	146, // 150: greet.MergeRequestThreadDetail.comments:type_name -> greet.ReviewCommentDetail
-	145, // 151: greet.MergeRequestReviewDetail.reviewer:type_name -> greet.ReviewActor
-	216, // 152: greet.MergeRequestReviewDetail.dismissed_at:type_name -> google.protobuf.Timestamp
-	145, // 153: greet.MergeRequestReviewDetail.dismissed_by:type_name -> greet.ReviewActor
-	216, // 154: greet.MergeRequestReviewDetail.created_at:type_name -> google.protobuf.Timestamp
-	216, // 155: greet.MergeRequestReviewDetail.updated_at:type_name -> google.protobuf.Timestamp
-	145, // 156: greet.ReviewRequestDetail.reviewer:type_name -> greet.ReviewActor
-	145, // 157: greet.ReviewRequestDetail.requested_by:type_name -> greet.ReviewActor
-	216, // 158: greet.ReviewRequestDetail.created_at:type_name -> google.protobuf.Timestamp
-	145, // 159: greet.MergeRequestTimelineItem.actor:type_name -> greet.ReviewActor
-	145, // 160: greet.MergeRequestTimelineItem.subject:type_name -> greet.ReviewActor
-	216, // 161: greet.MergeRequestTimelineItem.created_at:type_name -> google.protobuf.Timestamp
-	1,   // 162: greet.SubmitMergeRequestReviewRequest.context:type_name -> greet.ProjectContext
-	152, // 163: greet.SubmitMergeRequestReviewRequest.comments:type_name -> greet.ReviewCommentInput
-	148, // 164: greet.SubmitMergeRequestReviewResponse.review:type_name -> greet.MergeRequestReviewDetail
-	1,   // 165: greet.ListMergeRequestReviewsRequest.context:type_name -> greet.ProjectContext
-	148, // 166: greet.ListMergeRequestReviewsResponse.reviews:type_name -> greet.MergeRequestReviewDetail
-	1,   // 167: greet.GetMergeRequestReviewStateRequest.context:type_name -> greet.ProjectContext
-	149, // 168: greet.GetMergeRequestReviewStateResponse.state:type_name -> greet.MergeRequestReviewState
-	1,   // 169: greet.WithdrawMergeRequestReviewRequest.context:type_name -> greet.ProjectContext
-	1,   // 170: greet.DismissMergeRequestReviewRequest.context:type_name -> greet.ProjectContext
-	148, // 171: greet.DismissMergeRequestReviewResponse.review:type_name -> greet.MergeRequestReviewDetail
-	1,   // 172: greet.ListMergeRequestThreadsRequest.context:type_name -> greet.ProjectContext
-	147, // 173: greet.ListMergeRequestThreadsResponse.threads:type_name -> greet.MergeRequestThreadDetail
-	1,   // 174: greet.AddMergeRequestCommentRequest.context:type_name -> greet.ProjectContext
-	147, // 175: greet.AddMergeRequestCommentResponse.thread:type_name -> greet.MergeRequestThreadDetail
-	1,   // 176: greet.ReplyMergeRequestThreadRequest.context:type_name -> greet.ProjectContext
-	146, // 177: greet.ReplyMergeRequestThreadResponse.comment:type_name -> greet.ReviewCommentDetail
-	1,   // 178: greet.UpdateMergeRequestCommentRequest.context:type_name -> greet.ProjectContext
-	146, // 179: greet.UpdateMergeRequestCommentResponse.comment:type_name -> greet.ReviewCommentDetail
-	1,   // 180: greet.DeleteMergeRequestCommentRequest.context:type_name -> greet.ProjectContext
-	1,   // 181: greet.ResolveMergeRequestThreadRequest.context:type_name -> greet.ProjectContext
-	147, // 182: greet.ResolveMergeRequestThreadResponse.thread:type_name -> greet.MergeRequestThreadDetail
-	1,   // 183: greet.DeleteMergeRequestThreadRequest.context:type_name -> greet.ProjectContext
-	1,   // 184: greet.ListMergeRequestReviewRequestsRequest.context:type_name -> greet.ProjectContext
-	150, // 185: greet.ListMergeRequestReviewRequestsResponse.review_requests:type_name -> greet.ReviewRequestDetail
-	1,   // 186: greet.RequestMergeRequestReviewRequest.context:type_name -> greet.ProjectContext
-	150, // 187: greet.RequestMergeRequestReviewResponse.review_request:type_name -> greet.ReviewRequestDetail
-	1,   // 188: greet.RemoveMergeRequestReviewRequestRequest.context:type_name -> greet.ProjectContext
-	1,   // 189: greet.ListMergeRequestTimelineRequest.context:type_name -> greet.ProjectContext
-	151, // 190: greet.ListMergeRequestTimelineResponse.items:type_name -> greet.MergeRequestTimelineItem
-	216, // 191: greet.FileLockDetail.acquired_at:type_name -> google.protobuf.Timestamp
-	216, // 192: greet.FileLockDetail.expires_at:type_name -> google.protobuf.Timestamp
-	186, // 193: greet.FileLockDetail.requests:type_name -> greet.FileLockRequestDetail
-	216, // 194: greet.FileLockRequestDetail.requested_at:type_name -> google.protobuf.Timestamp
-	1,   // 195: greet.RequestFileLockReleaseRequest.context:type_name -> greet.ProjectContext
-	186, // 196: greet.RequestFileLockReleaseResponse.request:type_name -> greet.FileLockRequestDetail
-	1,   // 197: greet.LockFileRequest.context:type_name -> greet.ProjectContext
-	185, // 198: greet.LockFileResponse.lock:type_name -> greet.FileLockDetail
-	1,   // 199: greet.UnlockFileRequest.context:type_name -> greet.ProjectContext
-	1,   // 200: greet.ListFileLocksRequest.context:type_name -> greet.ProjectContext
-	185, // 201: greet.ListFileLocksResponse.locks:type_name -> greet.FileLockDetail
-	196, // 202: greet.ListMyProjectsResponse.projects:type_name -> greet.ProjectSummary
-	1,   // 203: greet.ListProjectMembersRequest.context:type_name -> greet.ProjectContext
-	199, // 204: greet.ListProjectMembersResponse.members:type_name -> greet.ProjectMember
-	1,   // 205: greet.ListDirectoryRequest.context:type_name -> greet.ProjectContext
-	202, // 206: greet.ListDirectoryResponse.entries:type_name -> greet.DirectoryEntry
-	216, // 207: greet.MaintenanceWindow.starts_at:type_name -> google.protobuf.Timestamp
-	216, // 208: greet.MaintenanceWindow.ends_at:type_name -> google.protobuf.Timestamp
-	1,   // 209: greet.GetMaintenanceStatusRequest.context:type_name -> greet.ProjectContext
-	206, // 210: greet.GetMaintenanceStatusResponse.server:type_name -> greet.MaintenanceWindow
-	206, // 211: greet.GetMaintenanceStatusResponse.project:type_name -> greet.MaintenanceWindow
-	206, // 212: greet.GetMaintenanceStatusResponse.org:type_name -> greet.MaintenanceWindow
-	1,   // 213: greet.ResolveIssuesRequest.context:type_name -> greet.ProjectContext
-	210, // 214: greet.ResolveIssuesResponse.issues:type_name -> greet.IssueDetail
-	1,   // 215: greet.SearchIssuesRequest.context:type_name -> greet.ProjectContext
-	210, // 216: greet.SearchIssuesResponse.issues:type_name -> greet.IssueDetail
-	80,  // 217: greet.NipaService.LoginWithUsernamePassword:input_type -> greet.LoginUsernamePasswordRequest
-	82,  // 218: greet.NipaService.LoginWithRefreshToken:input_type -> greet.LoginWithRefreshRequest
-	83,  // 219: greet.NipaService.BeginLoginSSHKey:input_type -> greet.BeginLoginSSHKeyRequest
-	85,  // 220: greet.NipaService.CompleteLoginSSHKey:input_type -> greet.CompleteLoginSSHKeyRequest
-	81,  // 221: greet.NipaService.CompleteLoginMFA:input_type -> greet.CompleteLoginMFARequest
-	204, // 222: greet.NipaService.GetServerVersion:input_type -> greet.GetServerVersionRequest
-	207, // 223: greet.NipaService.GetMaintenanceStatus:input_type -> greet.GetMaintenanceStatusRequest
-	195, // 224: greet.NipaService.ListMyProjects:input_type -> greet.ListMyProjectsRequest
-	201, // 225: greet.NipaService.ListDirectory:input_type -> greet.ListDirectoryRequest
-	198, // 226: greet.NipaService.ListProjectMembers:input_type -> greet.ListProjectMembersRequest
-	211, // 227: greet.NipaService.ResolveIssues:input_type -> greet.ResolveIssuesRequest
-	213, // 228: greet.NipaService.SearchIssues:input_type -> greet.SearchIssuesRequest
-	41,  // 229: greet.NipaService.GetListBranch:input_type -> greet.GetListBranchRequest
-	43,  // 230: greet.NipaService.GetBranch:input_type -> greet.GetBranchRequest
-	44,  // 231: greet.NipaService.GetBranchByName:input_type -> greet.GetBranchByNameRequest
-	46,  // 232: greet.NipaService.GetDefaultBranch:input_type -> greet.GetDefaultBranchRequest
-	48,  // 233: greet.NipaService.CreateBranch:input_type -> greet.CreateBranchRequest
-	50,  // 234: greet.NipaService.RenameBranch:input_type -> greet.RenameBranchRequest
-	52,  // 235: greet.NipaService.DeleteBranch:input_type -> greet.DeleteBranchRequest
-	54,  // 236: greet.NipaService.SetDefaultBranch:input_type -> greet.SetDefaultBranchRequest
-	56,  // 237: greet.NipaService.SetBranchProtection:input_type -> greet.SetBranchProtectionRequest
-	63,  // 238: greet.NipaService.ListTags:input_type -> greet.ListTagsRequest
-	61,  // 239: greet.NipaService.GetTagByName:input_type -> greet.GetTagByNameRequest
-	59,  // 240: greet.NipaService.CreateTag:input_type -> greet.CreateTagRequest
-	65,  // 241: greet.NipaService.DeleteTag:input_type -> greet.DeleteTagRequest
-	4,   // 242: greet.NipaService.GetTreeManifest:input_type -> greet.GetTreeManifestRequest
-	4,   // 243: greet.NipaService.StreamTreeManifest:input_type -> greet.GetTreeManifestRequest
-	72,  // 244: greet.NipaService.GetCommitLog:input_type -> greet.GetCommitLogRequest
-	75,  // 245: greet.NipaService.GetCommit:input_type -> greet.GetCommitRequest
-	78,  // 246: greet.NipaService.WalkCommits:input_type -> greet.WalkCommitsRequest
-	67,  // 247: greet.NipaService.GetMergeBase:input_type -> greet.GetMergeBaseRequest
-	69,  // 248: greet.NipaService.MergeFastForward:input_type -> greet.MergeFastForwardRequest
-	114, // 249: greet.NipaService.CreateMergeRequest:input_type -> greet.CreateMergeRequestRequest
-	116, // 250: greet.NipaService.UpdateMergeRequest:input_type -> greet.UpdateMergeRequestRequest
-	118, // 251: greet.NipaService.ListMergeRequests:input_type -> greet.ListMergeRequestsRequest
-	120, // 252: greet.NipaService.GetMergeRequest:input_type -> greet.GetMergeRequestRequest
-	122, // 253: greet.NipaService.SetMergeRequestAssignees:input_type -> greet.SetMergeRequestAssigneesRequest
-	124, // 254: greet.NipaService.MergeMergeRequest:input_type -> greet.MergeMergeRequestRequest
-	126, // 255: greet.NipaService.CloseMergeRequest:input_type -> greet.CloseMergeRequestRequest
-	128, // 256: greet.NipaService.ReopenMergeRequest:input_type -> greet.ReopenMergeRequestRequest
-	130, // 257: greet.NipaService.CheckMergeRequest:input_type -> greet.CheckMergeRequestRequest
-	133, // 258: greet.NipaService.ReportMergeRequestCheck:input_type -> greet.ReportMergeRequestCheckRequest
-	135, // 259: greet.NipaService.ListMergeRequestChecks:input_type -> greet.ListMergeRequestChecksRequest
-	137, // 260: greet.NipaService.ListMergeRequestCommits:input_type -> greet.ListMergeRequestCommitsRequest
-	142, // 261: greet.NipaService.GetMergeRequestDiff:input_type -> greet.GetMergeRequestDiffRequest
-	142, // 262: greet.NipaService.StreamMergeRequestDiff:input_type -> greet.GetMergeRequestDiffRequest
-	153, // 263: greet.NipaService.SubmitMergeRequestReview:input_type -> greet.SubmitMergeRequestReviewRequest
-	155, // 264: greet.NipaService.ListMergeRequestReviews:input_type -> greet.ListMergeRequestReviewsRequest
-	157, // 265: greet.NipaService.GetMergeRequestReviewState:input_type -> greet.GetMergeRequestReviewStateRequest
-	159, // 266: greet.NipaService.WithdrawMergeRequestReview:input_type -> greet.WithdrawMergeRequestReviewRequest
-	161, // 267: greet.NipaService.DismissMergeRequestReview:input_type -> greet.DismissMergeRequestReviewRequest
-	163, // 268: greet.NipaService.ListMergeRequestThreads:input_type -> greet.ListMergeRequestThreadsRequest
-	165, // 269: greet.NipaService.AddMergeRequestComment:input_type -> greet.AddMergeRequestCommentRequest
-	167, // 270: greet.NipaService.ReplyMergeRequestThread:input_type -> greet.ReplyMergeRequestThreadRequest
-	169, // 271: greet.NipaService.UpdateMergeRequestComment:input_type -> greet.UpdateMergeRequestCommentRequest
-	171, // 272: greet.NipaService.DeleteMergeRequestComment:input_type -> greet.DeleteMergeRequestCommentRequest
-	173, // 273: greet.NipaService.ResolveMergeRequestThread:input_type -> greet.ResolveMergeRequestThreadRequest
-	175, // 274: greet.NipaService.DeleteMergeRequestThread:input_type -> greet.DeleteMergeRequestThreadRequest
-	177, // 275: greet.NipaService.ListMergeRequestReviewRequests:input_type -> greet.ListMergeRequestReviewRequestsRequest
-	179, // 276: greet.NipaService.RequestMergeRequestReview:input_type -> greet.RequestMergeRequestReviewRequest
-	181, // 277: greet.NipaService.RemoveMergeRequestReviewRequest:input_type -> greet.RemoveMergeRequestReviewRequestRequest
-	183, // 278: greet.NipaService.ListMergeRequestTimeline:input_type -> greet.ListMergeRequestTimelineRequest
-	21,  // 279: greet.NipaService.Push:input_type -> greet.PushRequest
-	27,  // 280: greet.NipaService.PushStream:input_type -> greet.PushStreamRequest
-	29,  // 281: greet.NipaService.ImportLookup:input_type -> greet.ImportLookupRequest
-	34,  // 282: greet.NipaService.ImportStream:input_type -> greet.ImportStreamRequest
-	37,  // 283: greet.NipaService.ImportSetRefs:input_type -> greet.ImportSetRefsRequest
-	14,  // 284: greet.NipaService.GetChunkUploadUrls:input_type -> greet.GetChunkUploadUrlsRequest
-	16,  // 285: greet.NipaService.GetChunkDownloadUrls:input_type -> greet.GetChunkDownloadUrlsRequest
-	18,  // 286: greet.NipaService.ConfirmChunkUploads:input_type -> greet.ConfirmChunkUploadsRequest
-	189, // 287: greet.NipaService.LockFile:input_type -> greet.LockFileRequest
-	191, // 288: greet.NipaService.UnlockFile:input_type -> greet.UnlockFileRequest
-	193, // 289: greet.NipaService.ListFileLocks:input_type -> greet.ListFileLocksRequest
-	187, // 290: greet.NipaService.RequestFileLockRelease:input_type -> greet.RequestFileLockReleaseRequest
-	101, // 291: greet.NipaService.GetMyPermissions:input_type -> greet.GetMyPermissionsRequest
-	89,  // 292: greet.NipaService.CreatePBACRule:input_type -> greet.CreatePBACRuleRequest
-	91,  // 293: greet.NipaService.ListPBACRules:input_type -> greet.ListPBACRulesRequest
-	93,  // 294: greet.NipaService.DeletePBACRule:input_type -> greet.DeletePBACRuleRequest
-	95,  // 295: greet.NipaService.ListProjectPathPermissions:input_type -> greet.ListProjectPathPermissionsRequest
-	97,  // 296: greet.NipaService.SetProjectPathPermission:input_type -> greet.SetProjectPathPermissionRequest
-	99,  // 297: greet.NipaService.DeleteProjectPathPermission:input_type -> greet.DeleteProjectPathPermissionRequest
-	104, // 298: greet.NipaService.CreateGroup:input_type -> greet.CreateGroupRequest
-	106, // 299: greet.NipaService.ListGroups:input_type -> greet.ListGroupsRequest
-	108, // 300: greet.NipaService.AddGroupMember:input_type -> greet.AddGroupMemberRequest
-	110, // 301: greet.NipaService.RemoveGroupMember:input_type -> greet.RemoveGroupMemberRequest
-	86,  // 302: greet.NipaService.LoginWithUsernamePassword:output_type -> greet.LoginResponse
-	86,  // 303: greet.NipaService.LoginWithRefreshToken:output_type -> greet.LoginResponse
-	84,  // 304: greet.NipaService.BeginLoginSSHKey:output_type -> greet.BeginLoginSSHKeyResponse
-	86,  // 305: greet.NipaService.CompleteLoginSSHKey:output_type -> greet.LoginResponse
-	86,  // 306: greet.NipaService.CompleteLoginMFA:output_type -> greet.LoginResponse
-	205, // 307: greet.NipaService.GetServerVersion:output_type -> greet.GetServerVersionResponse
-	208, // 308: greet.NipaService.GetMaintenanceStatus:output_type -> greet.GetMaintenanceStatusResponse
-	197, // 309: greet.NipaService.ListMyProjects:output_type -> greet.ListMyProjectsResponse
-	203, // 310: greet.NipaService.ListDirectory:output_type -> greet.ListDirectoryResponse
-	200, // 311: greet.NipaService.ListProjectMembers:output_type -> greet.ListProjectMembersResponse
-	212, // 312: greet.NipaService.ResolveIssues:output_type -> greet.ResolveIssuesResponse
-	214, // 313: greet.NipaService.SearchIssues:output_type -> greet.SearchIssuesResponse
-	42,  // 314: greet.NipaService.GetListBranch:output_type -> greet.GetListBranchResponse
-	47,  // 315: greet.NipaService.GetBranch:output_type -> greet.GetBranchResponse
-	45,  // 316: greet.NipaService.GetBranchByName:output_type -> greet.GetBranchByNameResponse
-	47,  // 317: greet.NipaService.GetDefaultBranch:output_type -> greet.GetBranchResponse
-	49,  // 318: greet.NipaService.CreateBranch:output_type -> greet.CreateBranchResponse
-	51,  // 319: greet.NipaService.RenameBranch:output_type -> greet.RenameBranchResponse
-	53,  // 320: greet.NipaService.DeleteBranch:output_type -> greet.DeleteBranchResponse
-	55,  // 321: greet.NipaService.SetDefaultBranch:output_type -> greet.SetDefaultBranchResponse
-	57,  // 322: greet.NipaService.SetBranchProtection:output_type -> greet.SetBranchProtectionResponse
-	64,  // 323: greet.NipaService.ListTags:output_type -> greet.ListTagsResponse
-	62,  // 324: greet.NipaService.GetTagByName:output_type -> greet.GetTagByNameResponse
-	60,  // 325: greet.NipaService.CreateTag:output_type -> greet.CreateTagResponse
-	66,  // 326: greet.NipaService.DeleteTag:output_type -> greet.DeleteTagResponse
-	5,   // 327: greet.NipaService.GetTreeManifest:output_type -> greet.GetTreeManifestResponse
-	10,  // 328: greet.NipaService.StreamTreeManifest:output_type -> greet.TreeManifestPart
-	73,  // 329: greet.NipaService.GetCommitLog:output_type -> greet.GetCommitLogResponse
-	76,  // 330: greet.NipaService.GetCommit:output_type -> greet.GetCommitResponse
-	79,  // 331: greet.NipaService.WalkCommits:output_type -> greet.WalkCommitsResponse
-	68,  // 332: greet.NipaService.GetMergeBase:output_type -> greet.GetMergeBaseResponse
-	70,  // 333: greet.NipaService.MergeFastForward:output_type -> greet.MergeFastForwardResponse
-	115, // 334: greet.NipaService.CreateMergeRequest:output_type -> greet.CreateMergeRequestResponse
-	117, // 335: greet.NipaService.UpdateMergeRequest:output_type -> greet.UpdateMergeRequestResponse
-	119, // 336: greet.NipaService.ListMergeRequests:output_type -> greet.ListMergeRequestsResponse
-	121, // 337: greet.NipaService.GetMergeRequest:output_type -> greet.GetMergeRequestResponse
-	123, // 338: greet.NipaService.SetMergeRequestAssignees:output_type -> greet.SetMergeRequestAssigneesResponse
-	125, // 339: greet.NipaService.MergeMergeRequest:output_type -> greet.MergeMergeRequestResponse
-	127, // 340: greet.NipaService.CloseMergeRequest:output_type -> greet.CloseMergeRequestResponse
-	129, // 341: greet.NipaService.ReopenMergeRequest:output_type -> greet.ReopenMergeRequestResponse
-	131, // 342: greet.NipaService.CheckMergeRequest:output_type -> greet.CheckMergeRequestResponse
-	134, // 343: greet.NipaService.ReportMergeRequestCheck:output_type -> greet.ReportMergeRequestCheckResponse
-	136, // 344: greet.NipaService.ListMergeRequestChecks:output_type -> greet.ListMergeRequestChecksResponse
-	138, // 345: greet.NipaService.ListMergeRequestCommits:output_type -> greet.ListMergeRequestCommitsResponse
-	143, // 346: greet.NipaService.GetMergeRequestDiff:output_type -> greet.GetMergeRequestDiffResponse
-	144, // 347: greet.NipaService.StreamMergeRequestDiff:output_type -> greet.MergeRequestDiffPart
-	154, // 348: greet.NipaService.SubmitMergeRequestReview:output_type -> greet.SubmitMergeRequestReviewResponse
-	156, // 349: greet.NipaService.ListMergeRequestReviews:output_type -> greet.ListMergeRequestReviewsResponse
-	158, // 350: greet.NipaService.GetMergeRequestReviewState:output_type -> greet.GetMergeRequestReviewStateResponse
-	160, // 351: greet.NipaService.WithdrawMergeRequestReview:output_type -> greet.WithdrawMergeRequestReviewResponse
-	162, // 352: greet.NipaService.DismissMergeRequestReview:output_type -> greet.DismissMergeRequestReviewResponse
-	164, // 353: greet.NipaService.ListMergeRequestThreads:output_type -> greet.ListMergeRequestThreadsResponse
-	166, // 354: greet.NipaService.AddMergeRequestComment:output_type -> greet.AddMergeRequestCommentResponse
-	168, // 355: greet.NipaService.ReplyMergeRequestThread:output_type -> greet.ReplyMergeRequestThreadResponse
-	170, // 356: greet.NipaService.UpdateMergeRequestComment:output_type -> greet.UpdateMergeRequestCommentResponse
-	172, // 357: greet.NipaService.DeleteMergeRequestComment:output_type -> greet.DeleteMergeRequestCommentResponse
-	174, // 358: greet.NipaService.ResolveMergeRequestThread:output_type -> greet.ResolveMergeRequestThreadResponse
-	176, // 359: greet.NipaService.DeleteMergeRequestThread:output_type -> greet.DeleteMergeRequestThreadResponse
-	178, // 360: greet.NipaService.ListMergeRequestReviewRequests:output_type -> greet.ListMergeRequestReviewRequestsResponse
-	180, // 361: greet.NipaService.RequestMergeRequestReview:output_type -> greet.RequestMergeRequestReviewResponse
-	182, // 362: greet.NipaService.RemoveMergeRequestReviewRequest:output_type -> greet.RemoveMergeRequestReviewRequestResponse
-	184, // 363: greet.NipaService.ListMergeRequestTimeline:output_type -> greet.ListMergeRequestTimelineResponse
-	28,  // 364: greet.NipaService.Push:output_type -> greet.PushResponse
-	28,  // 365: greet.NipaService.PushStream:output_type -> greet.PushResponse
-	31,  // 366: greet.NipaService.ImportLookup:output_type -> greet.ImportLookupResponse
-	35,  // 367: greet.NipaService.ImportStream:output_type -> greet.ImportStreamResponse
-	39,  // 368: greet.NipaService.ImportSetRefs:output_type -> greet.ImportSetRefsResponse
-	15,  // 369: greet.NipaService.GetChunkUploadUrls:output_type -> greet.GetChunkUploadUrlsResponse
-	17,  // 370: greet.NipaService.GetChunkDownloadUrls:output_type -> greet.GetChunkDownloadUrlsResponse
-	20,  // 371: greet.NipaService.ConfirmChunkUploads:output_type -> greet.ConfirmChunkUploadsResponse
-	190, // 372: greet.NipaService.LockFile:output_type -> greet.LockFileResponse
-	192, // 373: greet.NipaService.UnlockFile:output_type -> greet.UnlockFileResponse
-	194, // 374: greet.NipaService.ListFileLocks:output_type -> greet.ListFileLocksResponse
-	188, // 375: greet.NipaService.RequestFileLockRelease:output_type -> greet.RequestFileLockReleaseResponse
-	102, // 376: greet.NipaService.GetMyPermissions:output_type -> greet.GetMyPermissionsResponse
-	90,  // 377: greet.NipaService.CreatePBACRule:output_type -> greet.CreatePBACRuleResponse
-	92,  // 378: greet.NipaService.ListPBACRules:output_type -> greet.ListPBACRulesResponse
-	94,  // 379: greet.NipaService.DeletePBACRule:output_type -> greet.DeletePBACRuleResponse
-	96,  // 380: greet.NipaService.ListProjectPathPermissions:output_type -> greet.ListProjectPathPermissionsResponse
-	98,  // 381: greet.NipaService.SetProjectPathPermission:output_type -> greet.SetProjectPathPermissionResponse
-	100, // 382: greet.NipaService.DeleteProjectPathPermission:output_type -> greet.DeleteProjectPathPermissionResponse
-	105, // 383: greet.NipaService.CreateGroup:output_type -> greet.CreateGroupResponse
-	107, // 384: greet.NipaService.ListGroups:output_type -> greet.ListGroupsResponse
-	109, // 385: greet.NipaService.AddGroupMember:output_type -> greet.AddGroupMemberResponse
-	111, // 386: greet.NipaService.RemoveGroupMember:output_type -> greet.RemoveGroupMemberResponse
-	302, // [302:387] is the sub-list for method output_type
-	217, // [217:302] is the sub-list for method input_type
-	217, // [217:217] is the sub-list for extension type_name
-	217, // [217:217] is the sub-list for extension extendee
-	0,   // [0:217] is the sub-list for field type_name
+	219, // 12: greet.PresignedChunkUrl.headers:type_name -> greet.PresignedChunkUrl.HeadersEntry
+	2,   // 13: greet.GetChunkUploadUrlsRequest.context:type_name -> greet.ProjectContext
+	13,  // 14: greet.GetChunkUploadUrlsRequest.chunks:type_name -> greet.ChunkRef
+	14,  // 15: greet.GetChunkUploadUrlsResponse.urls:type_name -> greet.PresignedChunkUrl
+	2,   // 16: greet.GetChunkDownloadUrlsRequest.context:type_name -> greet.ProjectContext
+	14,  // 17: greet.GetChunkDownloadUrlsResponse.urls:type_name -> greet.PresignedChunkUrl
+	2,   // 18: greet.ConfirmChunkUploadsRequest.context:type_name -> greet.ProjectContext
+	20,  // 19: greet.ConfirmChunkUploadsRequest.receipts:type_name -> greet.ChunkReceipt
+	2,   // 20: greet.ReportCorruptChunksRequest.context:type_name -> greet.ProjectContext
+	1,   // 21: greet.CorruptChunkResult.outcome:type_name -> greet.CorruptChunkOutcome
+	23,  // 22: greet.ReportCorruptChunksResponse.results:type_name -> greet.CorruptChunkResult
+	2,   // 23: greet.PushRequest.context:type_name -> greet.ProjectContext
+	12,  // 24: greet.PushRequest.files:type_name -> greet.PushFile
+	2,   // 25: greet.PushStreamHeader.context:type_name -> greet.ProjectContext
+	0,   // 26: greet.PushStreamFile.mode:type_name -> greet.FileMode
+	27,  // 27: greet.PushStreamFiles.files:type_name -> greet.PushStreamFile
+	26,  // 28: greet.PushStreamRequest.header:type_name -> greet.PushStreamHeader
+	28,  // 29: greet.PushStreamRequest.files:type_name -> greet.PushStreamFiles
+	29,  // 30: greet.PushStreamRequest.chunks:type_name -> greet.PushStreamChunks
+	30,  // 31: greet.PushStreamRequest.removed:type_name -> greet.PushStreamRemoved
+	2,   // 32: greet.ImportLookupRequest.context:type_name -> greet.ProjectContext
+	34,  // 33: greet.ImportLookupResponse.commits:type_name -> greet.ImportedCommit
+	2,   // 34: greet.ImportCommitHeader.context:type_name -> greet.ProjectContext
+	220, // 35: greet.ImportCommitHeader.authored_at:type_name -> google.protobuf.Timestamp
+	36,  // 36: greet.ImportStreamRequest.header:type_name -> greet.ImportCommitHeader
+	28,  // 37: greet.ImportStreamRequest.files:type_name -> greet.PushStreamFiles
+	29,  // 38: greet.ImportStreamRequest.chunks:type_name -> greet.PushStreamChunks
+	30,  // 39: greet.ImportStreamRequest.removed:type_name -> greet.PushStreamRemoved
+	37,  // 40: greet.ImportStreamRequest.end:type_name -> greet.ImportCommitEnd
+	2,   // 41: greet.ImportSetRefsRequest.context:type_name -> greet.ProjectContext
+	40,  // 42: greet.ImportSetRefsRequest.branches:type_name -> greet.ImportRef
+	40,  // 43: greet.ImportSetRefsRequest.tags:type_name -> greet.ImportRef
+	42,  // 44: greet.ImportSetRefsResponse.refs:type_name -> greet.ImportRefResult
+	220, // 45: greet.Branch.created_at:type_name -> google.protobuf.Timestamp
+	220, // 46: greet.Branch.updated_at:type_name -> google.protobuf.Timestamp
+	149, // 47: greet.Branch.required_reviewers:type_name -> greet.ReviewActor
+	213, // 48: greet.Branch.issue_keys:type_name -> greet.IssueKey
+	2,   // 49: greet.GetListBranchRequest.context:type_name -> greet.ProjectContext
+	220, // 50: greet.GetListBranchRequest.last_updated_at:type_name -> google.protobuf.Timestamp
+	44,  // 51: greet.GetListBranchResponse.branches:type_name -> greet.Branch
+	2,   // 52: greet.GetBranchRequest.context:type_name -> greet.ProjectContext
+	2,   // 53: greet.GetBranchByNameRequest.context:type_name -> greet.ProjectContext
+	44,  // 54: greet.GetBranchByNameResponse.branch:type_name -> greet.Branch
+	2,   // 55: greet.GetDefaultBranchRequest.context:type_name -> greet.ProjectContext
+	44,  // 56: greet.GetBranchResponse.branch:type_name -> greet.Branch
+	2,   // 57: greet.CreateBranchRequest.context:type_name -> greet.ProjectContext
+	44,  // 58: greet.CreateBranchResponse.branch:type_name -> greet.Branch
+	2,   // 59: greet.RenameBranchRequest.context:type_name -> greet.ProjectContext
+	44,  // 60: greet.RenameBranchResponse.branch:type_name -> greet.Branch
+	2,   // 61: greet.DeleteBranchRequest.context:type_name -> greet.ProjectContext
+	2,   // 62: greet.SetDefaultBranchRequest.context:type_name -> greet.ProjectContext
+	44,  // 63: greet.SetDefaultBranchResponse.branch:type_name -> greet.Branch
+	2,   // 64: greet.SetBranchProtectionRequest.context:type_name -> greet.ProjectContext
+	44,  // 65: greet.SetBranchProtectionResponse.branch:type_name -> greet.Branch
+	220, // 66: greet.Tag.created_at:type_name -> google.protobuf.Timestamp
+	220, // 67: greet.Tag.updated_at:type_name -> google.protobuf.Timestamp
+	2,   // 68: greet.CreateTagRequest.context:type_name -> greet.ProjectContext
+	62,  // 69: greet.CreateTagResponse.tag:type_name -> greet.Tag
+	2,   // 70: greet.GetTagByNameRequest.context:type_name -> greet.ProjectContext
+	62,  // 71: greet.GetTagByNameResponse.tag:type_name -> greet.Tag
+	2,   // 72: greet.ListTagsRequest.context:type_name -> greet.ProjectContext
+	220, // 73: greet.ListTagsRequest.last_created_at:type_name -> google.protobuf.Timestamp
+	62,  // 74: greet.ListTagsResponse.tags:type_name -> greet.Tag
+	2,   // 75: greet.DeleteTagRequest.context:type_name -> greet.ProjectContext
+	2,   // 76: greet.GetMergeBaseRequest.context:type_name -> greet.ProjectContext
+	4,   // 77: greet.GetMergeBaseResponse.merge_base_tree:type_name -> greet.TreeManifest
+	2,   // 78: greet.MergeFastForwardRequest.context:type_name -> greet.ProjectContext
+	44,  // 79: greet.MergeFastForwardResponse.branch:type_name -> greet.Branch
+	220, // 80: greet.CommitLogEntry.created_at:type_name -> google.protobuf.Timestamp
+	213, // 81: greet.CommitLogEntry.issue_keys:type_name -> greet.IssueKey
+	2,   // 82: greet.GetCommitLogRequest.context:type_name -> greet.ProjectContext
+	75,  // 83: greet.GetCommitLogResponse.commits:type_name -> greet.CommitLogEntry
+	220, // 84: greet.CommitDetail.created_at:type_name -> google.protobuf.Timestamp
+	2,   // 85: greet.GetCommitRequest.context:type_name -> greet.ProjectContext
+	78,  // 86: greet.GetCommitResponse.commit:type_name -> greet.CommitDetail
+	4,   // 87: greet.GetCommitResponse.root_tree:type_name -> greet.TreeManifest
+	220, // 88: greet.CommitWalkEntry.created_at:type_name -> google.protobuf.Timestamp
+	2,   // 89: greet.WalkCommitsRequest.context:type_name -> greet.ProjectContext
+	81,  // 90: greet.WalkCommitsResponse.commits:type_name -> greet.CommitWalkEntry
+	220, // 91: greet.PBACRuleDetail.created_at:type_name -> google.protobuf.Timestamp
+	2,   // 92: greet.CreatePBACRuleRequest.context:type_name -> greet.ProjectContext
+	92,  // 93: greet.CreatePBACRuleResponse.rule:type_name -> greet.PBACRuleDetail
+	2,   // 94: greet.ListPBACRulesRequest.context:type_name -> greet.ProjectContext
+	92,  // 95: greet.ListPBACRulesResponse.rules:type_name -> greet.PBACRuleDetail
+	2,   // 96: greet.DeletePBACRuleRequest.context:type_name -> greet.ProjectContext
+	2,   // 97: greet.ListProjectPathPermissionsRequest.context:type_name -> greet.ProjectContext
+	91,  // 98: greet.ListProjectPathPermissionsResponse.permissions:type_name -> greet.PermissionEntry
+	2,   // 99: greet.SetProjectPathPermissionRequest.context:type_name -> greet.ProjectContext
+	91,  // 100: greet.SetProjectPathPermissionResponse.permission:type_name -> greet.PermissionEntry
+	2,   // 101: greet.DeleteProjectPathPermissionRequest.context:type_name -> greet.ProjectContext
+	2,   // 102: greet.GetMyPermissionsRequest.context:type_name -> greet.ProjectContext
+	91,  // 103: greet.GetMyPermissionsResponse.rules:type_name -> greet.PermissionEntry
+	91,  // 104: greet.GetMyPermissionsResponse.defaults:type_name -> greet.PermissionEntry
+	107, // 105: greet.CreateGroupResponse.group:type_name -> greet.GroupDetail
+	107, // 106: greet.ListGroupsResponse.groups:type_name -> greet.GroupDetail
+	220, // 107: greet.MergeRequestDetail.created_at:type_name -> google.protobuf.Timestamp
+	220, // 108: greet.MergeRequestDetail.updated_at:type_name -> google.protobuf.Timestamp
+	153, // 109: greet.MergeRequestDetail.review:type_name -> greet.MergeRequestReviewState
+	149, // 110: greet.MergeRequestDetail.assignees:type_name -> greet.ReviewActor
+	213, // 111: greet.MergeRequestDetail.issue_keys:type_name -> greet.IssueKey
+	2,   // 112: greet.CreateMergeRequestRequest.context:type_name -> greet.ProjectContext
+	117, // 113: greet.CreateMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
+	2,   // 114: greet.UpdateMergeRequestRequest.context:type_name -> greet.ProjectContext
+	117, // 115: greet.UpdateMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
+	2,   // 116: greet.ListMergeRequestsRequest.context:type_name -> greet.ProjectContext
+	117, // 117: greet.ListMergeRequestsResponse.merge_requests:type_name -> greet.MergeRequestDetail
+	2,   // 118: greet.GetMergeRequestRequest.context:type_name -> greet.ProjectContext
+	117, // 119: greet.GetMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
+	116, // 120: greet.GetMergeRequestResponse.mergeability:type_name -> greet.MergeabilityDetail
+	2,   // 121: greet.SetMergeRequestAssigneesRequest.context:type_name -> greet.ProjectContext
+	117, // 122: greet.SetMergeRequestAssigneesResponse.merge_request:type_name -> greet.MergeRequestDetail
+	2,   // 123: greet.MergeMergeRequestRequest.context:type_name -> greet.ProjectContext
+	117, // 124: greet.MergeMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
+	116, // 125: greet.MergeMergeRequestResponse.mergeability:type_name -> greet.MergeabilityDetail
+	2,   // 126: greet.CloseMergeRequestRequest.context:type_name -> greet.ProjectContext
+	117, // 127: greet.CloseMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
+	2,   // 128: greet.ReopenMergeRequestRequest.context:type_name -> greet.ProjectContext
+	117, // 129: greet.ReopenMergeRequestResponse.merge_request:type_name -> greet.MergeRequestDetail
+	2,   // 130: greet.CheckMergeRequestRequest.context:type_name -> greet.ProjectContext
+	116, // 131: greet.CheckMergeRequestResponse.mergeability:type_name -> greet.MergeabilityDetail
+	149, // 132: greet.MergeRequestCheckDetail.reporter:type_name -> greet.ReviewActor
+	220, // 133: greet.MergeRequestCheckDetail.created_at:type_name -> google.protobuf.Timestamp
+	220, // 134: greet.MergeRequestCheckDetail.updated_at:type_name -> google.protobuf.Timestamp
+	2,   // 135: greet.ReportMergeRequestCheckRequest.context:type_name -> greet.ProjectContext
+	136, // 136: greet.ReportMergeRequestCheckResponse.check:type_name -> greet.MergeRequestCheckDetail
+	2,   // 137: greet.ListMergeRequestChecksRequest.context:type_name -> greet.ProjectContext
+	136, // 138: greet.ListMergeRequestChecksResponse.checks:type_name -> greet.MergeRequestCheckDetail
+	2,   // 139: greet.ListMergeRequestCommitsRequest.context:type_name -> greet.ProjectContext
+	75,  // 140: greet.ListMergeRequestCommitsResponse.commits:type_name -> greet.CommitLogEntry
+	143, // 141: greet.DiffHunkDetail.lines:type_name -> greet.DiffLineDetail
+	144, // 142: greet.DiffFileDetail.hunks:type_name -> greet.DiffHunkDetail
+	2,   // 143: greet.GetMergeRequestDiffRequest.context:type_name -> greet.ProjectContext
+	145, // 144: greet.GetMergeRequestDiffResponse.files:type_name -> greet.DiffFileDetail
+	145, // 145: greet.MergeRequestDiffPart.files:type_name -> greet.DiffFileDetail
+	149, // 146: greet.ReviewCommentDetail.user:type_name -> greet.ReviewActor
+	220, // 147: greet.ReviewCommentDetail.created_at:type_name -> google.protobuf.Timestamp
+	220, // 148: greet.ReviewCommentDetail.updated_at:type_name -> google.protobuf.Timestamp
+	149, // 149: greet.MergeRequestThreadDetail.resolved_by:type_name -> greet.ReviewActor
+	220, // 150: greet.MergeRequestThreadDetail.resolved_at:type_name -> google.protobuf.Timestamp
+	149, // 151: greet.MergeRequestThreadDetail.created_by:type_name -> greet.ReviewActor
+	220, // 152: greet.MergeRequestThreadDetail.created_at:type_name -> google.protobuf.Timestamp
+	150, // 153: greet.MergeRequestThreadDetail.comments:type_name -> greet.ReviewCommentDetail
+	149, // 154: greet.MergeRequestReviewDetail.reviewer:type_name -> greet.ReviewActor
+	220, // 155: greet.MergeRequestReviewDetail.dismissed_at:type_name -> google.protobuf.Timestamp
+	149, // 156: greet.MergeRequestReviewDetail.dismissed_by:type_name -> greet.ReviewActor
+	220, // 157: greet.MergeRequestReviewDetail.created_at:type_name -> google.protobuf.Timestamp
+	220, // 158: greet.MergeRequestReviewDetail.updated_at:type_name -> google.protobuf.Timestamp
+	149, // 159: greet.ReviewRequestDetail.reviewer:type_name -> greet.ReviewActor
+	149, // 160: greet.ReviewRequestDetail.requested_by:type_name -> greet.ReviewActor
+	220, // 161: greet.ReviewRequestDetail.created_at:type_name -> google.protobuf.Timestamp
+	149, // 162: greet.MergeRequestTimelineItem.actor:type_name -> greet.ReviewActor
+	149, // 163: greet.MergeRequestTimelineItem.subject:type_name -> greet.ReviewActor
+	220, // 164: greet.MergeRequestTimelineItem.created_at:type_name -> google.protobuf.Timestamp
+	2,   // 165: greet.SubmitMergeRequestReviewRequest.context:type_name -> greet.ProjectContext
+	156, // 166: greet.SubmitMergeRequestReviewRequest.comments:type_name -> greet.ReviewCommentInput
+	152, // 167: greet.SubmitMergeRequestReviewResponse.review:type_name -> greet.MergeRequestReviewDetail
+	2,   // 168: greet.ListMergeRequestReviewsRequest.context:type_name -> greet.ProjectContext
+	152, // 169: greet.ListMergeRequestReviewsResponse.reviews:type_name -> greet.MergeRequestReviewDetail
+	2,   // 170: greet.GetMergeRequestReviewStateRequest.context:type_name -> greet.ProjectContext
+	153, // 171: greet.GetMergeRequestReviewStateResponse.state:type_name -> greet.MergeRequestReviewState
+	2,   // 172: greet.WithdrawMergeRequestReviewRequest.context:type_name -> greet.ProjectContext
+	2,   // 173: greet.DismissMergeRequestReviewRequest.context:type_name -> greet.ProjectContext
+	152, // 174: greet.DismissMergeRequestReviewResponse.review:type_name -> greet.MergeRequestReviewDetail
+	2,   // 175: greet.ListMergeRequestThreadsRequest.context:type_name -> greet.ProjectContext
+	151, // 176: greet.ListMergeRequestThreadsResponse.threads:type_name -> greet.MergeRequestThreadDetail
+	2,   // 177: greet.AddMergeRequestCommentRequest.context:type_name -> greet.ProjectContext
+	151, // 178: greet.AddMergeRequestCommentResponse.thread:type_name -> greet.MergeRequestThreadDetail
+	2,   // 179: greet.ReplyMergeRequestThreadRequest.context:type_name -> greet.ProjectContext
+	150, // 180: greet.ReplyMergeRequestThreadResponse.comment:type_name -> greet.ReviewCommentDetail
+	2,   // 181: greet.UpdateMergeRequestCommentRequest.context:type_name -> greet.ProjectContext
+	150, // 182: greet.UpdateMergeRequestCommentResponse.comment:type_name -> greet.ReviewCommentDetail
+	2,   // 183: greet.DeleteMergeRequestCommentRequest.context:type_name -> greet.ProjectContext
+	2,   // 184: greet.ResolveMergeRequestThreadRequest.context:type_name -> greet.ProjectContext
+	151, // 185: greet.ResolveMergeRequestThreadResponse.thread:type_name -> greet.MergeRequestThreadDetail
+	2,   // 186: greet.DeleteMergeRequestThreadRequest.context:type_name -> greet.ProjectContext
+	2,   // 187: greet.ListMergeRequestReviewRequestsRequest.context:type_name -> greet.ProjectContext
+	154, // 188: greet.ListMergeRequestReviewRequestsResponse.review_requests:type_name -> greet.ReviewRequestDetail
+	2,   // 189: greet.RequestMergeRequestReviewRequest.context:type_name -> greet.ProjectContext
+	154, // 190: greet.RequestMergeRequestReviewResponse.review_request:type_name -> greet.ReviewRequestDetail
+	2,   // 191: greet.RemoveMergeRequestReviewRequestRequest.context:type_name -> greet.ProjectContext
+	2,   // 192: greet.ListMergeRequestTimelineRequest.context:type_name -> greet.ProjectContext
+	155, // 193: greet.ListMergeRequestTimelineResponse.items:type_name -> greet.MergeRequestTimelineItem
+	220, // 194: greet.FileLockDetail.acquired_at:type_name -> google.protobuf.Timestamp
+	220, // 195: greet.FileLockDetail.expires_at:type_name -> google.protobuf.Timestamp
+	190, // 196: greet.FileLockDetail.requests:type_name -> greet.FileLockRequestDetail
+	220, // 197: greet.FileLockRequestDetail.requested_at:type_name -> google.protobuf.Timestamp
+	2,   // 198: greet.RequestFileLockReleaseRequest.context:type_name -> greet.ProjectContext
+	190, // 199: greet.RequestFileLockReleaseResponse.request:type_name -> greet.FileLockRequestDetail
+	2,   // 200: greet.LockFileRequest.context:type_name -> greet.ProjectContext
+	189, // 201: greet.LockFileResponse.lock:type_name -> greet.FileLockDetail
+	2,   // 202: greet.UnlockFileRequest.context:type_name -> greet.ProjectContext
+	2,   // 203: greet.ListFileLocksRequest.context:type_name -> greet.ProjectContext
+	189, // 204: greet.ListFileLocksResponse.locks:type_name -> greet.FileLockDetail
+	200, // 205: greet.ListMyProjectsResponse.projects:type_name -> greet.ProjectSummary
+	2,   // 206: greet.ListProjectMembersRequest.context:type_name -> greet.ProjectContext
+	203, // 207: greet.ListProjectMembersResponse.members:type_name -> greet.ProjectMember
+	2,   // 208: greet.ListDirectoryRequest.context:type_name -> greet.ProjectContext
+	206, // 209: greet.ListDirectoryResponse.entries:type_name -> greet.DirectoryEntry
+	220, // 210: greet.MaintenanceWindow.starts_at:type_name -> google.protobuf.Timestamp
+	220, // 211: greet.MaintenanceWindow.ends_at:type_name -> google.protobuf.Timestamp
+	2,   // 212: greet.GetMaintenanceStatusRequest.context:type_name -> greet.ProjectContext
+	210, // 213: greet.GetMaintenanceStatusResponse.server:type_name -> greet.MaintenanceWindow
+	210, // 214: greet.GetMaintenanceStatusResponse.project:type_name -> greet.MaintenanceWindow
+	210, // 215: greet.GetMaintenanceStatusResponse.org:type_name -> greet.MaintenanceWindow
+	2,   // 216: greet.ResolveIssuesRequest.context:type_name -> greet.ProjectContext
+	214, // 217: greet.ResolveIssuesResponse.issues:type_name -> greet.IssueDetail
+	2,   // 218: greet.SearchIssuesRequest.context:type_name -> greet.ProjectContext
+	214, // 219: greet.SearchIssuesResponse.issues:type_name -> greet.IssueDetail
+	84,  // 220: greet.NipaService.LoginWithUsernamePassword:input_type -> greet.LoginUsernamePasswordRequest
+	86,  // 221: greet.NipaService.LoginWithRefreshToken:input_type -> greet.LoginWithRefreshRequest
+	87,  // 222: greet.NipaService.BeginLoginSSHKey:input_type -> greet.BeginLoginSSHKeyRequest
+	89,  // 223: greet.NipaService.CompleteLoginSSHKey:input_type -> greet.CompleteLoginSSHKeyRequest
+	85,  // 224: greet.NipaService.CompleteLoginMFA:input_type -> greet.CompleteLoginMFARequest
+	208, // 225: greet.NipaService.GetServerVersion:input_type -> greet.GetServerVersionRequest
+	211, // 226: greet.NipaService.GetMaintenanceStatus:input_type -> greet.GetMaintenanceStatusRequest
+	199, // 227: greet.NipaService.ListMyProjects:input_type -> greet.ListMyProjectsRequest
+	205, // 228: greet.NipaService.ListDirectory:input_type -> greet.ListDirectoryRequest
+	202, // 229: greet.NipaService.ListProjectMembers:input_type -> greet.ListProjectMembersRequest
+	215, // 230: greet.NipaService.ResolveIssues:input_type -> greet.ResolveIssuesRequest
+	217, // 231: greet.NipaService.SearchIssues:input_type -> greet.SearchIssuesRequest
+	45,  // 232: greet.NipaService.GetListBranch:input_type -> greet.GetListBranchRequest
+	47,  // 233: greet.NipaService.GetBranch:input_type -> greet.GetBranchRequest
+	48,  // 234: greet.NipaService.GetBranchByName:input_type -> greet.GetBranchByNameRequest
+	50,  // 235: greet.NipaService.GetDefaultBranch:input_type -> greet.GetDefaultBranchRequest
+	52,  // 236: greet.NipaService.CreateBranch:input_type -> greet.CreateBranchRequest
+	54,  // 237: greet.NipaService.RenameBranch:input_type -> greet.RenameBranchRequest
+	56,  // 238: greet.NipaService.DeleteBranch:input_type -> greet.DeleteBranchRequest
+	58,  // 239: greet.NipaService.SetDefaultBranch:input_type -> greet.SetDefaultBranchRequest
+	60,  // 240: greet.NipaService.SetBranchProtection:input_type -> greet.SetBranchProtectionRequest
+	67,  // 241: greet.NipaService.ListTags:input_type -> greet.ListTagsRequest
+	65,  // 242: greet.NipaService.GetTagByName:input_type -> greet.GetTagByNameRequest
+	63,  // 243: greet.NipaService.CreateTag:input_type -> greet.CreateTagRequest
+	69,  // 244: greet.NipaService.DeleteTag:input_type -> greet.DeleteTagRequest
+	5,   // 245: greet.NipaService.GetTreeManifest:input_type -> greet.GetTreeManifestRequest
+	5,   // 246: greet.NipaService.StreamTreeManifest:input_type -> greet.GetTreeManifestRequest
+	76,  // 247: greet.NipaService.GetCommitLog:input_type -> greet.GetCommitLogRequest
+	79,  // 248: greet.NipaService.GetCommit:input_type -> greet.GetCommitRequest
+	82,  // 249: greet.NipaService.WalkCommits:input_type -> greet.WalkCommitsRequest
+	71,  // 250: greet.NipaService.GetMergeBase:input_type -> greet.GetMergeBaseRequest
+	73,  // 251: greet.NipaService.MergeFastForward:input_type -> greet.MergeFastForwardRequest
+	118, // 252: greet.NipaService.CreateMergeRequest:input_type -> greet.CreateMergeRequestRequest
+	120, // 253: greet.NipaService.UpdateMergeRequest:input_type -> greet.UpdateMergeRequestRequest
+	122, // 254: greet.NipaService.ListMergeRequests:input_type -> greet.ListMergeRequestsRequest
+	124, // 255: greet.NipaService.GetMergeRequest:input_type -> greet.GetMergeRequestRequest
+	126, // 256: greet.NipaService.SetMergeRequestAssignees:input_type -> greet.SetMergeRequestAssigneesRequest
+	128, // 257: greet.NipaService.MergeMergeRequest:input_type -> greet.MergeMergeRequestRequest
+	130, // 258: greet.NipaService.CloseMergeRequest:input_type -> greet.CloseMergeRequestRequest
+	132, // 259: greet.NipaService.ReopenMergeRequest:input_type -> greet.ReopenMergeRequestRequest
+	134, // 260: greet.NipaService.CheckMergeRequest:input_type -> greet.CheckMergeRequestRequest
+	137, // 261: greet.NipaService.ReportMergeRequestCheck:input_type -> greet.ReportMergeRequestCheckRequest
+	139, // 262: greet.NipaService.ListMergeRequestChecks:input_type -> greet.ListMergeRequestChecksRequest
+	141, // 263: greet.NipaService.ListMergeRequestCommits:input_type -> greet.ListMergeRequestCommitsRequest
+	146, // 264: greet.NipaService.GetMergeRequestDiff:input_type -> greet.GetMergeRequestDiffRequest
+	146, // 265: greet.NipaService.StreamMergeRequestDiff:input_type -> greet.GetMergeRequestDiffRequest
+	157, // 266: greet.NipaService.SubmitMergeRequestReview:input_type -> greet.SubmitMergeRequestReviewRequest
+	159, // 267: greet.NipaService.ListMergeRequestReviews:input_type -> greet.ListMergeRequestReviewsRequest
+	161, // 268: greet.NipaService.GetMergeRequestReviewState:input_type -> greet.GetMergeRequestReviewStateRequest
+	163, // 269: greet.NipaService.WithdrawMergeRequestReview:input_type -> greet.WithdrawMergeRequestReviewRequest
+	165, // 270: greet.NipaService.DismissMergeRequestReview:input_type -> greet.DismissMergeRequestReviewRequest
+	167, // 271: greet.NipaService.ListMergeRequestThreads:input_type -> greet.ListMergeRequestThreadsRequest
+	169, // 272: greet.NipaService.AddMergeRequestComment:input_type -> greet.AddMergeRequestCommentRequest
+	171, // 273: greet.NipaService.ReplyMergeRequestThread:input_type -> greet.ReplyMergeRequestThreadRequest
+	173, // 274: greet.NipaService.UpdateMergeRequestComment:input_type -> greet.UpdateMergeRequestCommentRequest
+	175, // 275: greet.NipaService.DeleteMergeRequestComment:input_type -> greet.DeleteMergeRequestCommentRequest
+	177, // 276: greet.NipaService.ResolveMergeRequestThread:input_type -> greet.ResolveMergeRequestThreadRequest
+	179, // 277: greet.NipaService.DeleteMergeRequestThread:input_type -> greet.DeleteMergeRequestThreadRequest
+	181, // 278: greet.NipaService.ListMergeRequestReviewRequests:input_type -> greet.ListMergeRequestReviewRequestsRequest
+	183, // 279: greet.NipaService.RequestMergeRequestReview:input_type -> greet.RequestMergeRequestReviewRequest
+	185, // 280: greet.NipaService.RemoveMergeRequestReviewRequest:input_type -> greet.RemoveMergeRequestReviewRequestRequest
+	187, // 281: greet.NipaService.ListMergeRequestTimeline:input_type -> greet.ListMergeRequestTimelineRequest
+	25,  // 282: greet.NipaService.Push:input_type -> greet.PushRequest
+	31,  // 283: greet.NipaService.PushStream:input_type -> greet.PushStreamRequest
+	33,  // 284: greet.NipaService.ImportLookup:input_type -> greet.ImportLookupRequest
+	38,  // 285: greet.NipaService.ImportStream:input_type -> greet.ImportStreamRequest
+	41,  // 286: greet.NipaService.ImportSetRefs:input_type -> greet.ImportSetRefsRequest
+	15,  // 287: greet.NipaService.GetChunkUploadUrls:input_type -> greet.GetChunkUploadUrlsRequest
+	17,  // 288: greet.NipaService.GetChunkDownloadUrls:input_type -> greet.GetChunkDownloadUrlsRequest
+	19,  // 289: greet.NipaService.ConfirmChunkUploads:input_type -> greet.ConfirmChunkUploadsRequest
+	22,  // 290: greet.NipaService.ReportCorruptChunks:input_type -> greet.ReportCorruptChunksRequest
+	193, // 291: greet.NipaService.LockFile:input_type -> greet.LockFileRequest
+	195, // 292: greet.NipaService.UnlockFile:input_type -> greet.UnlockFileRequest
+	197, // 293: greet.NipaService.ListFileLocks:input_type -> greet.ListFileLocksRequest
+	191, // 294: greet.NipaService.RequestFileLockRelease:input_type -> greet.RequestFileLockReleaseRequest
+	105, // 295: greet.NipaService.GetMyPermissions:input_type -> greet.GetMyPermissionsRequest
+	93,  // 296: greet.NipaService.CreatePBACRule:input_type -> greet.CreatePBACRuleRequest
+	95,  // 297: greet.NipaService.ListPBACRules:input_type -> greet.ListPBACRulesRequest
+	97,  // 298: greet.NipaService.DeletePBACRule:input_type -> greet.DeletePBACRuleRequest
+	99,  // 299: greet.NipaService.ListProjectPathPermissions:input_type -> greet.ListProjectPathPermissionsRequest
+	101, // 300: greet.NipaService.SetProjectPathPermission:input_type -> greet.SetProjectPathPermissionRequest
+	103, // 301: greet.NipaService.DeleteProjectPathPermission:input_type -> greet.DeleteProjectPathPermissionRequest
+	108, // 302: greet.NipaService.CreateGroup:input_type -> greet.CreateGroupRequest
+	110, // 303: greet.NipaService.ListGroups:input_type -> greet.ListGroupsRequest
+	112, // 304: greet.NipaService.AddGroupMember:input_type -> greet.AddGroupMemberRequest
+	114, // 305: greet.NipaService.RemoveGroupMember:input_type -> greet.RemoveGroupMemberRequest
+	90,  // 306: greet.NipaService.LoginWithUsernamePassword:output_type -> greet.LoginResponse
+	90,  // 307: greet.NipaService.LoginWithRefreshToken:output_type -> greet.LoginResponse
+	88,  // 308: greet.NipaService.BeginLoginSSHKey:output_type -> greet.BeginLoginSSHKeyResponse
+	90,  // 309: greet.NipaService.CompleteLoginSSHKey:output_type -> greet.LoginResponse
+	90,  // 310: greet.NipaService.CompleteLoginMFA:output_type -> greet.LoginResponse
+	209, // 311: greet.NipaService.GetServerVersion:output_type -> greet.GetServerVersionResponse
+	212, // 312: greet.NipaService.GetMaintenanceStatus:output_type -> greet.GetMaintenanceStatusResponse
+	201, // 313: greet.NipaService.ListMyProjects:output_type -> greet.ListMyProjectsResponse
+	207, // 314: greet.NipaService.ListDirectory:output_type -> greet.ListDirectoryResponse
+	204, // 315: greet.NipaService.ListProjectMembers:output_type -> greet.ListProjectMembersResponse
+	216, // 316: greet.NipaService.ResolveIssues:output_type -> greet.ResolveIssuesResponse
+	218, // 317: greet.NipaService.SearchIssues:output_type -> greet.SearchIssuesResponse
+	46,  // 318: greet.NipaService.GetListBranch:output_type -> greet.GetListBranchResponse
+	51,  // 319: greet.NipaService.GetBranch:output_type -> greet.GetBranchResponse
+	49,  // 320: greet.NipaService.GetBranchByName:output_type -> greet.GetBranchByNameResponse
+	51,  // 321: greet.NipaService.GetDefaultBranch:output_type -> greet.GetBranchResponse
+	53,  // 322: greet.NipaService.CreateBranch:output_type -> greet.CreateBranchResponse
+	55,  // 323: greet.NipaService.RenameBranch:output_type -> greet.RenameBranchResponse
+	57,  // 324: greet.NipaService.DeleteBranch:output_type -> greet.DeleteBranchResponse
+	59,  // 325: greet.NipaService.SetDefaultBranch:output_type -> greet.SetDefaultBranchResponse
+	61,  // 326: greet.NipaService.SetBranchProtection:output_type -> greet.SetBranchProtectionResponse
+	68,  // 327: greet.NipaService.ListTags:output_type -> greet.ListTagsResponse
+	66,  // 328: greet.NipaService.GetTagByName:output_type -> greet.GetTagByNameResponse
+	64,  // 329: greet.NipaService.CreateTag:output_type -> greet.CreateTagResponse
+	70,  // 330: greet.NipaService.DeleteTag:output_type -> greet.DeleteTagResponse
+	6,   // 331: greet.NipaService.GetTreeManifest:output_type -> greet.GetTreeManifestResponse
+	11,  // 332: greet.NipaService.StreamTreeManifest:output_type -> greet.TreeManifestPart
+	77,  // 333: greet.NipaService.GetCommitLog:output_type -> greet.GetCommitLogResponse
+	80,  // 334: greet.NipaService.GetCommit:output_type -> greet.GetCommitResponse
+	83,  // 335: greet.NipaService.WalkCommits:output_type -> greet.WalkCommitsResponse
+	72,  // 336: greet.NipaService.GetMergeBase:output_type -> greet.GetMergeBaseResponse
+	74,  // 337: greet.NipaService.MergeFastForward:output_type -> greet.MergeFastForwardResponse
+	119, // 338: greet.NipaService.CreateMergeRequest:output_type -> greet.CreateMergeRequestResponse
+	121, // 339: greet.NipaService.UpdateMergeRequest:output_type -> greet.UpdateMergeRequestResponse
+	123, // 340: greet.NipaService.ListMergeRequests:output_type -> greet.ListMergeRequestsResponse
+	125, // 341: greet.NipaService.GetMergeRequest:output_type -> greet.GetMergeRequestResponse
+	127, // 342: greet.NipaService.SetMergeRequestAssignees:output_type -> greet.SetMergeRequestAssigneesResponse
+	129, // 343: greet.NipaService.MergeMergeRequest:output_type -> greet.MergeMergeRequestResponse
+	131, // 344: greet.NipaService.CloseMergeRequest:output_type -> greet.CloseMergeRequestResponse
+	133, // 345: greet.NipaService.ReopenMergeRequest:output_type -> greet.ReopenMergeRequestResponse
+	135, // 346: greet.NipaService.CheckMergeRequest:output_type -> greet.CheckMergeRequestResponse
+	138, // 347: greet.NipaService.ReportMergeRequestCheck:output_type -> greet.ReportMergeRequestCheckResponse
+	140, // 348: greet.NipaService.ListMergeRequestChecks:output_type -> greet.ListMergeRequestChecksResponse
+	142, // 349: greet.NipaService.ListMergeRequestCommits:output_type -> greet.ListMergeRequestCommitsResponse
+	147, // 350: greet.NipaService.GetMergeRequestDiff:output_type -> greet.GetMergeRequestDiffResponse
+	148, // 351: greet.NipaService.StreamMergeRequestDiff:output_type -> greet.MergeRequestDiffPart
+	158, // 352: greet.NipaService.SubmitMergeRequestReview:output_type -> greet.SubmitMergeRequestReviewResponse
+	160, // 353: greet.NipaService.ListMergeRequestReviews:output_type -> greet.ListMergeRequestReviewsResponse
+	162, // 354: greet.NipaService.GetMergeRequestReviewState:output_type -> greet.GetMergeRequestReviewStateResponse
+	164, // 355: greet.NipaService.WithdrawMergeRequestReview:output_type -> greet.WithdrawMergeRequestReviewResponse
+	166, // 356: greet.NipaService.DismissMergeRequestReview:output_type -> greet.DismissMergeRequestReviewResponse
+	168, // 357: greet.NipaService.ListMergeRequestThreads:output_type -> greet.ListMergeRequestThreadsResponse
+	170, // 358: greet.NipaService.AddMergeRequestComment:output_type -> greet.AddMergeRequestCommentResponse
+	172, // 359: greet.NipaService.ReplyMergeRequestThread:output_type -> greet.ReplyMergeRequestThreadResponse
+	174, // 360: greet.NipaService.UpdateMergeRequestComment:output_type -> greet.UpdateMergeRequestCommentResponse
+	176, // 361: greet.NipaService.DeleteMergeRequestComment:output_type -> greet.DeleteMergeRequestCommentResponse
+	178, // 362: greet.NipaService.ResolveMergeRequestThread:output_type -> greet.ResolveMergeRequestThreadResponse
+	180, // 363: greet.NipaService.DeleteMergeRequestThread:output_type -> greet.DeleteMergeRequestThreadResponse
+	182, // 364: greet.NipaService.ListMergeRequestReviewRequests:output_type -> greet.ListMergeRequestReviewRequestsResponse
+	184, // 365: greet.NipaService.RequestMergeRequestReview:output_type -> greet.RequestMergeRequestReviewResponse
+	186, // 366: greet.NipaService.RemoveMergeRequestReviewRequest:output_type -> greet.RemoveMergeRequestReviewRequestResponse
+	188, // 367: greet.NipaService.ListMergeRequestTimeline:output_type -> greet.ListMergeRequestTimelineResponse
+	32,  // 368: greet.NipaService.Push:output_type -> greet.PushResponse
+	32,  // 369: greet.NipaService.PushStream:output_type -> greet.PushResponse
+	35,  // 370: greet.NipaService.ImportLookup:output_type -> greet.ImportLookupResponse
+	39,  // 371: greet.NipaService.ImportStream:output_type -> greet.ImportStreamResponse
+	43,  // 372: greet.NipaService.ImportSetRefs:output_type -> greet.ImportSetRefsResponse
+	16,  // 373: greet.NipaService.GetChunkUploadUrls:output_type -> greet.GetChunkUploadUrlsResponse
+	18,  // 374: greet.NipaService.GetChunkDownloadUrls:output_type -> greet.GetChunkDownloadUrlsResponse
+	21,  // 375: greet.NipaService.ConfirmChunkUploads:output_type -> greet.ConfirmChunkUploadsResponse
+	24,  // 376: greet.NipaService.ReportCorruptChunks:output_type -> greet.ReportCorruptChunksResponse
+	194, // 377: greet.NipaService.LockFile:output_type -> greet.LockFileResponse
+	196, // 378: greet.NipaService.UnlockFile:output_type -> greet.UnlockFileResponse
+	198, // 379: greet.NipaService.ListFileLocks:output_type -> greet.ListFileLocksResponse
+	192, // 380: greet.NipaService.RequestFileLockRelease:output_type -> greet.RequestFileLockReleaseResponse
+	106, // 381: greet.NipaService.GetMyPermissions:output_type -> greet.GetMyPermissionsResponse
+	94,  // 382: greet.NipaService.CreatePBACRule:output_type -> greet.CreatePBACRuleResponse
+	96,  // 383: greet.NipaService.ListPBACRules:output_type -> greet.ListPBACRulesResponse
+	98,  // 384: greet.NipaService.DeletePBACRule:output_type -> greet.DeletePBACRuleResponse
+	100, // 385: greet.NipaService.ListProjectPathPermissions:output_type -> greet.ListProjectPathPermissionsResponse
+	102, // 386: greet.NipaService.SetProjectPathPermission:output_type -> greet.SetProjectPathPermissionResponse
+	104, // 387: greet.NipaService.DeleteProjectPathPermission:output_type -> greet.DeleteProjectPathPermissionResponse
+	109, // 388: greet.NipaService.CreateGroup:output_type -> greet.CreateGroupResponse
+	111, // 389: greet.NipaService.ListGroups:output_type -> greet.ListGroupsResponse
+	113, // 390: greet.NipaService.AddGroupMember:output_type -> greet.AddGroupMemberResponse
+	115, // 391: greet.NipaService.RemoveGroupMember:output_type -> greet.RemoveGroupMemberResponse
+	306, // [306:392] is the sub-list for method output_type
+	220, // [220:306] is the sub-list for method input_type
+	220, // [220:220] is the sub-list for extension type_name
+	220, // [220:220] is the sub-list for extension extendee
+	0,   // [0:220] is the sub-list for field type_name
 }
 
 func init() { file_internal_grpc_proto_server_proto_init() }
@@ -15363,53 +15637,53 @@ func file_internal_grpc_proto_server_proto_init() {
 		(*TreeManifestEntry_File)(nil),
 		(*TreeManifestEntry_Chunks)(nil),
 	}
-	file_internal_grpc_proto_server_proto_msgTypes[20].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[21].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[26].OneofWrappers = []any{
+	file_internal_grpc_proto_server_proto_msgTypes[23].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[24].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[29].OneofWrappers = []any{
 		(*PushStreamRequest_Header)(nil),
 		(*PushStreamRequest_Files)(nil),
 		(*PushStreamRequest_Chunks)(nil),
 		(*PushStreamRequest_Removed)(nil),
 	}
-	file_internal_grpc_proto_server_proto_msgTypes[31].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[33].OneofWrappers = []any{
+	file_internal_grpc_proto_server_proto_msgTypes[34].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[36].OneofWrappers = []any{
 		(*ImportStreamRequest_Header)(nil),
 		(*ImportStreamRequest_Files)(nil),
 		(*ImportStreamRequest_Chunks)(nil),
 		(*ImportStreamRequest_Removed)(nil),
 		(*ImportStreamRequest_End)(nil),
 	}
-	file_internal_grpc_proto_server_proto_msgTypes[39].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[40].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[55].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[62].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[66].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[70].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[71].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[42].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[43].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[58].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[65].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[69].OneofWrappers = []any{}
 	file_internal_grpc_proto_server_proto_msgTypes[73].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[74].OneofWrappers = []any{}
 	file_internal_grpc_proto_server_proto_msgTypes[76].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[77].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[87].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[88].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[111].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[112].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[79].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[80].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[90].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[91].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[114].OneofWrappers = []any{}
 	file_internal_grpc_proto_server_proto_msgTypes[115].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[117].OneofWrappers = []any{}
 	file_internal_grpc_proto_server_proto_msgTypes[118].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[138].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[146].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[151].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[162].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[164].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[184].OneofWrappers = []any{}
-	file_internal_grpc_proto_server_proto_msgTypes[188].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[120].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[121].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[141].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[149].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[154].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[165].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[167].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[187].OneofWrappers = []any{}
+	file_internal_grpc_proto_server_proto_msgTypes[191].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_grpc_proto_server_proto_rawDesc), len(file_internal_grpc_proto_server_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   215,
+			NumEnums:      2,
+			NumMessages:   218,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
