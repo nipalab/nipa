@@ -177,7 +177,8 @@ func (c stagedClash) describe() string {
 }
 
 // checkStagedTree refuses a classified push that would leave a path as a
-// file and as a folder. It runs before the first chunk is read or uploaded.
+// file and as a folder, or add a name that differs from another entry of its
+// folder only by letter case or Unicode composition (checkStagedNames). It runs before the first chunk is read or uploaded.
 // baseByPath is what stagedBase read: the rows of the staged paths, or the
 // whole snapshot of a repository that cannot read by path; either way those
 // rows are not read again.
@@ -215,5 +216,5 @@ func (p *Push) checkStagedTree(staged []string, baseByPath map[string]domain.Sna
 	if len(clashes) > 0 {
 		return stagedClashError(clashes)
 	}
-	return nil
+	return p.checkStagedNames(scope, toRead, removed)
 }

@@ -20,7 +20,7 @@ func TestValidateRepoPath(t *testing.T) {
 }
 
 func TestValidateRefNames(t *testing.T) {
-	for _, n := range []string{"main", "feature-x", "v1.0.0", "ü"} {
+	for _, n := range []string{"main", "feature-x", "v1.0.0", "\u00fc"} {
 		assert.NoError(t, ValidateBranchName(n), n)
 		assert.NoError(t, ValidateTagName(n), n)
 	}
@@ -54,7 +54,7 @@ func TestValidateRemovedRepoPath(t *testing.T) {
 }
 
 func TestValidatePathSegment(t *testing.T) {
-	valid := []string{"a", "file.txt", "a b", ".nipaignore", "...", "aux.c", "con", "a:b", "trailing.", "ü", "nipa~2"}
+	valid := []string{"a", "file.txt", "a b", ".nipaignore", "...", "aux.c", "con", "a:b", "trailing.", "\u00fc", "nipa~2"}
 	for _, n := range valid {
 		assert.NoError(t, ValidatePathSegment(n), n)
 	}
@@ -129,4 +129,67 @@ func TestValidateLocalPath(t *testing.T) {
 		assert.False(t, IsServerError(err), p)
 	}
 	assert.EqualError(t, ValidateLocalPath("a/../x"), `invalid file path "a/../x": invalid name "..": relative path segment`)
+}
+
+func TestNameFoldKey(t *testing.T) {
+	same := []struct{ name, a, b string }{
+		{"ascii case", "Foo.png", "foo.png"},
+		{"ascii all caps", "README", "readme"},
+		{"non-ascii case", "\u00c9t\u00e9", "\u00e9t\u00e9"},
+		{"NFC vs NFD", "\u00e9t\u00e9", "e\u0301te\u0301"},
+		{"NFD upper vs NFC lower", "E\u0301", "\u00e9"},
+		{"German sharp s folds to ss", "Stra\u00dfe", "STRASSE"},
+		{"Kelvin sign", "\u212a", "k"},
+		{"final sigma", "\u03c2", "\u03a3"},
+		{"ligature", "\ufb00", "FF"},
+		{"fold output is composed again", "\u01f0", "J\u030c"},
+	}
+	for _, tc := range same {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, NameFoldKey(tc.a), NameFoldKey(tc.b))
+		})
+	}
+	distinct := []struct{ name, a, b string }{
+		{"different letters", "foo.png", "fob.png"},
+		{"extension differs", "foo.png", "foo.PNG2"},
+		{"Turkish dotted I is not plain i", "\u0130", "i"},
+		{"Turkish dotless i is not plain i", "\u0131", "i"},
+		{"accent matters", "\u00e9", "e"},
+		{"invalid bytes stay distinct", "a\xffb", "a\xfeb"},
+	}
+	for _, tc := range distinct {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.NotEqual(t, NameFoldKey(tc.a), NameFoldKey(tc.b))
+		})
+	}
+	// Pinned values: the key is what cases.Fold gives on the NFC form.
+	assert.Equal(t, "foo.png", NameFoldKey("foo.png"))
+	assert.Equal(t, "foo.png", NameFoldKey("FOO.PNG"))
+	assert.Equal(t, "strasse", NameFoldKey("Stra\u00dfe"))
+	assert.Equal(t, "i\u0307", NameFoldKey("\u0130"))
+	assert.Equal(t, "\u00e9", NameFoldKey("e\u0301"))
+	assert.Equal(t, "", NameFoldKey(""))
+}
+
+func TestNameFoldKey_Concurrent(t *testing.T) {
+	done := make(chan string, 8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			var key string
+			for j := 0; j < 200; j++ {
+				key = NameFoldKey("\u00c9T\u00c9")
+			}
+			done <- key
+		}()
+	}
+	for i := 0; i < 8; i++ {
+		assert.Equal(t, "\u00e9t\u00e9", <-done)
+	}
+}
+
+func TestDescribeNameCollision(t *testing.T) {
+	assert.Equal(t, `"a/Foo.png" and "a/foo.png"`, DescribeNameCollision([]string{"a/Foo.png", "a/foo.png"}))
+	assert.Equal(t, `"Été" and "été"`, DescribeNameCollision([]string{"\u00c9t\u00e9", "\u00e9t\u00e9"}))
+	// Names that print the same are escaped so the difference shows.
+	assert.Equal(t, `"cafe\u0301" and "caf\u00e9"`, DescribeNameCollision([]string{"cafe\u0301", "caf\u00e9"}))
 }

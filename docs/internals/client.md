@@ -454,6 +454,25 @@ as a file and as a folder; the server refuses that tree (`buildNewTree`, see
   the way is reported as a plain "untracked or kept file where a folder is
   needed".
 
+Names that differ only by letter case or Unicode composition
+(`domain.NameFoldKey`, the server's rule in `server.md`) are refused before
+anything is uploaded by `nipa add` (`WorkingCopy.checkAddedNames`, over the
+staged list plus this add's paths, before `StageAddMany`) and by `nipa push`
+and its plan (`Push.checkStagedNames`, called from `checkStagedTree`; revert
+and client merges push through it too), both in `push_case.go`, with a 400
+"cannot add|push: <domain.NameCollisionMessage>" listing each group. Like the
+server, only a group a new (untracked) name is in counts, and a tracked entry
+in it is dropped when the push deletes it (a staged path missing on disk or
+turned into a folder; a tracked folder only when every tracked file below it
+goes), so a case-only rename staged as a whole passes and a stored collision
+does not block other changes. Cost: the new paths are grouped by directory in
+memory; each tracked directory that receives a new name is listed one level
+deep (`LocalRepo.ListDir`, two indexed queries; the whole-snapshot repository
+builds a one-level index from memory once), the files below a colliding
+tracked folder are read only for that folder, and a repository that tracks
+nothing is not read. On a case-insensitive disk a case-only rename still
+stats the old name as present, so it has to be done as delete + add.
+
 Not handled: case-insensitive renames (`A` -> `a`) are not treated as swaps;
 `internal/merge.ThreeWay` has no file/folder conflict, so a
 merge where one side edits `a/b` and the other turns it into `a/b/c` is

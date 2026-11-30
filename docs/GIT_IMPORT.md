@@ -470,6 +470,13 @@ lines for `exists`, `diverged` and `protected` refs. An `invalid` ref exits 1.
 `quota_exceeded`. A dry run exits 1 when paths are invalid, LFS objects are
 missing (as above) or the quota is exceeded.
 
+A git commit whose folder holds two names that differ only by letter case or
+Unicode composition (`Foo.png` and `foo.png`; Git allows it, Windows and macOS
+cannot check it out) is refused by the server when that commit is written,
+with an error naming both paths, and the import stops at that commit. The dry run
+does not detect it. Rewrite the history in Git (rename or drop one of the two)
+and import again.
+
 **Not implemented yet.** The `NIPA_BENCH_GIT_IMPORT` benchmark from
 "Performance targets" does not exist, so no import throughput is recorded in
 `docs/PERFORMANCE.md`. The server-side import job (phase 6) is not started.

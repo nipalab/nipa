@@ -118,6 +118,9 @@ func (w *WorkingCopy) AddWithReport(ctx context.Context, targets []string, opts 
 		return rep, err
 	}
 	rep.Generated = ignore.DetectGenerated(w.root, untracked)
+	if err := w.checkAddedNames(tracked, paths); err != nil {
+		return rep, err
+	}
 	return rep, w.localRepo.StageAddMany(paths)
 }
 

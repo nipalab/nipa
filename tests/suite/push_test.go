@@ -277,6 +277,36 @@ var _ = Describe("nipa push", func() {
 		assertCleanStatus(other)
 	})
 
+	It("refuses names that differ only by case and pushes a case-only rename", func() {
+		project := newProject("push-name-case")
+		seedRepo(orgSlug, project, map[string][]byte{
+			"docs/Readme.md": []byte("readme\n"),
+		}, "seed")
+		url := repoURLFor(orgSlug, project)
+
+		parent := workspace()
+		dir := cloneRepo(parent, url, "work")
+		writeText(dir, "docs/README.md", "second\n")
+
+		// The new name collides with the tracked one: add refuses it.
+		add := runNipa(dir, "add", "docs/README.md")
+		Expect(add.ExitCode).NotTo(Equal(0), add.Output())
+		Expect(add.Output()).To(ContainSubstring("names in one folder must differ by more than letter case"))
+		Expect(add.Output()).To(ContainSubstring(`"docs/README.md" and "docs/Readme.md"`))
+
+		// Deleting the old name makes it a rename, staged as a whole.
+		removePath(dir, "docs/Readme.md")
+		add = runNipa(dir, "add", "docs")
+		Expect(add.ExitCode).To(Equal(0), add.Output())
+		push := pushRepo(dir, "rename by case")
+		Expect(push.ExitCode).To(Equal(0), push.Output())
+		assertCleanStatus(dir)
+
+		fresh := cloneRepo(parent, url, "fresh")
+		Expect(readText(fresh, "docs/README.md")).To(Equal("second\n"))
+		Expect(fileExists(fresh, "docs/Readme.md")).To(BeFalse())
+	})
+
 	It("pushes a deletion of a tracked file", func() {
 		project := newProject("push-delete")
 		seedRepo(orgSlug, project, map[string][]byte{
