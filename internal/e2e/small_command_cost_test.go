@@ -116,8 +116,10 @@ func smallCommandCosts(t *testing.T, total int) map[string]string {
 }
 
 // Lock, unlock, a 20-file push, a switch 20 files apart and blame read no
-// whole table and list no object cache: at most one chunk scan inside SQLite
-// (the prune's lookup), and the same reads whatever the size of the clone.
+// whole table and list no object cache: at most one chunk lookup (the
+// prune's, through the file_chunks index: no scan of the files table,
+// TestFilesWithAnyChunk_UsesTheIndex), and the same reads whatever the size
+// of the clone.
 // Each command also leaves the object cache exactly as the full sweep would.
 func TestEndToEnd_SmallCommandCostsFollowTheChange(t *testing.T) {
 	t.Parallel()
@@ -125,12 +127,12 @@ func TestEndToEnd_SmallCommandCostsFollowTheChange(t *testing.T) {
 	large := smallCommandCosts(t, 1200)
 	require.Equal(t, small, large)
 	want := map[string]string{
-		"lock":           "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk scans 0, by-path rows 2",
-		"unlock":         "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk scans 1, by-path rows 1",
-		"push 20":        "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk scans 1, by-path rows 40",
-		"switch main":    "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk scans 1, by-path rows 40",
-		"switch feature": "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk scans 1, by-path rows 40",
-		"blame":          "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk scans 1, by-path rows 0",
+		"lock":           "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk lookups 0, by-path rows 2",
+		"unlock":         "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk lookups 1, by-path rows 1",
+		"push 20":        "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk lookups 1, by-path rows 40",
+		"switch main":    "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk lookups 1, by-path rows 40",
+		"switch feature": "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk lookups 1, by-path rows 40",
+		"blame":          "snapshot rows 0, stat_cache rows 0, cache listings 0, chunk lookups 1, by-path rows 0",
 	}
 	require.Equal(t, want, large)
 }

@@ -9,6 +9,7 @@ import (
 )
 
 type File struct {
+	ID        int64  `json:"id"`
 	Path      string `json:"path"`
 	TreePath  string `json:"tree_path"`
 	Hash      []byte `json:"hash"`
@@ -17,6 +18,12 @@ type File struct {
 	IsBinary  bool   `json:"is_binary"`
 	Encoding  string `json:"encoding"`
 	Chunks    []byte `json:"chunks"`
+}
+
+type FileChunk struct {
+	ChunkKey []byte `json:"chunk_key"`
+	FileID   int64  `json:"file_id"`
+	ChunkPos int64  `json:"chunk_pos"`
 }
 
 type Meta struct {

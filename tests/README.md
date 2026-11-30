@@ -5,7 +5,7 @@ The same Ginkgo suite runs against the free (`nipad`) and enterprise
 (`nipad-ee`) servers so both editions are verified to behave identically from
 the client's point of view.
 
-Coverage (399 specs, counted as the `It(`/`PIt(` calls in the
+Coverage (408 specs, counted as the `It(`/`PIt(` calls in the
 non-support spec files): every in-repo command and flag — `login` (SSH key:
 key-only sign-in, lazy sign-in for clone through `NIPA_SSH_KEY`,
 unregistered-key rejection, username binding, deleted keys, default
@@ -21,7 +21,9 @@ made locally), `merge`, `revert` (single, range, conflicts, `--mainline`),
 `ignore import` (.gitignore to .nipaignore: merge, idempotence, unsupported
 syntax warnings, errors), `provenance init/show/set/report` (every `set`
 flag, partial updates, recorded/edited/modified/missing round trip through a
-clone, path and input errors), `blame`, `gc`, `import git` — plus the
+clone, path and input errors), `blame`, `gc`, `import git`, the in-place
+upgrade of a clone in the old local format and the refusal of a newer one
+(`local_upgrade_test.go`) — plus the
 runtime commands `nipa serve` (daemon gRPC API), `nipa mcp` (MCP over stdio)
 and the webhook delivery pipeline (push/branch/tag/mr events, signatures,
 filters, ping, retries/redelivery), multi-user permission/lock scenarios

@@ -217,9 +217,9 @@ func (p *phaseRepo) StatEntries(paths []string) (map[string]domain.StatEntry, er
 	return p.LocalRepo.StatEntries(paths)
 }
 
-func (p *phaseRepo) FilesWithChunk(hash serverDomain.Hash) ([]domain.SnapshotFile, error) {
-	defer p.record("FilesWithChunk (SQL scan)", time.Now())
-	return p.LocalRepo.FilesWithChunk(hash)
+func (p *phaseRepo) FilesWithAnyChunk(hashes []serverDomain.Hash) ([]domain.SnapshotFile, error) {
+	defer p.record("FilesWithAnyChunk (chunk index)", time.Now())
+	return p.LocalRepo.FilesWithAnyChunk(hashes)
 }
 
 func (p *phaseRepo) RemoveObjects(hashes []serverDomain.Hash) (int, int64, error) {

@@ -15,7 +15,7 @@ import (
 
 // wholeRepoPins is the local repository as lock, unlock and blame used it
 // before they read by path: no directory range read, no per-path
-// fingerprints and no one-scan chunk lookup, so they load the snapshot and
+// fingerprints and no by-chunk lookup, so they load the snapshot and
 // the stat cache and prune with the full sweep. It is the reference the
 // scoped reads must match.
 type wholeRepoPins struct{ *readCountingRepo }
@@ -157,7 +157,7 @@ func TestLockPins_PinAndUnpinMatchTheWholeRepositoryReads(t *testing.T) {
 		require.Zero(t, scoped.snapshots, "%v %s", step.pin, step.path)
 		require.Zero(t, scoped.statLoads)
 		require.Zero(t, scoped.sweeps)
-		require.LessOrEqual(t, scoped.chunkScans+scoped.setScans, 1)
+		require.LessOrEqual(t, scoped.chunkLookups, 1)
 		scopedPins, err := scopedFx.lr.ListPins()
 		require.NoError(t, err)
 		wholePins, err := wholeFx.lr.ListPins()
@@ -232,7 +232,7 @@ func TestPruneCandidates(t *testing.T) {
 		pruneCandidates(counting, append(append([]serverDomain.Hash(nil), orphans...), kept...), nil)
 		require.Zero(t, counting.sweeps)
 		require.Zero(t, counting.snapshots)
-		require.Equal(t, 1, counting.setScans)
+		require.Equal(t, 1, counting.chunkLookups)
 		require.False(t, fx.cached(t, orphans))
 		require.True(t, fx.cached(t, kept))
 		require.True(t, fx.cached(t, []serverDomain.Hash{stray}), "only candidates are looked at")
@@ -241,10 +241,10 @@ func TestPruneCandidates(t *testing.T) {
 		fx, _, stray := setup(t)
 		counting := &readCountingRepo{LocalRepo: fx.lr}
 		pruneCandidates(counting, nil, nil)
-		require.Zero(t, counting.sweeps+counting.setScans+counting.chunkScans)
+		require.Zero(t, counting.sweeps+counting.chunkLookups)
 		require.True(t, fx.cached(t, []serverDomain.Hash{stray}))
 	})
-	t.Run("repository without the set scan sweeps", func(t *testing.T) {
+	t.Run("repository without the chunk lookup sweeps", func(t *testing.T) {
 		fx, orphans, stray := setup(t)
 		whole := wholeRepoPins{&readCountingRepo{LocalRepo: fx.lr}}
 		pruneCandidates(whole, orphans, nil)
@@ -253,7 +253,7 @@ func TestPruneCandidates(t *testing.T) {
 	})
 	t.Run("lookup failure keeps everything", func(t *testing.T) {
 		fx, orphans, _ := setup(t)
-		counting := &readCountingRepo{LocalRepo: fx.lr, setScanErr: errors.New("scan failed")}
+		counting := &readCountingRepo{LocalRepo: fx.lr, chunkLookupErr: errors.New("scan failed")}
 		pruneCandidates(counting, orphans, nil)
 		require.Zero(t, counting.sweeps)
 		require.True(t, fx.cached(t, orphans))

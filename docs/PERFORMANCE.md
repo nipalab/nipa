@@ -176,7 +176,9 @@ server database on tmpfs, median of 5 runs (10 for switch):
 What is left client-side in the unforced delta case is the targeted prune
 (about 60 of the 68 ms, measured in a second run): one filtered scan of the
 `files` table (`FilesWithChunk`) per replaced or removed chunk that is in the
-object cache, the same residue as after a push. A forced sync keeps its promise to restore every missing tracked file,
+object cache, the same residue as after a push. (Since local repository format version 1 the
+lookup is one seek per chunk in the `file_chunks` index instead of a scan,
+`docs/internals/localrepo.md`.) A forced sync keeps its promise to restore every missing tracked file,
 which costs the snapshot read and one stat per file. tmpfs flatters the stat
 and directory-listing costs of the full path and of the forced one; the
 server-side and row costs do not depend on it.

@@ -112,34 +112,6 @@ func (l *LocalRepo) TracksUnder(dir string) (bool, error) {
 	return err == nil, err
 }
 
-// FilesWithChunk returns the tracked files whose chunk list holds hash. There
-// is no chunk index: SQLite filters the files table on the chunk blob, so the
-// call is one table scan that returns only the matching rows.
-func (l *LocalRepo) FilesWithChunk(hash serverDomain.Hash) ([]domain.SnapshotFile, error) {
-	if l.db == nil {
-		return nil, errors.New("local repo not initialized")
-	}
-	rows, err := sqlcLocalrepo.New(l.db).FileListByChunk(context.Background(), hash.Bytes())
-	if err != nil {
-		return nil, err
-	}
-	var files []domain.SnapshotFile
-	for _, r := range rows {
-		f, err := snapshotFile(r.Path, r.Hash, r.SizeBytes, r.Mode, r.IsBinary, r.Encoding, r.Chunks)
-		if err != nil {
-			return nil, err
-		}
-		// The blob match can straddle two neighbouring hashes.
-		for _, h := range f.Chunks {
-			if h == hash {
-				files = append(files, f)
-				break
-			}
-		}
-	}
-	return files, nil
-}
-
 // RemoveObjects deletes the given cached objects and returns how many it
 // removed and the bytes freed. Hashes without an object are skipped. Like
 // PruneObjects it acts through the objects folder opened as an os.Root and

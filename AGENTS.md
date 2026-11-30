@@ -225,8 +225,10 @@ Direct: `go build ./...`, `go vet ./...`, `go test ./...`.
 - Keep `web/src/api/endpoints.ts` in sync with the REST handlers under
   `internal/http/`; `npm run lint`, `npm test` and `make web` must stay green.
 - Client localrepo opens SQLite with `_pragma=foreign_keys(ON)` (cascades
-  silently don't fire otherwise) and has no schema migration: old clones are
-  re-cloned. Its tables do not use snow IDs.
+  silently don't fire otherwise) and upgrades old clones in place
+  (`PRAGMA user_version`, `localrepo/upgrade.go`): every local schema change
+  is a new upgrade step plus `schema.sql`, never an edit of an existing step.
+  Its tables do not use snow IDs.
 - Every client hashing path goes through `chunker.Encode`/`ConfigForFile`
   with the tracked encoding (`storedEncoding`), or file hashes diverge.
 - Chunk transfer is presigned HTTP, not gRPC streaming; the `/api/chunks`

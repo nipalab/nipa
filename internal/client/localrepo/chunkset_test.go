@@ -1,7 +1,6 @@
 package localrepo
 
 import (
-	"database/sql/driver"
 	"sort"
 	"testing"
 
@@ -27,22 +26,36 @@ func chunkSetRepo(t *testing.T) *LocalRepo {
 	return lr
 }
 
-// unionOfLookups is what FilesWithChunk answers for every hash, merged: the
-// reference FilesWithAnyChunk must equal.
-func unionOfLookups(t *testing.T, lr *LocalRepo, hashes []serverDomain.Hash) []domain.SnapshotFile {
+// scanFilesWithAnyChunk is the implementation the file_chunks index
+// replaced, kept as the reference: one pass over every files row, a hash
+// matching on a 32-byte boundary of the chunk list only, each file once,
+// sorted by path.
+func scanFilesWithAnyChunk(t *testing.T, lr *LocalRepo, hashes []serverDomain.Hash) []domain.SnapshotFile {
 	t.Helper()
-	seen := map[string]bool{}
-	var out []domain.SnapshotFile
+	want := map[serverDomain.Hash]struct{}{}
 	for _, h := range hashes {
-		users, err := lr.FilesWithChunk(h)
-		require.NoError(t, err)
-		for _, f := range users {
-			if !seen[f.Path] {
-				seen[f.Path] = true
-				out = append(out, f)
-			}
-		}
+		want[h] = struct{}{}
 	}
+	rows, err := lr.db.Query(`SELECT path, hash, size_bytes, mode, is_binary, encoding, chunks FROM files`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	var out []domain.SnapshotFile
+	for rows.Next() {
+		var (
+			path, encoding string
+			hash, chunks   []byte
+			size, mode     int64
+			binary         bool
+		)
+		require.NoError(t, rows.Scan(&path, &hash, &size, &mode, &binary, &encoding, &chunks))
+		if !listsAny(chunks, want) {
+			continue
+		}
+		f, err := snapshotFile(path, hash, size, mode, binary, encoding, chunks)
+		require.NoError(t, err)
+		out = append(out, f)
+	}
+	require.NoError(t, rows.Err())
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }
@@ -65,7 +78,7 @@ func TestFilesWithAnyChunk_EqualsOneLookupPerHash(t *testing.T) {
 	for name, hashes := range sets {
 		got, err := lr.FilesWithAnyChunk(hashes)
 		require.NoError(t, err)
-		want := unionOfLookups(t, lr, hashes)
+		want := scanFilesWithAnyChunk(t, lr, hashes)
 		if len(want) == 0 {
 			require.Empty(t, got, name)
 			continue
@@ -83,44 +96,9 @@ func TestFilesWithAnyChunk_EqualsOneLookupPerHash(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, none)
 
-	// Every query drops the set it registered.
-	count := 0
-	chunkSets.Range(func(any, any) bool { count++; return true })
-	require.Zero(t, count)
 }
 
 func TestFilesWithAnyChunk_NotInitialized(t *testing.T) {
 	_, err := NewLocalRepo().FilesWithAnyChunk([]serverDomain.Hash{{1}})
 	require.Error(t, err)
-}
-
-func TestListsAnyChunkSQL(t *testing.T) {
-	h := serverDomain.Hash{3, 4}
-	id := chunkSetIDs.Add(1)
-	chunkSets.Store(id, map[serverDomain.Hash]struct{}{h: {}})
-	defer chunkSets.Delete(id)
-
-	call := func(args ...driver.Value) (driver.Value, error) { return listsAnyChunkSQL(nil, args) }
-	got, err := call(append(make([]byte, 32), h[:]...), id)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), got)
-	got, err = call(string(h[:]), id)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), got)
-	got, err = call(make([]byte, 64), id)
-	require.NoError(t, err)
-	require.Equal(t, int64(0), got)
-	got, err = call(nil, id)
-	require.NoError(t, err)
-	require.Equal(t, int64(0), got)
-	got, err = call(h[:31], id)
-	require.NoError(t, err)
-	require.Equal(t, int64(0), got, "a partial hash never matches")
-
-	_, err = call(h[:], id+1000)
-	require.ErrorContains(t, err, "unknown chunk set", "a set that is not registered is an error, never a no")
-	_, err = call(h[:], "1")
-	require.ErrorContains(t, err, "integer")
-	_, err = call(int64(5), id)
-	require.ErrorContains(t, err, "blob")
 }

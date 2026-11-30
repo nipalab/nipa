@@ -369,11 +369,14 @@ depths. Findings and numbers: `server.md` "Everyday mix cost".
   switch between two branches 20 files apart (delta manifest) and blame. Each
   runs "before" (through a repository wrapper that hides
   `FilesWithAnyChunk` and, for lock, the directory and fingerprint reads, so
-  the command takes its old whole-clone path) and "after", and the table
+  the command takes its old whole-clone path: the full cache sweep) and
+  "after" (the targeted prune through the local chunk index), and the table
   prints wall time, bytes allocated, the peak heap (client and the
   in-process server together), the time inside reads that follow the clone
   size, and those reads (snapshot rows, `stat_cache` rows, cache listings,
-  chunk scans, by-path rows). `NIPA_BENCH_CPUPROFILE=<dir>` writes one CPU
+  chunk lookups, by-path rows; a chunk lookup is index seeks in
+  `file_chunks`, never a scan of the files table, which
+  `TestFilesWithAnyChunk_UsesTheIndex` pins with `EXPLAIN QUERY PLAN`). `NIPA_BENCH_CPUPROFILE=<dir>` writes one CPU
   profile per "after" command. The same counters are pinned at 200 and 1,200
   files by `TestEndToEnd_SmallCommandCostsFollowTheChange`, which runs in the
   normal suite.

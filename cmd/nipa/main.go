@@ -21,6 +21,9 @@ import (
 
 func main() {
 	stopTracing := startTracing()
+	// A clone written by an older nipa is upgraded in place when a command
+	// opens it; say so, a large one takes a while.
+	localrepo.SetUpgradeNotice(func(message string) { fmt.Fprintln(os.Stderr, message) })
 
 	secureStorage := securestorage.New()
 	prompter := cli.NewPrompter()

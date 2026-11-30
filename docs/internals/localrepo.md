@@ -29,12 +29,51 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `_pragma=foreign_keys(ON)` in the DSN — cascades silently don't fire otherwise),
   `objects/` with Git-style loose chunk objects, and `shelves/` (one folder
   per local shelf, outside the object cache).
-- Schema (in `schema/schema.sql`, embedded via `//go:embed`, also the sqlc source):
+- Schema (in `schema/schema.sql`, embedded via `//go:embed`, also the sqlc
+  source; it always describes the current format version, see "Format
+  version and upgrades" below):
   - `tree_nodes(path TEXT PRIMARY KEY, parent_path, hash BLOB, mode)`
-  - `files(path TEXT PRIMARY KEY, tree_path FK->tree_nodes ON DELETE CASCADE, hash,
-    size_bytes, mode, is_binary, encoding, chunks BLOB)` — `chunks` is
+  - `files(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, tree_path
+    FK->tree_nodes ON DELETE CASCADE, hash, size_bytes, mode, is_binary,
+    encoding, chunks BLOB)` — `chunks` is
     the concatenated 32-byte hashes of the file's chunks (metadata only, no
     content); `encoding` is `raw` or `zstd` and refers to the stored chunk bytes.
+    `id` is an explicit `INTEGER PRIMARY KEY` (the rowid alias, so it costs
+    nothing and `VACUUM` cannot renumber it) because `file_chunks` refers to
+    it; an upsert keeps it, a delete plus insert (a rename) gets a new one.
+  - `file_chunks(chunk_key BLOB, file_id, chunk_pos, PRIMARY KEY (chunk_key,
+    file_id, chunk_pos)) WITHOUT ROWID` — the chunk-to-file index: one row per
+    position of every `files.chunks` list, `chunk_key` the first 8 bytes of
+    the hash (`chunkKeySize`), `file_id` the `files.id`, `chunk_pos` the
+    position (a chunk listed twice is two rows, never a key conflict). Only
+    the three triggers on `files` write it (`file_chunks_after_insert`,
+    `file_chunks_after_update` on `id`/`chunks` when they change,
+    `file_chunks_after_delete`), so every writer of `files` maintains it in
+    the same statement and transaction, including the deletes `ON DELETE
+    CASCADE` makes from `tree_nodes` and any query added later (or an older
+    nipa writing an upgraded clone). Triggers rather than explicit writes
+    because they cannot be bypassed: an explicit write would have to be
+    repeated at every writer and the cascade deletes have no Go call site at
+    all, and a missed writer makes prune delete an object a file still
+    lists. The writers today are `FileUpsert` (SaveTree/`syncRows` for clone,
+    update, switch, a fetched manifest; `ApplyPush`; `ApplyTreeDelta`),
+    `FileDelete` (`syncRows`, `ApplyPush`), `FileDeleteInRange`
+    (`ApplyTreeDelta`) and the cascades of `TreeNodeDelete` /
+    `TreeNodeDeleteInRange`; `SaveTree(nil)` is `syncRows` deleting every row.
+    The trigger bodies split the blob with `json_each` over
+    `length(chunks) / 32` positions (CTEs are not allowed in triggers), cast
+    the blob so a TEXT value is split by bytes, and their inserts carry the
+    position because a trigger's `OR IGNORE` gives way to the conflict policy
+    of an outer statement with its own `ON CONFLICT` (the upsert). A
+    `REPLACE` conflict resolution on `files` would delete rows without
+    firing the delete trigger (recursive triggers are off): never write
+    `files` with `INSERT OR REPLACE`/`REPLACE INTO`. Cost on a synthetic
+    300,000-file clone with 1.43 M chunk references
+    (`TestChunkIndexScale`, `NIPA_INDEX_SCALE_FILES=300000`): database
+    +15% (188 → 216 MiB), the clone's bulk `SaveTree` ~19 s against ~10 s
+    without the index (~27 s for the code before the statement cache, see
+    `stmtCache`), a 20-file update +2–3 ms, the upgrade of such a database
+    ~5–7 s.
   - `meta(key PK, value)` — stores `tree_hash`, the pinned `commit_id` /
     `commit_hash`, the pending `merge_state` / `revert_state` /
     `shelf_state` JSON, and `synced_tree`
@@ -68,8 +107,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   no temporary 2× disk peak. Merge/revert cache materialized content, and `Push`
   caches the chunks it uploads before sending them except raw chunks of
   unpinned paths (the upload windows carry the bytes in memory). The DB holds metadata only; file→chunk hashes are stored as
-  the `files.chunks` blob (no chunk catalog table), which is what lets `nipa diff`
-  rebuild the old side offline.
+  the `files.chunks` blob (no chunk catalog table; `file_chunks` above only
+  indexes it), which is what lets `nipa diff` rebuild the old side offline.
 - `StoreChunkFrom(hash, reader)` stores an object from a stream without
   holding it in memory: a `.tmp-*` file in the object's directory, hashed
   while written, renamed only when the hash matches. `StatEntries(paths)`
@@ -248,28 +287,66 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   primary key from `/<dir>/` up to `/<dir>0`, the next byte after the slash,
   so there is no `LIKE`: `%` and `_` in names are plain bytes and `a` never
   matches `ab`); `SnapshotTreeHash()` the `tree_hash` meta row, what
-  `Snapshot().TreeHash` holds. `FilesWithChunk(hash)` returns the files whose
-  chunk list holds a chunk (`FileListByChunk`: `instr` on the `chunks` blob,
-  re-checked on hash boundaries in Go). There is no chunk index, so this one
-  is a table scan inside SQLite that returns only matching rows (about 16 ms
-  on 100,000 files, against ~370 ms for `Snapshot()` plus the cache listing);
-  a chunk-to-file index would need a schema change.
-  `FilesWithAnyChunk(hashes)` (`chunkset.go`) is the same for a set: one
-  scan whatever the number of hashes (`FileListByChunkSet`), filtered inside
-  SQLite by the SQL function `nipa_lists_any_chunk(chunks, set_id)` that the
-  package registers with the driver at init (`sqlite.MustRegisterScalarFunction`):
-  the set lives in a process-wide registry under a fresh id for the length of
-  the query, a match is on a 32-byte boundary only (as `FilesWithChunk`
-  re-checks), an unknown id is an SQL error, never a "no" (a missed match
-  would let a prune delete a kept object), and only matching rows reach Go,
-  sorted by path. About 27 ms per 100,000 files for any set size, against
-  ~14 ms per hash for `FilesWithChunk` and ~90 ms for streaming every row
-  into Go. `RemoveObjects(hashes)`
+  `Snapshot().TreeHash` holds. `FilesWithAnyChunk(hashes)` (`chunkset.go`)
+  returns the tracked files whose chunk list holds at least one of the
+  hashes, each once, sorted by path (`FilesWithChunk(hash)` is the same for
+  one hash): the distinct 8-byte keys go to `FileListByChunkKeys` in batches
+  of `pathBatch` (`id IN (SELECT file_id FROM file_chunks WHERE chunk_key IN
+  (...))`, a key seek plus a rowid seek per match, pinned by
+  `TestFilesWithAnyChunk_UsesTheIndex` through `EXPLAIN QUERY PLAN`), and a
+  candidate is kept only when a wanted hash sits on a 32-byte boundary of
+  its chunk list (`listsAny`), so a shared key or bytes straddling two
+  hashes never match, exactly as the scan it replaced
+  (`scanFilesWithAnyChunk` in the tests is that reference). There is no
+  whole-table read for any number of hashes: ~0.2 ms for 1 hash, ~0.3 ms for
+  16 and ~15 ms for 1,000 on the 300,000-file clone above, against ~130–150
+  ms for the scan. A row whose blob is not a whole number of hashes is an
+  error when it matches, as before. `RemoveObjects(hashes)`
   deletes named objects through the objects root (`openRealDir`), skipping
   missing ones and linked fan-out folders, and returns the count and bytes
   freed.
-- There is no schema migration: the local DB is recreated from scratch (an old
-  clone just needs to be deleted and re-cloned).
+- Format version and upgrades (`upgrade.go`). The schema version lives in
+  `PRAGMA user_version` (`schemaVersion`, now 1): an integer in the database
+  header, written in the same transaction as the schema change, readable
+  before any table exists, and out of reach of the `meta` key/value code. A
+  database with tables and version 0 has the pre-versioning schema (frozen
+  in `upgrades/v0.sql`, also the fixture the upgrade tests build old clones
+  from). `Init` runs `ensureSchema` after opening (pragmas unchanged:
+  `foreign_keys(ON)`, `busy_timeout`, WAL, plus a 64 MiB page cache): it
+  reads the version (two cheap reads, no lock, when the clone is current);
+  a newer version is refused with a 400 client error ("newer than this nipa
+  supports", action "upgrade nipa") and the database is never used; a file
+  without tables is created at the current version straight from
+  `schema.sql`; an older one is upgraded by `upgradeSteps[v]` (version v to
+  v+1), one step per `BEGIN IMMEDIATE` transaction that re-reads the version
+  first, runs the step and sets `user_version`. Concurrent openers (the
+  daemon, a CLI command, an editor plugin; goroutines or processes) race
+  for the write lock: one upgrades, the others wait (busy timeout, then
+  retry; after the first timeout they print "Waiting for another nipa
+  process to finish upgrading the local repository...") and find the
+  version current. A crash or error inside a step rolls its transaction
+  back and leaves the previous version; the next open retries. Every
+  command upgrades, read-only ones included (`nipa status` on an old clone
+  upgrades it). Each step prints one line through the notice hook
+  (`SetUpgradeNotice`; `cmd/nipa` prints it on stderr, default `slog.Info`):
+  "Upgrading local repository format to version N (name)...". Steps run as
+  SQL inside SQLite (`INSERT ... SELECT`), never loading a table into Go.
+  Step 1 ("chunk-to-file index") rebuilds `files` with `id` (rename, create,
+  copy in path order, drop), creates `file_chunks`, fills it with one sorted
+  `INSERT ... SELECT` and creates the triggers. An old nipa can still open
+  an upgraded clone (its `CREATE ... IF NOT EXISTS` are no-ops, its queries
+  name columns, and the triggers keep the index on its writes).
+  *Adding a step*: append an `upgradeStep` (frozen SQL; never edit a step
+  that shipped), bump `schemaVersion`, change `schema.sql` to the result and
+  run `make sqlc`; `TestUpgrade_FreshSchemaEqualsUpgradedSchema` fails until
+  a fresh database and an upgraded one have the same `sqlite_master`, and
+  `TestUpgrade_*` cover the old-data, idempotence, concurrency, crash and
+  newer-version cases. Old clones are never re-cloned.
+- `stmtCache` (`stmtcache.go`): `saveTree`, `ApplyPush` and `ApplyTreeDelta`
+  run their queries through statements prepared once per transaction.
+  Preparing a `files` write compiles the three triggers with it, which costs
+  more than the row; with a prepare per row a clone's `SaveTree` took ~27 s
+  on 300,000 files before the index and ~64 s with it.
 - The `localRepo` interface (used by `usecase.Repo.Clone`): `Init(target)` /
   `SaveConfig(domain.Config)` / `LoadConfig` / `SaveTree(*serverDomain.TreeNode)`,
   plus the content cache methods `MissingChunks` / `StoreChunks` / `OpenChunk` /

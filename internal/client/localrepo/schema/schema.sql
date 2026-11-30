@@ -1,3 +1,9 @@
+-- The current local repository schema (version 1, upgrade.go): what a fresh
+-- clone is created with and what sqlc generates the queries from. An existing
+-- database reaches it through the upgrade steps in upgrade.go; never edit a
+-- step, add one, and keep this file equal to what the steps produce
+-- (TestUpgrade_FreshSchemaEqualsUpgradedSchema).
+
 CREATE TABLE IF NOT EXISTS tree_nodes (
     path TEXT PRIMARY KEY,
     parent_path TEXT NOT NULL,
@@ -6,7 +12,8 @@ CREATE TABLE IF NOT EXISTS tree_nodes (
 );
 
 CREATE TABLE IF NOT EXISTS files (
-    path TEXT PRIMARY KEY,
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
     tree_path TEXT NOT NULL REFERENCES tree_nodes(path) ON DELETE CASCADE,
     hash BLOB NOT NULL,
     size_bytes INTEGER NOT NULL,
@@ -42,3 +49,48 @@ CREATE TABLE IF NOT EXISTS pinned_paths (
 
 CREATE INDEX IF NOT EXISTS idx_tree_nodes_parent ON tree_nodes(parent_path);
 CREATE INDEX IF NOT EXISTS idx_files_tree ON files(tree_path);
+
+-- file_chunks maps each chunk a tracked file lists to that file, one row per
+-- position of the chunk list: chunk_key is the first 8 bytes of the chunk
+-- hash, file_id is files.id, chunk_pos the position (so a chunk listed twice
+-- never collides). A lookup reads the candidates by key and re-checks the
+-- full hash in the files.chunks blob, so a shared key only costs a row read.
+-- The triggers below are the only writers: every insert, chunk-list update
+-- and delete of a files row (including the ones ON DELETE CASCADE makes)
+-- updates the index in the same statement, whatever query or program wrote
+-- the row.
+CREATE TABLE IF NOT EXISTS file_chunks (
+    chunk_key BLOB NOT NULL,
+    file_id INTEGER NOT NULL,
+    chunk_pos INTEGER NOT NULL,
+    PRIMARY KEY (chunk_key, file_id, chunk_pos)
+) WITHOUT ROWID;
+
+CREATE TRIGGER IF NOT EXISTS file_chunks_after_insert AFTER INSERT ON files
+BEGIN
+    INSERT INTO file_chunks (chunk_key, file_id, chunk_pos)
+    SELECT substr(CAST(NEW.chunks AS BLOB), 32 * key + 1, 8), NEW.id, key
+    FROM json_each('[' || substr(replace(hex(zeroblob(length(CAST(NEW.chunks AS BLOB)) / 32)), '00', ',0'), 2) || ']');
+END;
+
+CREATE TRIGGER IF NOT EXISTS file_chunks_after_update AFTER UPDATE OF id, chunks ON files
+WHEN OLD.id IS NOT NEW.id OR OLD.chunks IS NOT NEW.chunks
+BEGIN
+    DELETE FROM file_chunks
+    WHERE file_id = OLD.id AND chunk_key IN (
+        SELECT substr(CAST(OLD.chunks AS BLOB), 32 * key + 1, 8)
+        FROM json_each('[' || substr(replace(hex(zeroblob(length(CAST(OLD.chunks AS BLOB)) / 32)), '00', ',0'), 2) || ']')
+    );
+    INSERT INTO file_chunks (chunk_key, file_id, chunk_pos)
+    SELECT substr(CAST(NEW.chunks AS BLOB), 32 * key + 1, 8), NEW.id, key
+    FROM json_each('[' || substr(replace(hex(zeroblob(length(CAST(NEW.chunks AS BLOB)) / 32)), '00', ',0'), 2) || ']');
+END;
+
+CREATE TRIGGER IF NOT EXISTS file_chunks_after_delete AFTER DELETE ON files
+BEGIN
+    DELETE FROM file_chunks
+    WHERE file_id = OLD.id AND chunk_key IN (
+        SELECT substr(CAST(OLD.chunks AS BLOB), 32 * key + 1, 8)
+        FROM json_each('[' || substr(replace(hex(zeroblob(length(CAST(OLD.chunks AS BLOB)) / 32)), '00', ',0'), 2) || ']')
+    );
+END;
