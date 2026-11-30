@@ -3,7 +3,13 @@ package domain
 import (
 	"fmt"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 // MetadataDirName is the client's per-clone metadata directory. No tracked
@@ -127,6 +133,72 @@ func checkSegment(name string) string {
 	}
 	return ""
 }
+
+// NameFoldKey is the key under which two names in one directory collide: no
+// directory may hold two entries (files and sub-directories together) with
+// the same key, because Windows and default macOS filesystems compare names
+// case-insensitively and macOS also ignores the Unicode composition, so such
+// a tree cannot be checked out there.
+//
+// The key is the Unicode NFC form, case folded (cases.Fold, the full simple
+// folding without a language: "ß" folds to "ss", so "Straße" and "STRASSE"
+// collide; the Turkish dotted "İ" folds to "i̇", i plus U+0307, which stays
+// distinct from "i"), and NFC normalised again because folding can leave a
+// decomposed sequence that NFC composes ("ǰ" and "J̌" share a key). The
+// Kelvin sign folds to "k", final sigma to "σ" and "ﬀ" to "ff"; the dotless
+// "ı" stays itself. Invalid UTF-8 bytes are kept as they are. ASCII names
+// take a fast path with the same result.
+func NameFoldKey(name string) string {
+	upper := false
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= utf8.RuneSelf {
+			folder := nameFolders.Get().(*cases.Caser)
+			defer nameFolders.Put(folder)
+			return norm.NFC.String(folder.String(norm.NFC.String(name)))
+		}
+		if 'A' <= c && c <= 'Z' {
+			upper = true
+		}
+	}
+	if !upper {
+		return name
+	}
+	return strings.ToLower(name)
+}
+
+// NameCollisionMessage starts every refusal of names in one directory that
+// share a NameFoldKey, on the server and in the client.
+const NameCollisionMessage = "names in one folder must differ by more than letter case or Unicode composition, or the tree cannot be checked out on Windows and macOS"
+
+// DescribeNameCollision quotes the paths of one group of colliding names,
+// joined by "and". Paths that print the same (they differ only in Unicode
+// composition) are quoted with their code points escaped, so the message
+// shows the difference.
+func DescribeNameCollision(paths []string) string {
+	quote := strconv.Quote
+	seen := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		n := norm.NFC.String(p)
+		if seen[n] {
+			quote = strconv.QuoteToASCII
+			break
+		}
+		seen[n] = true
+	}
+	quoted := make([]string, 0, len(paths))
+	for _, p := range paths {
+		quoted = append(quoted, quote(p))
+	}
+	return strings.Join(quoted, " and ")
+}
+
+// nameFolders holds case folders: a cases.Caser is stateful and must not be
+// shared between goroutines.
+var nameFolders = sync.Pool{New: func() any {
+	folder := cases.Fold()
+	return &folder
+}}
 
 // stripHFSIgnorable drops the zero-width code points HFS+ ignores when it
 // compares names, so ".n\u200cipa" cannot alias the metadata directory.

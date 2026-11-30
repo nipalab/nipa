@@ -40,6 +40,35 @@ deletion repairs it. Tests: `usecase/push_tree_clash_test.go`,
 `e2e/push_tree_clash_test.go` (raw pushes, merge requests, a stored damaged
 commit), `tests/suite/push_test.go`.
 
+Name rule (same choke point, `treeBuilder.noteNameCollisions`): no directory
+may hold two entries, files and subdirectories together, that are equal under
+`domain.NameFoldKey` (NFC, `cases.Fold`, NFC again; ASCII fast path), because
+Windows and default macOS cannot check out both (`Foo.png`/`foo.png`, a file
+`foo` next to a folder `Foo`, precomposed `é` next to `e` + U+0301). Only a
+collision a *new* name takes part in is refused: a name the rebuilt
+directory's base did not hold (a pushed file not in the base files or
+subdirectories, a rebuilt child not in the base children). A directory that
+gains no new name computes no key; one that does keys every entry it already
+has in memory, so no extra query. Consequences: a case-only rename in one push
+(delete `Foo.png`, add `foo.png`) lands because the check sees the resulting
+directory; a collision stored before the rule does not block edits or
+unrelated additions in its directory, deleting one side repairs it, and a
+third spelling is refused. The 400 (`newNameCollisionError`, cause
+`*nameCollisionError`, capped at 20 groups) starts with
+`domain.NameCollisionMessage` ("names in one folder must differ by more than
+letter case or Unicode composition, or the tree cannot be checked out on
+Windows and macOS") and lists each group with `domain.DescribeNameCollision`
+(`"a/Foo.png" and "a/foo.png"`; names that print the same are quoted with
+escapes). A file/folder clash in the same change is reported first. The merge
+strategies reword it as a plain 400 (`mergeTreeClash`: "cannot merge: ...
+rename or delete one of them on its branch and merge again"), not a conflict
+type; the mergeability check does not predict it. Git import gets the push
+error for the commit (the converter has no own check, so `--dry-run` does not
+report it). Both editions share it (usecase only; no schema change). Tests:
+`usecase/push_tree_case_test.go`, `e2e/push_name_collision_test.go` (raw
+pushes, a stored collision, merge requests, client add/push, revert),
+`tests/suite/push_test.go`.
+
 Flow for release tags (`nipa tag`, `nipa tag -c <name> [-m msg] [--branch <b> |
 --commit <id|hash>]`, `nipa tag -d <name>`, `nipa switch --tag <name>`): a tag
 is an immutable project-scoped name pointing at one commit, with an optional

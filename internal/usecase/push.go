@@ -839,6 +839,9 @@ func buildNewTree(ctx context.Context, branchRepo branchRepository, headCommit *
 	if len(b.clashes) > 0 {
 		return nil, newTreeClashError(b.clashes)
 	}
+	if len(b.collisions) > 0 {
+		return nil, newNameCollisionError(b.collisions)
+	}
 	b.finalize(ctx, root)
 	root.changes = b.changes
 	return root, nil
@@ -918,14 +921,20 @@ func newTreeClashError(clashes []treeClash) error {
 
 // mergeTreeClash rewords a tree clash for a server-side merge, where the two
 // branches disagree on what a path is: a conflict the user resolves in a
-// working copy. Other errors pass through.
+// working copy. A name collision (two names that differ only by letter case
+// or Unicode composition) becomes a plain user error. Other errors pass
+// through.
 func mergeTreeClash(err error, prefix string) error {
+	if prefix != "" {
+		prefix += ": "
+	}
+	var collision *nameCollisionError
+	if errors.As(err, &collision) {
+		return domain.NewErrorUser(fmt.Sprintf("%scannot merge: %s: %s. The merged folder would hold both names; rename or delete one of them on its branch and merge again", prefix, domain.NameCollisionMessage, collision.Error()))
+	}
 	var clash *treeClashError
 	if !errors.As(err, &clash) {
 		return err
-	}
-	if prefix != "" {
-		prefix += ": "
 	}
 	paths := clash.paths()
 	suffix := ""
@@ -947,6 +956,10 @@ type treeBuilder struct {
 	// clashes collects the names that would be a file and a directory at
 	// once; a tree with any is never returned.
 	clashes []treeClash
+	// collisions collects the paths of each group of names in one directory
+	// that differ only by letter case or Unicode composition, one of them
+	// new; a tree with any is never returned.
+	collisions [][]string
 	// changes records the base and built state of every file the change
 	// touches and every directory it rebuilds: the path change index rows
 	// come from it without another tree read. It is nil without a base tree.
@@ -983,11 +996,18 @@ func (b *treeBuilder) build(ctx context.Context, dirPath string, baseNode *domai
 	}
 	removedSet := b.removed[dirPath]
 	b.recordFileChanges(dirPath, baseFiles, byName, removedSet)
+	// replaced are the pushed names the base already holds as files: a
+	// pushed name that is not in it nor a base subdirectory is new.
+	var replaced map[string]bool
 	for _, bf := range baseFiles {
 		if removedSet[bf.Name] {
 			continue
 		}
 		if _, overridden := byName[bf.Name]; overridden {
+			if replaced == nil {
+				replaced = map[string]bool{}
+			}
+			replaced[bf.Name] = true
 			continue
 		}
 		chunks := make([]domain.Hash, 0, len(bf.Chunks))
@@ -1063,7 +1083,105 @@ func (b *treeBuilder) build(ctx context.Context, dirPath string, baseNode *domai
 			}
 		}
 	}
+	b.noteNameCollisions(dirPath, node, byName, replaced, baseChildByName)
 	return node, nil
+}
+
+// noteNameCollisions records the entries of one rebuilt directory whose
+// names differ only by letter case or Unicode composition
+// (domain.NameFoldKey) when one of them is new: a name the base directory
+// did not hold. A collision stored before the rule existed therefore does
+// not block an unrelated change in its directory, and deleting one side
+// repairs it, but nothing can add a colliding name. A directory that gains
+// no new name costs nothing; one that does costs a key per entry, all of
+// them already in memory.
+func (b *treeBuilder) noteNameCollisions(dirPath string, node *pushTreeNode, files map[string]*pushFile, replaced map[string]bool, baseChildren map[string]*domain.TreeNode) {
+	var fresh []string
+	for _, pf := range b.changed[dirPath] {
+		name := baseOf(pf.Path)
+		if _, wasDir := baseChildren[name]; wasDir || replaced[name] {
+			continue
+		}
+		fresh = append(fresh, name)
+	}
+	for _, child := range node.Children {
+		if _, inBase := baseChildren[child.Name]; inBase {
+			continue
+		}
+		if _, wasFile := files[child.Name]; wasFile {
+			// A name that is a file and a folder is the clash above.
+			continue
+		}
+		fresh = append(fresh, child.Name)
+	}
+	if len(fresh) == 0 {
+		return
+	}
+	byKey := make(map[string][]string, len(files)+len(node.Children)+len(node.KeepDirs))
+	add := func(name string) {
+		key := domain.NameFoldKey(name)
+		byKey[key] = append(byKey[key], name)
+	}
+	for name := range files {
+		add(name)
+	}
+	for _, child := range node.Children {
+		if _, dup := files[child.Name]; !dup {
+			add(child.Name)
+		}
+	}
+	for _, kept := range node.KeepDirs {
+		if _, dup := files[kept.Name]; !dup {
+			add(kept.Name)
+		}
+	}
+	reported := map[string]bool{}
+	for _, name := range fresh {
+		key := domain.NameFoldKey(name)
+		group := byKey[key]
+		if len(group) < 2 || reported[key] {
+			continue
+		}
+		reported[key] = true
+		paths := make([]string, 0, len(group))
+		for _, n := range group {
+			paths = append(paths, joinPath(dirPath, n))
+		}
+		sort.Strings(paths)
+		b.collisions = append(b.collisions, paths)
+	}
+}
+
+// nameCollisionError is the cause of the user error buildNewTree returns for
+// a change that would put two names differing only by letter case or Unicode
+// composition into one directory: each entry lists the colliding paths.
+type nameCollisionError struct {
+	collisions [][]string
+}
+
+func (e *nameCollisionError) Error() string {
+	shown := e.collisions
+	suffix := ""
+	if len(shown) > treeClashLimit {
+		shown = shown[:treeClashLimit]
+		suffix = fmt.Sprintf(" (+%d more)", len(e.collisions)-treeClashLimit)
+	}
+	parts := make([]string, 0, len(shown))
+	for _, paths := range shown {
+		parts = append(parts, domain.DescribeNameCollision(paths))
+	}
+	return strings.Join(parts, "; ") + suffix
+}
+
+// newNameCollisionError is the refusal of a change that adds a name colliding
+// with another entry of its directory.
+func newNameCollisionError(collisions [][]string) error {
+	sort.Slice(collisions, func(i, j int) bool { return collisions[i][0] < collisions[j][0] })
+	cause := &nameCollisionError{collisions: collisions}
+	err := domain.NewErrorUser(domain.NameCollisionMessage + ": " + cause.Error() +
+		". Rename or delete one of them (a rename that only changes case deletes the old name in the same push) and push again")
+	err.Cause = cause
+	return err
 }
 
 // recordFileChanges records the base and built state of the files of one
