@@ -103,13 +103,14 @@ func (s *BranchRepositorySuite) TestPathCommitLog_StatementCountIsConstant() {
 
 // TestPathCommitLog_FolderRangeIsBytewise checks that a folder's rows are the
 // byte range [folder/, folder0) even where the database's collation would
-// sort punctuation differently: siblings named a-b or a.txt are not inside a.
+// sort punctuation or case differently: siblings named a-b, a.txt or Ab are
+// not inside a (A itself would collide with a and is refused at push).
 func (s *BranchRepositorySuite) TestPathCommitLog_FolderRangeIsBytewise() {
 	t := s.T()
 	f := newPathHistoryFixture(t)
 	var heads []snow.ID
 	for _, files := range []map[string]string{
-		{"a/in.txt": "seed"}, {"a-b/x.txt": "1"}, {"a.txt": "1"}, {"a/B/y.txt": "1"}, {"A/z.txt": "1"}, {"a0": "1"},
+		{"a/in.txt": "seed"}, {"a-b/x.txt": "1"}, {"a.txt": "1"}, {"a/B/y.txt": "1"}, {"Ab/z.txt": "1"}, {"a0": "1"},
 	} {
 		f.commit(files)
 		heads = append(heads, mustParseSnowID(t, f.head))
