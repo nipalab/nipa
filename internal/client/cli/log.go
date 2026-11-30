@@ -135,6 +135,9 @@ func logPageLoader(pager *usecase.CommitLogPager, oneline bool, hint string) lin
 // flat and output starts after the first page. A reader that went away (a
 // closed pipe, e.g. `nipa log --all | head`) ends the walk without an error.
 func streamLogPlain(ctx context.Context, out io.Writer, pager *usecase.CommitLogPager, oneline bool) error {
+	// Go kills the process with SIGPIPE when a write to stdout hits a closed
+	// pipe; ignoring it turns that into the EPIPE error handled below.
+	signal.Ignore(syscall.SIGPIPE)
 	for {
 		page, err := pager.Next(ctx)
 		if err != nil {

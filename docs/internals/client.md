@@ -74,7 +74,7 @@ when the walk stopped at the limit while the last entry still has a parent
 `Showing the latest 100 commits; use -n <count> or --all to see more.`: on
 stderr for plain/`--json` output (stdout stays clean when piped), as the last
 pager line in the interactive pager. Plain output streams page by page
-(`streamLogPlain`); a write that fails with `EPIPE`/`io.ErrClosedPipe` (the
+(`streamLogPlain`, which ignores SIGPIPE so a closed stdout yields EPIPE); a write that fails with `EPIPE`/`io.ErrClosedPipe` (the
 reader went away) stops the walk and returns nil. `--json` collects the
 requested commits into one document. The interactive pager
 (`runLazyViewportPager`) fetches the first page before taking the screen,
