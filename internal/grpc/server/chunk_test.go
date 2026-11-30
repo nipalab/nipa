@@ -44,6 +44,17 @@ func newChunkUsecase(t *testing.T) (*usecase.Chunk, *storage.LocalStore, *stubCh
 	return uc, store, repo
 }
 
+// writerContext is a signed-in caller's context.
+func writerContext() context.Context {
+	return domain.ContextWithClaim(context.Background(), domain.Claims{UserID: 9})
+}
+
+// allowWholeProject makes the caller one whose read right covers the whole
+// project (usecase.Branch.ChunkUploader).
+func allowWholeProject(perm *MockpermissionUsecase) {
+	perm.EXPECT().CompileFilter(gomock.Any(), testChunkProject, domain.PermissionRead).Return(usecase.AllowAllFilter(), nil).AnyTimes()
+}
+
 type directStubStore struct {
 	storage.ChunkStore
 }
@@ -177,6 +188,7 @@ func TestGetChunkUploadUrlsHandler(t *testing.T) {
 	perm.EXPECT().
 		HasProjectAccess(gomock.Any(), testChunkProject, domain.PermissionWrite).
 		Return(true)
+	allowWholeProject(perm)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
 	stored := []byte("stored chunk")
@@ -187,7 +199,7 @@ func TestGetChunkUploadUrlsHandler(t *testing.T) {
 	fresh := []byte("fresh chunk")
 	freshHash := chunker.Sum(fresh)
 
-	res, err := srv.GetChunkUploadUrls(context.Background(), &pb.GetChunkUploadUrlsRequest{
+	res, err := srv.GetChunkUploadUrls(writerContext(), &pb.GetChunkUploadUrlsRequest{
 		Context: testChunkContext(),
 		Chunks: []*pb.ChunkRef{
 			{Hash: storedHash.String(), SizeBytes: int64(len(stored))},
@@ -223,12 +235,13 @@ func TestGetChunkUploadUrlsHandler_DirectStore(t *testing.T) {
 	perm.EXPECT().
 		HasProjectAccess(gomock.Any(), testChunkProject, domain.PermissionWrite).
 		Return(true)
+	allowWholeProject(perm)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
 	fresh := []byte("fresh chunk")
 	freshHash := chunker.Sum(fresh)
 
-	res, err := srv.GetChunkUploadUrls(context.Background(), &pb.GetChunkUploadUrlsRequest{
+	res, err := srv.GetChunkUploadUrls(writerContext(), &pb.GetChunkUploadUrlsRequest{
 		Context:       testChunkContext(),
 		Chunks:        []*pb.ChunkRef{{Hash: freshHash.String(), SizeBytes: int64(len(fresh))}},
 		ChunkProtocol: chunkproof.Protocol,
@@ -248,7 +261,7 @@ func TestGetChunkUploadUrlsHandler_NoPermission(t *testing.T) {
 		Return(false)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
-	_, err := srv.GetChunkUploadUrls(context.Background(), &pb.GetChunkUploadUrlsRequest{
+	_, err := srv.GetChunkUploadUrls(writerContext(), &pb.GetChunkUploadUrlsRequest{
 		Context:       testChunkContext(),
 		Chunks:        []*pb.ChunkRef{{Hash: chunker.Sum([]byte("x")).String(), SizeBytes: 1}},
 		ChunkProtocol: chunkproof.Protocol,
@@ -261,7 +274,7 @@ func TestGetChunkUploadUrlsHandler_MissingContext(t *testing.T) {
 	branch, _, _ := newTestBranchUc(t)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
-	_, err := srv.GetChunkUploadUrls(context.Background(), &pb.GetChunkUploadUrlsRequest{
+	_, err := srv.GetChunkUploadUrls(writerContext(), &pb.GetChunkUploadUrlsRequest{
 		Chunks:        []*pb.ChunkRef{{Hash: chunker.Sum([]byte("x")).String(), SizeBytes: 1}},
 		ChunkProtocol: chunkproof.Protocol,
 	})
@@ -275,16 +288,17 @@ func TestGetChunkUploadUrlsHandler_InvalidRef(t *testing.T) {
 		HasProjectAccess(gomock.Any(), testChunkProject, domain.PermissionWrite).
 		Return(true).
 		Times(2)
+	allowWholeProject(perm)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
-	_, err := srv.GetChunkUploadUrls(context.Background(), &pb.GetChunkUploadUrlsRequest{
+	_, err := srv.GetChunkUploadUrls(writerContext(), &pb.GetChunkUploadUrlsRequest{
 		Context:       testChunkContext(),
 		Chunks:        []*pb.ChunkRef{{Hash: "zz-not-hex", SizeBytes: 1}},
 		ChunkProtocol: chunkproof.Protocol,
 	})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 
-	_, err = srv.GetChunkUploadUrls(context.Background(), &pb.GetChunkUploadUrlsRequest{
+	_, err = srv.GetChunkUploadUrls(writerContext(), &pb.GetChunkUploadUrlsRequest{
 		Context:       testChunkContext(),
 		Chunks:        []*pb.ChunkRef{{Hash: chunker.Sum([]byte("x")).String(), SizeBytes: 0}},
 		ChunkProtocol: chunkproof.Protocol,
@@ -398,6 +412,7 @@ func TestConfirmChunkUploadsHandler(t *testing.T) {
 	perm.EXPECT().
 		HasProjectAccess(gomock.Any(), testChunkProject, domain.PermissionWrite).
 		Return(true)
+	allowWholeProject(perm)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
 	present := []byte("present")
@@ -405,7 +420,7 @@ func TestConfirmChunkUploadsHandler(t *testing.T) {
 	require.NoError(t, store.Put(context.Background(), testChunkProject, presentHash, present))
 
 	absentHash := chunker.Sum([]byte("absent"))
-	res, err := srv.ConfirmChunkUploads(context.Background(), &pb.ConfirmChunkUploadsRequest{
+	res, err := srv.ConfirmChunkUploads(writerContext(), &pb.ConfirmChunkUploadsRequest{
 		Context:       testChunkContext(),
 		Hashes:        []string{presentHash.String(), absentHash.String()},
 		ChunkProtocol: chunkproof.Protocol,
@@ -420,6 +435,7 @@ func TestConfirmChunkUploadsHandler_ReceiptSkipsTheReadBack(t *testing.T) {
 	chunk, store, repo := newChunkUsecase(t)
 	branch, perm, _ := newTestBranchUc(t)
 	perm.EXPECT().HasProjectAccess(gomock.Any(), testChunkProject, domain.PermissionWrite).Return(true)
+	allowWholeProject(perm)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
 	data := []byte("proxied")
@@ -432,7 +448,7 @@ func TestConfirmChunkUploadsHandler_ReceiptSkipsTheReadBack(t *testing.T) {
 	// The bytes vanish after the PUT: only the receipt can confirm them.
 	require.NoError(t, store.DeleteProject(context.Background(), testChunkProject))
 
-	res, err := srv.ConfirmChunkUploads(context.Background(), &pb.ConfirmChunkUploadsRequest{
+	res, err := srv.ConfirmChunkUploads(writerContext(), &pb.ConfirmChunkUploadsRequest{
 		Context:       testChunkContext(),
 		Hashes:        []string{hash.String()},
 		Receipts:      []*pb.ChunkReceipt{{Hash: hash.String(), Receipt: receipt}},
@@ -451,11 +467,12 @@ func TestConfirmChunkUploadsHandler_DirectStoreDeletesGarbageOnTheKey(t *testing
 	chunk := usecase.NewChunk(repo, deleting, usecase.ChunkTransferConfig{SigningKey: testSigningKey, PresignTTL: time.Hour, MaxPageSize: 100})
 	branch, perm, _ := newTestBranchUc(t)
 	perm.EXPECT().HasProjectAccess(gomock.Any(), testChunkProject, domain.PermissionWrite).Return(true)
+	allowWholeProject(perm)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
 	hash := chunker.Sum([]byte("expected"))
 	require.NoError(t, store.Put(context.Background(), testChunkProject, hash, []byte("garbage")))
-	res, err := srv.ConfirmChunkUploads(context.Background(), &pb.ConfirmChunkUploadsRequest{
+	res, err := srv.ConfirmChunkUploads(writerContext(), &pb.ConfirmChunkUploadsRequest{
 		Context:       testChunkContext(),
 		Hashes:        []string{hash.String()},
 		ChunkProtocol: chunkproof.Protocol,
@@ -486,16 +503,17 @@ func TestConfirmChunkUploadsHandler_InvalidHash(t *testing.T) {
 		HasProjectAccess(gomock.Any(), testChunkProject, domain.PermissionWrite).
 		Return(true).
 		Times(2)
+	allowWholeProject(perm)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
-	_, err := srv.ConfirmChunkUploads(context.Background(), &pb.ConfirmChunkUploadsRequest{
+	_, err := srv.ConfirmChunkUploads(writerContext(), &pb.ConfirmChunkUploadsRequest{
 		Context:       testChunkContext(),
 		Hashes:        []string{"zz-not-hex"},
 		ChunkProtocol: chunkproof.Protocol,
 	})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 
-	_, err = srv.ConfirmChunkUploads(context.Background(), &pb.ConfirmChunkUploadsRequest{
+	_, err = srv.ConfirmChunkUploads(writerContext(), &pb.ConfirmChunkUploadsRequest{
 		Context:       testChunkContext(),
 		Receipts:      []*pb.ChunkReceipt{{Hash: "zz-not-hex"}},
 		ChunkProtocol: chunkproof.Protocol,
@@ -511,7 +529,7 @@ func TestConfirmChunkUploadsHandler_NoPermission(t *testing.T) {
 		Return(false)
 	srv := New(&mockUsecaseContainer{branch: branch, common: newTestCommon(), chunk: chunk})
 
-	_, err := srv.ConfirmChunkUploads(context.Background(), &pb.ConfirmChunkUploadsRequest{
+	_, err := srv.ConfirmChunkUploads(writerContext(), &pb.ConfirmChunkUploadsRequest{
 		Context:       testChunkContext(),
 		Hashes:        []string{chunker.Sum([]byte("x")).String()},
 		ChunkProtocol: chunkproof.Protocol,

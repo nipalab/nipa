@@ -27,6 +27,77 @@ func (q *Queries) BranchUpdateCommit(ctx context.Context, arg BranchUpdateCommit
 	return err
 }
 
+const chunkGrantInsertMany = `-- name: ChunkGrantInsertMany :exec
+INSERT INTO chunk_grants (chunk_id, user_id)
+SELECT c.id, ?1
+FROM chunks c
+WHERE c.project_id = ?2
+  AND c.hash IN (SELECT unhex(value) FROM json_each(?3))
+ON CONFLICT(chunk_id, user_id) DO NOTHING
+`
+
+type ChunkGrantInsertManyParams struct {
+	UserID    int64       `json:"user_id"`
+	ProjectID int64       `json:"project_id"`
+	Hashes    interface{} `json:"hashes"`
+}
+
+// ChunkGrantInsertMany grants the user the project's chunk rows of the hashes
+// (a JSON array of hex strings); hashes without a row get nothing.
+func (q *Queries) ChunkGrantInsertMany(ctx context.Context, arg ChunkGrantInsertManyParams) error {
+	_, err := q.db.ExecContext(ctx, chunkGrantInsertMany, arg.UserID, arg.ProjectID, arg.Hashes)
+	return err
+}
+
+const chunkGrantedHashes = `-- name: ChunkGrantedHashes :many
+SELECT c.hash
+FROM chunks c
+JOIN chunk_grants g ON g.chunk_id = c.id
+WHERE c.project_id = ?1 AND g.user_id = ?2
+  AND c.hash IN (/*SLICE:hashes*/?)
+`
+
+type ChunkGrantedHashesParams struct {
+	ProjectID int64    `json:"project_id"`
+	UserID    int64    `json:"user_id"`
+	Hashes    [][]byte `json:"hashes"`
+}
+
+func (q *Queries) ChunkGrantedHashes(ctx context.Context, arg ChunkGrantedHashesParams) ([][]byte, error) {
+	query := chunkGrantedHashes
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ProjectID)
+	queryParams = append(queryParams, arg.UserID)
+	if len(arg.Hashes) > 0 {
+		for _, v := range arg.Hashes {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:hashes*/?", strings.Repeat(",?", len(arg.Hashes))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:hashes*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var hash []byte
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		items = append(items, hash)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const chunkInsertManyOrIgnore = `-- name: ChunkInsertManyOrIgnore :exec
 INSERT INTO chunks (project_id, hash, size_bytes, pack_id, pack_offset)
 SELECT ?1, unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]'),

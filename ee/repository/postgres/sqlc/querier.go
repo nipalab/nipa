@@ -43,6 +43,10 @@ type Querier interface {
 	BranchUpdate(ctx context.Context, arg BranchUpdateParams) error
 	BranchUpdateCommit(ctx context.Context, arg BranchUpdateCommitParams) error
 	BranchUpdateCommitIf(ctx context.Context, arg BranchUpdateCommitIfParams) (sql.Result, error)
+	// ChunkGrantInsertMany grants the user the project's chunk rows of the hashes
+	// (a JSON array of hex strings); hashes without a row get nothing.
+	ChunkGrantInsertMany(ctx context.Context, arg ChunkGrantInsertManyParams) error
+	ChunkGrantedHashes(ctx context.Context, arg ChunkGrantedHashesParams) ([][]byte, error)
 	ChunkInsertManyOrIgnore(ctx context.Context, arg ChunkInsertManyOrIgnoreParams) error
 	// ChunkListByContentTrees takes the content node ids FileListByTrees returned
 	// as files.tree_id, so the refs are not resolved a second time. Callers group

@@ -132,7 +132,7 @@ func BuildUsecases(repos usecase.Repositories, deps UsecaseDeps) Usecases {
 		MaxPageSize: cfg.ChunkMaxPageSize,
 	}).WithChunkStores(chunkStores).WithMetrics(deps.Metrics).WithVerifyLimit(cfg.ChunkVerifyConcurrency).
 		WithUploadMode(usecase.UploadMode(cfg.ChunkUploadMode)).WithVerifyMode(usecase.VerifyMode(cfg.ChunkVerifyMode)).WithProxyBuffer(cfg.ChunkProxyBufferBytes()).WithBundleMax(cfg.ChunkBundleMaxBytes()).
-		WithTransactor(transactor).WithStoreWriteLimit(cfg.ChunkStoreWriteConcurrency)
+		WithTransactor(transactor).WithStoreWriteLimit(cfg.ChunkStoreWriteConcurrency).WithChunkGrants(repos.Push)
 	if cfg.ChunkPacksEnabled() {
 		chunkUsecase = chunkUsecase.WithPacks(node)
 	}
@@ -144,7 +144,7 @@ func BuildUsecases(repos usecase.Repositories, deps UsecaseDeps) Usecases {
 		chunkUsecase = chunkUsecase.WithGCGuard(deps.ChunkGCGuard)
 	}
 	branchUsecase = branchUsecase.WithMergeCommitter(repos.Push).WithChunkUploader(chunkUsecase).WithStorageGate(chunkUsecase)
-	pushUsecase = pushUsecase.WithStorageGate(chunkUsecase)
+	pushUsecase = pushUsecase.WithStorageGate(chunkUsecase).WithChunkAccess(repos.Push, branchUsecase)
 
 	commonUsecase := usecase.NewCommon(repos.Org, repos.Project)
 	maintenanceUsecase := usecase.NewMaintenance(repos.Maintenance, commonUsecase, orgUsecase, permissionUsecase, deps.Maintenance, node).WithAudit(auditUsecase)

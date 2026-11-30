@@ -1029,6 +1029,54 @@ func (b *Branch) ChunkReadScope(ctx context.Context, projectID snow.ID) (ChunkRe
 	return ChunkReadPaths, nil
 }
 
+// ChunkUploader describes the caller of a chunk upload presign or confirm:
+// their user and read scope (ChunkReadScope). The rule set comes from the
+// permission usecase's per project and user cache, which the access check
+// before it just filled, so for a whole-project caller it costs no
+// statement, whatever commitIDs say.
+//
+// commitIDs are the commits the caller's push builds on. For a
+// path-restricted caller they are validated as a download names them (each a
+// commit of the project, one lookup each; an invalid one fails the call
+// whatever chunks are asked about, so it reveals nothing about them), and the
+// chunks visible to the caller in them become answerable (knownChunks). A
+// caller without read access to the project, or who names none, is answered
+// from grants only.
+func (b *Branch) ChunkUploader(ctx context.Context, projectID snow.ID, commitIDs []string) (ChunkUploader, error) {
+	claim, ok := domain.ClaimFromContext(ctx)
+	if !ok {
+		return ChunkUploader{}, domain.NewErrorNoPermission()
+	}
+	filter, err := b.permUc.CompileFilter(ctx, projectID, domain.PermissionRead)
+	if err != nil {
+		return ChunkUploader{}, err
+	}
+	uploader := ChunkUploader{UserID: claim.UserID, Scope: ChunkReadPaths}
+	if filter.Unrestricted() {
+		uploader.Scope = ChunkReadProject
+		return uploader, nil
+	}
+	if len(commitIDs) == 0 || !b.permUc.HasProjectAccess(ctx, projectID, domain.PermissionRead) {
+		return uploader, nil
+	}
+	commits, _, err := b.resolveVisibleCommits(ctx, projectID, commitIDs, nil)
+	if err != nil {
+		return ChunkUploader{}, err
+	}
+	for _, commit := range commits {
+		uploader.commitIDs = append(uploader.commitIDs, commit.ID.Base36())
+	}
+	uploader.visible, uploader.filter = b, filter
+	return uploader, nil
+}
+
+// visibleChunksUnder is the download visibility rule for a push check: the
+// sorted chunk hashes of every file filter lets through in the commits, from
+// the same cache downloads fill (no sparse prefixes).
+func (b *Branch) visibleChunksUnder(ctx context.Context, projectID snow.ID, commitIDs []string, filter *PathFilter) ([]domain.Hash, error) {
+	return b.cachedVisibleChunks(ctx, projectID, commitIDs, nil, filter)
+}
+
 // visibleChunks walks the commits under filter. It must not consult the
 // permission usecase itself: the cache stores its answer under the
 // fingerprint of the filter it was given.

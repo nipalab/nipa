@@ -29,6 +29,65 @@ func (q *Queries) BranchUpdateCommit(ctx context.Context, arg BranchUpdateCommit
 	return err
 }
 
+const chunkGrantInsertMany = `-- name: ChunkGrantInsertMany :exec
+INSERT INTO chunk_grants (chunk_id, user_id)
+SELECT c.id, $1::bigint
+FROM chunks c
+WHERE c.project_id = $2::bigint
+  AND c.hash IN (SELECT decode(h, 'hex') FROM jsonb_array_elements_text($3::jsonb) AS h)
+ON CONFLICT (chunk_id, user_id) DO NOTHING
+`
+
+type ChunkGrantInsertManyParams struct {
+	UserID    int64           `json:"user_id"`
+	ProjectID int64           `json:"project_id"`
+	Hashes    json.RawMessage `json:"hashes"`
+}
+
+// ChunkGrantInsertMany grants the user the project's chunk rows of the hashes
+// (a JSON array of hex strings); hashes without a row get nothing.
+func (q *Queries) ChunkGrantInsertMany(ctx context.Context, arg ChunkGrantInsertManyParams) error {
+	_, err := q.db.ExecContext(ctx, chunkGrantInsertMany, arg.UserID, arg.ProjectID, arg.Hashes)
+	return err
+}
+
+const chunkGrantedHashes = `-- name: ChunkGrantedHashes :many
+SELECT c.hash
+FROM chunks c
+JOIN chunk_grants g ON g.chunk_id = c.id
+WHERE c.project_id = $1 AND g.user_id = $2
+  AND c.hash = ANY($3::bytea[])
+`
+
+type ChunkGrantedHashesParams struct {
+	ProjectID int64    `json:"project_id"`
+	UserID    int64    `json:"user_id"`
+	Hashes    [][]byte `json:"hashes"`
+}
+
+func (q *Queries) ChunkGrantedHashes(ctx context.Context, arg ChunkGrantedHashesParams) ([][]byte, error) {
+	rows, err := q.db.QueryContext(ctx, chunkGrantedHashes, arg.ProjectID, arg.UserID, pq.Array(arg.Hashes))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var hash []byte
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		items = append(items, hash)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const chunkInsertManyOrIgnore = `-- name: ChunkInsertManyOrIgnore :exec
 INSERT INTO chunks (project_id, hash, size_bytes, pack_id, pack_offset)
 SELECT $1::bigint, decode(r->>0, 'hex'), (r->>1)::bigint, (r->>2)::bigint, (r->>3)::bigint

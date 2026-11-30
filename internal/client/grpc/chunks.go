@@ -37,7 +37,9 @@ const maxUploadAttempts = 3
 const uploadBatch = 1000
 
 // UploadChunks stores chunk content on the server. Dedup is per project:
-// chunks the project already holds are skipped; the others go in bundles to
+// chunks the project already holds are skipped (for a caller limited to some
+// paths, only those they uploaded themselves or can see in scope.CommitIDs,
+// the commits the push builds on); the others go in bundles to
 // the server's signed bundle URL when the presign hands one out (the server
 // stores them itself and answers with receipts), or one by one to their
 // direct presigned URLs. Each attempt ends with one confirm that makes the
@@ -111,6 +113,7 @@ func (c *Client) uploadAttempt(ctx context.Context, client pb.NipaServiceClient,
 			PageSize:      int32(len(refs)),
 			PageToken:     pageToken,
 			ChunkProtocol: chunkproof.Protocol,
+			CommitIds:     scope.CommitIDs,
 		})
 		if err != nil {
 			return attemptResult{}, toDomainError(err)
@@ -249,6 +252,7 @@ func (c *Client) confirmChunks(ctx context.Context, client pb.NipaServiceClient,
 		Hashes:        hashes,
 		Receipts:      receipts,
 		ChunkProtocol: chunkproof.Protocol,
+		CommitIds:     scope.CommitIDs,
 	})
 	<-c.confirmSlots
 	if err != nil {

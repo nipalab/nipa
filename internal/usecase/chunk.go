@@ -188,6 +188,8 @@ type Chunk struct {
 	// reportLocks serializes the read-and-delete of corrupt chunk reports
 	// for the same hash on this instance (ReportCorruptChunks).
 	reportLocks [corruptReportStripes]sync.Mutex
+	// grants answers path-restricted uploaders (WithChunkGrants).
+	grants ChunkGrantRepository
 }
 
 // ChunkGCGuard keeps a chunk garbage collector from deleting content a caller
@@ -441,15 +443,16 @@ func (c *Chunk) RecordStoredChunks(ctx context.Context, projectID snow.ID, rows 
 	if err != nil {
 		return err
 	}
-	return c.recordChunks(ctx, projectID, rows, moves, attribute)
+	return c.recordChunks(ctx, projectID, rows, moves, attribute, nil)
 }
 
 // recordChunks runs the ledger attribution (when given), then inserts the
-// project's chunk rows and moves lost rows to their new location, in one
+// project's chunk rows, moves lost rows to their new location and runs grant
+// (when given, ChunkGrantRepository.GrantChunks, which needs the rows), in one
 // transaction: a row is the project's link to the content, so it must not be
 // visible before the quota accepted it.
-func (c *Chunk) recordChunks(ctx context.Context, projectID snow.ID, rows []ChunkRow, moves []ChunkRelocation, attribute func(ctx context.Context) error) error {
-	if len(rows) == 0 && len(moves) == 0 {
+func (c *Chunk) recordChunks(ctx context.Context, projectID snow.ID, rows []ChunkRow, moves []ChunkRelocation, attribute, grant func(ctx context.Context) error) error {
+	if len(rows) == 0 && len(moves) == 0 && grant == nil {
 		return nil
 	}
 	return c.withinTx(ctx, func(ctx context.Context) error {
@@ -463,10 +466,15 @@ func (c *Chunk) recordChunks(ctx context.Context, projectID snow.ID, rows []Chun
 				return err
 			}
 		}
-		if len(moves) == 0 {
+		if len(moves) > 0 {
+			if err := c.chunkRepo.RelocateChunks(ctx, projectID, moves); err != nil {
+				return err
+			}
+		}
+		if grant == nil {
 			return nil
 		}
-		return c.chunkRepo.RelocateChunks(ctx, projectID, moves)
+		return grant(ctx)
 	})
 }
 
@@ -501,12 +509,26 @@ func (c *Chunk) Download(ctx context.Context, projectID snow.ID, hash domain.Has
 //
 // When a ledger is attached, refs that would add new bytes are checked against
 // the organization's remaining quota first.
+//
+// It answers for a caller who may read every path of the project
+// (WholeProjectUploader); PresignUploadURLsAs answers for any caller.
 func (c *Chunk) PresignUploadURLs(ctx context.Context, org *domain.Organization, project *domain.Project, refs []ChunkRef, pageSize int, pageToken string) (UploadPresign, error) {
+	return c.PresignUploadURLsAs(ctx, WholeProjectUploader, org, project, refs, pageSize, pageToken)
+}
+
+// PresignUploadURLsAs is PresignUploadURLs for uploader. For a path-restricted
+// uploader (ChunkUploader) only the project rows granted to them count: any
+// other row, possibly holding content of paths they cannot read, is answered
+// exactly as a missing one (needs upload, and its bytes count as new for the
+// quota), and their uploads always go in bundles through the server unless
+// the project is on its own storage, so confirm sees receipts for them. A
+// whole-project uploader costs the same statements as before grants existed.
+func (c *Chunk) PresignUploadURLsAs(ctx context.Context, uploader ChunkUploader, org *domain.Organization, project *domain.Project, refs []ChunkRef, pageSize int, pageToken string) (UploadPresign, error) {
 	ctx, span := obs.StartSpan(ctx, "chunk.presign_upload",
 		attribute.String(obs.AttrOrg, org.Slug),
 		attribute.String(obs.AttrProject, project.Slug),
 		attribute.Int(obs.AttrChunkCount, len(refs)))
-	presign, err := c.presignUploadURLs(ctx, org, project, refs, pageSize, pageToken)
+	presign, err := c.presignUploadURLs(ctx, uploader, org, project, refs, pageSize, pageToken)
 	obs.FinishSpan(span, err)
 	result := "ok"
 	if err != nil {
@@ -516,7 +538,7 @@ func (c *Chunk) PresignUploadURLs(ctx context.Context, org *domain.Organization,
 	return presign, err
 }
 
-func (c *Chunk) presignUploadURLs(ctx context.Context, org *domain.Organization, project *domain.Project, refs []ChunkRef, pageSize int, pageToken string) (UploadPresign, error) {
+func (c *Chunk) presignUploadURLs(ctx context.Context, uploader ChunkUploader, org *domain.Organization, project *domain.Project, refs []ChunkRef, pageSize int, pageToken string) (UploadPresign, error) {
 	if err := validateChunkRefs(refs); err != nil {
 		return UploadPresign{}, err
 	}
@@ -524,7 +546,7 @@ func (c *Chunk) presignUploadURLs(ctx context.Context, org *domain.Organization,
 	if err != nil {
 		return UploadPresign{}, err
 	}
-	if err := c.checkHeadroom(ctx, c.ledgerFor(resolved), org, project, refs); err != nil {
+	if err := c.checkHeadroom(ctx, c.ledgerFor(resolved), uploader, org, project, refs); err != nil {
 		return UploadPresign{}, err
 	}
 	page, next, err := paginate(refs, pageSize, pageToken, c.transfer.MaxPageSize)
@@ -538,6 +560,9 @@ func (c *Chunk) presignUploadURLs(ctx context.Context, org *domain.Organization,
 	}
 	recorded, err := c.chunkRepo.ProjectChunkRecords(ctx, project.ID, pageHashes)
 	if err != nil {
+		return UploadPresign{}, err
+	}
+	if recorded, err = c.visibleRecords(ctx, project.ID, uploader, recorded); err != nil {
 		return UploadPresign{}, err
 	}
 	// Recorded chunks are protected from GC before they are checked: confirm
@@ -561,7 +586,7 @@ func (c *Chunk) presignUploadURLs(ctx context.Context, org *domain.Organization,
 	if err != nil {
 		return UploadPresign{}, err
 	}
-	direct, isDirect := c.directUploads(resolved)
+	direct, isDirect := c.directUploads(resolved, uploader)
 	presign := UploadPresign{URLs: make([]ChunkURL, 0, len(page)), NextPageToken: next}
 	bundled := 0
 	for i, ref := range page {
@@ -667,8 +692,10 @@ func fanOut(ctx context.Context, slots *semaphore.Weighted, n int, wants func(i 
 
 // checkHeadroom projects the bytes the refs without a chunk row in the project
 // would add and asks the ledger whether the organization still has room for
-// them.
-func (c *Chunk) checkHeadroom(ctx context.Context, ledger StorageLedger, org *domain.Organization, project *domain.Project, refs []ChunkRef) error {
+// them. For a path-restricted uploader a row not known to them (knownChunks)
+// counts as missing, so a quota refusal never tells such a row apart from new
+// content.
+func (c *Chunk) checkHeadroom(ctx context.Context, ledger StorageLedger, uploader ChunkUploader, org *domain.Organization, project *domain.Project, refs []ChunkRef) error {
 	if ledger == nil {
 		return nil
 	}
@@ -679,6 +706,23 @@ func (c *Chunk) checkHeadroom(ctx context.Context, ledger StorageLedger, org *do
 	attributed, err := ledger.AttributedSizes(ctx, project.ID, hashes)
 	if err != nil {
 		return err
+	}
+	if uploader.restricted() && len(attributed) > 0 {
+		known := make([]domain.Hash, 0, len(attributed))
+		for hash := range attributed {
+			known = append(known, hash)
+		}
+		_, knownRows, err := c.knownChunks(ctx, project.ID, uploader, known)
+		if err != nil {
+			return err
+		}
+		visible := make(map[domain.Hash]int64, len(knownRows))
+		for hash, size := range attributed {
+			if _, ok := knownRows[hash]; ok {
+				visible[hash] = size
+			}
+		}
+		attributed = visible
 	}
 	var projected int64
 	for _, ref := range refs {
@@ -693,13 +737,20 @@ func (c *Chunk) checkHeadroom(ctx context.Context, ledger StorageLedger, org *do
 	return ledger.Headroom(ctx, org, project, projected)
 }
 
-// directUploads reports whether clients PUT the project's chunks straight to
-// its store (presigned URLs) rather than in bundles through the server: only
-// a direct-transfer store does, and in proxy mode only for own-storage
-// (External) projects, whose bytes never flow through the server.
-func (c *Chunk) directUploads(resolved ProjectStore) (storage.DirectTransferStore, bool) {
+// directUploads reports whether the uploader PUTs the project's chunks
+// straight to its store (presigned URLs) rather than in bundles through the
+// server: only a direct-transfer store does, and in proxy mode or for a
+// path-restricted uploader only for own-storage (External) projects, whose
+// bytes never flow through the server. A restricted uploader goes through the
+// server elsewhere because a create-only direct PUT answers 412 for an object
+// another user stored (telling them it exists) and proves nothing about the
+// bytes they hold; a bundle gives confirm a receipt for exactly their bytes.
+func (c *Chunk) directUploads(resolved ProjectStore, uploader ChunkUploader) (storage.DirectTransferStore, bool) {
 	direct, ok := unwrapStore(resolved.Store).(storage.DirectTransferStore)
-	if !ok || (c.uploadMode == UploadModeProxy && !resolved.External) {
+	if !ok {
+		return nil, false
+	}
+	if !resolved.External && (c.uploadMode == UploadModeProxy || uploader.restricted()) {
 		return nil, false
 	}
 	return direct, true
@@ -842,12 +893,26 @@ func (c *Chunk) downloadPath(ctx context.Context, store storage.ChunkStore, org 
 // rows (quota) and the rows are inserted, so no row is visible before the
 // quota accepted it. Hashes still missing are returned so the client can
 // retry them.
+//
+// It confirms for a caller who may read every path of the project
+// (WholeProjectUploader); ConfirmUploadsAs confirms for any caller.
 func (c *Chunk) ConfirmUploads(ctx context.Context, org *domain.Organization, project *domain.Project, hashes []domain.Hash, receipts []ChunkReceipt) ([]domain.Hash, error) {
+	return c.ConfirmUploadsAs(ctx, WholeProjectUploader, org, project, hashes, receipts)
+}
+
+// ConfirmUploadsAs is ConfirmUploads for uploader. For a path-restricted
+// uploader (see uploadAccess) a row not granted to them is never trusted and
+// never shows: the chunk is present only with proof the caller sent the
+// bytes, the quota is checked as if it were new (no charge: the row is
+// kept), no second row or object is recorded, and the answer has the same
+// shape as for a fresh upload. Chunks they proved to hold are granted to them
+// in the confirm's transaction.
+func (c *Chunk) ConfirmUploadsAs(ctx context.Context, uploader ChunkUploader, org *domain.Organization, project *domain.Project, hashes []domain.Hash, receipts []ChunkReceipt) ([]domain.Hash, error) {
 	ctx, span := obs.StartSpan(ctx, "chunk.confirm",
 		attribute.String(obs.AttrOrg, org.Slug),
 		attribute.String(obs.AttrProject, project.Slug),
 		attribute.Int(obs.AttrChunkCount, len(hashes)))
-	missing, confirmedBytes, err := c.confirmUploads(ctx, org, project, hashes, receipts)
+	missing, confirmedBytes, err := c.confirmUploads(ctx, uploader, org, project, hashes, receipts)
 	if err == nil {
 		span.SetAttributes(
 			attribute.Int(obs.AttrChunkMissing, len(missing)),
@@ -875,7 +940,7 @@ type chunkCheck struct {
 	location ChunkLocation
 }
 
-func (c *Chunk) confirmUploads(ctx context.Context, org *domain.Organization, project *domain.Project, hashes []domain.Hash, receipts []ChunkReceipt) ([]domain.Hash, int64, error) {
+func (c *Chunk) confirmUploads(ctx context.Context, uploader ChunkUploader, org *domain.Organization, project *domain.Project, hashes []domain.Hash, receipts []ChunkReceipt) ([]domain.Hash, int64, error) {
 	hashes = uniqueHashes(hashes)
 	resolved, err := c.writableStore(ctx, project.ID)
 	if err != nil {
@@ -889,6 +954,10 @@ func (c *Chunk) confirmUploads(ctx context.Context, org *domain.Organization, pr
 		return nil, 0, err
 	}
 	store := unwrapStore(resolved.Store)
+	access, err := c.uploadAccessFor(ctx, resolved, project.ID, uploader, recorded)
+	if err != nil {
+		return nil, 0, err
+	}
 	// receipted is filled before the read-backs start and only read after;
 	// checks is written by them under checkMu.
 	receipted := c.verifyReceipts(project.ID, receipts)
@@ -899,7 +968,7 @@ func (c *Chunk) confirmUploads(ctx context.Context, org *domain.Organization, pr
 		// when the object behind a row is gone, so the new bytes of a
 		// recorded chunk are hashed too unless a receipt says the server did.
 		_, isReceipted := receipted[hashes[i]]
-		return !isReceipted
+		return !isReceipted && access.mayReadBack(hashes[i])
 	}
 	err = fanOut(ctx, c.verifySlots, len(hashes), needsCheck, func(ctx context.Context, i int) error {
 		hash := hashes[i]
@@ -919,29 +988,46 @@ func (c *Chunk) confirmUploads(ctx context.Context, org *domain.Organization, pr
 	if err != nil {
 		return nil, 0, err
 	}
-	var missing []domain.Hash
+	var missing, granted []domain.Hash
 	var rows []ChunkRow
-	var confirmedBytes int64
+	var confirmedBytes, newBytes, hiddenBytes int64
 	for _, hash := range hashes {
-		check, ok := receipted[hash]
-		if !ok {
+		check, isReceipted := receipted[hash]
+		if !isReceipted {
 			check = checks[hash]
 		}
 		if !check.present {
 			missing = append(missing, hash)
 			continue
 		}
-		if record, ok := recorded[hash]; ok {
+		record, isRecorded := recorded[hash]
+		if access.grants(hash, isReceipted, isRecorded) {
+			granted = append(granted, hash)
+		}
+		if isRecorded {
 			// Already charged and recorded: keep the row's size and, unless
 			// its content was lost (lostRows), its location.
 			confirmedBytes += record.SizeBytes
+			if access.hidden(hash) {
+				hiddenBytes += record.SizeBytes
+			}
 			continue
 		}
 		rows = append(rows, ChunkRow{Hash: hash, SizeBytes: check.size, Location: check.location})
 		confirmedBytes += check.size
+		newBytes += check.size
 	}
-	var attribute func(ctx context.Context) error
-	if ledger := c.ledgerFor(resolved); ledger != nil && len(rows) > 0 {
+	ledger := c.ledgerFor(resolved)
+	if ledger != nil && hiddenBytes > 0 {
+		// A row the caller must not learn about is not charged again, but
+		// the quota answers as if its bytes were new, like Attribute would
+		// for content the project does not hold.
+		if err := ledger.Headroom(ctx, org, project, newBytes+hiddenBytes); err != nil {
+			return nil, 0, err
+		}
+	}
+	var attribute, grant func(ctx context.Context) error
+	if ledger != nil && len(rows) > 0 {
 		attributed := make([]LedgerChunk, 0, len(rows))
 		for _, row := range rows {
 			attributed = append(attributed, LedgerChunk{Hash: row.Hash, SizeBytes: row.SizeBytes})
@@ -950,7 +1036,12 @@ func (c *Chunk) confirmUploads(ctx context.Context, org *domain.Organization, pr
 			return ledger.Attribute(ctx, org, project, attributed)
 		}
 	}
-	if err := c.recordChunks(ctx, project.ID, rows, moves, attribute); err != nil {
+	if c.grants != nil && len(granted) > 0 {
+		grant = func(ctx context.Context) error {
+			return c.grants.GrantChunks(ctx, project.ID, uploader.UserID, granted)
+		}
+	}
+	if err := c.recordChunks(ctx, project.ID, rows, moves, attribute, grant); err != nil {
 		return nil, 0, err
 	}
 	return missing, confirmedBytes, nil

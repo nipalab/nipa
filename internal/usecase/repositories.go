@@ -35,6 +35,7 @@ type Repositories struct {
 	Push interface {
 		pushRepository
 		chunkRepository
+		ChunkGrantRepository
 		mergeCommitter
 		importLocker
 	}

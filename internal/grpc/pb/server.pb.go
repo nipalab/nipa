@@ -1194,6 +1194,13 @@ type GetChunkUploadUrlsRequest struct {
 	PageSize      int32                  `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	PageToken     string                 `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	ChunkProtocol uint32                 `protobuf:"varint,5,opt,name=chunk_protocol,json=chunkProtocol,proto3" json:"chunk_protocol,omitempty"`
+	// commit_ids are the commits the upload's push builds on (base36 snow
+	// IDs: the base commit and, for a merge, the second parent). A caller who
+	// may not read every path is told a chunk is stored only when it is
+	// granted to them or visible to them in these commits (the download
+	// rule); without them, only when granted. Every id must be a commit of
+	// the project. Ignored for callers who may read every path.
+	CommitIds     []string `protobuf:"bytes,6,rep,name=commit_ids,json=commitIds,proto3" json:"commit_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1261,6 +1268,13 @@ func (x *GetChunkUploadUrlsRequest) GetChunkProtocol() uint32 {
 		return x.ChunkProtocol
 	}
 	return 0
+}
+
+func (x *GetChunkUploadUrlsRequest) GetCommitIds() []string {
+	if x != nil {
+		return x.CommitIds
+	}
+	return nil
 }
 
 type GetChunkUploadUrlsResponse struct {
@@ -1510,6 +1524,9 @@ type ConfirmChunkUploadsRequest struct {
 	Hashes        []string               `protobuf:"bytes,2,rep,name=hashes,proto3" json:"hashes,omitempty"`     // hex-encoded BLAKE3 hashes of every chunk the client uploaded
 	Receipts      []*ChunkReceipt        `protobuf:"bytes,4,rep,name=receipts,proto3" json:"receipts,omitempty"` // receipts of bundle uploads; a valid one spares the server the read-back
 	ChunkProtocol uint32                 `protobuf:"varint,5,opt,name=chunk_protocol,json=chunkProtocol,proto3" json:"chunk_protocol,omitempty"`
+	// commit_ids are the same commits the presign named (see
+	// GetChunkUploadUrlsRequest.commit_ids), so confirm answers the same rows.
+	CommitIds     []string `protobuf:"bytes,6,rep,name=commit_ids,json=commitIds,proto3" json:"commit_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1570,6 +1587,13 @@ func (x *ConfirmChunkUploadsRequest) GetChunkProtocol() uint32 {
 		return x.ChunkProtocol
 	}
 	return 0
+}
+
+func (x *ConfirmChunkUploadsRequest) GetCommitIds() []string {
+	if x != nil {
+		return x.CommitIds
+	}
+	return nil
 }
 
 // ChunkReceipt is what a bundle upload returned for one chunk: a signed
@@ -13894,14 +13918,16 @@ const file_internal_grpc_proto_server_proto_rawDesc = "" +
 	"\x06length\x18\a \x01(\x03R\x06length\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x05\x10\x06R\x0fproof_challenge\"\xd8\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x05\x10\x06R\x0fproof_challenge\"\xf7\x01\n" +
 	"\x19GetChunkUploadUrlsRequest\x12/\n" +
 	"\acontext\x18\x01 \x01(\v2\x15.greet.ProjectContextR\acontext\x12'\n" +
 	"\x06chunks\x18\x02 \x03(\v2\x0f.greet.ChunkRefR\x06chunks\x12\x1b\n" +
 	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x04 \x01(\tR\tpageToken\x12%\n" +
-	"\x0echunk_protocol\x18\x05 \x01(\rR\rchunkProtocol\"\x8e\x02\n" +
+	"\x0echunk_protocol\x18\x05 \x01(\rR\rchunkProtocol\x12\x1d\n" +
+	"\n" +
+	"commit_ids\x18\x06 \x03(\tR\tcommitIds\"\x8e\x02\n" +
 	"\x1aGetChunkUploadUrlsResponse\x12,\n" +
 	"\x04urls\x18\x01 \x03(\v2\x18.greet.PresignedChunkUrlR\x04urls\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12%\n" +
@@ -13923,12 +13949,14 @@ const file_internal_grpc_proto_server_proto_rawDesc = "" +
 	"\x1cGetChunkDownloadUrlsResponse\x12,\n" +
 	"\x04urls\x18\x01 \x03(\v2\x18.greet.PresignedChunkUrlR\x04urls\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12%\n" +
-	"\x0echunk_protocol\x18\x03 \x01(\rR\rchunkProtocol\"\xcb\x01\n" +
+	"\x0echunk_protocol\x18\x03 \x01(\rR\rchunkProtocol\"\xea\x01\n" +
 	"\x1aConfirmChunkUploadsRequest\x12/\n" +
 	"\acontext\x18\x01 \x01(\v2\x15.greet.ProjectContextR\acontext\x12\x16\n" +
 	"\x06hashes\x18\x02 \x03(\tR\x06hashes\x12/\n" +
 	"\breceipts\x18\x04 \x03(\v2\x13.greet.ChunkReceiptR\breceipts\x12%\n" +
-	"\x0echunk_protocol\x18\x05 \x01(\rR\rchunkProtocolJ\x04\b\x03\x10\x04R\x06proofs\"<\n" +
+	"\x0echunk_protocol\x18\x05 \x01(\rR\rchunkProtocol\x12\x1d\n" +
+	"\n" +
+	"commit_ids\x18\x06 \x03(\tR\tcommitIdsJ\x04\b\x03\x10\x04R\x06proofs\"<\n" +
 	"\fChunkReceipt\x12\x12\n" +
 	"\x04hash\x18\x01 \x01(\tR\x04hash\x12\x18\n" +
 	"\areceipt\x18\x02 \x01(\tR\areceipt\"k\n" +
