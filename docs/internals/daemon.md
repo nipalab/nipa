@@ -89,7 +89,10 @@ dirty batches and a background reconciler refreshes `stat_cache` through
 `WorkingCopy.RefreshStatEntries`; watcher failure or event loss is harmless
 (read-through status still stat-detects). `Proxy*` RPCs forward `greet.*`
 messages verbatim over `Client.ServiceClient()`, filling the clone's
-org/project context from `.nipa/config`; server-scoped `AccountStatus`/`Login`/`LoginSSH`/`ListProjects`/
+org/project context from `.nipa/config` (`ProxyCommitLog` fills a missing or
+non-positive `limit` with `defaultProxyCommitLogLimit` = 100, so a caller
+never gets the whole history in one go; desktop, Unity and Godot pass their
+own page size); server-scoped `AccountStatus`/`Login`/`LoginSSH`/`ListProjects`/
 `RemoteBranches`/`RemoteTree` run on a fresh connection per call
 (`Options.Accounts`, wired in `cmd/nipa/serve.go`; the daemon never prompts),
 `ProxyTagList`/`ProxyTagCreate`/`ProxyTagDelete` forward the tag RPCs,

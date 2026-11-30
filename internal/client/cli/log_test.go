@@ -237,7 +237,7 @@ func TestDetachedLogStart_NotARepo(t *testing.T) {
 	require.Contains(t, err.Error(), "not a nipa repository")
 }
 
-func TestFetchLog_DetachedStartError(t *testing.T) {
+func TestOpenLog_DetachedStartError(t *testing.T) {
 	cli := newLogCli(testEntries(), nil)
 	cfg := &domain.Config{
 		Url: "http://example.com/org/project", Branch: "main",
@@ -245,7 +245,7 @@ func TestFetchLog_DetachedStartError(t *testing.T) {
 	}
 
 	err := runInDir(t, t.TempDir(), func() error {
-		_, err := cli.fetchLog(nil, cfg, 0)
+		_, err := cli.openLog(context.Background(), cfg, 0)
 		return err
 	})
 	require.Error(t, err)

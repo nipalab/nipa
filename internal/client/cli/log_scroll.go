@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -26,6 +27,8 @@ type logViewport struct {
 	lines  []string
 	top    int
 	height int
+	// pending is set while more lines may still be loaded.
+	pending bool
 }
 
 func newLogViewport(lines []string, height int) *logViewport {
@@ -83,6 +86,12 @@ func (v *logViewport) handleKey(k logKey) bool {
 	}
 	v.clamp()
 	return false
+}
+
+// nearEnd reports whether less than a screen of loaded lines is left below
+// the view, the point at which a lazy pager loads the next batch.
+func (v *logViewport) nearEnd() bool {
+	return v.top+2*v.height >= v.total()
 }
 
 func (v *logViewport) visibleLines() []string {
@@ -275,11 +284,47 @@ func runLogPager(out io.Writer, in io.Reader, entries []*serverDomain.CommitLogE
 }
 
 func runViewportPager(out io.Writer, in io.Reader, lines []string, footer func(*logViewport) string, getSize func() (int, int), sigs <-chan os.Signal) error {
+	return runLazyViewportPager(out, in, lines, nil, footer, getSize, sigs)
+}
+
+// lineLoader returns the next batch of pager lines and whether it was the
+// last one.
+type lineLoader func(ctx context.Context) (lines []string, done bool, err error)
+
+// loadedLines is one lineLoader result handed back to the pager loop.
+type loadedLines struct {
+	lines []string
+	done  bool
+	err   error
+}
+
+// runLazyViewportPager drives the pager over lines, appending what load
+// returns whenever the view comes within a screen of the loaded end. At most
+// one load runs at a time, off the key loop so scrolling stays responsive;
+// quitting cancels a load in flight and returns without its result.
+func runLazyViewportPager(out io.Writer, in io.Reader, lines []string, load lineLoader, footer func(*logViewport) string, getSize func() (int, int), sigs <-chan os.Signal) error {
 	_, _ = io.WriteString(out, "\x1b[?1049h\x1b[?25l")
 	defer func() { _, _ = io.WriteString(out, "\x1b[?25h\x1b[?1049l") }()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	_, height := getSize()
 	vp := newLogViewport(lines, heightRows(height))
+	vp.pending = load != nil
+	results := make(chan loadedLines, 1)
+	loading := false
+	maybeLoad := func() {
+		if !vp.pending || loading || !vp.nearEnd() {
+			return
+		}
+		loading = true
+		go func() {
+			l, done, err := load(ctx)
+			results <- loadedLines{lines: l, done: done, err: err}
+		}()
+	}
+	maybeLoad()
 	drawLog(out, vp, footer(vp))
 
 	keys := make(chan logKey)
@@ -303,12 +348,19 @@ func runViewportPager(out io.Writer, in io.Reader, lines []string, footer func(*
 			if vp.handleKey(k) {
 				return nil
 			}
-			drawLog(out, vp, footer(vp))
+		case r := <-results:
+			loading = false
+			if r.err != nil {
+				return r.err
+			}
+			vp.lines = append(vp.lines, r.lines...)
+			vp.pending = !r.done
 		case <-sigs:
 			_, height := getSize()
 			vp.setHeight(heightRows(height))
-			drawLog(out, vp, footer(vp))
 		}
+		maybeLoad()
+		drawLog(out, vp, footer(vp))
 	}
 }
 
@@ -331,5 +383,9 @@ func logFooter(vp *logViewport) string {
 		return "nipa log: no commits"
 	}
 	last := vp.top + len(vp.visibleLines())
-	return fmt.Sprintf("nipa log: lines %d-%d of %d (q to quit)", vp.top+1, last, vp.total())
+	more := ""
+	if vp.pending {
+		more = "+"
+	}
+	return fmt.Sprintf("nipa log: lines %d-%d of %d%s (q to quit)", vp.top+1, last, vp.total(), more)
 }

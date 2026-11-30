@@ -216,7 +216,31 @@ func ensureEmptyTarget(target string) error {
 
 const commitLogPageSize = 500
 
+// Log returns the history of branch, newest first, walking the first-parent
+// chain page by page. Without WithCommitLogMax it reads the whole history;
+// callers that only show part of it should cap it or use OpenLog.
 func (r *Repo) Log(ctx context.Context, host, org, project, branch string, opts ...CommitLogOption) ([]*serverDomain.CommitLogEntry, error) {
+	pager, err := r.OpenLog(ctx, host, org, project, branch, opts...)
+	if err != nil {
+		return nil, err
+	}
+	var all []*serverDomain.CommitLogEntry
+	for {
+		page, err := pager.Next(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return all, nil
+		}
+		all = append(all, page...)
+	}
+}
+
+// OpenLog logs in and returns a pager over the history of branch. Nothing is
+// fetched until Next is called, and each Next asks the server for one page of
+// at most min(page size, commits still wanted) commits.
+func (r *Repo) OpenLog(ctx context.Context, host, org, project, branch string, opts ...CommitLogOption) (*CommitLogPager, error) {
 	if err := r.auth.MakeSureLoggedIn(ctx, host); err != nil {
 		return nil, err
 	}
@@ -224,32 +248,79 @@ func (r *Repo) Log(ctx context.Context, host, org, project, branch string, opts 
 	for _, o := range opts {
 		o(cfg)
 	}
-	var (
-		all     []*serverDomain.CommitLogEntry
-		startID *snow.ID
-	)
+	if cfg.pageSize <= 0 {
+		cfg.pageSize = commitLogPageSize
+	}
+	p := &CommitLogPager{pageSize: cfg.pageSize, max: cfg.max}
 	if cfg.start != nil {
 		id := *cfg.start
-		startID = &id
+		p.cursor = &id
 	}
-	for i := 0; i < 200; i++ {
-		page, err := r.repoInterface.GetCommitLog(ctx, org, project, branch, startID, cfg.pageSize)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, page...)
-		if cfg.max > 0 && len(all) >= cfg.max {
-			all = all[:cfg.max]
-			break
-		}
-		if len(page) < cfg.pageSize {
-			break
-		}
-		id := page[len(page)-1].ID
-		startID = &id
+	p.fetch = func(ctx context.Context, start *snow.ID, limit int) ([]*serverDomain.CommitLogEntry, error) {
+		return r.repoInterface.GetCommitLog(ctx, org, project, branch, start, limit)
 	}
-	return all, nil
+	return p, nil
 }
+
+// CommitLogPager reads a first-parent history one page at a time. The next
+// page starts at the first parent of the last commit read, so pages never
+// overlap, and a commit without a first parent ends the history.
+type CommitLogPager struct {
+	fetch    func(ctx context.Context, start *snow.ID, limit int) ([]*serverDomain.CommitLogEntry, error)
+	pageSize int
+	max      int
+	cursor   *snow.ID
+	read     int
+	done     bool
+	more     bool
+}
+
+// Next returns the next page, or an empty page once the history (or the
+// requested maximum) is exhausted.
+func (p *CommitLogPager) Next(ctx context.Context) ([]*serverDomain.CommitLogEntry, error) {
+	if p.done {
+		return nil, nil
+	}
+	size := p.pageSize
+	if p.max > 0 {
+		size = min(size, p.max-p.read)
+	}
+	page, err := p.fetch(ctx, p.cursor, size)
+	if err != nil {
+		return nil, err
+	}
+	if len(page) > size {
+		page = page[:size]
+	}
+	if len(page) == 0 {
+		p.done = true
+		return nil, nil
+	}
+	p.read += len(page)
+	next := page[len(page)-1].Parent1ID
+	switch {
+	case next == nil:
+		p.done = true
+	case p.cursor != nil && *next == *p.cursor:
+		// A server that ignored the cursor would repeat the same page forever.
+		p.done = true
+	case p.max > 0 && p.read >= p.max:
+		p.done = true
+		p.more = true
+	default:
+		id := *next
+		p.cursor = &id
+	}
+	return page, nil
+}
+
+// Done reports whether Next has nothing more to return.
+func (p *CommitLogPager) Done() bool { return p.done }
+
+// More reports whether the history goes on past the requested maximum: true
+// only once the pager stopped because it reached WithCommitLogMax while the
+// last commit read still has a parent. It costs no extra request.
+func (p *CommitLogPager) More() bool { return p.more }
 
 type commitLogConfig struct {
 	pageSize int

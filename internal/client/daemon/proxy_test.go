@@ -752,3 +752,27 @@ func TestServer_ProxyCommitGetStreams(t *testing.T) {
 	_, err = srv.ProxyCommitGet(context.Background(), &daemonpb.ProxyCommitGetRequest{Root: root})
 	require.Equal(t, codes.NotFound, status.Code(err))
 }
+
+// commitLogLimitService records the limit of every GetCommitLog request.
+type commitLogLimitService struct {
+	emptyService
+	limits []int32
+}
+
+func (s *commitLogLimitService) GetCommitLog(_ context.Context, req *pb.GetCommitLogRequest, _ ...grpc.CallOption) (*pb.GetCommitLogResponse, error) {
+	s.limits = append(s.limits, req.GetLimit())
+	return &pb.GetCommitLogResponse{}, nil
+}
+
+func TestServer_ProxyCommitLogBoundsMissingLimit(t *testing.T) {
+	svc := &commitLogLimitService{}
+	srv, root := watchedProxyServer(t, &fakeProxyConn{client: svc})
+
+	_, err := srv.ProxyCommitLog(context.Background(), &daemonpb.ProxyCommitLogRequest{Root: root})
+	require.NoError(t, err)
+	_, err = srv.ProxyCommitLog(context.Background(), &daemonpb.ProxyCommitLogRequest{Root: root, Request: &pb.GetCommitLogRequest{Limit: -3}})
+	require.NoError(t, err)
+	_, err = srv.ProxyCommitLog(context.Background(), &daemonpb.ProxyCommitLogRequest{Root: root, Request: &pb.GetCommitLogRequest{Limit: 7}})
+	require.NoError(t, err)
+	require.Equal(t, []int32{defaultProxyCommitLogLimit, defaultProxyCommitLogLimit, 7}, svc.limits)
+}

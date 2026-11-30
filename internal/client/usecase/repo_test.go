@@ -1126,67 +1126,67 @@ func TestRepo_Log_WithStart(t *testing.T) {
 	require.Equal(t, snow.ID(42), got[0].ID)
 }
 
-func TestRepo_Log_Paginates(t *testing.T) {
-	token := signTestToken(t, "secret")
-	storage := &stubSecureStorage{loadResult: &domain.LoginResult{AccessToken: token}}
-	auth := NewAuth(nil, storage, nil)
-	var pages [][]*serverDomain.CommitLogEntry
-	for i := 0; i < 3; i++ {
-		page := make([]*serverDomain.CommitLogEntry, 0, commitLogPageSize)
-		for j := 0; j < commitLogPageSize; j++ {
-			page = append(page, &serverDomain.CommitLogEntry{Commit: serverDomain.Commit{ID: snow.ID(i*commitLogPageSize + j + 1)}})
-		}
-		pages = append(pages, page)
-	}
-	stub := &stubRepoInterface{
-		commitLogFn: func(_ context.Context, _, _, _ string, startCommitID *snow.ID, limit int) ([]*serverDomain.CommitLogEntry, error) {
-			require.Equal(t, commitLogPageSize, limit)
-			if startCommitID == nil {
-				return pages[0], nil
-			}
-			switch *startCommitID {
-			case snow.ID(commitLogPageSize):
-				return pages[1], nil
-			case snow.ID(2 * commitLogPageSize):
-				return pages[2], nil
-			case snow.ID(3 * commitLogPageSize):
-				return []*serverDomain.CommitLogEntry{{Commit: serverDomain.Commit{ID: snow.ID(3*commitLogPageSize + 1)}}}, nil
-			}
-			t.Fatalf("unexpected cursor %v", *startCommitID)
-			return nil, nil
-		},
-	}
-	repo := NewRepo(auth, stub, &stubLocalRepo{})
-
-	got, err := repo.Log(context.Background(), "example.com", "org", "project", "main")
-	require.NoError(t, err)
-	require.Len(t, got, 3*commitLogPageSize+1)
+// chainServer serves a linear history of n commits (ids n..1, each one's
+// first parent the id below it) like the server's CommitLog walk, and records
+// every request's start and limit.
+type chainServer struct {
+	n      int
+	starts []*snow.ID
+	limits []int
 }
 
-func TestRepo_Log_StopsAtShortPage(t *testing.T) {
-	token := signTestToken(t, "secret")
-	storage := &stubSecureStorage{loadResult: &domain.LoginResult{AccessToken: token}}
-	auth := NewAuth(nil, storage, nil)
-	full := make([]*serverDomain.CommitLogEntry, 0, commitLogPageSize)
-	for j := 0; j < commitLogPageSize; j++ {
-		full = append(full, &serverDomain.CommitLogEntry{Commit: serverDomain.Commit{ID: snow.ID(j + 1)}})
-	}
-	calls := 0
-	stub := &stubRepoInterface{
-		commitLogFn: func(_ context.Context, _, _, _ string, _ *snow.ID, _ int) ([]*serverDomain.CommitLogEntry, error) {
-			calls++
-			if calls == 1 {
-				return full, nil
+func (c *chainServer) stub() *stubRepoInterface {
+	return &stubRepoInterface{
+		commitLogFn: func(_ context.Context, _, _, _ string, start *snow.ID, limit int) ([]*serverDomain.CommitLogEntry, error) {
+			c.starts = append(c.starts, start)
+			c.limits = append(c.limits, limit)
+			top := c.n
+			if start != nil {
+				top = int(*start)
 			}
-			return []*serverDomain.CommitLogEntry{{Commit: serverDomain.Commit{ID: snow.ID(501)}}}, nil
+			var out []*serverDomain.CommitLogEntry
+			for id := top; id >= 1 && len(out) < limit; id-- {
+				e := &serverDomain.CommitLogEntry{Commit: serverDomain.Commit{ID: snow.ID(id)}}
+				if id > 1 {
+					p := snow.ID(id - 1)
+					e.Parent1ID = &p
+				}
+				out = append(out, e)
+			}
+			return out, nil
 		},
 	}
-	repo := NewRepo(auth, stub, &stubLocalRepo{})
+}
+
+func loggedInAuth(t *testing.T) *Auth {
+	t.Helper()
+	token := signTestToken(t, "secret")
+	return NewAuth(nil, &stubSecureStorage{loadResult: &domain.LoginResult{AccessToken: token}}, nil)
+}
+
+func TestRepo_Log_Paginates(t *testing.T) {
+	srv := &chainServer{n: 2*commitLogPageSize + 7}
+	repo := NewRepo(loggedInAuth(t), srv.stub(), &stubLocalRepo{})
 
 	got, err := repo.Log(context.Background(), "example.com", "org", "project", "main")
 	require.NoError(t, err)
-	require.Len(t, got, commitLogPageSize+1)
-	require.Equal(t, 2, calls)
+	require.Len(t, got, srv.n)
+	for i, e := range got {
+		require.Equal(t, snow.ID(srv.n-i), e.ID, "pages must not overlap or skip")
+	}
+	require.Equal(t, []int{commitLogPageSize, commitLogPageSize, commitLogPageSize}, srv.limits)
+	require.Nil(t, srv.starts[0])
+	require.Equal(t, snow.ID(srv.n-commitLogPageSize), *srv.starts[1], "the next page starts at the first parent of the last commit")
+}
+
+func TestRepo_Log_StopsAtRootWithoutExtraRequest(t *testing.T) {
+	srv := &chainServer{n: commitLogPageSize}
+	repo := NewRepo(loggedInAuth(t), srv.stub(), &stubLocalRepo{})
+
+	got, err := repo.Log(context.Background(), "example.com", "org", "project", "main")
+	require.NoError(t, err)
+	require.Len(t, got, commitLogPageSize)
+	require.Len(t, srv.limits, 1, "a page ending at the root commit ends the walk")
 }
 
 func TestRepo_Log_ServerError(t *testing.T) {
@@ -1206,21 +1206,102 @@ func TestRepo_Log_ServerError(t *testing.T) {
 }
 
 func TestRepo_Log_WithMaxCap(t *testing.T) {
-	token := signTestToken(t, "secret")
-	storage := &stubSecureStorage{loadResult: &domain.LoginResult{AccessToken: token}}
-	auth := NewAuth(nil, storage, nil)
-	page := make([]*serverDomain.CommitLogEntry, 0, commitLogPageSize)
-	for j := 0; j < commitLogPageSize; j++ {
-		page = append(page, &serverDomain.CommitLogEntry{Commit: serverDomain.Commit{ID: snow.ID(j + 1)}})
-	}
-	stub := &stubRepoInterface{
-		commitLogFn: func(_ context.Context, _, _, _ string, _ *snow.ID, _ int) ([]*serverDomain.CommitLogEntry, error) {
-			return page, nil
-		},
-	}
-	repo := NewRepo(auth, stub, &stubLocalRepo{})
+	srv := &chainServer{n: 5000}
+	repo := NewRepo(loggedInAuth(t), srv.stub(), &stubLocalRepo{})
 
 	got, err := repo.Log(context.Background(), "example.com", "org", "project", "main", WithCommitLogMax(10))
 	require.NoError(t, err)
 	require.Len(t, got, 10)
+	require.Equal(t, []int{10}, srv.limits, "a capped log asks for only what it shows")
+}
+
+func TestRepo_Log_MaxAcrossPages(t *testing.T) {
+	srv := &chainServer{n: 5000}
+	repo := NewRepo(loggedInAuth(t), srv.stub(), &stubLocalRepo{})
+
+	got, err := repo.Log(context.Background(), "example.com", "org", "project", "main", WithCommitLogMax(commitLogPageSize+20))
+	require.NoError(t, err)
+	require.Len(t, got, commitLogPageSize+20)
+	require.Equal(t, []int{commitLogPageSize, 20}, srv.limits)
+}
+
+func TestRepo_OpenLog_LoginFailed(t *testing.T) {
+	wantErr := errors.New("login failed")
+	auth := NewAuth(&stubLoginExecutor{usernameErr: wantErr}, &stubSecureStorage{loadErr: errors.New("not found")}, &stubUserInput{username: "apin", password: "secret"})
+	repo := NewRepo(auth, &stubRepoInterface{}, &stubLocalRepo{})
+
+	_, err := repo.OpenLog(context.Background(), "example.com", "org", "project", "main")
+	require.ErrorIs(t, err, wantErr)
+}
+
+func TestCommitLogPager_MoreOnlyWhenCutByMax(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		n    int
+		max  int
+		more bool
+	}{
+		{"more history", 150, 100, true},
+		{"exactly max", 100, 100, false},
+		{"fewer than max", 40, 100, false},
+		{"no max", 150, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := &chainServer{n: tc.n}
+			repo := NewRepo(loggedInAuth(t), srv.stub(), &stubLocalRepo{})
+			opts := []CommitLogOption{}
+			if tc.max > 0 {
+				opts = append(opts, WithCommitLogMax(tc.max))
+			}
+			pager, err := repo.OpenLog(context.Background(), "example.com", "org", "project", "main", opts...)
+			require.NoError(t, err)
+			require.False(t, pager.Done())
+			total := 0
+			for {
+				page, err := pager.Next(context.Background())
+				require.NoError(t, err)
+				if len(page) == 0 {
+					break
+				}
+				total += len(page)
+			}
+			require.True(t, pager.Done())
+			require.Equal(t, tc.more, pager.More())
+			want := tc.n
+			if tc.max > 0 {
+				want = min(tc.n, tc.max)
+			}
+			require.Equal(t, want, total)
+			require.Len(t, srv.limits, 1, "one request answers a history that fits one page")
+		})
+	}
+}
+
+func TestCommitLogPager_StopsWhenServerIgnoresCursor(t *testing.T) {
+	calls := 0
+	page := make([]*serverDomain.CommitLogEntry, 0, 3)
+	for id := 3; id >= 1; id-- {
+		p := snow.ID(id + 100)
+		page = append(page, &serverDomain.CommitLogEntry{Commit: serverDomain.Commit{ID: snow.ID(id), Parent1ID: &p}})
+	}
+	stub := &stubRepoInterface{commitLogFn: func(context.Context, string, string, string, *snow.ID, int) ([]*serverDomain.CommitLogEntry, error) {
+		calls++
+		return page, nil
+	}}
+	repo := NewRepo(loggedInAuth(t), stub, &stubLocalRepo{})
+	_, err := repo.Log(context.Background(), "example.com", "org", "project", "main", WithCommitLogPageSize(3))
+	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+}
+
+func TestCommitLogPager_TrimsOversizedPage(t *testing.T) {
+	srv := &chainServer{n: 50}
+	inner := srv.stub()
+	stub := &stubRepoInterface{commitLogFn: func(ctx context.Context, o, p, b string, start *snow.ID, _ int) ([]*serverDomain.CommitLogEntry, error) {
+		return inner.commitLogFn(ctx, o, p, b, start, 50)
+	}}
+	repo := NewRepo(loggedInAuth(t), stub, &stubLocalRepo{})
+	got, err := repo.Log(context.Background(), "example.com", "org", "project", "main", WithCommitLogMax(5), WithCommitLogPageSize(0))
+	require.NoError(t, err)
+	require.Len(t, got, 5)
 }

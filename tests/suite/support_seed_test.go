@@ -2,6 +2,7 @@ package suite_test
 
 import (
 	"context"
+	"fmt"
 	"sort"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -67,4 +68,37 @@ func seedRepoDelete(org, project string, paths []string, message string) string 
 		}
 		return paths
 	})
+}
+
+// seedHistory pushes n commits from one seeding working copy (one clone for
+// the whole history, unlike seedRun), each rewriting history.txt with message
+// "<prefix> <i>" for i = 1..n, and returns the messages oldest first.
+func seedHistory(org, project, prefix string, n int) []string {
+	GinkgoHelper()
+
+	ctx := context.Background()
+	store := securestorage.New()
+	transport := clientgrpc.NewTransport()
+	session := clientusecase.NewSession(store, transport, failPrompt{})
+	client := clientgrpc.NewClient(transport, session)
+	auth := clientusecase.NewAuth(client, store, failPrompt{})
+	Expect(client.Connect(ctx, cli.host)).To(Succeed())
+
+	dir := GinkgoT().TempDir()
+	repo := clientusecase.NewRepo(auth, client, localrepo.NewLocalRepo())
+	Expect(repo.Clone(ctx, repoURLFor(org, project), cli.host, org, project, "", nil, dir)).To(Succeed())
+
+	messages := make([]string, 0, n)
+	for i := 1; i <= n; i++ {
+		writeBytes(dir, "history.txt", []byte(fmt.Sprintf("%d\n", i)))
+		lr := localrepo.NewLocalRepo()
+		Expect(lr.Init(dir)).To(Succeed())
+		Expect(lr.StageAdd("history.txt")).To(Succeed())
+		Expect(lr.Close()).To(Succeed())
+		message := fmt.Sprintf("%s %d", prefix, i)
+		pusher := clientusecase.NewPush(auth, client, localrepo.NewLocalRepo())
+		Expect(pusher.Run(ctx, dir, message)).To(Succeed())
+		messages = append(messages, message)
+	}
+	return messages
 }

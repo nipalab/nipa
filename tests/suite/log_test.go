@@ -125,4 +125,78 @@ var _ = Describe("nipa log", func() {
 		Expect(err).NotTo(HaveOccurred())
 		paged.wait(10 * time.Second)
 	})
+
+	Describe("on a history longer than the default limit", Ordered, func() {
+		const total = 105
+		var (
+			dir      string
+			messages []string
+		)
+		hint := "use -n <count> or --all to see more"
+		onelineCount := func(out string) int {
+			return strings.Count(out, "\n")
+		}
+
+		BeforeAll(func() {
+			project := newProject("log-default-limit")
+			messages = seedHistory(orgSlug, project, "history", total)
+			dir = cloneRepo(workspace(), repoURLFor(orgSlug, project), "work")
+		})
+
+		It("shows the latest 100 commits and hints at more on stderr only", func() {
+			res := runNipa(dir, "log", "--oneline")
+			Expect(res.ExitCode).To(Equal(0), res.Output())
+			Expect(onelineCount(res.Stdout)).To(Equal(100))
+			Expect(res.Stdout).To(ContainSubstring(messages[total-1] + "\n"))
+			Expect(res.Stdout).NotTo(ContainSubstring(messages[4] + "\n"))
+			Expect(res.Stdout).NotTo(ContainSubstring(hint), "piped stdout stays clean")
+			Expect(res.Stderr).To(ContainSubstring("Showing the latest 100 commits"))
+			Expect(res.Stderr).To(ContainSubstring(hint))
+
+			var out logJSON
+			jsonRes := runJSONInto(dir, &out, "log", "--json")
+			Expect(out.Commits).To(HaveLen(100))
+			Expect(jsonRes.Stderr).To(ContainSubstring(hint))
+		})
+
+		It("shows the full history with --all or -n 0, without a hint", func() {
+			for _, args := range [][]string{{"--all"}, {"-n", "0"}} {
+				res := runNipa(dir, append([]string{"log", "--oneline"}, args...)...)
+				Expect(res.ExitCode).To(Equal(0), res.Output())
+				Expect(onelineCount(res.Stdout)).To(Equal(total), "%v", args)
+				Expect(res.Stdout).To(ContainSubstring(messages[0] + "\n"))
+				Expect(res.Stderr).NotTo(ContainSubstring(hint))
+			}
+			var out logJSON
+			runJSONInto(dir, &out, "log", "--json", "--all")
+			Expect(out.Commits).To(HaveLen(total))
+			for i := 1; i < total; i++ {
+				Expect(out.Commits[i-1].ParentIDs).To(Equal([]string{out.Commits[i].ID}), "pages must not overlap")
+			}
+		})
+
+		It("honours an explicit -n without a hint", func() {
+			res := runNipa(dir, "log", "--oneline", "-n", "5")
+			Expect(res.ExitCode).To(Equal(0), res.Output())
+			Expect(onelineCount(res.Stdout)).To(Equal(5))
+			Expect(res.Stderr).NotTo(ContainSubstring(hint))
+		})
+
+		It("rejects --all with a positive -n", func() {
+			res := runNipa(dir, "log", "--all", "-n", "5")
+			Expect(res.ExitCode).NotTo(Equal(0))
+			Expect(res.Output()).To(ContainSubstring("--all cannot be combined"))
+		})
+
+		It("ends the pager with the hint when the default limit cut the history", func() {
+			paged := startNipaPTY(dir, nil, "log", "--oneline")
+			Eventually(paged.out.String, "20s", "50ms").Should(ContainSubstring(messages[total-1]))
+			_, err := paged.master.Write([]byte("G"))
+			Expect(err).NotTo(HaveOccurred())
+			Eventually(paged.out.String, "20s", "50ms").Should(ContainSubstring(hint))
+			_, err = paged.master.Write([]byte("q"))
+			Expect(err).NotTo(HaveOccurred())
+			paged.wait(10 * time.Second)
+		})
+	})
 })

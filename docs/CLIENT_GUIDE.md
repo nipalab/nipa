@@ -234,10 +234,18 @@ A conflicted single-commit revert can also be finished with a plain
 
 ### `nipa log`
 
-Shows the current branch history (interactive and scrollable on a terminal).
-`-n, --limit <n>` limits the count, `-o, --oneline` prints one line per commit,
-`--no-pager` prints plainly, `--json` emits structured data. While detached at a
-tag, the log walks from the tag's commit.
+Shows the current branch history, newest first (interactive and scrollable on
+a terminal). By default only the latest 100 commits are shown; when the history
+goes on, a hint (`Showing the latest 100 commits; use -n <count> or --all to see
+more.`) is printed on stderr, or as the last line in the interactive pager, so
+piped stdout and `--json` stay clean. `-n, --limit <n>` shows `n` commits
+(`-n 0` the full history), `--all` shows the full history (it cannot be combined
+with a positive `-n`), `-o, --oneline` prints one line per commit, `--no-pager`
+prints plainly, `--json` emits structured data. The full history is streamed:
+plain output starts after the first page and `nipa log --all | head` stops
+fetching when the reader exits, and the pager fetches further commits only as
+you scroll towards the end. While detached at a tag, the log walks from the
+tag's commit.
 
 ### `nipa diff [<rev1> [<rev2>]] [--] [<path>...]`
 

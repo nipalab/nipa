@@ -1730,6 +1730,28 @@ func TestBranch_GetCommitLog_StartsAtBranchHead(t *testing.T) {
 	require.Empty(t, got)
 }
 
+func TestBranch_GetCommitLog_CapsPage(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	perm := newAllowAllPerm(ctrl)
+	repo := NewMockbranchRepository(ctrl)
+
+	projectID := snow.ID(1)
+	commitID := snow.ID(99)
+	perm.EXPECT().HasProjectAccess(gomock.Any(), projectID, domain.PermissionRead).Return(true)
+	repo.EXPECT().
+		GetBranchByName(gomock.Any(), projectID, "main").
+		Return(&domain.Branch{ID: 2, ProjectID: projectID, Name: "main", CommitID: &commitID}, nil)
+	// The walk is bounded by the page, so an oversized request must not reach
+	// the query: it would read that many commits in one statement.
+	repo.EXPECT().
+		CommitLog(gomock.Any(), projectID, commitID, maxCommitLogPage).
+		Return([]*domain.CommitLogEntry{}, nil)
+
+	uc := NewBranch(perm, repo, newTestBranchNode(t))
+	_, err := uc.GetCommitLog(context.Background(), projectID, "main", nil, 1_000_000)
+	require.NoError(t, err)
+}
+
 func TestBranch_GetCommitLog_DefaultBranch(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	perm := newAllowAllPerm(ctrl)
