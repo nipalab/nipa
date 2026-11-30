@@ -293,11 +293,27 @@ func TestEndToEnd_RestrictedWriterEditsVisibleFile(t *testing.T) {
 	_, err = h.push(h.restricted, editedFile)
 	require.NoError(t, err)
 
-	// Without the commit only grants count: every chunk they did not send
-	// themselves goes again.
+	// Without the commit only grants count. The chunks the first presign
+	// answered as stored (visible in the named commit) and the ones they sent
+	// are granted now, so only chunks nobody stored go again.
 	again, _ := encodeBinary(t, "pub/texture.bin", append(append([]byte(nil), original...), 'x'))
-	uploaded, _ = h.upload(h.restricted, again)
-	require.Greater(t, uploaded, newChunks)
+	granted := map[serverDomain.Hash]bool{}
+	for _, c := range originalChunks {
+		granted[c.Hash] = true
+	}
+	for _, c := range editedChunks {
+		granted[c.Hash] = true
+	}
+	wantUploaded := 0
+	for _, c := range again {
+		if !granted[c.Hash] {
+			wantUploaded++
+		}
+	}
+	require.Positive(t, wantUploaded)
+	uploaded, skipped = h.upload(h.restricted, again)
+	require.Equal(t, wantUploaded, uploaded)
+	require.Equal(t, len(again)-wantUploaded, skipped)
 }
 
 func encodeBinary(t *testing.T, path string, content []byte) ([]*serverDomain.ChunkData, *serverDomain.PushFile) {
