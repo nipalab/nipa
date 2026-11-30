@@ -139,7 +139,7 @@ func (p *Push) Run(ctx context.Context, root, message string, progress ...Upload
 		}
 	}
 
-	_, landed, err := p.pushStagedEffect(ctx, root, nipaUrl, cfg.Branch, message, baseTreeHash, baseCommitID, parent2, parent2ID, progress...)
+	_, landed, err := p.pushStagedEffect(ctx, root, nipaUrl, cfg.Branch, message, baseTreeHash, baseCommitID, parent2, parent2ID, nil, progress...)
 	if err != nil {
 		return err
 	}
@@ -266,7 +266,15 @@ func (p *Push) stagedBase() ([]string, map[string]domain.SnapshotFile, string, e
 }
 
 func (p *Push) pushStaged(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2 string, progress ...UploadProgress) (*serverDomain.PushResult, error) {
-	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, "", progress...)
+	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, "", nil, progress...)
+	return result, err
+}
+
+// pushStagedFrom is pushStaged for content reintroduced from other revisions
+// (revert): sources are those commits, named to the upload so a
+// path-restricted caller's chunks visible there are answered as present.
+func (p *Push) pushStagedFrom(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID string, sources []string, progress ...UploadProgress) (*serverDomain.PushResult, error) {
+	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, "", "", sources, progress...)
 	return result, err
 }
 
@@ -274,7 +282,7 @@ func (p *Push) pushStaged(ctx context.Context, root string, nipaUrl *domain.Nipa
 // left unreferenced in the object cache. parent2ID is the second parent's
 // commit id for a merge; with the base commit it scopes the upload, so a
 // path-restricted caller skips the unchanged chunks visible to them there.
-func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, parent2ID string, progress ...UploadProgress) (*serverDomain.PushResult, *pushCacheEffect, error) {
+func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, parent2ID string, sources []string, progress ...UploadProgress) (*serverDomain.PushResult, *pushCacheEffect, error) {
 	if err := p.localRepo.Init(root); err != nil {
 		return nil, nil, err
 	}
@@ -335,7 +343,7 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 		attribute.Int(obs.AttrPushFiles, len(toRead)),
 		attribute.Int64("nipa.push.upload_bytes", estBytes))
 	uploader := newChunkUploader(uploadCtx, p.pushClient, p.localRepo,
-		domain.ChunkScope{Org: nipaUrl.Org, Project: nipaUrl.Project, CommitIDs: uploadCommits(baseCommitID, parent2ID)}, onChunk)
+		domain.ChunkScope{Org: nipaUrl.Org, Project: nipaUrl.Project, CommitIDs: uploadCommits(append([]string{baseCommitID, parent2ID}, sources...)...)}, onChunk)
 	files, statEntries, err := scanPushFiles(toRead, uploader)
 	if err != nil {
 		uploader.abort()

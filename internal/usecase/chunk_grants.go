@@ -188,11 +188,13 @@ func (a uploadAccess) hidden(hash domain.Hash) bool {
 }
 
 // grants reports whether a present chunk is granted to the caller by this
-// confirm: one they sent through the server, or one whose row their own
-// direct upload creates.
+// confirm: one they sent through the server, one whose row their own direct
+// upload creates, or one they may already read in the commits they named (a
+// revert or restore reintroducing content of another revision: the push
+// check only sees the head and second parent, so the grant carries it).
 func (a uploadAccess) grants(hash domain.Hash, receipted, recorded bool) bool {
 	if !a.restricted || a.isGranted(hash) {
 		return false
 	}
-	return receipted || !recorded
+	return receipted || !recorded || a.isKnown(hash)
 }

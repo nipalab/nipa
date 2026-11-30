@@ -453,7 +453,9 @@ func TestChunk_PresignUploadURLsAs_VisibleRowsAreStored(t *testing.T) {
 
 // A visible row is not hidden: the quota projection does not count it, and
 // confirm trusts it like a granted one (read back without a receipt, no
-// quota check as new bytes).
+// quota check as new bytes) and grants it, so a push reintroducing content of
+// a named commit (revert, restore) passes the push check, which only sees the
+// head and second parent.
 func TestChunk_VisibleRowsAreNotHiddenForQuota(t *testing.T) {
 	ctx := context.Background()
 	stub := newStubChunkStore()
@@ -473,5 +475,5 @@ func TestChunk_VisibleRowsAreNotHiddenForQuota(t *testing.T) {
 	require.NoError(t, err, "no Headroom call: the row is known")
 	require.Empty(t, missing)
 	require.Equal(t, 1, stub.gets, "a known row is read back without a receipt")
-	require.False(t, f.grants.granted(testProject.ID, restrictedUserID, hidden), "no bytes sent, no grant")
+	require.True(t, f.grants.granted(testProject.ID, restrictedUserID, hidden), "readable in the named commits: granted for the push check")
 }

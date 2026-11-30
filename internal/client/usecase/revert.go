@@ -331,7 +331,7 @@ func (r *Revert) process(ctx context.Context, root string, url *domain.NipaUrl, 
 		if msg == "" {
 			msg = revertMessage(target)
 		}
-		result, err := r.push.pushStaged(ctx, root, url, branch, msg, state.CurrentTreeHash, state.CurrentCommitID, "", progress...)
+		result, err := r.push.pushStagedFrom(ctx, root, url, branch, msg, state.CurrentTreeHash, state.CurrentCommitID, commitIDs(detail.ID, parentIDOf(detail, state.Mainline)), progress...)
 		if err != nil {
 			return nil, err
 		}
@@ -441,7 +441,11 @@ func (r *Revert) resume(ctx context.Context, root string, url *domain.NipaUrl, b
 			if msg == "" {
 				msg = revertMessage(current)
 			}
-			result, err := r.push.pushStaged(ctx, root, url, branch, msg, state.CurrentTreeHash, state.CurrentCommitID, "", progress...)
+			currentDetail, err := r.client.GetCommit(ctx, url.Org, url.Project, current.ID)
+			if err != nil {
+				return nil, err
+			}
+			result, err := r.push.pushStagedFrom(ctx, root, url, branch, msg, state.CurrentTreeHash, state.CurrentCommitID, commitIDs(currentDetail.ID, parentIDOf(currentDetail, state.Mainline)), progress...)
 			if err != nil {
 				return nil, err
 			}
