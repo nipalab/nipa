@@ -92,3 +92,20 @@ VALUES (sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(size_bytes), sqlc.arg(chunk
 
 -- name: ChunkPackSetState :execrows
 UPDATE chunk_packs SET state = sqlc.arg(state) WHERE id = sqlc.arg(id);
+
+-- ChunkGrantInsertMany grants the user the project's chunk rows of the hashes
+-- (a JSON array of hex strings); hashes without a row get nothing.
+-- name: ChunkGrantInsertMany :exec
+INSERT INTO chunk_grants (chunk_id, user_id)
+SELECT c.id, sqlc.arg(user_id)
+FROM chunks c
+WHERE c.project_id = sqlc.arg(project_id)
+  AND c.hash IN (SELECT unhex(value) FROM json_each(sqlc.arg(hashes)))
+ON CONFLICT(chunk_id, user_id) DO NOTHING;
+
+-- name: ChunkGrantedHashes :many
+SELECT c.hash
+FROM chunks c
+JOIN chunk_grants g ON g.chunk_id = c.id
+WHERE c.project_id = sqlc.arg(project_id) AND g.user_id = sqlc.arg(user_id)
+  AND c.hash IN (sqlc.slice('hashes'));

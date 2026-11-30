@@ -123,9 +123,9 @@ nodes so a grant below a denied directory stays reachable.
 | `RenameBranch`, `DeleteBranch` | project write; project admin for protected branches; the default branch cannot be deleted |
 | `SetDefaultBranch`, `SetBranchProtection` | project admin |
 | `MergeFastForward` | write on every changed path (`diff.TreeDiff`); a protected target can only be moved by merging a merge request (project admin required for the MR) |
-| `Push` | write per pushed and removed path; protected branches always refuse direct pushes and changes must land through a merge request |
+| `Push` | write per pushed and removed path; protected branches always refuse direct pushes and changes must land through a merge request; a caller without read on every path may reference only chunks granted to them or visible to them in the head (and second parent) |
 | `GetChunkDownloadUrls` | hash must be in the permitted chunk set for the given commits and path prefixes; hidden hashes are omitted from the response |
-| `GetChunkUploadUrls`, `ConfirmChunkUploads` | project write |
+| `GetChunkUploadUrls`, `ConfirmChunkUploads` | project write; a caller without read on every path is answered only from chunks granted to them or visible to them in the request's `commit_ids` (see Chunk authorization) |
 | `ReportCorruptChunks` | same as `GetChunkDownloadUrls`: hashes outside the permitted chunk set are ignored and get no result |
 | rule/group management | admin or `PermissionAdmin` on the prefix |
 
@@ -143,7 +143,9 @@ windows of one clone, keyed by the rules it was computed under, so a revoke or
 a grant applies to the next request, not after a cache lifetime. Merge, revert and diff pass every commit involved (target,
 source, base/parent), because three-way materialization mixes chunks from
 several trees. `GetChunkUploadUrls`/`ConfirmChunkUploads` only need project
-write, so content can be uploaded before a push that is then validated per path.
+write, so content can be uploaded before a push that is then validated per path
+(see **Upload dedup and path rules** below for what a path-restricted writer is
+told).
 Signed URLs are capabilities: the `/api/chunks` (download) and
 `/api/chunk-bundles` (upload) HTTP endpoints verify the HMAC signature
 (project, hash or bundle limits, expiry) instead of the Bearer token, so a URL
@@ -168,14 +170,53 @@ mode, own-storage projects) hold one chunk each and are not affected.
 Remaining exposure, by design: a pack URL issued to a whole-project reader
 stays valid for the presign TTL after that reader is restricted, and covers
 the whole pack (not only the chunks they asked for), including bytes of
-uploads that were never committed. Separately, dedup is per project and has
-no possession proof: a caller with write on any path learns from
-`GetChunkUploadUrls` (`already_stored`) whether a chunk hash exists anywhere
-in the project, and may reference an existing hash in a file it pushes to a
-path it can read, which makes knowing a hidden chunk's hash equivalent to
-reading it. Hashes of hidden chunks are not served (manifests and download
-URLs are filtered, and a file hash is a hash over chunk hashes), so this
-needs the content or its hash from elsewhere.
+uploads that were never committed.
+
+**Upload dedup and path rules.** Dedup is per project, so the project's chunk
+rows say whether some content exists anywhere in the project, hidden folders
+included. A caller whose read right covers every path (`PathFilter.Unrestricted`,
+the callers above) is answered from the rows as they are. Anyone else is an
+existence oracle risk and is answered only from the chunks they already know
+(`usecase.ChunkUploader`, `Chunk.PresignUploadURLsAs` / `ConfirmUploadsAs`):
+the ones they proved to hold by uploading them (`chunk_grants`), and the ones
+visible to them, under the download rule, in the commits their push builds on.
+The client names those commits (`commit_ids` on both upload RPCs: the base
+commit and a merge's second parent); the server checks each is a commit of
+the project, as a download does, and applies the caller's read rules to it,
+so naming a commit cannot show more than downloading it would. Without
+commits (a first push, git import) only grants count.
+
+- `GetChunkUploadUrls` answers `already_stored` only for a chunk known to
+  them; any other row reads as missing ("needs upload", and its bytes count
+  as new in the quota projection). A writer editing a large file they can read
+  therefore uploads only the chunks the edit changed. Their uploads go in bundles through the
+  server even where everyone else PUTs straight to S3 (direct mode), so a
+  create-only PUT cannot answer 412 for a hidden object and every chunk they
+  send comes back with a receipt.
+- `ConfirmChunkUploads` accepts a chunk from them only with a receipt or when
+  known to them (an object another user stored at the key is not read back for
+  them), records no second row for content the project already holds, charges
+  no quota again but refuses exactly when new content of that size would be
+  refused, answers in the same shape as for fresh content, and grants them
+  what they sent.
+- `Push` refuses a file of theirs that references a chunk neither granted to
+  them nor visible to them (download rule) in the commits the push builds on,
+  with the same `missing chunk data for <hash>` error as for a chunk the
+  project lacks, so a hash learnt elsewhere cannot be turned into a readable
+  copy.
+
+The cost of the rule is borne by restricted writers only: they upload once
+more a chunk that exists only in paths hidden from them, one lookup per named
+commit per presign or confirm call, one batched grant lookup per presign page
+that found rows, the visible set of the named commits (the cache downloads
+fill, walked only when some row is not granted) and one grant write per
+confirm. Whole-project callers run no extra statement. What is left: timing (a page with rows costs one more query, a
+re-upload rewrites an object), pack mode stores a re-uploaded hidden chunk's
+bytes again as unreferenced bytes of the new pack (no row, no quota), and
+own-storage projects keep direct PUTs to the customer's bucket (bytes never go
+through the server), whose create-only 412 still tells a restricted writer the
+object exists; there confirm grants only chunks whose row it creates, and their
+push relies on visibility for the rest.
 
 Bundle URLs bind the project, the
 largest body and the most chunks per body, and every chunk of a bundle is

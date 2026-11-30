@@ -124,10 +124,10 @@ func (p *Push) Run(ctx context.Context, root, message string, progress ...Upload
 			WithHint("the working copy is mid revert-sequence", "nipa revert --continue")
 	}
 
-	var baseTreeHash, baseCommitID, parent2 string
+	var baseTreeHash, baseCommitID, parent2, parent2ID string
 	switch {
 	case mergeState != nil:
-		parent2 = mergeState.SourceCommitHash
+		parent2, parent2ID = mergeState.SourceCommitHash, mergeState.SourceCommitID
 		baseTreeHash = mergeState.TargetTreeHash
 		baseCommitID = mergeState.TargetCommitID
 	case revertState != nil:
@@ -139,7 +139,7 @@ func (p *Push) Run(ctx context.Context, root, message string, progress ...Upload
 		}
 	}
 
-	_, landed, err := p.pushStagedEffect(ctx, root, nipaUrl, cfg.Branch, message, baseTreeHash, baseCommitID, parent2, progress...)
+	_, landed, err := p.pushStagedEffect(ctx, root, nipaUrl, cfg.Branch, message, baseTreeHash, baseCommitID, parent2, parent2ID, nil, progress...)
 	if err != nil {
 		return err
 	}
@@ -266,13 +266,23 @@ func (p *Push) stagedBase() ([]string, map[string]domain.SnapshotFile, string, e
 }
 
 func (p *Push) pushStaged(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2 string, progress ...UploadProgress) (*serverDomain.PushResult, error) {
-	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, progress...)
+	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, "", nil, progress...)
+	return result, err
+}
+
+// pushStagedFrom is pushStaged for content reintroduced from other revisions
+// (revert): sources are those commits, named to the upload so a
+// path-restricted caller's chunks visible there are answered as present.
+func (p *Push) pushStagedFrom(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID string, sources []string, progress ...UploadProgress) (*serverDomain.PushResult, error) {
+	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, "", "", sources, progress...)
 	return result, err
 }
 
 // pushStagedEffect is pushStaged that also reports what the push can have
-// left unreferenced in the object cache.
-func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2 string, progress ...UploadProgress) (*serverDomain.PushResult, *pushCacheEffect, error) {
+// left unreferenced in the object cache. parent2ID is the second parent's
+// commit id for a merge; with the base commit it scopes the upload, so a
+// path-restricted caller skips the unchanged chunks visible to them there.
+func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, parent2ID string, sources []string, progress ...UploadProgress) (*serverDomain.PushResult, *pushCacheEffect, error) {
 	if err := p.localRepo.Init(root); err != nil {
 		return nil, nil, err
 	}
@@ -333,7 +343,7 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 		attribute.Int(obs.AttrPushFiles, len(toRead)),
 		attribute.Int64("nipa.push.upload_bytes", estBytes))
 	uploader := newChunkUploader(uploadCtx, p.pushClient, p.localRepo,
-		domain.ChunkScope{Org: nipaUrl.Org, Project: nipaUrl.Project}, onChunk)
+		domain.ChunkScope{Org: nipaUrl.Org, Project: nipaUrl.Project, CommitIDs: uploadCommits(append([]string{baseCommitID, parent2ID}, sources...)...)}, onChunk)
 	files, statEntries, err := scanPushFiles(toRead, uploader)
 	if err != nil {
 		uploader.abort()
@@ -389,6 +399,17 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 		}
 	}
 	return result, newPushCacheEffect(applied, baseByPath, files, removed), nil
+}
+
+// uploadCommits lists the non-empty commit ids an upload builds on.
+func uploadCommits(ids ...string) []string {
+	var out []string
+	for _, id := range ids {
+		if id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // Values of the nipa.push.tree_sync span attribute: how the stored tree was

@@ -29,7 +29,9 @@ func checkChunkProtocol(version uint32) error {
 // already holds come back with AlreadyStored set so clients skip the
 // transfer; the others get a direct presigned URL each, or, when the
 // project's store takes uploads through the server, one signed bundle URL for
-// the page. The caller needs project write access.
+// the page. The caller needs project write access. A caller who may not read
+// every path is told only about chunks granted to them or visible to them in
+// the request's commit_ids (usecase.ChunkUploader).
 func (n *nipaServer) GetChunkUploadUrls(ctx context.Context, req *pb.GetChunkUploadUrlsRequest) (*pb.GetChunkUploadUrlsResponse, error) {
 	if err := checkChunkProtocol(req.GetChunkProtocol()); err != nil {
 		return nil, err
@@ -41,11 +43,15 @@ func (n *nipaServer) GetChunkUploadUrls(ctx context.Context, req *pb.GetChunkUpl
 	if err := n.uc.Branch().EnsureProjectAccess(ctx, project.ID, domain.PermissionWrite); err != nil {
 		return nil, handleError(err)
 	}
+	uploader, err := n.uc.Branch().ChunkUploader(ctx, project.ID, req.GetCommitIds())
+	if err != nil {
+		return nil, handleError(err)
+	}
 	refs, err := toChunkRefs(req.GetChunks())
 	if err != nil {
 		return nil, handleError(err)
 	}
-	presign, err := n.uc.Chunk().PresignUploadURLs(ctx, org, project, refs, int(req.GetPageSize()), req.GetPageToken())
+	presign, err := n.uc.Chunk().PresignUploadURLsAs(ctx, uploader, org, project, refs, int(req.GetPageSize()), req.GetPageToken())
 	if err != nil {
 		return nil, handleError(err)
 	}
@@ -95,7 +101,8 @@ func (n *nipaServer) GetChunkDownloadUrls(ctx context.Context, req *pb.GetChunkD
 // and records the project's chunk rows. A valid receipt (bundle upload)
 // stands in for the read-back; other chunks are read back and hashed. The
 // recorded size is measured server-side; hashes still missing are returned
-// for retry.
+// for retry. Chunks a path-restricted caller proved to hold are granted to
+// them (usecase.Chunk.ConfirmUploadsAs).
 func (n *nipaServer) ConfirmChunkUploads(ctx context.Context, req *pb.ConfirmChunkUploadsRequest) (*pb.ConfirmChunkUploadsResponse, error) {
 	if err := checkChunkProtocol(req.GetChunkProtocol()); err != nil {
 		return nil, err
@@ -107,6 +114,10 @@ func (n *nipaServer) ConfirmChunkUploads(ctx context.Context, req *pb.ConfirmChu
 	if err := n.uc.Branch().EnsureProjectAccess(ctx, project.ID, domain.PermissionWrite); err != nil {
 		return nil, handleError(err)
 	}
+	uploader, err := n.uc.Branch().ChunkUploader(ctx, project.ID, req.GetCommitIds())
+	if err != nil {
+		return nil, handleError(err)
+	}
 	hashes, err := toChunkHashes(req.GetHashes())
 	if err != nil {
 		return nil, handleError(err)
@@ -115,7 +126,7 @@ func (n *nipaServer) ConfirmChunkUploads(ctx context.Context, req *pb.ConfirmChu
 	if err != nil {
 		return nil, handleError(err)
 	}
-	missing, err := n.uc.Chunk().ConfirmUploads(ctx, org, project, hashes, receipts)
+	missing, err := n.uc.Chunk().ConfirmUploadsAs(ctx, uploader, org, project, hashes, receipts)
 	if err != nil {
 		return nil, handleError(err)
 	}

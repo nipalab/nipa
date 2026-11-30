@@ -97,6 +97,12 @@ type Chunk struct {
 	PackOffset sql.NullInt64 `json:"pack_offset"`
 }
 
+type ChunkGrant struct {
+	ChunkID   int64     `json:"chunk_id"`
+	UserID    int64     `json:"user_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type ChunkPack struct {
 	ID         int64        `json:"id"`
 	ProjectID  int64        `json:"project_id"`

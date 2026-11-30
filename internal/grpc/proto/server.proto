@@ -176,6 +176,13 @@ message GetChunkUploadUrlsRequest {
     int32 page_size = 3;
     string page_token = 4;
     uint32 chunk_protocol = 5;
+    // commit_ids are the commits the upload's push builds on (base36 snow
+    // IDs: the base commit and, for a merge, the second parent). A caller who
+    // may not read every path is told a chunk is stored only when it is
+    // granted to them or visible to them in these commits (the download
+    // rule); without them, only when granted. Every id must be a commit of
+    // the project. Ignored for callers who may read every path.
+    repeated string commit_ids = 6;
 }
 
 message GetChunkUploadUrlsResponse {
@@ -215,6 +222,9 @@ message ConfirmChunkUploadsRequest {
     repeated string hashes = 2; // hex-encoded BLAKE3 hashes of every chunk the client uploaded
     repeated ChunkReceipt receipts = 4; // receipts of bundle uploads; a valid one spares the server the read-back
     uint32 chunk_protocol = 5;
+    // commit_ids are the same commits the presign named (see
+    // GetChunkUploadUrlsRequest.commit_ids), so confirm answers the same rows.
+    repeated string commit_ids = 6;
 }
 
 // ChunkReceipt is what a bundle upload returned for one chunk: a signed

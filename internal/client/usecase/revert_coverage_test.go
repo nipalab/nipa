@@ -673,7 +673,7 @@ func TestRevert_Resume_ErrorPaths(t *testing.T) {
 		writeRepoFile(t, root, "a.txt", "resolved")
 		local := resumeLocal()
 		local.staged = []string{"a.txt"}
-		revert, pushClient := newTestRevert(t, &stubRevertClient{headTree: testTree(0xaa)}, local)
+		revert, pushClient := newTestRevert(t, &stubRevertClient{headTree: testTree(0xaa), details: map[string]*domain.CommitDetail{"2": {ID: "2", Parent1ID: "1"}}}, local)
 		pushClient.pushErr = errors.New("push failed")
 		_, err := revert.Run(ctx, root, "", RevertOptions{Continue: true})
 		require.ErrorContains(t, err, "push failed")

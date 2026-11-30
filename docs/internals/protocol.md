@@ -182,7 +182,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   belongs to exactly one project (`chunks.project_id`, `UNIQUE (project_id,
   hash)`), two projects holding the same bytes store them twice, and the
   project's chunk row is its link to the content (no possession proofs, no
-  challenges, no claim round). The chunk RPCs (the three transfer RPCs and
+  challenges, no claim round) for a caller who may read every path; a
+  path-restricted caller is answered only from the chunks granted to them
+  (**Path-restricted uploaders** below). The chunk RPCs (the three transfer RPCs and
   `ReportCorruptChunks`) carry `chunk_protocol`
   (`chunkproof.Protocol`, 4: per-project scope, bundle uploads with v2
   receipts, chunk packs with ranged download URLs) on request and response: the server answers an
@@ -266,6 +268,78 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   a confirm would read them back); chunks reported missing are presigned and sent again (up to
   `maxUploadAttempts`, 3). A 412 on a create-only PUT means the object was
   stored meanwhile; the confirm reads it back.
+  **Path-restricted uploaders (no existence oracle).** Everything above is
+  what a caller whose read right covers every path gets
+  (`usecase.WholeProjectUploader`). The handlers build a
+  `usecase.ChunkUploader` (`Branch.ChunkUploader`: claim user +
+  `ChunkReadScope`, from the rule set `EnsureProjectAccess` just cached, so no
+  statement) and call `Chunk.PresignUploadURLsAs` / `ConfirmUploadsAs`; the
+  plain `PresignUploadURLs` / `ConfirmUploads` are the whole-project form.
+  For any other caller the project's rows would tell whether content exists in
+  folders they cannot read, so they are answered only from the rows known to
+  them (`Chunk.knownChunks`): granted, or visible to them under the download
+  rule in the request's `commit_ids` (added to `GetChunkUploadUrlsRequest`
+  and `ConfirmChunkUploadsRequest`, field 6; no protocol bump, an absent list
+  means grants only). The client sends its base commit and a merge's second
+  parent (`ChunkScope.CommitIDs`, `pushStagedEffect`'s `uploadCommits`).
+  `Branch.ChunkUploader(ctx, project, commitIDs)` validates them for a
+  restricted caller only, the way downloads do (`resolveVisibleCommits`: each
+  a commit of the project, one `GetCommit` each, every call, so a bad id fails
+  whatever the page holds; no project read access = grants only), and keeps
+  the read filter; the visible set comes from `visibleChunksUnder` (the
+  shared `visibleChunkCache`, warm after the clone or update of the same
+  commit) and is asked for only when some row of the page is not granted. A
+  known row is not hidden for the quota checks either. Grants live in
+  `chunk_grants` (sqlite
+  `000032`, postgres `000023`: `(chunk_id, user_id)` PK, `chunk_id` FK to
+  `chunks` `ON DELETE CASCADE`, so a grant dies with its row and, ids never
+  being reused, never vouches for a later row; `ChunkGrantRepository` on the
+  push repositories, `GrantChunks` = one `INSERT ... SELECT ... ON CONFLICT DO
+  NOTHING` per 1000 hashes joining the project's rows, `GrantedChunks` = one
+  `SELECT` per 500): the chunks they proved to hold. Presign drops the rows
+  not known to them right after `ProjectChunkRecords` (one batched
+  `GrantedChunks` per page, only when the page found rows), so those read as
+  "no row" (needs upload, no `Exists`, not protected), and `checkHeadroom`
+  counts their attributed bytes as new (one more lookup over the attributed
+  refs). Their needs-upload chunks always go in bundles (`directUploads`
+  returns false for them unless the project is `External`): a create-only
+  direct PUT would answer 412 for a hidden object and prove nothing about
+  their bytes. Confirm (`uploadAccess`): in bundle mode a chunk of theirs is
+  present only with a valid receipt or when known (the store is not read for
+  the others, so an object another user left at the key never vouches for them);
+  on own storage (direct, no receipts) a chunk is present when it reads back
+  but only a row the confirm creates is granted. A present row not known
+  to them is not recorded or charged again (one row, one loose object: the
+  bundle rewrote the same key), but the quota is asked `Headroom(new + hidden
+  bytes)` first, so a refusal is the one new content would get. The answer is
+  the same `missing` list as for fresh content. What they sent (receipted, or
+  a new row) is granted in the confirm's transaction, after the rows
+  (`recordChunks`' `grant`). `Push.checkChunkAccess` (`WithChunkAccess(repos.Push,
+  branch)`, after the base check, before the tree is built) then refuses a file
+  of theirs naming a chunk neither granted to them nor visible to them in the
+  head or second parent (`Branch.visibleChunksUnder` = the download rule, from
+  `visibleChunkCache`, only for the hashes not granted), with
+  `missing chunk data for <hash>` (first in file order), the error a chunk
+  without a row gets, so a hidden hash learnt elsewhere is not a read.
+  Whole-project callers return after the cached filter check: no statement.
+  Costs for restricted callers, per presign page: `ProjectChunkRecords` (as
+  before), one `GetCommit` per named commit, one grant lookup when the page
+  found rows, the visible set when one of those rows is not granted (a cache
+  hit, or a walk of about three statements per tree level), +1 grant lookup
+  for the quota projection when a ledger is attached. Confirm: the same
+  commit lookups, one grant lookup when rows exist, one grant write. Push: one
+  grant lookup, the visible set only for non-granted hashes. They re-upload a
+  chunk only when it exists solely in paths hidden from them (or, with no
+  commits named, any chunk they did not send themselves). Residual: timing (the extra
+  lookup when a page has rows; re-upload work), pack mode stores a
+  re-uploaded hidden chunk again as unreferenced bytes in the new pack (no
+  row, no quota; avoiding it would need `StoreBundle` to read rows and a
+  receipt naming the old location, which the client can decode), own-storage
+  projects keep direct PUTs whose 412 still shows existence, and on own
+  storage a confirm racing another user's direct upload of the same new hash
+  can be granted it. Tests: `internal/usecase/chunk_grants_test.go`,
+  `push_chunk_access_test.go`, `internal/e2e/chunk_oracle_test.go` (incl. the
+  cost pin `TestEndToEnd_ChunkGrantCost`), `ee/e2e/chunk_oracle_test.go`.
   **Corrupt chunk reports** (`ReportCorruptChunks`, `Chunk.ReportCorruptChunks`
   in `internal/usecase/chunk_report.go`; it adds an RPC but does not change
   the chunk wire contract, so `chunkproof.Protocol` stays 4). A client whose

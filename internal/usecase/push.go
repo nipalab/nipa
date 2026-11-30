@@ -84,6 +84,10 @@ type Push struct {
 	maxFiles   int
 	storage    storageWriteGate
 	legacy     legacyTreeHashLookup
+	// chunkGrants and visible bound the chunks a path-restricted caller may
+	// reference (WithChunkAccess).
+	chunkGrants chunkGrantLookup
+	visible     visibleChunkSource
 }
 
 // legacyTreeHashLookup returns the hash a root tree had before file modes
@@ -335,6 +339,9 @@ func (p *Push) Push(ctx context.Context, projectID snow.ID, branchName, baseTree
 		}
 	}
 
+	if err := p.checkChunkAccess(ctx, projectID, claim.UserID, files, headCommit, parent2Commit); err != nil {
+		return nil, err
+	}
 	view, err := p.pushView(ctx, projectID, files)
 	if err != nil {
 		return nil, err

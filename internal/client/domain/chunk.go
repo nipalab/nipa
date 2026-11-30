@@ -9,7 +9,9 @@ import (
 
 // ChunkScope scopes chunk transfer authorization: the project, plus for
 // downloads the commits and path prefixes whose visible chunks may be
-// requested.
+// requested. For uploads CommitIDs are the commits the push builds on (base
+// and second parent): a path-restricted caller's unchanged chunks visible
+// there are not uploaded again.
 type ChunkScope struct {
 	Org       string
 	Project   string
