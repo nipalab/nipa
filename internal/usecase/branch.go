@@ -1149,6 +1149,14 @@ func rehashTree(node *domain.TreeNode) domain.Hash {
 	return node.Hash
 }
 
+// maxCommitLogPage caps one GetCommitLog page: the walk is one recursive
+// statement whose cost grows with the page, so a client that wants more pages
+// on with start_commit_id (the last entry's first parent).
+const maxCommitLogPage = 1000
+
+// GetCommitLog returns one page of the first-parent history of a branch (or
+// of startCommitID), newest first: limit commits, 50 when unset, at most
+// maxCommitLogPage.
 func (b *Branch) GetCommitLog(ctx context.Context, projectID snow.ID, branchName string, startCommitID *snow.ID, limit int) ([]*domain.CommitLogEntry, error) {
 	if !b.permUc.HasProjectAccess(ctx, projectID, domain.PermissionRead) {
 		return nil, domain.NewErrorNoPermission()
@@ -1156,6 +1164,7 @@ func (b *Branch) GetCommitLog(ctx context.Context, projectID snow.ID, branchName
 	if limit <= 0 {
 		limit = 50
 	}
+	limit = min(limit, maxCommitLogPage)
 	var (
 		branch *domain.Branch
 		err    error

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"testing"
@@ -38,7 +39,7 @@ func TestRunLogInteractive(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- cli.runLogInteractive(&out, slave, testEntries(), false)
+		done <- cli.runLogInteractive(context.Background(), &out, slave, entriesPager(t, testEntries()), false, "")
 	}()
 
 	// let the pager start, then quit via the pty master
@@ -60,7 +61,7 @@ func TestRunLogInteractive_Oneline(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- cli.runLogInteractive(&out, slave, testEntries(), true)
+		done <- cli.runLogInteractive(context.Background(), &out, slave, entriesPager(t, testEntries()), true, "")
 	}()
 
 	time.Sleep(50 * time.Millisecond)
@@ -79,7 +80,7 @@ func TestRunLogInteractive_NonTerminalInput(t *testing.T) {
 
 	var out bytes.Buffer
 	cli := newLogCli(testEntries(), nil)
-	err = cli.runLogInteractive(&out, f, testEntries(), false)
+	err = cli.runLogInteractive(context.Background(), &out, f, entriesPager(t, testEntries()), false, "")
 	require.Error(t, err)
 }
 

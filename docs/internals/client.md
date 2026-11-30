@@ -61,6 +61,30 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   keeps the old stored-trace Myers as a test oracle: the property/fuzz tests
   check the new scripts apply and have the same edit count.
 
+Flow for `nipa log` (`cli/log.go`, `usecase.Repo.OpenLog`): without `-n`
+the log shows `defaultLogLimit` = 100 commits; `-n 0` or `--all` reads the
+full history, `--all` with a positive `-n` and a negative `-n` are user
+errors. `OpenLog` returns a `CommitLogPager` that fetches nothing until
+`Next`: each page asks `GetCommitLog` for `min(500, commits still wanted)`
+(the default sends one request with `limit=100`), and the next page starts
+at the first parent of the last entry, so pages never overlap and a commit
+without a parent ends the walk without an extra request. `More()` is true
+when the walk stopped at the limit while the last entry still has a parent
+(no count query, no limit+1). Only the default limit prints the hint
+`Showing the latest 100 commits; use -n <count> or --all to see more.`: on
+stderr for plain/`--json` output (stdout stays clean when piped), as the last
+pager line in the interactive pager. Plain output streams page by page
+(`streamLogPlain`); a write that fails with `EPIPE`/`io.ErrClosedPipe` (the
+reader went away) stops the walk and returns nil. `--json` collects the
+requested commits into one document. The interactive pager
+(`runLazyViewportPager`) fetches the first page before taking the screen,
+then loads the next page in a goroutine only when the view comes within a
+screen of the loaded end (footer shows `of N+` while more may come); quitting
+cancels the context of a load in flight. `Repo.Log` (MCP `log`, `aicontext`)
+is the collecting form of the same pager, always called with
+`WithCommitLogMax`. The server caps one `GetCommitLog` page at
+`maxCommitLogPage` = 1000 (default 50).
+
 Flow for `nipa clone <url> <target>`: `cli/clone.go` parses the URL →
 `usecase.Repo.Clone` → ensure empty target → login → resolve default branch (or
 `GetBranchByName` when a branch is given) → fetch tree manifest (gRPC

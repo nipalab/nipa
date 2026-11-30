@@ -152,7 +152,12 @@ func (s *Server) ProxyTreeManifest(ctx context.Context, req *daemonpb.ProxyTreeM
 	return &daemonpb.ProxyTreeManifestResponse{Response: res}, nil
 }
 
-// ProxyCommitLog returns the commit log of a branch.
+// defaultProxyCommitLogLimit is the page a ProxyCommitLog caller gets when it
+// passes no limit, the same as `nipa log` without -n. Callers page further by
+// passing the last commit's first parent as start_commit_id.
+const defaultProxyCommitLogLimit = 100
+
+// ProxyCommitLog returns one page of the commit log of a branch.
 func (s *Server) ProxyCommitLog(ctx context.Context, req *daemonpb.ProxyCommitLogRequest) (*daemonpb.ProxyCommitLogResponse, error) {
 	var res *pb.GetCommitLogResponse
 	err := s.withProxy(ctx, req.GetRoot(), func(client pb.NipaServiceClient, project *pb.ProjectContext) error {
@@ -161,6 +166,9 @@ func (s *Server) ProxyCommitLog(ctx context.Context, req *daemonpb.ProxyCommitLo
 			request = &pb.GetCommitLogRequest{}
 		}
 		request.Context = project
+		if request.GetLimit() <= 0 {
+			request.Limit = defaultProxyCommitLogLimit
+		}
 		var err error
 		res, err = client.GetCommitLog(ctx, request)
 		return err

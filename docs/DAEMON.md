@@ -183,7 +183,9 @@ pb goes to `internal/client/grpc/daemonpb`. `make proto` gains a second
 
 Phase A scope: branches (list/create/delete/protect info), release tags
 (`ProxyTagList`/`ProxyTagCreate`/`ProxyTagDelete`), `GetTreeManifest`,
-`GetCommitLog` (with `path`: only the commits that changed a file or folder)/
+`GetCommitLog` (one page: a request without `limit` gets 100 commits, page on
+with `start_commit_id` = the last entry's first parent; with `path`: only the
+commits that changed a file or folder)/
 `GetCommit`/`WalkCommits`/`GetMergeBase`, MR
 list/create/update/merge/close/reopen + detail incl. review summary, reviews,
 threads, commits, checks and timeline, comments (`ProxyMergeRequestAddComment`/
