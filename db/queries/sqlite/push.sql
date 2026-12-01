@@ -1,7 +1,3 @@
--- name: TreeNodeInsert :one
-INSERT INTO tree_nodes (hash, name, mode, parent_tree_id) VALUES (?, ?, ?, ?)
-RETURNING id;
-
 -- TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
 -- inserted by an earlier call), in array order. Names are unique per parent,
 -- so (parent_tree_id, name) maps the returned ids back; the root has no parent.
@@ -13,16 +9,6 @@ FROM json_each(sqlc.arg(node_rows))
 WHERE true
 ORDER BY key
 RETURNING id, parent_tree_id, name;
-
--- name: TreeNodeSetParent :exec
-UPDATE tree_nodes
-SET parent_tree_id = :parent_tree_id
-WHERE id = :id;
-
--- name: FileSetTree :exec
-UPDATE files
-SET tree_id = :tree_id
-WHERE id = :id;
 
 -- name: CommitInsert :exec
 INSERT INTO commits (id, hash, project_id, tree_id, parent_1_id, parent_2_id, user_id, message, author_name, author_email, origin, created_at)

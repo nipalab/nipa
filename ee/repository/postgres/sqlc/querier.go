@@ -129,7 +129,6 @@ type Querier interface {
 	FileLockRequestListProject(ctx context.Context, projectID int64) ([]FileLockRequestListProjectRow, error)
 	FileLockRequestUpdate(ctx context.Context, arg FileLockRequestUpdateParams) (int64, error)
 	FileLockSetExpiry(ctx context.Context, arg FileLockSetExpiryParams) (int64, error)
-	FileSetTree(ctx context.Context, arg FileSetTreeParams) error
 	GetActiveUserID(ctx context.Context, id int64) (int64, error)
 	GetAttributedSizes(ctx context.Context, arg GetAttributedSizesParams) ([]GetAttributedSizesRow, error)
 	GetBillingAccount(ctx context.Context, userID int64) (BillingAccount, error)
@@ -422,7 +421,6 @@ type Querier interface {
 	TreeHashSeeds(ctx context.Context, arg TreeHashSeedsParams) ([]int64, error)
 	TreeNodeGet(ctx context.Context, id int64) (TreeNode, error)
 	TreeNodeGetChildByName(ctx context.Context, arg TreeNodeGetChildByNameParams) (TreeNode, error)
-	TreeNodeInsert(ctx context.Context, arg TreeNodeInsertParams) (int64, error)
 	// TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
 	// inserted by an earlier call), in array order. Names are unique per parent,
 	// so (parent_tree_id, name) maps the returned ids back; the root has no parent.
@@ -446,7 +444,6 @@ type Querier interface {
 	TreeNodeListChildrenByTrees(ctx context.Context, treeIds []int64) ([]TreeNodeListChildrenByTreesRow, error)
 	TreeNodeMaxID(ctx context.Context) (int64, error)
 	TreeNodeSetHash(ctx context.Context, arg TreeNodeSetHashParams) error
-	TreeNodeSetParent(ctx context.Context, arg TreeNodeSetParentParams) error
 	UnmarkChunks(ctx context.Context, arg UnmarkChunksParams) (int64, error)
 	UnmarkReferencedChunkPacks(ctx context.Context) (int64, error)
 	UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error)
