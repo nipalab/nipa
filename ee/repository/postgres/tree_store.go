@@ -32,7 +32,7 @@ func hashFromRow(b []byte) (domain.Hash, error) {
 }
 
 func (s TreeStore) ChunkIDs(ctx context.Context, hashes [][]byte) (map[domain.Hash]int64, error) {
-	return pushBatchStore{q: s.q, projectID: s.projectID}.ChunkIDs(ctx, hashes)
+	return pushBatchStore(s).ChunkIDs(ctx, hashes)
 }
 
 func (s TreeStore) UpsertContents(ctx context.Context, contents []treestore.Content) (map[domain.Hash]treestore.StoredContent, error) {
