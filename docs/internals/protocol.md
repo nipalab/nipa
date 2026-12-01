@@ -61,7 +61,12 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   and a real commit, and the hash-shared reads (`FileListByTree`,
   `TreeNodeListChildren`, `ChunkListByTree`, which resolve a node to the oldest
   content node with its hash) only ever share rows whose modes match.
-  Hashes stored before this were recomputed by `usecase.BackfillTreeHashes`,
+  On postgres the tree conversion (`ee/treeconvert`, `server.md` "Tree
+  storage") recomputed every stored hash from the converted listings, so the
+  backfill below has nothing to do there: its postgres repository reports an
+  empty range without touching a table and knows no legacy root hash (a
+  client sending a pre-backfill base tree hash is told the branch moved).
+  On sqlite, hashes stored before this were recomputed by `usecase.BackfillTreeHashes`,
   which both servers run after migrating and before serving
   (`serverapp.BackfillTreeHashes`; migration `tree_hash_modes`): seeds are the
   nodes owning a file whose stored mode is not 0/0o644, changes propagate to
@@ -745,7 +750,11 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   one `ListTreeChildrenByTrees` call for all its directories, so repository
   calls follow the tree depth, not the directory count (a 1,649-directory
   tree: 8 calls / 19 statements instead of 3,298 calls / 4,899 statements).
-  The repositories split the ids into `treeBatchSize` (500) slices and run
+  The repositories split the ids into `treeBatchSize` (500) slices. Postgres
+  reads the trees' listings (`TreeListingsByIDs`, one statement for files and
+  children of a level) and the chunk lists of the listed contents
+  (`ContentChunkListByContents`); a tree id there is shared by every path
+  holding that content. Sqlite runs
   `TreeNodeListChildrenByTrees`, `FileListByTrees` and
   `ChunkListByContentTrees`: the first two resolve every requested ref id to
   its content node exactly like the single-directory queries (lowest id
@@ -809,7 +818,13 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   are written at confirm time. `ApplyPush` (both repositories) resolves every chunk a push
   references in one lookup of the project's own chunk rows before it writes
   anything (a chunk the project has no row for fails with
-  `missing chunk data for <hash>`), then
+  `missing chunk data for <hash>`). The enterprise (postgres) repository then
+  writes the immutable tree tables through `internal/repository/treestore`:
+  new file contents with their chunk lists, one statement that resolves every
+  tree hash of the push and allocates ids for the new ones, and one insert of
+  the new listings, so a push costs the same statements at any width or depth
+  and a kept directory costs no row (`server.md` "Tree storage"). The free
+  (sqlite) repository still
   inserts the files and their chunk links in bulk through
   `internal/repository/pushbatch`: one JSON document per batch of 5000 files or
   20000 links, expanded by `json_each` on sqlite and `jsonb_array_elements` on
@@ -822,8 +837,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   92 rows and a 20-file push about 1,000; they used to be one `INSERT` round
   trip each (on postgres ~2.4 ms and 92 statements of a one-file push, the
   largest write cost of the push). `TestApplyPush_StatementCountFollowsDepthNotWidth`
-  (both repositories) pins the push transaction at 10 statements for 4 and for
-  40 top-level directories.
+  pins the push transaction for 4 and for 40 top-level directories at 10
+  statements on sqlite and 9 on postgres.
   `DownloadChunksStream` is `DownloadChunks` plus an optional
   `domain.ChunkStream`: a chunk its `Wants` picks is not buffered, the
   response body (capped at `chunker.MaxChunkSize()`) is handed to `Write`,
@@ -942,8 +957,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   happens after one of those calls. The collector itself
   (`ee/chunkgc.Collector`, every 6 h, one instance via
   `pg_try_advisory_lock`): mark chunk rows nothing in their own project
-  references (no `file_chunks` row and no `project_chunk_uploads` marker of
-  the row's project) in id ranges; adopt bucket objects older than the grace
+  references (no `content_chunks` row and no `project_chunk_uploads` marker
+  of the row's project; the collector refuses to run until the tree
+  conversion is done) in id ranges; adopt bucket objects older than the grace
   that have no row for their `(project, hash)` (`s3.Store.ListChunks` parses
   `p/<project>/...` keys, `CHUNK_GC_ORPHAN_SCAN`; objects of a project that
   no longer exists are left alone) as marked rows; sweep rows marked longer

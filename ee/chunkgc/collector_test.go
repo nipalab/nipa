@@ -257,14 +257,14 @@ func (s *gcSuite) chunkIn(project snow.ID, hash domain.Hash, size int64) int64 {
 	return id
 }
 
-// reference makes a file of a tree reference the chunk row.
+// reference makes a file content of the chunk's project list the chunk row.
 func (s *gcSuite) reference(chunkID int64) {
 	s.T().Helper()
 	ctx := context.Background()
-	var root, fileID int64
-	s.Require().NoError(s.db.QueryRowContext(ctx, `INSERT INTO tree_nodes (hash, name) VALUES ($1, '') RETURNING id`, newHash().Bytes()).Scan(&root))
-	s.Require().NoError(s.db.QueryRowContext(ctx, `INSERT INTO files (name, tree_id, hash, size_bytes) VALUES ('f', $1, $2, 10) RETURNING id`, root, newHash().Bytes()).Scan(&fileID))
-	s.exec(`INSERT INTO file_chunks (file_id, chunk_id, chunk_index) VALUES ($1, $2, 0)`, fileID, chunkID)
+	var contentID int64
+	s.Require().NoError(s.db.QueryRowContext(ctx, `INSERT INTO file_contents (project_id, hash, size_bytes)
+SELECT project_id, $2, 10 FROM chunks WHERE id = $1 RETURNING id`, chunkID, newHash().Bytes()).Scan(&contentID))
+	s.exec(`INSERT INTO content_chunks (content_id, chunk_index, chunk_id) VALUES ($1, 0, $2)`, contentID, chunkID)
 }
 
 func (s *gcSuite) hasRow(hash domain.Hash) bool {
@@ -563,11 +563,33 @@ func TestNew_Validates(t *testing.T) {
 	require.Equal(t, DefaultGrace, collector.cfg.Grace)
 }
 
+// TestRun_RefusesBeforeTheTreeConversion: until every project's references
+// are content_chunks rows, a mark would condemn chunks in use.
+func TestRun_RefusesBeforeTheTreeConversion(t *testing.T) {
+	db := newTestDB(t)
+	collector, err := New(db, newMemStore(), Config{Mode: ModeOn})
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO chunks (project_id, hash, size_bytes) VALUES (1, '\x01', 1)`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE tree_conversion SET done_at = NULL`)
+	require.NoError(t, err)
+	_, err = collector.Run(context.Background())
+	require.ErrorContains(t, err, "tree conversion has not finished")
+	var marked int
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM chunks WHERE gc_marked_at IS NOT NULL`).Scan(&marked))
+	require.Zero(t, marked)
+
+	_, err = db.Exec(`DROP TABLE tree_conversion`)
+	require.NoError(t, err)
+	_, err = collector.Run(context.Background())
+	require.ErrorContains(t, err, "tree conversion state")
+}
+
 func TestRun_DatabaseErrors(t *testing.T) {
 	db := newTestDB(t)
 	collector, err := New(db, newMemStore(), Config{Mode: ModeOn})
 	require.NoError(t, err)
-	_, err = db.Exec(`DROP TABLE file_chunks CASCADE`)
+	_, err = db.Exec(`DROP TABLE content_chunks CASCADE`)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO chunks (project_id, hash, size_bytes) VALUES (1, '\x01', 1)`)
 	require.NoError(t, err)

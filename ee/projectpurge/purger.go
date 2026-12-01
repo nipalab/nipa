@@ -1,6 +1,6 @@
 // Package projectpurge removes deleted projects for good once their restore
-// window has passed: their history rows (commits, trees, files, file chunk
-// links), refs, merge requests, chunk rows, pack rows and upload markers,
+// window has passed: their history rows (commits, trees, file contents and
+// their chunk lists), refs, merge requests, chunk rows, pack rows and upload markers,
 // the chunk and pack objects in the server's own store (prefix deletes of
 // p/<project>/ and packs/<project>/: chunks and packs belong to one project)
 // and the project row, which frees the slug. A project on its own
@@ -61,6 +61,7 @@ type Stats struct {
 	ProjectID snow.ID
 	Commits   int64
 	Trees     int64
+	Contents  int64
 	Chunks    int64
 	Packs     int64
 }
@@ -183,23 +184,37 @@ func (p *Purger) PurgeProject(ctx context.Context, projectID snow.ID, cutoff tim
 		return stats, err
 	}
 
-	// Commits with their trees: each commit owns its root tree, whose delete
-	// cascades to its subtrees, files and file chunk links.
+	// Commits, then the trees they referenced (trees are per project and
+	// shared by its commits, so they go by project_id once no commit is
+	// left), then the file contents, whose delete cascades to their chunk
+	// lists (content_chunks).
 	if err := p.drain(ctx, projectID, cutoff, func(ctx context.Context) (int64, error) {
-		trees, err := p.queries.PurgeProjectCommitBatch(ctx, sqlcPostgres.PurgeProjectCommitBatchParams{
+		n, err := p.queries.PurgeProjectCommitBatch(ctx, sqlcPostgres.PurgeProjectCommitBatchParams{
 			ProjectID: id,
 			Limit:     p.batch,
 		})
-		if err != nil || len(trees) == 0 {
-			return 0, err
-		}
-		removed, err := p.queries.PurgeTreeRoots(ctx, trees)
-		if err != nil {
-			return 0, err
-		}
-		stats.Commits += int64(len(trees))
-		stats.Trees += removed
-		return int64(len(trees)), nil
+		stats.Commits += n
+		return n, err
+	}); err != nil {
+		return stats, err
+	}
+	if err := p.drain(ctx, projectID, cutoff, func(ctx context.Context) (int64, error) {
+		n, err := p.queries.PurgeProjectTrees(ctx, sqlcPostgres.PurgeProjectTreesParams{
+			ProjectID: id,
+			Limit:     p.batch * rowBatchFactor,
+		})
+		stats.Trees += n
+		return n, err
+	}); err != nil {
+		return stats, err
+	}
+	if err := p.drain(ctx, projectID, cutoff, func(ctx context.Context) (int64, error) {
+		n, err := p.queries.PurgeProjectFileContents(ctx, sqlcPostgres.PurgeProjectFileContentsParams{
+			ProjectID: id,
+			Limit:     p.batch * rowBatchFactor,
+		})
+		stats.Contents += n
+		return n, err
 	}); err != nil {
 		return stats, err
 	}
@@ -212,8 +227,8 @@ func (p *Purger) PurgeProject(ctx context.Context, projectID snow.ID, cutoff tim
 	}); err != nil {
 		return stats, err
 	}
-	// Chunk rows once no file references them any more (the trees above
-	// took their file chunk links), then the pack rows no chunk row points
+	// Chunk rows once no content lists them any more (the contents above
+	// took their chunk lists), then the pack rows no chunk row points
 	// at any more, then the objects: rows first, so a failed object delete
 	// leaves nothing pointing at missing content and the next run deletes the
 	// prefixes again.

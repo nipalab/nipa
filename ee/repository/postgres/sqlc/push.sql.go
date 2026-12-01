@@ -424,6 +424,11 @@ type TreeNodeInsertManyRow struct {
 	Name         string        `json:"name"`
 }
 
+// RETIRED until the sqlite server moves to the new tree tables:
+// TreeNodeInsertMany, FileInsertMany and FileChunkInsertMany write the frozen
+// tree_nodes / files / file_chunks tables. Postgres keeps them only for the
+// dialect parity test and test fixtures of the old layout; pushes write
+// trees / file_contents / content_chunks (tree_listing.sql).
 // TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
 // inserted by an earlier call), in array order. Names are unique per parent,
 // so (parent_tree_id, name) maps the returned ids back; the root has no parent.

@@ -25,6 +25,7 @@ import (
 	postgresmigrations "github.com/nipalab/nipa/ee/db/migrations/postgres"
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/snow"
 )
 
@@ -217,13 +218,17 @@ func seedBranch(t *testing.T, db *sql.DB, projectID snow.ID, name string, commit
 	return id
 }
 
+// seedTreeNode stores an empty listing under a fresh hash in project 1 and
+// returns its tree id: a tree a commit row can point at. Trees have no
+// parents any more; tests of tree shapes use seedFxTree.
 func seedTreeNode(t *testing.T, db *sql.DB, name string, parentID sql.NullInt64) int64 {
 	t.Helper()
+	require.False(t, parentID.Valid, "trees have no parent rows; build %q with seedFxTree", name)
 
 	var id int64
 	err := db.QueryRowContext(context.Background(),
-		`INSERT INTO tree_nodes (hash, name, mode, parent_tree_id) VALUES ($1, $2, $3, $4) RETURNING id`,
-		testHashBytes(), name, 0o755, parentID,
+		`INSERT INTO trees (project_id, hash, entries) VALUES (1, $1, $2) RETURNING id`,
+		testHashBytes(), treestore.EmptyListing,
 	).Scan(&id)
 	require.NoError(t, err)
 	return id

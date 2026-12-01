@@ -76,11 +76,12 @@ func assertDeltaReadersMatchSingle(t *testing.T, repo *BranchRepository, ids []i
 // id batch carries.
 func seedManyChunkedFiles(t *testing.T, db *sql.DB) int64 {
 	t.Helper()
-	many := seedTreeNode(t, db, "many", sql.NullInt64{})
+	many := &fxDir{name: "many"}
 	for i := 0; i < treeBatchSize+20; i++ {
-		seedChunk(t, db, seedFile(t, db, many, fmt.Sprintf("m%04d.bin", i), int64(i)), 0)
+		many.files = append(many.files, fxFile{name: fmt.Sprintf("m%04d.bin", i), chunks: []string{fmt.Sprintf("m%d", i)}})
 	}
-	return many
+	id, _ := seedFxTree(t, db, 1, many)
+	return id
 }
 
 func (s *BranchRepositorySuite) TestDeltaReadersMatchSingle() {
@@ -92,25 +93,35 @@ func (s *BranchRepositorySuite) TestDeltaReadersMatchSingle() {
 
 	meta, err := repo.ListFileMetaByTrees(context.Background(), []int64{alpha, beta})
 	s.Require().NoError(err)
-	s.Equal(meta[alpha], meta[beta])
-	s.NotSame(meta[alpha][0], meta[beta][0], "identical directories must not share File values")
+	byName := func(id int64) *domain.File {
+		for _, f := range meta[id] {
+			if f.Name == "x.bin" {
+				return f
+			}
+		}
+		s.T().Fatalf("tree %d lists no x.bin", id)
+		return nil
+	}
+	s.Equal(byName(alpha).ID, byName(beta).ID, "x.bin is one content")
+	s.NotSame(byName(alpha), byName(beta), "trees listing one content must not share File values")
 }
 
 func (s *BranchRepositorySuite) TestDeltaReaders_Errors() {
 	ctx := context.Background()
 	repo := NewBranchRepository(s.db)
-	root := seedTreeNode(s.T(), s.db, "root", sql.NullInt64{})
-	file := seedFile(s.T(), s.db, root, "a.txt", 1)
-	seedChunk(s.T(), s.db, file, 0)
-
-	_, err := s.db.ExecContext(ctx, `DROP TABLE file_chunks CASCADE`)
+	root, _ := seedFxTree(s.T(), s.db, 1, &fxDir{files: []fxFile{{name: "a.txt", chunks: []string{"a"}}}})
+	files, err := repo.ListFileMetaByTree(ctx, root)
 	s.Require().NoError(err)
-	_, err = repo.ListChunksByFiles(ctx, []int64{file})
+	s.Require().Len(files, 1)
+
+	_, err = s.db.ExecContext(ctx, `DROP TABLE content_chunks CASCADE`)
+	s.Require().NoError(err)
+	_, err = repo.ListChunksByFiles(ctx, []int64{files[0].ID})
 	s.Require().Error(err)
 	_, err = repo.ListFileMetaByTrees(ctx, []int64{root})
 	s.Require().NoError(err, "file meta does not read chunks")
 
-	_, err = s.db.ExecContext(ctx, `DROP TABLE files CASCADE`)
+	_, err = s.db.ExecContext(ctx, `DROP TABLE trees CASCADE`)
 	s.Require().NoError(err)
 	_, err = repo.ListFileMetaByTrees(ctx, []int64{root})
 	s.Require().Error(err)

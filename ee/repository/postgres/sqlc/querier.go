@@ -80,6 +80,10 @@ type Querier interface {
 	// [path, kind] pairs.
 	CommitPathChangeInsertMany(ctx context.Context, arg CommitPathChangeInsertManyParams) error
 	CommitPathIndexMark(ctx context.Context, commitID int64) error
+	ContentChunkInsertMany(ctx context.Context, arg ContentChunkInsertManyParams) error
+	// ContentChunkListByContents returns the chunk lists of the given contents;
+	// callers group the rows per content_id, in chunk_index order.
+	ContentChunkListByContents(ctx context.Context, contentIds []int64) ([]ContentChunkListByContentsRow, error)
 	CountOwnerSeats(ctx context.Context, ownerID int64) (int64, error)
 	CountStorageServersByOwner(ctx context.Context, ownerUserID int64) (int64, error)
 	CountSweepableChunkPacks(ctx context.Context, cutoff time.Time) (CountSweepableChunkPacksRow, error)
@@ -114,6 +118,13 @@ type Querier interface {
 	EnsureBillingOwner(ctx context.Context, arg EnsureBillingOwnerParams) (int64, error)
 	ExistingProjectChunks(ctx context.Context, arg ExistingProjectChunksParams) ([]ExistingProjectChunksRow, error)
 	FileChunkInsertMany(ctx context.Context, links json.RawMessage) error
+	// FileContentUpsertMany inserts the contents that are new (in hash order) and
+	// returns every input content: inserted ones with created = true, existing
+	// ones as stored (first stored wins for size_bytes). A content a concurrent
+	// transaction committed after this statement's snapshot is in neither half;
+	// FileContentsByHashes picks it up.
+	FileContentUpsertMany(ctx context.Context, arg FileContentUpsertManyParams) ([]FileContentUpsertManyRow, error)
+	FileContentsByHashes(ctx context.Context, arg FileContentsByHashesParams) ([]FileContentsByHashesRow, error)
 	FileInsertMany(ctx context.Context, fileRows json.RawMessage) ([]FileInsertManyRow, error)
 	FileListByTree(ctx context.Context, treeID int64) ([]File, error)
 	FileListByTrees(ctx context.Context, treeIds []int64) ([]FileListByTreesRow, error)
@@ -344,11 +355,22 @@ type Querier interface {
 	PurgeProjectChunkPacks(ctx context.Context, arg PurgeProjectChunkPacksParams) (int64, error)
 	PurgeProjectChunkRows(ctx context.Context, arg PurgeProjectChunkRowsParams) (int64, error)
 	PurgeProjectChunkUploads(ctx context.Context, arg PurgeProjectChunkUploadsParams) (int64, error)
-	PurgeProjectCommitBatch(ctx context.Context, arg PurgeProjectCommitBatchParams) ([]int64, error)
+	PurgeProjectCommitBatch(ctx context.Context, arg PurgeProjectCommitBatchParams) (int64, error)
+	PurgeProjectFileContents(ctx context.Context, arg PurgeProjectFileContentsParams) (int64, error)
 	PurgeProjectFileLocks(ctx context.Context, projectID int64) (int64, error)
 	PurgeProjectMergeRequests(ctx context.Context, projectID int64) (int64, error)
 	PurgeProjectRow(ctx context.Context, id int64) (int64, error)
 	PurgeProjectTags(ctx context.Context, projectID int64) (int64, error)
+	// Trees and contents go by project_id once the commits are gone (commits.tree_id
+	// references trees). Listings reference other trees only inside their bytes,
+	// so trees delete in any order; deleting a file_contents row cascades to its
+	// chunk list (content_chunks), which must be gone before the chunk rows. No
+	// ORDER BY: each batch takes the first remaining rows of the
+	// (project_id, hash) index instead of sorting the project's rows again.
+	PurgeProjectTrees(ctx context.Context, arg PurgeProjectTreesParams) (int64, error)
+	// PurgeTreeRoots is retired until the sqlite server moves to the new tree
+	// tables (it deletes frozen tree_nodes rows); postgres keeps it only for the
+	// dialect parity test. Nothing calls it.
 	PurgeTreeRoots(ctx context.Context, treeIds []int64) (int64, error)
 	RefreshSessionCreate(ctx context.Context, arg RefreshSessionCreateParams) (int64, error)
 	RefreshSessionDelete(ctx context.Context, id int64) (int64, error)
@@ -394,6 +416,29 @@ type Querier interface {
 	TagList(ctx context.Context, arg TagListParams) ([]Tag, error)
 	TermsAcceptanceCreate(ctx context.Context, arg TermsAcceptanceCreateParams) error
 	TermsAcceptanceLatest(ctx context.Context, userID int64) (UserTermsAcceptance, error)
+	TreeConversionChildren(ctx context.Context, parentIds []int64) ([]TreeConversionChildrenRow, error)
+	TreeConversionCommits(ctx context.Context, projectID int64) ([]TreeConversionCommitsRow, error)
+	TreeConversionDone(ctx context.Context) (bool, error)
+	// TreeConversionFileChunks lists the chunks of the files of the given nodes.
+	// The chunk row is left joined: a link to a row that is gone comes back with
+	// a NULL hash and fails the conversion instead of shortening a file.
+	TreeConversionFileChunks(ctx context.Context, treeIds []int64) ([]TreeConversionFileChunksRow, error)
+	TreeConversionFiles(ctx context.Context, treeIds []int64) ([]TreeConversionFilesRow, error)
+	TreeConversionFinish(ctx context.Context) error
+	TreeConversionMarkProject(ctx context.Context, arg TreeConversionMarkProjectParams) error
+	TreeConversionNodeHashes(ctx context.Context, ids []int64) ([]TreeConversionNodeHashesRow, error)
+	// The one-time conversion of tree_nodes / files / file_chunks into trees /
+	// file_contents / content_chunks (ee/treeconvert), and its verifier. These
+	// are the only statements that still read the frozen tables.
+	TreeConversionPendingProjects(ctx context.Context) ([]int64, error)
+	TreeConversionProjectCommits(ctx context.Context, projectID int64) ([]TreeConversionProjectCommitsRow, error)
+	// TreeConversionResolveHashes resolves hashes the way the old readers did:
+	// the lowest tree_nodes id with the hash that owns files or child rows, in any
+	// project. A hash without such a node read as an empty directory.
+	TreeConversionResolveHashes(ctx context.Context, hashes [][]byte) ([]TreeConversionResolveHashesRow, error)
+	TreeConversionRewriteCommits(ctx context.Context, arg TreeConversionRewriteCommitsParams) (int64, error)
+	TreeConversionSaveCommits(ctx context.Context, arg TreeConversionSaveCommitsParams) error
+	TreeConversionUnconvertedCommits(ctx context.Context) (int64, error)
 	// TreeHashBackfillRescanFrom returns the id of the newest tree node at or below
 	// the watermark created before the previous pass started minus the overlap:
 	// rows above it may have committed after that pass (identity ids are taken at
@@ -401,6 +446,10 @@ type Querier interface {
 	// watermark, so it only reads the rows of the window.
 	TreeHashBackfillRescanFrom(ctx context.Context, overlapSeconds int64) (int64, error)
 	TreeHashBackfillSetWatermark(ctx context.Context, watermark int64) error
+	// RETIRED until the tree hash backfill is removed: after the tree conversion
+	// (ee/treeconvert) every postgres tree carries a current-format hash and the
+	// postgres TreeHashRepository reports nothing pending without running these.
+	// They stay only for the dialect parity test.
 	// Tree hash backfill (usecase.BackfillTreeHashes) and the legacy root hashes
 	// it records.
 	// TreeHashBackfillWatermark locks the marker row for the whole pass, so concurrent
@@ -419,8 +468,26 @@ type Querier interface {
 	TreeHashNodesByHash(ctx context.Context, hash []byte) ([]TreeHashNodesByHashRow, error)
 	TreeHashRewriteInsert(ctx context.Context, arg TreeHashRewriteInsertParams) error
 	TreeHashSeeds(ctx context.Context, arg TreeHashSeedsParams) ([]int64, error)
+	// TreeInsertMany inserts trees in hash order (every writer locks keys in the
+	// same order, so concurrent writes cannot deadlock) and returns the ids it
+	// inserted; a hash another transaction stored meanwhile is skipped.
+	TreeInsertMany(ctx context.Context, arg TreeInsertManyParams) ([]int64, error)
+	TreeListingGet(ctx context.Context, id int64) (TreeListingGetRow, error)
+	// TreeListingsByIDs serves a whole tree level in one statement.
+	TreeListingsByIDs(ctx context.Context, ids []int64) ([]TreeListingsByIDsRow, error)
+	// RETIRED until the sqlite server moves to the new tree tables: the
+	// TreeNode*, FileListBy*, ChunkListByTree, ChunkListByContentTrees and
+	// ChunkListByFiles queries below read the frozen tree_nodes / files /
+	// file_chunks tables. Postgres keeps them only for the dialect parity test
+	// (ee/repository/parity) and the conversion verifier (ee/treeconvert); the
+	// repositories read trees / content_chunks (tree_listing.sql).
 	TreeNodeGet(ctx context.Context, id int64) (TreeNode, error)
 	TreeNodeGetChildByName(ctx context.Context, arg TreeNodeGetChildByNameParams) (TreeNode, error)
+	// RETIRED until the sqlite server moves to the new tree tables:
+	// TreeNodeInsertMany, FileInsertMany and FileChunkInsertMany write the frozen
+	// tree_nodes / files / file_chunks tables. Postgres keeps them only for the
+	// dialect parity test and test fixtures of the old layout; pushes write
+	// trees / file_contents / content_chunks (tree_listing.sql).
 	// TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
 	// inserted by an earlier call), in array order. Names are unique per parent,
 	// so (parent_tree_id, name) maps the returned ids back; the root has no parent.
@@ -444,6 +511,17 @@ type Querier interface {
 	TreeNodeListChildrenByTrees(ctx context.Context, treeIds []int64) ([]TreeNodeListChildrenByTreesRow, error)
 	TreeNodeMaxID(ctx context.Context) (int64, error)
 	TreeNodeSetHash(ctx context.Context, arg TreeNodeSetHashParams) error
+	// TreeResolveOrAllocate returns, for every hash, the id of the project's
+	// stored tree (stored = true) or a fresh id from the trees sequence for a tree
+	// the write is about to insert (stored = false), so every listing of a write
+	// can name its children before any row exists. COALESCE evaluates nextval
+	// only for the hashes without a row.
+	TreeResolveOrAllocate(ctx context.Context, arg TreeResolveOrAllocateParams) ([]TreeResolveOrAllocateRow, error)
+	// Tree storage: immutable per-project trees (binary listings), file contents
+	// and their chunk lists. See docs/internals/server.md "Tree storage".
+	// TreeRootGet reads a tree's hash without its listing (a large listing lives
+	// out of line, and a root lookup never needs it).
+	TreeRootGet(ctx context.Context, id int64) (TreeRootGetRow, error)
 	UnmarkChunks(ctx context.Context, arg UnmarkChunksParams) (int64, error)
 	UnmarkReferencedChunkPacks(ctx context.Context) (int64, error)
 	UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error)

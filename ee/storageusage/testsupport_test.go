@@ -286,29 +286,31 @@ func newTestHash() []byte {
 	return b
 }
 
-func (s *ledgerSuite) seedTreeNode(parent *int64) int64 {
+// seedTree stores a trees row of project 1 that a commit can point at.
+func (s *ledgerSuite) seedTree() int64 {
 	s.T().Helper()
 	var id int64
 	err := s.db.QueryRowContext(context.Background(),
-		`INSERT INTO tree_nodes (hash, name, mode, parent_tree_id) VALUES ($1, $2, $3, $4) RETURNING id`,
-		newTestHash(), fmt.Sprintf("node-%d", testIDCounter.Add(1)), 0o755, parent,
+		`INSERT INTO trees (project_id, hash, entries) VALUES (1, $1, '\x0100') RETURNING id`,
+		newTestHash(),
 	).Scan(&id)
 	s.Require().NoError(err)
 	return id
 }
 
-func (s *ledgerSuite) seedFile(treeID, chunkID int64) {
+// seedFile stores a file content of the chunk's project listing the chunk.
+func (s *ledgerSuite) seedFile(chunkID int64) {
 	s.T().Helper()
-	var fileID int64
+	var contentID int64
 	err := s.db.QueryRowContext(context.Background(),
-		`INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary, encoding)
-		 VALUES ($1, $2, $3, $4, $5, false, 'raw') RETURNING id`,
-		fmt.Sprintf("file-%d", testIDCounter.Add(1)), 0o644, treeID, newTestHash(), 0,
-	).Scan(&fileID)
+		`INSERT INTO file_contents (project_id, hash, size_bytes)
+		 SELECT project_id, $2, size_bytes FROM chunks WHERE id = $1 RETURNING id`,
+		chunkID, newTestHash(),
+	).Scan(&contentID)
 	s.Require().NoError(err)
 	_, err = s.db.ExecContext(context.Background(),
-		`INSERT INTO file_chunks (file_id, chunk_id, chunk_index) VALUES ($1, $2, 0)`,
-		fileID, chunkID,
+		`INSERT INTO content_chunks (content_id, chunk_index, chunk_id) VALUES ($1, 0, $2)`,
+		contentID, chunkID,
 	)
 	s.Require().NoError(err)
 }

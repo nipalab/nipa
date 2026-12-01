@@ -5,6 +5,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"time"
@@ -15,6 +16,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 
 	postgresmigrations "github.com/nipalab/nipa/ee/db/migrations/postgres"
+	"github.com/nipalab/nipa/ee/treeconvert"
 	"github.com/nipalab/nipa/internal/config"
 )
 
@@ -98,8 +100,21 @@ func newMigrator(db *sql.DB) (*migrate.Migrate, error) {
 	return migrate.NewWithInstance("iofs", sourceDriver, "postgres", dbDriver)
 }
 
-// MigrateUp applies every pending postgres migration.
+// MigrateUp applies every pending postgres migration and then converts the
+// tree storage onto the immutable tree tables (ee/treeconvert), so a database
+// it returns from is ready to serve. The conversion runs once; on a converted
+// database it returns at once, and instances starting together wait for the
+// one converting.
 func MigrateUp(db *sql.DB) error {
+	if err := MigrateSchemaUp(db); err != nil {
+		return err
+	}
+	return treeconvert.Convert(context.Background(), db, treeconvert.Options{})
+}
+
+// MigrateSchemaUp applies every pending postgres migration without the tree
+// conversion.
+func MigrateSchemaUp(db *sql.DB) error {
 	m, err := newMigrator(db)
 	if err != nil {
 		return err

@@ -11,14 +11,14 @@ SELECT COALESCE(MAX(id), 0)::BIGINT AS max_id FROM chunks;
 UPDATE chunks c SET gc_marked_at = sqlc.arg(marked_at)::timestamptz
 WHERE c.id > sqlc.arg(after_id) AND c.id <= sqlc.arg(upto_id)
   AND c.gc_marked_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM file_chunks fc WHERE fc.chunk_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM content_chunks cc WHERE cc.chunk_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM project_chunk_uploads u WHERE u.project_id = c.project_id AND u.hash = c.hash)
 RETURNING c.size_bytes;
 
 -- name: LockSweepableChunks :many
 SELECT c.id, c.project_id, c.hash, c.size_bytes, c.pack_id FROM chunks c
 WHERE c.gc_marked_at IS NOT NULL AND c.gc_marked_at < sqlc.arg(cutoff)::timestamptz
-  AND NOT EXISTS (SELECT 1 FROM file_chunks fc WHERE fc.chunk_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM content_chunks cc WHERE cc.chunk_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM project_chunk_uploads u WHERE u.project_id = c.project_id AND u.hash = c.hash)
 ORDER BY c.id
 LIMIT sqlc.arg('limit')::bigint
@@ -27,7 +27,7 @@ FOR UPDATE OF c SKIP LOCKED;
 -- name: CountSweepableChunks :one
 SELECT COUNT(*)::BIGINT AS chunks, COALESCE(SUM(c.size_bytes), 0)::BIGINT AS bytes FROM chunks c
 WHERE c.gc_marked_at IS NOT NULL AND c.gc_marked_at < sqlc.arg(cutoff)::timestamptz
-  AND NOT EXISTS (SELECT 1 FROM file_chunks fc WHERE fc.chunk_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM content_chunks cc WHERE cc.chunk_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM project_chunk_uploads u WHERE u.project_id = c.project_id AND u.hash = c.hash);
 
 -- name: DeleteChunksByIDs :execrows

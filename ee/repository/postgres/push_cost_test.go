@@ -10,11 +10,12 @@ import (
 	"github.com/nipalab/nipa/internal/domain"
 )
 
-// TestApplyPush_StatementCountFollowsDepthNotWidth is the postgres twin of
-// the sqlite test: a push into one directory of a wide tree writes a node row
-// for every sibling directory it keeps, in one statement per tree level, so
-// the push transaction sends as many statements for 4 as for 40 top-level
-// directories of 6 subdirectories each.
+// TestApplyPush_StatementCountFollowsDepthNotWidth pins the statements of a
+// push on the immutable tree tables: a kept directory costs no row at all (its
+// parent's listing names the stored tree), and the rebuilt directories of
+// every depth go in one resolve and one insert, so the push transaction sends
+// as many statements for 4 as for 40 top-level directories of 6
+// subdirectories each.
 func (s *PushRepositorySuite) TestApplyPush_StatementCountFollowsDepthNotWidth() {
 	t := s.T()
 	counts := map[int]int64{}
@@ -50,9 +51,11 @@ func (s *PushRepositorySuite) TestApplyPush_StatementCountFollowsDepthNotWidth()
 		require.Len(t, files, 2)
 	}
 	require.Equal(t, counts[4], counts[40], "statements must not grow with the kept directories: %v", counts)
-	// chunk lookup, 3 node levels, files, links, commit, path change rows,
-	// path index marker, branch head.
-	require.Equal(t, int64(10), counts[40])
+	// chunk lookup, content upsert, content chunk lists, tree resolve (and id
+	// allocation), tree insert, commit, path change rows, path index marker,
+	// branch head. The old layout sent 10 (three node levels, files, links)
+	// and wrote a row per kept sibling directory.
+	require.Equal(t, int64(9), counts[40])
 }
 
 func mustCommit(t *testing.T, f *pathHistoryFixture) *domain.Commit {

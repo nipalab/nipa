@@ -155,7 +155,7 @@ DELETE FROM chunks d
 WHERE d.id IN (
     SELECT c.id FROM chunks c
     WHERE c.project_id = $1
-      AND NOT EXISTS (SELECT 1 FROM file_chunks fc WHERE fc.chunk_id = c.id)
+      AND NOT EXISTS (SELECT 1 FROM content_chunks cc WHERE cc.chunk_id = c.id)
     ORDER BY c.id
     LIMIT $2::bigint
 )
@@ -197,7 +197,7 @@ func (q *Queries) PurgeProjectChunkUploads(ctx context.Context, arg PurgeProject
 	return result.RowsAffected()
 }
 
-const purgeProjectCommitBatch = `-- name: PurgeProjectCommitBatch :many
+const purgeProjectCommitBatch = `-- name: PurgeProjectCommitBatch :execrows
 DELETE FROM commits
 WHERE id IN (
     SELECT c.id FROM commits c
@@ -205,7 +205,6 @@ WHERE id IN (
     ORDER BY c.id
     LIMIT $2::bigint
 )
-RETURNING tree_id
 `
 
 type PurgeProjectCommitBatchParams struct {
@@ -213,27 +212,34 @@ type PurgeProjectCommitBatchParams struct {
 	Limit     int64 `json:"limit"`
 }
 
-func (q *Queries) PurgeProjectCommitBatch(ctx context.Context, arg PurgeProjectCommitBatchParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, purgeProjectCommitBatch, arg.ProjectID, arg.Limit)
+func (q *Queries) PurgeProjectCommitBatch(ctx context.Context, arg PurgeProjectCommitBatchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, purgeProjectCommitBatch, arg.ProjectID, arg.Limit)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var tree_id int64
-		if err := rows.Scan(&tree_id); err != nil {
-			return nil, err
-		}
-		items = append(items, tree_id)
+	return result.RowsAffected()
+}
+
+const purgeProjectFileContents = `-- name: PurgeProjectFileContents :execrows
+DELETE FROM file_contents d
+WHERE d.id IN (
+    SELECT fc.id FROM file_contents fc
+    WHERE fc.project_id = $1
+    LIMIT $2::bigint
+)
+`
+
+type PurgeProjectFileContentsParams struct {
+	ProjectID int64 `json:"project_id"`
+	Limit     int64 `json:"limit"`
+}
+
+func (q *Queries) PurgeProjectFileContents(ctx context.Context, arg PurgeProjectFileContentsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, purgeProjectFileContents, arg.ProjectID, arg.Limit)
+	if err != nil {
+		return 0, err
 	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	return result.RowsAffected()
 }
 
 const purgeProjectFileLocks = `-- name: PurgeProjectFileLocks :execrows
@@ -284,12 +290,43 @@ func (q *Queries) PurgeProjectTags(ctx context.Context, projectID int64) (int64,
 	return result.RowsAffected()
 }
 
+const purgeProjectTrees = `-- name: PurgeProjectTrees :execrows
+DELETE FROM trees d
+WHERE d.id IN (
+    SELECT t.id FROM trees t
+    WHERE t.project_id = $1
+    LIMIT $2::bigint
+)
+`
+
+type PurgeProjectTreesParams struct {
+	ProjectID int64 `json:"project_id"`
+	Limit     int64 `json:"limit"`
+}
+
+// Trees and contents go by project_id once the commits are gone (commits.tree_id
+// references trees). Listings reference other trees only inside their bytes,
+// so trees delete in any order; deleting a file_contents row cascades to its
+// chunk list (content_chunks), which must be gone before the chunk rows. No
+// ORDER BY: each batch takes the first remaining rows of the
+// (project_id, hash) index instead of sorting the project's rows again.
+func (q *Queries) PurgeProjectTrees(ctx context.Context, arg PurgeProjectTreesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, purgeProjectTrees, arg.ProjectID, arg.Limit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const purgeTreeRoots = `-- name: PurgeTreeRoots :execrows
 DELETE FROM tree_nodes t
 WHERE t.id = ANY($1::bigint[])
   AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.tree_id = t.id)
 `
 
+// PurgeTreeRoots is retired until the sqlite server moves to the new tree
+// tables (it deletes frozen tree_nodes rows); postgres keeps it only for the
+// dialect parity test. Nothing calls it.
 func (q *Queries) PurgeTreeRoots(ctx context.Context, treeIds []int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, purgeTreeRoots, pq.Array(treeIds))
 	if err != nil {

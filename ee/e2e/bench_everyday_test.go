@@ -321,9 +321,9 @@ func TestEnterpriseEverydayMixScale(t *testing.T) {
 		t.Logf("history: %d one-file commits on main in %s", history-have, time.Since(start).Round(time.Millisecond))
 	}
 	tableRows := func() string {
-		var commits, nodes, files, changes, locks int64
-		_ = dbConn.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM commits), (SELECT COUNT(*) FROM tree_nodes), (SELECT COUNT(*) FROM files), (SELECT COUNT(*) FROM commit_path_changes), (SELECT COUNT(*) FROM file_locks)").Scan(&commits, &nodes, &files, &changes, &locks)
-		return fmt.Sprintf("commits %d, tree_nodes %d, files %d, commit_path_changes %d, file_locks %d", commits, nodes, files, changes, locks)
+		var commits, trees, contents, changes, locks int64
+		_ = dbConn.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM commits), (SELECT COUNT(*) FROM trees), (SELECT COUNT(*) FROM file_contents), (SELECT COUNT(*) FROM commit_path_changes), (SELECT COUNT(*) FROM file_locks)").Scan(&commits, &trees, &contents, &changes, &locks)
+		return fmt.Sprintf("commits %d, trees %d, file_contents %d, commit_path_changes %d, file_locks %d", commits, trees, contents, changes, locks)
 	}
 	t.Logf("%d files; %s", total, tableRows())
 	_, _ = dbConn.ExecContext(ctx, "ANALYZE")
