@@ -118,7 +118,28 @@ func TestMain(m *testing.M) {
 		testS3Endpoint = endpoint
 	}
 
+	// With a database of its own, the suite also proves that no flow touches
+	// the frozen tree tables after the tree conversion (a shared service
+	// database may see other packages' migrations meanwhile).
+	var frozenBaseline map[string]tableActivity
+	if pgContainer != nil {
+		baseline, err := frozenTreeTablesBaseline(ctx, testPGDSN)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "frozen tree tables baseline:", err)
+			os.Exit(1)
+		}
+		frozenBaseline = baseline
+	}
+
 	code := m.Run()
+	if frozenBaseline != nil && code == 0 {
+		if err := checkFrozenTreeTables(ctx, testPGDSN, frozenBaseline); err != nil {
+			fmt.Fprintln(os.Stderr, "FAIL:", err)
+			code = 1
+		} else {
+			fmt.Fprintln(os.Stderr, "frozen tree tables untouched by the e2e flows")
+		}
+	}
 	if pgContainer != nil {
 		_ = testcontainers.TerminateContainer(pgContainer)
 	}

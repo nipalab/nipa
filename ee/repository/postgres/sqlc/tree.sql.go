@@ -667,6 +667,12 @@ WHERE id = $1
 LIMIT 1
 `
 
+// RETIRED until the sqlite server moves to the new tree tables: the
+// TreeNode*, FileListBy*, ChunkListByTree, ChunkListByContentTrees and
+// ChunkListByFiles queries below read the frozen tree_nodes / files /
+// file_chunks tables. Postgres keeps them only for the dialect parity test
+// (ee/repository/parity) and the conversion verifier (ee/treeconvert); the
+// repositories read trees / content_chunks (tree_listing.sql).
 func (q *Queries) TreeNodeGet(ctx context.Context, id int64) (TreeNode, error) {
 	row := q.db.QueryRowContext(ctx, treeNodeGet, id)
 	var i TreeNode

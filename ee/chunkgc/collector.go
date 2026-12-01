@@ -1,5 +1,6 @@
 // Package chunkgc deletes chunk content nothing references any more: no file
-// of any commit of its project and no upload marker of its project. Chunks
+// content of its project (content_chunks) and no upload marker of its
+// project. Chunks
 // belong to one project (per-project dedup, keyed by (project, hash) in the
 // database and p/<project>/... in the bucket), so every reference check stays
 // inside the chunk's project. Garbage is content no push committed (an
@@ -189,6 +190,18 @@ func (c *Collector) Run(ctx context.Context) (Report, error) {
 	defer func() {
 		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, advisoryLockID)
 	}()
+
+	// Chunk references are content_chunks rows; before the tree conversion
+	// (ee/treeconvert) has moved every project onto them, most references
+	// still live in the frozen file_chunks table and a mark would condemn
+	// chunks in use.
+	converted, err := c.queries.TreeConversionDone(ctx)
+	if err != nil {
+		return report, fmt.Errorf("chunkgc: tree conversion state: %w", err)
+	}
+	if !converted {
+		return report, errors.New("chunkgc: the tree conversion has not finished; nothing is collected until it has")
+	}
 
 	now := c.now()
 	if err := c.mark(ctx, now, &report); err != nil {

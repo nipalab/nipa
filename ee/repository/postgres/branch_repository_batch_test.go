@@ -16,63 +16,65 @@ import (
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
-// seedBatchTree seeds a tree that exercises every resolution case of the batched
-// tree readers and returns all node ids worth querying.
+// seedBatchTree seeds a tree that exercises the batched tree readers: files
+// with multi-chunk and empty contents, one content under two names, two
+// directories listing one content, an identical directory at two paths, a
+// directory of directories, an empty directory and more directories than one
+// id batch. It returns every distinct tree id of it (from a walk), and alpha
+// and beta: two different trees that list one content.
 func seedBatchTree(t *testing.T, db *sql.DB) (ids []int64, alpha, beta int64) {
 	t.Helper()
-	child := func(parent int64) sql.NullInt64 { return sql.NullInt64{Int64: parent, Valid: true} }
-	add := func(id int64) int64 {
-		ids = append(ids, id)
-		return id
+	shared := fxFile{name: "x.bin", chunks: []string{"x0", "x1", "x2"}}
+	same := func(name string) *fxDir {
+		return &fxDir{name: name, files: []fxFile{shared, {name: "y.txt", chunks: []string{"y"}}},
+			dirs: []*fxDir{{name: "deep", files: []fxFile{{name: "z.txt", chunks: []string{"z"}}}}}}
 	}
-
-	sharedHash := testHashBytes()
-	// A ref created before its content node: the content has the higher id.
-	add(seedTreeNodeWithHash(t, db, sharedHash, "early", sql.NullInt64{}))
-
-	root := add(seedTreeNode(t, db, "root", sql.NullInt64{}))
-	a := seedFile(t, db, root, "a.txt", 10)
-	seedChunk(t, db, a, 1)
-	seedChunk(t, db, a, 0)
-	seedFile(t, db, root, "b.txt", 20)
-
-	// alpha owns the rows; beta is a second path with identical content.
-	alpha = add(seedTreeNodeWithHash(t, db, sharedHash, "alpha", child(root)))
-	x := seedFile(t, db, alpha, "x.bin", 300)
-	seedChunk(t, db, x, 2)
-	seedChunk(t, db, x, 0)
-	seedChunk(t, db, x, 1)
-	y := seedFile(t, db, alpha, "y.txt", 5)
-	seedChunk(t, db, y, 0)
-	deep := add(seedTreeNode(t, db, "deep", child(alpha)))
-	seedChunk(t, db, seedFile(t, db, deep, "z.txt", 7), 0)
-	beta = add(seedTreeNodeWithHash(t, db, sharedHash, "beta", child(root)))
-
-	add(seedTreeNode(t, db, "empty", child(root)))
-
-	// A directory with only subdirectories, plus a ref to it.
-	dirsHash := testHashBytes()
-	onlyDirs := add(seedTreeNodeWithHash(t, db, dirsHash, "onlydirs", child(root)))
-	inner := add(seedTreeNode(t, db, "inner", child(onlyDirs)))
-	seedFile(t, db, inner, "leaf.txt", 1)
-	add(seedTreeNode(t, db, "inner-b", child(onlyDirs)))
-	add(seedTreeNodeWithHash(t, db, dirsHash, "onlydirs-ref", child(root)))
-
-	// The children variant accepts a content node with files OR children, the
-	// files variant only one with files: here they resolve to different rows.
-	splitHash := testHashBytes()
-	splitDirs := add(seedTreeNodeWithHash(t, db, splitHash, "split-dirs", child(root)))
-	add(seedTreeNode(t, db, "sub", child(splitDirs)))
-	splitFiles := add(seedTreeNodeWithHash(t, db, splitHash, "split-files", child(root)))
-	seedChunk(t, db, seedFile(t, db, splitFiles, "s.txt", 3), 0)
-	add(seedTreeNodeWithHash(t, db, splitHash, "split-ref", child(root)))
-
-	// More directories than one id batch carries.
-	wide := add(seedTreeNode(t, db, "wide", child(root)))
+	wide := &fxDir{name: "wide"}
 	for i := 0; i < treeBatchSize+50; i++ {
-		dir := add(seedTreeNode(t, db, fmt.Sprintf("w%04d", i), child(wide)))
-		if i%400 == 0 || i == treeBatchSize-1 || i == treeBatchSize {
-			seedChunk(t, db, seedFile(t, db, dir, "w.txt", int64(i)), 0)
+		wide.dirs = append(wide.dirs, &fxDir{name: fmt.Sprintf("w%04d", i),
+			files: []fxFile{{name: "w.txt", chunks: []string{fmt.Sprintf("w%d", i)}}}})
+	}
+	root := &fxDir{name: "root",
+		files: []fxFile{
+			{name: "a.txt", chunks: []string{"a0", "a1"}},
+			{name: "a-copy.txt", chunks: []string{"a0", "a1"}},
+			{name: "b.txt"},
+		},
+		dirs: []*fxDir{
+			same("alpha"),
+			same("alpha-twin"),
+			{name: "beta", files: []fxFile{shared, {name: "other.txt", chunks: []string{"o"}}}},
+			{name: "empty"},
+			{name: "onlydirs", dirs: []*fxDir{
+				{name: "inner", files: []fxFile{{name: "leaf.txt", chunks: []string{"l"}}}},
+				{name: "inner-b", files: []fxFile{{name: "leaf-b.txt", chunks: []string{"lb"}}}},
+			}},
+			wide,
+		},
+	}
+	rootID, _ := seedFxTree(t, db, 1, root)
+
+	repo := NewBranchRepository(db)
+	ctx := context.Background()
+	seen := map[int64]bool{rootID: true}
+	queue := []int64{rootID}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		ids = append(ids, id)
+		children, err := repo.ListTreeChildren(ctx, id)
+		require.NoError(t, err)
+		for _, c := range children {
+			switch c.Name {
+			case "alpha":
+				alpha = c.ID
+			case "beta":
+				beta = c.ID
+			}
+			if !seen[c.ID] {
+				seen[c.ID] = true
+				queue = append(queue, c.ID)
+			}
 		}
 	}
 	return ids, alpha, beta
@@ -126,14 +128,24 @@ func assertBatchMatchesSingle(t *testing.T, repo *BranchRepository, ids []int64)
 
 func assertBatchResultsNotAliased(t *testing.T, files map[int64][]*domain.File, alpha, beta int64) {
 	t.Helper()
-	require.Len(t, files[alpha], 2)
-	require.Len(t, files[beta], 2)
-	require.Equal(t, files[alpha], files[beta])
-	require.NotSame(t, files[alpha][0], files[beta][0])
-	require.Len(t, files[alpha][0].Chunks, 3)
-	want := files[beta][0].Chunks[0]
-	files[alpha][0].Chunks[0] = domain.Chunk{ID: -1}
-	require.Equal(t, want, files[beta][0].Chunks[0], "identical directories must not share a chunk slice")
+	require.NotEqual(t, alpha, beta)
+	shared := func(id int64) *domain.File {
+		for _, f := range files[id] {
+			if f.Name == "x.bin" {
+				return f
+			}
+		}
+		t.Fatalf("tree %d lists no x.bin", id)
+		return nil
+	}
+	a, b := shared(alpha), shared(beta)
+	require.Equal(t, a.ID, b.ID, "one content")
+	require.Equal(t, alpha, a.TreeID)
+	require.Equal(t, beta, b.TreeID)
+	require.Len(t, a.Chunks, 3)
+	want := b.Chunks[0]
+	a.Chunks[0] = domain.Chunk{ID: -1}
+	require.Equal(t, want, b.Chunks[0], "trees listing one content must not share a chunk slice")
 }
 
 func (s *BranchRepositorySuite) TestBatchTreeReadersMatchSingle() {
@@ -147,7 +159,7 @@ func (s *BranchRepositorySuite) TestBatchTreeReadersMatchSingle() {
 func (s *BranchRepositorySuite) TestBatchTreeReaders_NoIDs() {
 	ctx := context.Background()
 	repo := NewBranchRepository(s.db)
-	seedFile(s.T(), s.db, seedTreeNode(s.T(), s.db, "root", sql.NullInt64{}), "a.txt", 1)
+	seedFxTree(s.T(), s.db, 1, &fxDir{files: []fxFile{{name: "a.txt", chunks: []string{"a"}}}})
 
 	for _, ids := range [][]int64{nil, {}} {
 		children, err := repo.ListTreeChildrenByTrees(ctx, ids)
@@ -162,15 +174,16 @@ func (s *BranchRepositorySuite) TestBatchTreeReaders_NoIDs() {
 func (s *BranchRepositorySuite) TestBatchTreeReaders_Errors() {
 	ctx := context.Background()
 	repo := NewBranchRepository(s.db)
-	root := seedTreeNode(s.T(), s.db, "root", sql.NullInt64{})
-	seedChunk(s.T(), s.db, seedFile(s.T(), s.db, root, "a.txt", 1), 0)
+	root, _ := seedFxTree(s.T(), s.db, 1, &fxDir{files: []fxFile{{name: "a.txt", chunks: []string{"a"}}}})
 
-	_, err := s.db.ExecContext(ctx, `DROP TABLE file_chunks CASCADE`)
+	_, err := s.db.ExecContext(ctx, `DROP TABLE content_chunks CASCADE`)
 	s.Require().NoError(err)
 	_, err = repo.ListFilesByTrees(ctx, []int64{root})
 	s.Require().Error(err)
+	_, err = repo.ListTreeChildrenByTrees(ctx, []int64{root})
+	s.Require().NoError(err, "children do not read chunk lists")
 
-	_, err = s.db.ExecContext(ctx, `DROP TABLE files CASCADE`)
+	_, err = s.db.ExecContext(ctx, `DROP TABLE trees CASCADE`)
 	s.Require().NoError(err)
 	_, err = repo.ListFilesByTrees(ctx, []int64{root})
 	s.Require().Error(err)
@@ -240,33 +253,28 @@ func (s *BranchRepositorySuite) TestManifestLoadScale() {
 	t := s.T()
 	ctx := context.Background()
 	repo := NewBranchRepository(s.db)
-	child := func(parent int64) sql.NullInt64 { return sql.NullInt64{Int64: parent, Valid: true} }
 
-	root := seedTreeNode(t, s.db, "root", sql.NullInt64{})
+	rootDir := &fxDir{name: "root"}
 	dirs := 1
 	for i := 0; i < top; i++ {
-		topID := seedTreeNode(t, s.db, fmt.Sprintf("t%03d", i), child(root))
+		topDir := &fxDir{name: fmt.Sprintf("t%03d", i)}
 		for j := 0; j < mid; j++ {
-			midID := seedTreeNode(t, s.db, fmt.Sprintf("m%03d", j), child(topID))
+			midDir := &fxDir{name: fmt.Sprintf("m%03d", j)}
 			for k := 0; k < leaves; k++ {
-				leafID := seedTreeNode(t, s.db, fmt.Sprintf("l%03d", k), child(midID))
-				_, err := s.db.ExecContext(ctx, `
-					INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary)
-					SELECT 'f' || lpad(g::text, 4, '0') || '.bin', 420, $1::bigint,
-					       sha256(($1::text || '/' || g::text)::bytea), 100, false
-					FROM generate_series(1, $2::int) g`, leafID, filesPerLeaf)
-				require.NoError(t, err)
+				leaf := &fxDir{name: fmt.Sprintf("l%03d", k)}
+				for g := 1; g <= filesPerLeaf; g++ {
+					leaf.files = append(leaf.files, fxFile{name: fmt.Sprintf("f%04d.bin", g),
+						chunks: []string{fmt.Sprintf("%d/%d/%d/%d", i, j, k, g)}})
+				}
+				midDir.dirs = append(midDir.dirs, leaf)
 			}
+			topDir.dirs = append(topDir.dirs, midDir)
 			dirs += leaves
 		}
+		rootDir.dirs = append(rootDir.dirs, topDir)
 		dirs += 1 + mid
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO chunks (project_id, hash, size_bytes) SELECT 1, hash, 100 FROM files`)
-	require.NoError(t, err)
-	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO file_chunks (file_id, chunk_id, chunk_index)
-		SELECT f.id, c.id, 0 FROM files f JOIN chunks c ON c.project_id = 1 AND c.hash = f.hash`)
-	require.NoError(t, err)
+	root, _ := seedFxTree(t, s.db, 1, rootDir)
 	_, err = s.db.ExecContext(ctx, `ANALYZE`)
 	require.NoError(t, err)
 	files := top * mid * leaves * filesPerLeaf

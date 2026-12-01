@@ -30,16 +30,40 @@ WHERE id IN (
     LIMIT sqlc.arg('limit')::bigint
 );
 
--- name: PurgeProjectCommitBatch :many
+-- name: PurgeProjectCommitBatch :execrows
 DELETE FROM commits
 WHERE id IN (
     SELECT c.id FROM commits c
     WHERE c.project_id = sqlc.arg(project_id)
     ORDER BY c.id
     LIMIT sqlc.arg('limit')::bigint
-)
-RETURNING tree_id;
+);
 
+-- Trees and contents go by project_id once the commits are gone (commits.tree_id
+-- references trees). Listings reference other trees only inside their bytes,
+-- so trees delete in any order; deleting a file_contents row cascades to its
+-- chunk list (content_chunks), which must be gone before the chunk rows. No
+-- ORDER BY: each batch takes the first remaining rows of the
+-- (project_id, hash) index instead of sorting the project's rows again.
+-- name: PurgeProjectTrees :execrows
+DELETE FROM trees d
+WHERE d.id IN (
+    SELECT t.id FROM trees t
+    WHERE t.project_id = sqlc.arg(project_id)
+    LIMIT sqlc.arg('limit')::bigint
+);
+
+-- name: PurgeProjectFileContents :execrows
+DELETE FROM file_contents d
+WHERE d.id IN (
+    SELECT fc.id FROM file_contents fc
+    WHERE fc.project_id = sqlc.arg(project_id)
+    LIMIT sqlc.arg('limit')::bigint
+);
+
+-- PurgeTreeRoots is retired until the sqlite server moves to the new tree
+-- tables (it deletes frozen tree_nodes rows); postgres keeps it only for the
+-- dialect parity test. Nothing calls it.
 -- name: PurgeTreeRoots :execrows
 DELETE FROM tree_nodes t
 WHERE t.id = ANY(sqlc.arg(tree_ids)::bigint[])
@@ -59,7 +83,7 @@ DELETE FROM chunks d
 WHERE d.id IN (
     SELECT c.id FROM chunks c
     WHERE c.project_id = sqlc.arg(project_id)
-      AND NOT EXISTS (SELECT 1 FROM file_chunks fc WHERE fc.chunk_id = c.id)
+      AND NOT EXISTS (SELECT 1 FROM content_chunks cc WHERE cc.chunk_id = c.id)
     ORDER BY c.id
     LIMIT sqlc.arg('limit')::bigint
 );

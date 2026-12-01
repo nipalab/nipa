@@ -39,6 +39,13 @@ type NodeKey struct {
 	Name     string
 }
 
+// ChunkLookup resolves the project's chunk ids by hash.
+type ChunkLookup interface {
+	// ChunkIDs returns the ids of the chunks the project holds, for the hashes
+	// that exist; unknown or unlinked hashes are simply absent.
+	ChunkIDs(ctx context.Context, hashes [][]byte) (map[domain.Hash]int64, error)
+}
+
 // Store runs the bulk statements of one dialect inside the push transaction.
 type Store interface {
 	// InsertNodes inserts the JSON array of tree node rows, in array order,
@@ -139,7 +146,7 @@ func InsertNodes(ctx context.Context, store Store, nodes []usecase.PushNodeRow) 
 // ResolveChunks looks up every chunk the files reference in as few queries as
 // possible and fails with the first missing hash in file order, before anything
 // is written.
-func ResolveChunks(ctx context.Context, store Store, files []usecase.PushFileRow) (map[domain.Hash]int64, error) {
+func ResolveChunks(ctx context.Context, store ChunkLookup, files []usecase.PushFileRow) (map[domain.Hash]int64, error) {
 	var distinct [][]byte
 	seen := map[domain.Hash]struct{}{}
 	for _, f := range files {

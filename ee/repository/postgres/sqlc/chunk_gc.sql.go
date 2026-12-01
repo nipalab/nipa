@@ -67,7 +67,7 @@ func (q *Queries) CountSweepableChunkPacks(ctx context.Context, cutoff time.Time
 const countSweepableChunks = `-- name: CountSweepableChunks :one
 SELECT COUNT(*)::BIGINT AS chunks, COALESCE(SUM(c.size_bytes), 0)::BIGINT AS bytes FROM chunks c
 WHERE c.gc_marked_at IS NOT NULL AND c.gc_marked_at < $1::timestamptz
-  AND NOT EXISTS (SELECT 1 FROM file_chunks fc WHERE fc.chunk_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM content_chunks cc WHERE cc.chunk_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM project_chunk_uploads u WHERE u.project_id = c.project_id AND u.hash = c.hash)
 `
 
@@ -195,7 +195,7 @@ func (q *Queries) LockSweepableChunkPacks(ctx context.Context, arg LockSweepable
 const lockSweepableChunks = `-- name: LockSweepableChunks :many
 SELECT c.id, c.project_id, c.hash, c.size_bytes, c.pack_id FROM chunks c
 WHERE c.gc_marked_at IS NOT NULL AND c.gc_marked_at < $1::timestamptz
-  AND NOT EXISTS (SELECT 1 FROM file_chunks fc WHERE fc.chunk_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM content_chunks cc WHERE cc.chunk_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM project_chunk_uploads u WHERE u.project_id = c.project_id AND u.hash = c.hash)
 ORDER BY c.id
 LIMIT $2::bigint
@@ -279,7 +279,7 @@ const markUnreferencedChunks = `-- name: MarkUnreferencedChunks :many
 UPDATE chunks c SET gc_marked_at = $1::timestamptz
 WHERE c.id > $2 AND c.id <= $3
   AND c.gc_marked_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM file_chunks fc WHERE fc.chunk_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM content_chunks cc WHERE cc.chunk_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM project_chunk_uploads u WHERE u.project_id = c.project_id AND u.hash = c.hash)
 RETURNING c.size_bytes
 `

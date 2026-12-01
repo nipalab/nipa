@@ -56,6 +56,10 @@ WHERE id = 1
 FOR UPDATE
 `
 
+// RETIRED until the tree hash backfill is removed: after the tree conversion
+// (ee/treeconvert) every postgres tree carries a current-format hash and the
+// postgres TreeHashRepository reports nothing pending without running these.
+// They stay only for the dialect parity test.
 // Tree hash backfill (usecase.BackfillTreeHashes) and the legacy root hashes
 // it records.
 // TreeHashBackfillWatermark locks the marker row for the whole pass, so concurrent

@@ -422,7 +422,14 @@ must cover both,
 snowflake node ids are leased from postgres (never pin `SNOWFLAKE_NODE_ID`),
 email deliveries are claimed atomically, but webhooks can double-deliver in the
 overlap window (consumers must be idempotent). Migrations must stay forward
-compatible for one release. The startup tree hash backfill
+compatible for one release. Exception: the enterprise tree conversion
+(`000024_tree_listings`, `ee/treeconvert`, `docs/POSTGRES.md`) moves
+`commits.tree_id` onto the new `trees` table, which an older `nipad-ee`
+cannot read, so that upgrade stops the old color first (no production users
+yet). The new color converts at startup before it serves: other new pods
+wait on the conversion's advisory lock, a crash resumes on the next start,
+progress is logged (`tree conversion: ...`), and the chunk collector refuses
+to run until the conversion is done. The startup tree hash backfill
 (`serverapp.BackfillTreeHashes`) covers tree nodes up to the highest id at its
 start; rows the old color writes afterwards (including pushes that took their
 ids before the pass and committed after it, rescanned through a 2h overlap

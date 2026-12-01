@@ -8,6 +8,7 @@ import (
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
+	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/snow"
 	"gopkg.in/typ.v4/slices"
 )
@@ -307,222 +308,144 @@ func (b *BranchRepository) CommitsByOrigins(ctx context.Context, projectID snow.
 	return slices.Map(rows, commitToDomain), nil
 }
 
+// Trees are immutable per-project rows (treestore): a tree id names one
+// directory content wherever it appears, so the nodes read here have no
+// parent, and a file's ID is its content id (TreeID is the tree that lists
+// it). Every read below is one statement per batch of trees, plus one for
+// chunk lists where the caller asks for chunks.
+
 func (b *BranchRepository) GetTreeNode(ctx context.Context, id int64) (*domain.TreeNode, error) {
-	row, err := b.queries.TreeNodeGet(ctx, id)
+	row, err := b.queries.TreeRootGet(ctx, id)
 	if err != nil {
 		return nil, handleError(err)
 	}
-	return treeNodeToDomain(row), nil
+	return treestore.RootNode(row.ID, row.Hash), nil
 }
 
 func (b *BranchRepository) GetTreeChildByName(ctx context.Context, parentID int64, name string) (*domain.TreeNode, error) {
-	row, err := b.queries.TreeNodeGetChildByName(ctx, sqlcPostgres.TreeNodeGetChildByNameParams{
-		ParentTreeID: parentID,
-		Name:         name,
-	})
+	row, err := b.queries.TreeListingGet(ctx, parentID)
 	if err != nil {
 		return nil, handleError(err)
 	}
-	return treeNodeToDomain(row), nil
+	return treestore.FindDir(treestore.Row{ID: row.ID, Hash: row.Hash, Entries: row.Entries}, name)
+}
+
+// level reads and decodes the listings of the given trees, one statement per
+// treeBatchSize ids. Unknown ids are absent from the result.
+func (b *BranchRepository) level(ctx context.Context, ids []int64) (treestore.Level, error) {
+	var rows []treestore.Row
+	for _, batch := range treeIDBatches(ids) {
+		got, err := b.queries.TreeListingsByIDs(ctx, batch)
+		if err != nil {
+			return treestore.Level{}, handleError(err)
+		}
+		for _, row := range got {
+			rows = append(rows, treestore.Row{ID: row.ID, Hash: row.Hash, Entries: row.Entries})
+		}
+	}
+	return treestore.DecodeLevel(rows)
 }
 
 func (b *BranchRepository) ListTreeChildren(ctx context.Context, parentID int64) ([]*domain.TreeNode, error) {
-	rows, err := b.queries.TreeNodeListChildren(ctx, parentID)
+	level, err := b.level(ctx, []int64{parentID})
 	if err != nil {
-		return nil, handleError(err)
+		return nil, err
 	}
-	return slices.Map(rows, func(t sqlcPostgres.TreeNode) *domain.TreeNode {
-		return treeNodeToDomain(t)
-	}), nil
+	children := level.Dirs[parentID]
+	if children == nil {
+		children = []*domain.TreeNode{}
+	}
+	return children, nil
 }
 
 // ListFileMetaByTree returns the files of one directory without their chunks.
 func (b *BranchRepository) ListFileMetaByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {
-	rows, err := b.queries.FileListByTree(ctx, treeID)
+	level, err := b.level(ctx, []int64{treeID})
 	if err != nil {
-		return nil, handleError(err)
+		return nil, err
 	}
-	files := make([]*domain.File, 0, len(rows))
-	for _, row := range rows {
-		files = append(files, fileToDomain(row))
+	files := level.Files[treeID]
+	if files == nil {
+		files = []*domain.File{}
 	}
 	return files, nil
 }
 
 func (b *BranchRepository) ListFilesByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {
-	rows, err := b.queries.FileListByTree(ctx, treeID)
+	byTree, err := b.ListFilesByTrees(ctx, []int64{treeID})
 	if err != nil {
-		return nil, handleError(err)
+		return nil, err
 	}
-	files := make([]*domain.File, 0, len(rows))
-	filesByID := make(map[int64]*domain.File, len(rows))
-	for _, row := range rows {
-		file := fileToDomain(row)
-		files = append(files, file)
-		filesByID[row.ID] = file
-	}
-	if len(files) == 0 {
-		return files, nil
-	}
-	chunks, err := b.queries.ChunkListByTree(ctx, treeID)
-	if err != nil {
-		return nil, handleError(err)
-	}
-	for _, row := range chunks {
-		file, ok := filesByID[row.FileID]
-		if !ok {
-			continue
-		}
-		file.Chunks = append(file.Chunks, chunkToDomain(sqlcPostgres.Chunk{
-			ID:        row.ID,
-			Hash:      row.Hash,
-			SizeBytes: row.SizeBytes,
-			CreatedAt: row.CreatedAt,
-		}))
+	files := byTree[treeID]
+	if files == nil {
+		files = []*domain.File{}
 	}
 	return files, nil
 }
 
-// treeBatchSize bounds how many tree node ids one batched tree statement
-// carries. It stays far below SQLite's bound-parameter limit and keeps a
-// single result set to a slice of a tree level on both dialects.
+// treeBatchSize bounds how many tree ids one batched tree statement carries.
+// It keeps a single result set to a slice of a tree level.
 const treeBatchSize = 500
 
+// contentBatchSize bounds the content ids of one chunk-list statement: a
+// level of treeBatchSize leaf directories lists tens of thousands of files.
+const contentBatchSize = 50000
+
 // ListTreeChildrenByTrees is the batched ListTreeChildren: it returns the
-// child nodes of every requested node, keyed by the requested (ref) id and
-// ordered by name. Nodes without children have no entry.
+// sub-directories of every requested tree, keyed by the requested id and
+// ordered by name. Trees without sub-directories have no entry.
 func (b *BranchRepository) ListTreeChildrenByTrees(ctx context.Context, parentIDs []int64) (map[int64][]*domain.TreeNode, error) {
-	out := make(map[int64][]*domain.TreeNode)
-	for _, batch := range treeIDBatches(parentIDs) {
-		rows, err := b.queries.TreeNodeListChildrenByTrees(ctx, batch)
-		if err != nil {
-			return nil, handleError(err)
-		}
-		for _, row := range rows {
-			out[row.RefID] = append(out[row.RefID], treeNodeToDomain(sqlcPostgres.TreeNode{
-				ID:           row.ID,
-				Hash:         row.Hash,
-				Name:         row.Name,
-				Mode:         row.Mode,
-				ParentTreeID: row.ParentTreeID,
-				CreatedAt:    row.CreatedAt,
-			}))
-		}
+	level, err := b.level(ctx, parentIDs)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return level.Dirs, nil
 }
 
 // ListFilesByTrees is the batched ListFilesByTree: it returns the files of
-// every requested node with their chunk lists, keyed by the requested (ref)
-// id, files ordered by name and chunks by chunk index. Nodes without files
-// have no entry. Refs that resolve to the same content node each get their own
-// File values and chunk slices.
+// every requested tree with their chunk lists, keyed by the requested id,
+// files ordered by name and chunks by chunk index. Trees without files have
+// no entry. Every name gets its own File value and chunk slice, also when two
+// names (or two trees) list the same content.
 func (b *BranchRepository) ListFilesByTrees(ctx context.Context, treeIDs []int64) (map[int64][]*domain.File, error) {
-	out := make(map[int64][]*domain.File)
-	for _, batch := range treeIDBatches(treeIDs) {
-		rows, err := b.queries.FileListByTrees(ctx, batch)
-		if err != nil {
-			return nil, handleError(err)
-		}
-		if len(rows) == 0 {
-			continue
-		}
-		// filesByID holds the first File of each file id; twins are the extra
-		// copies handed to other refs that resolve to the same content node.
-		filesByID := make(map[int64]*domain.File, len(rows))
-		var twins map[int64][]*domain.File
-		contentSeen := make(map[int64]struct{})
-		var contentIDs []int64
-		for _, row := range rows {
-			file := fileToDomain(sqlcPostgres.File{
-				ID:        row.ID,
-				Name:      row.Name,
-				Mode:      row.Mode,
-				TreeID:    row.TreeID,
-				Hash:      row.Hash,
-				SizeBytes: row.SizeBytes,
-				IsBinary:  row.IsBinary,
-				Encoding:  row.Encoding,
-				CreatedAt: row.CreatedAt,
-			})
-			out[row.RefID] = append(out[row.RefID], file)
-			if _, ok := filesByID[row.ID]; !ok {
-				filesByID[row.ID] = file
-			} else {
-				if twins == nil {
-					twins = make(map[int64][]*domain.File)
-				}
-				twins[row.ID] = append(twins[row.ID], file)
-			}
-			if _, ok := contentSeen[row.TreeID.Int64]; !ok {
-				contentSeen[row.TreeID.Int64] = struct{}{}
-				contentIDs = append(contentIDs, row.TreeID.Int64)
-			}
-		}
-		chunks, err := b.queries.ChunkListByContentTrees(ctx, contentIDs)
-		if err != nil {
-			return nil, handleError(err)
-		}
-		for _, row := range chunks {
-			chunk := chunkToDomain(sqlcPostgres.Chunk{
-				ID:        row.ID,
-				Hash:      row.Hash,
-				SizeBytes: row.SizeBytes,
-				CreatedAt: row.CreatedAt,
-			})
-			file, ok := filesByID[row.FileID]
-			if !ok {
-				continue
-			}
-			file.Chunks = append(file.Chunks, chunk)
-			for _, twin := range twins[row.FileID] {
-				twin.Chunks = append(twin.Chunks, chunk)
-			}
-		}
+	level, err := b.level(ctx, treeIDs)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	if len(level.ContentIDs) == 0 {
+		return level.Files, nil
+	}
+	chunks, err := b.ListChunksByFiles(ctx, level.ContentIDs)
+	if err != nil {
+		return nil, err
+	}
+	treestore.AttachChunks(level.Files, chunks)
+	return level.Files, nil
 }
 
 // ListFileMetaByTrees is the batched ListFileMetaByTree: the files of every
-// requested node without their chunks, keyed by the requested (ref) id and
-// ordered by name. Nodes without files have no entry, and refs that resolve to
-// the same content node each get their own File values.
+// requested tree without their chunks, keyed by the requested id and ordered
+// by name. Trees without files have no entry.
 func (b *BranchRepository) ListFileMetaByTrees(ctx context.Context, treeIDs []int64) (map[int64][]*domain.File, error) {
-	out := make(map[int64][]*domain.File)
-	for _, batch := range treeIDBatches(treeIDs) {
-		rows, err := b.queries.FileListByTrees(ctx, batch)
-		if err != nil {
-			return nil, handleError(err)
-		}
-		for _, row := range rows {
-			out[row.RefID] = append(out[row.RefID], fileToDomain(sqlcPostgres.File{
-				ID:        row.ID,
-				Name:      row.Name,
-				Mode:      row.Mode,
-				TreeID:    row.TreeID,
-				Hash:      row.Hash,
-				SizeBytes: row.SizeBytes,
-				IsBinary:  row.IsBinary,
-				Encoding:  row.Encoding,
-				CreatedAt: row.CreatedAt,
-			}))
-		}
+	level, err := b.level(ctx, treeIDs)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return level.Files, nil
 }
 
-// ListChunksByFiles returns the chunk lists of the given files in chunk-index
-// order, keyed by file id. Files without chunks (and unknown ids) have no
-// entry.
+// ListChunksByFiles returns the chunk lists of the given files (by File.ID,
+// the content id) in chunk-index order. Files without chunks (and unknown ids)
+// have no entry.
 func (b *BranchRepository) ListChunksByFiles(ctx context.Context, fileIDs []int64) (map[int64][]domain.Chunk, error) {
 	out := make(map[int64][]domain.Chunk)
-	for _, batch := range treeIDBatches(fileIDs) {
-		rows, err := b.queries.ChunkListByFiles(ctx, batch)
+	for _, batch := range idBatches(fileIDs, contentBatchSize) {
+		rows, err := b.queries.ContentChunkListByContents(ctx, batch)
 		if err != nil {
 			return nil, handleError(err)
 		}
 		for _, row := range rows {
-			out[row.FileID] = append(out[row.FileID], chunkToDomain(sqlcPostgres.Chunk{
+			out[row.ContentID] = append(out[row.ContentID], chunkToDomain(sqlcPostgres.Chunk{
 				ID:        row.ID,
 				Hash:      row.Hash,
 				SizeBytes: row.SizeBytes,
@@ -536,6 +459,12 @@ func (b *BranchRepository) ListChunksByFiles(ctx context.Context, fileIDs []int6
 // treeIDBatches drops duplicate ids and splits the rest into treeBatchSize
 // slices, keeping first-seen order.
 func treeIDBatches(ids []int64) [][]int64 {
+	return idBatches(ids, treeBatchSize)
+}
+
+// idBatches drops duplicate ids and splits the rest into slices of size,
+// keeping first-seen order.
+func idBatches(ids []int64, size int) [][]int64 {
 	seen := make(map[int64]struct{}, len(ids))
 	unique := make([]int64, 0, len(ids))
 	for _, id := range ids {
@@ -546,8 +475,8 @@ func treeIDBatches(ids []int64) [][]int64 {
 		unique = append(unique, id)
 	}
 	var batches [][]int64
-	for start := 0; start < len(unique); start += treeBatchSize {
-		batches = append(batches, unique[start:min(start+treeBatchSize, len(unique))])
+	for start := 0; start < len(unique); start += size {
+		batches = append(batches, unique[start:min(start+size, len(unique))])
 	}
 	return batches
 }
@@ -672,31 +601,6 @@ func commitToDomain(c sqlcPostgres.Commit) *domain.Commit {
 		AuthorName:  c.AuthorName.String,
 		AuthorEmail: c.AuthorEmail.String,
 		Origin:      c.Origin.String,
-	}
-}
-
-func treeNodeToDomain(t sqlcPostgres.TreeNode) *domain.TreeNode {
-	return &domain.TreeNode{
-		ID:        t.ID,
-		Hash:      bytesToHash(t.Hash),
-		Name:      t.Name,
-		Mode:      int(t.Mode),
-		ParentID:  nullInt64Ptr(t.ParentTreeID),
-		CreatedAt: t.CreatedAt.Time,
-	}
-}
-
-func fileToDomain(f sqlcPostgres.File) *domain.File {
-	return &domain.File{
-		ID:        f.ID,
-		Hash:      bytesToHash(f.Hash),
-		Name:      f.Name,
-		Mode:      int(f.Mode),
-		TreeID:    f.TreeID.Int64,
-		SizeBytes: f.SizeBytes,
-		IsBinary:  f.IsBinary,
-		Encoding:  f.Encoding,
-		CreatedAt: f.CreatedAt.Time,
 	}
 }
 

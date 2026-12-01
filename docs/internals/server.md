@@ -292,20 +292,19 @@ transaction that re-locks the project row (`LockPurgeableProject ... FOR
 UPDATE`, still deleted and past the cutoff) so a restore wins cleanly and two
 instances serialize: file locks, merge requests (cascading checks, reviews,
 threads, events), tags and branches; detach commit parents in batches; delete
-commits in batches of `STORAGE_PURGE_BATCH_SIZE` with their root trees (each
-commit owns its root, whose delete cascades to subtrees, files and
-`file_chunks`); `project_chunk_uploads` markers and the project's chunk rows
-in batches (rows no `file_chunks` references any more; chunks belong to one
+commits in batches of `STORAGE_PURGE_BATCH_SIZE`, then the project's trees
+and file contents by `project_id` (a content's delete cascades to its
+`content_chunks`); `project_chunk_uploads` markers and the project's chunk rows
+in batches (rows no `content_chunks` row lists any more; chunks belong to one
 project); its objects with one prefix delete of `p/<project>/` in the
 server's own store (`Purger.WithStore`, a `storage.ProjectDeleter`; skipped
 for own-storage projects, whose bucket is never touched; a failed delete
 stops before the project row and the next run retries); `ReleaseProject`
 (for projects deleted before deletes released); finally the
-project row (cascading the rest) with the `project.purged` audit entry. Tree
-reads resolve a bare (kept) directory node to the oldest content node with the
-same hash in any project, but every project also wrote its own content node
-for every hash it keeps, so purging one project only moves the lookup to the
-next copy (`TestPurgeExpired_RemovesTheProjectForGood`). Postgres `000017_project_purge` adds
+project row (cascading the rest) with the `project.purged` audit entry. Trees,
+contents and chunk rows are per project, so a purge never changes what
+another project reads (`TestPurgeExpired_RemovesTheProjectForGood`,
+`ee/treeconvert` `TestPurge_OnConvertedTrees`). Postgres `000017_project_purge` adds
 the indexes the commit deletes need (every foreign key into `commits(id)`,
 `commits(project_id)`).
 
@@ -757,14 +756,192 @@ folders of 66 leaves), postgres capped at 4 CPUs:
   sharing unchanged rows needs a schema change. A sparse working copy
   re-fetches its manifest after every push.
 
-## Directory listing format (groundwork, not used by storage yet)
+**Tree storage on postgres (immutable trees, "Tree storage" below).** Same
+harness, `files=100000 history=3000`, the commit before and after, each on a
+fresh database of one postgres 17 container (4 CPUs, `pg_stat_statements`):
+
+| | old layout | trees |
+| --- | --- | --- |
+| tree rows after seed + 3,000 one-file pushes | 277,584 `tree_nodes` + 281,771 `files` | 10,673 `trees` + 102,999 `file_contents` |
+| alone, db ms per op: manifest / switch / push / clone | 1.40 / 1.52 / 6.05 / 2.23 | 0.34 / 0.29 / 2.38 / 1.02 |
+| alone, statements per push | 60 | 59 |
+| 8 clients: loops/s, db time per loop, planning share | 42.7, 33.2 ms, 25.1% | 46.3, 21.3 ms, 5.8% |
+| 32 clients: loops/s, db time per loop | 48.5, 50.5 ms | 51.0, 32.3 ms |
+| 32 clients p50: push / clone / switch / manifest | 152 / 143 / 72 / 16.5 ms | 139 / 136 / 69 / 9.5 ms |
+
+The hash-resolving reads (`TreeNodeListChildrenByTrees`, `FileListByTrees`,
+`ChunkListByContentTrees`, ~33% of database time with their re-planning) are
+gone; a listing read is a primary-key lookup (0.045 ms, 7 buffers). Full
+`nipa log` (`CommitLog`) is now 63% of the mix's database time. Left as is:
+a push still upserts every file content of each rebuilt directory
+(`FileContentUpsertMany`, 63 rows and ~0.65 ms for a one-file push into a
+63-file leaf) because the request does not say which files are unchanged.
+
+## Tree storage (enterprise postgres; sqlite follows)
+
+The enterprise server stores trees as immutable per-project rows
+(migration `000024_tree_listings`); the free sqlite server still uses
+`tree_nodes` / `files` / `file_chunks` and moves in a later release.
+
+- **Tables.** `trees(id, project_id, hash, entries)`: one row per distinct
+  directory content of a project, `UNIQUE (project_id, hash)`, `entries` a
+  `treelisting` v1 listing (below), stored `STORAGE EXTERNAL` (hashes defeat
+  pglz; large listings still go out of line, uncompressed, so a root read of
+  `id, hash` never touches them). `file_contents(id, project_id, hash,
+  size_bytes)`: one row per distinct file content, `UNIQUE (project_id,
+  hash)`. `content_chunks(content_id, chunk_index, chunk_id)`: the content's
+  chunk list (PK `(content_id, chunk_index)`, index on `chunk_id`;
+  `chunk_id` references `chunks` without cascade, so a listed chunk row can
+  never be deleted). Rows are never updated. `commits.tree_id` is the root's
+  `trees.id` (foreign key `commits_tree_id_fkey` to `trees`).
+- **Ids.** A tree id names one directory content wherever it appears (several
+  paths, parents and commits), so `TreeNode.ParentID` is nil on every read
+  and `GetTreeNode` (only ever called with a commit root) reports the name
+  `root` and mode `0o444`. `File.ID` is the content id, `File.TreeID` the tree
+  whose listing holds the entry; two names listing one content each come
+  back with their own `File` and chunk slice (`treestore.AttachChunks`).
+  Listings sort names bytewise (the old postgres reads followed the database
+  collation; sqlite was always bytewise).
+- **Reads** (`ee/repository/postgres/branch_repository.go`, decoding in
+  `internal/repository/treestore`): a level is one `TreeListingsByIDs`
+  (`SELECT id, hash, entries FROM trees WHERE id = ANY($1)`, 500 ids per
+  statement) for children, files and file metadata alike, plus one
+  `ContentChunkListByContents` (50,000 content ids per statement) only where
+  chunks are asked for (`ListFilesByTree(s)`, `ListChunksByFiles`). A child by
+  name is one `TreeListingGet` and `treelisting.Listing.Find` (one restart
+  group decoded). A root is `TreeRootGet` (`id, hash`). Unknown ids have no
+  entry; a listing that does not decode is a database error.
+- **Writes** (`treestore.WritePushes`, the postgres `TreeStore`). Pushes,
+  merges and imports keep sending today's `ApplyPushRequest` (rebuilt
+  directories with every file and chunk list, a reference node per kept
+  sub-directory); inside the push transaction the repository resolves the
+  chunk ids (`ChunkListByHashesForProject`), upserts the distinct file
+  contents in hash order (`FileContentUpsertMany`: `INSERT ... ON CONFLICT
+  (project_id, hash) DO NOTHING` returning the new rows, unioned with the
+  stored ones; a content a concurrent push committed meanwhile is read again
+  by `FileContentsByHashes`), inserts chunk lists only for contents it
+  created (`ContentChunkInsertMany`), resolves every tree hash of the request
+  in one statement that also takes sequence ids for the hashes not stored
+  (`TreeResolveOrAllocate`), builds each new listing (sub-directories carry
+  their resolved or allocated ids, so no level ordering is needed), checks it
+  hashes to the hash the request carries, and inserts the new trees in hash
+  order (`TreeInsertMany ... ON CONFLICT DO NOTHING`). A one-file push is 9
+  statements whatever the tree's width or depth (with the commit row, its
+  path change rows and the branch head) and writes one content, its chunk
+  list and one tree per rebuilt directory (old layout: 10 statements and a
+  row per rebuilt directory, kept sibling, file of each rebuilt directory and
+  chunk link). A kept directory or a rebuilt one's
+  hash that the project does not store is an internal error, never a silent
+  re-create. Several requests (a rebase) are written together, so a later
+  commit may keep a tree an earlier one stores.
+- **First stored wins.** A content keeps the `size_bytes` it was first stored
+  with, and the listing of a new tree takes that size; a tree hash keeps the
+  listing first stored under it, so what the hash does not cover (sizes,
+  binary flags, encodings, raw modes) is whatever the first push stored. Old
+  reads behaved the same way (every node resolved to the oldest content node
+  of its hash).
+- **Concurrency.** Contents and trees are inserted in hash order in single
+  statements, contents before trees before commits and branch heads, so
+  concurrent pushes of one project lock unique keys in one order and cannot
+  deadlock. When another transaction stores a tree hash between this push's
+  resolve and insert, the insert skips it and the ids this push allocated
+  (and listed in parents) are not the stored ones: `treestore.ErrConcurrentTree`
+  rolls the transaction back and `ApplyPushAll` / `ApplyImport` run it again
+  (up to 5 attempts, then a 409). Pushes take no project lock (imports take
+  their own import lock); `TestApplyPush_ConcurrentPushesStoreOneTree` holds
+  four pushes on separate connections at the upsert, resolve and insert
+  statements and checks every hash is stored once.
+- **Empty tree.** The directory without entries is an ordinary row (hash
+  `treehash.TreeHash(nil, nil)`, listing `0x01 0x00`), stored per project the
+  first time a commit removes everything or a listing names an empty
+  directory.
+- **Chunk GC and purge.** A chunk is referenced when a `content_chunks` row
+  lists it (`MarkUnreferencedChunks`, `LockSweepableChunks`,
+  `CountSweepableChunks`, `PurgeProjectChunkRows`), and the collector refuses
+  to run before the conversion is done (`TreeConversionDone`). The purge
+  deletes commits, then the project's trees, then its file contents (which
+  cascade to their chunk lists), then its chunk rows, each in batches by
+  `project_id`.
+- **Tree hash backfill.** The postgres `TreeHashRepository` reports nothing
+  pending without touching any table: the conversion recomputed every hash in
+  the current format and pushes store nothing else. `LegacyTreeHash` returns
+  none, so a client that still sends a pre-backfill base tree hash (without
+  `base_commit_id`) is refused as if the branch had moved and pushes again
+  after `nipa update`.
+
+### Conversion (`ee/treeconvert`)
+
+`ee/db.MigrateUp` (nipad-ee startup, `ee/cmd/migrate -action up`) runs the
+schema migrations and then `treeconvert.Convert`, so the server serves only
+converted data. On a database without commits the migration itself adds the
+foreign key and marks the conversion done.
+
+- **What it stores.** Every tree_nodes row is resolved the way the old
+  readers resolved it: the lowest tree_nodes id with the same hash that owns
+  files or child rows, in any project (the old resolution had no project
+  filter, so a kept row of one project could read another project's rows);
+  a hash without such a node read as an empty directory and becomes the
+  project's empty tree. The resolved node's file rows give names, raw modes,
+  sizes, binary flags and encodings; their chunk lists are mapped by hash onto
+  the chunk rows of the project being converted, under that project (a chunk
+  the project holds no row for fails the conversion naming project and
+  hash). Tree hashes are recomputed from the converted listings (children
+  first); a stored hash that differs (a legacy, mode-less hash the backfill
+  never rewrote, or a row whose hash did not match its content) is counted
+  as `rehashed` and logged, and the recomputed hash is stored. Commit hashes
+  are identities and are kept.
+- **Cost.** Per project: the commits' roots, then the directory graph level by
+  level (children rows, hash resolution memoised per hash), then every
+  distinct content node once, in batches of 500 by height (children first):
+  its files and chunk links, the content upserts, the listings. Linear in
+  distinct directories + their file rows; nothing is repeated per commit.
+  Memory: the project's directory graph plus one batch of file rows.
+- **Resumable and idempotent.** Every batch is its own transaction (a content
+  row always with its chunk list) and re-running finds rows by
+  `(project_id, hash)`. A project's commits are rewritten to their trees ids,
+  their old roots saved in `tree_conversion_commits`, and the project marked
+  in `tree_conversion_projects`, in one final transaction, so a project is
+  converted entirely or not at all. When none is left, `commits_tree_id_fkey`
+  is added and `tree_conversion.done_at` set; later calls return after one
+  read.
+- **Several instances.** A session advisory lock (`pg_advisory_lock`, key
+  "NIPTREE") makes instances starting together wait for the one converting;
+  they find it done and continue.
+- **Checking.** `treeconvert.Verify` (`ee/cmd/migrate -action verify-trees`)
+  walks every converted commit's old and new trees together, each distinct
+  (old directory, new tree) pair once, and compares paths, file modes, sizes,
+  binary flags, encodings, hashes, chunk lists (hash and size) and directory
+  modes, and that every tree's hash is the hash of what it lists. The tests
+  (`ee/treeconvert`) build old-layout histories through the push usecase on
+  the old write path (kept as test code), convert, verify, re-run,
+  interrupt and resume, convert from three instances at once, run the chunk
+  GC (loose and packed chunks) and the purge on the result, and check with
+  `pg_stat_user_tables` that pushes and reads afterwards never touch the old
+  tables; `ee/e2e`'s `TestMain` makes the same check over the whole e2e
+  suite.
+- **Down.** `000024_tree_listings.down.sql` moves converted commits back to
+  their saved roots and restores the old foreign keys; it refuses once a
+  commit exists only on the new tables.
+
+### Frozen until they are dropped
+
+`tree_nodes`, `files`, `file_chunks`, `tree_hash_backfill`,
+`tree_hash_legacy` and `tree_hash_rewrites` stay on postgres, unread and
+unwritten, until a later release drops them (nothing but the conversion and
+its verifier reads them). The migration drops `commits_tree_id_fkey` (to
+`tree_nodes`) and `file_chunks_chunk_id_fkey`, so frozen rows never block a
+chunk row delete. The postgres queries over them stay in
+`ee/repository/postgres/queries` (marked retired) only because the dialect
+parity test needs a postgres twin of every sqlite query.
+
+## Directory listing format
 
 `internal/repository/treelisting` is the binary encoding of one directory's
-entries, the planned content of a `trees.entries` column (one immutable row
-per distinct directory content, shared ids: a sub-directory entry carries the
-child tree id, a file entry a content id). Nothing reads or writes it yet;
-storage is still `tree_nodes` / `files` / `file_chunks`. It is pure (imports
-`internal/domain` only) so both dialects share it.
+entries, the content of `trees.entries` (one immutable row per distinct
+directory content, shared ids: a sub-directory entry carries the child tree
+id, a file entry a content id). The enterprise postgres repositories store
+trees in it (above). It is pure (imports `internal/domain` only) so both
+dialects share it.
 
 - **Layout v1** (full byte layout in the package doc): version byte `0x01`,
   uvarint count, entries sorted bytewise by name, then a restart table of

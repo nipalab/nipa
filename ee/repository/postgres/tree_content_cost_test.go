@@ -74,10 +74,11 @@ func sharedBlocks(t require.TestingT, db *sql.DB, q recordedQuery) int64 {
 
 // TestFileReads_FolderOfFoldersCostDoesNotGrowWithPushes pins the cost of
 // reading the files of a directory that has none (only subdirectories) and
-// whose hash many kept-directory rows share: every push elsewhere in the tree
-// writes one more such row. The files reads resolve the content node by files
-// or children, so they stop at the oldest node of the hash instead of probing
-// every node of it for files; what they return is unchanged.
+// that many pushes elsewhere in the tree kept. With immutable trees every
+// commit lists the same trees row for it (the old layout wrote one more
+// reference row per push, which reads then had to resolve), and every read
+// is a primary-key lookup of listings plus one chunk-list statement, so the
+// buffers a read touches do not grow with the pushes.
 func (s *BranchRepositorySuite) TestFileReads_FolderOfFoldersCostDoesNotGrowWithPushes() {
 	t := s.T()
 	db, _ := newTestDB(t)
@@ -115,9 +116,13 @@ func (s *BranchRepositorySuite) TestFileReads_FolderOfFoldersCostDoesNotGrowWith
 	require.NoError(t, err)
 	top, err := plain.GetTreeChildByName(ctx, headCommit.TreeID, "top")
 	require.NoError(t, err)
-	var shared int
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tree_nodes WHERE hash = $1", top.Hash.Bytes()).Scan(&shared))
-	require.Greater(t, shared, later, "every later push kept top as one more node of its hash")
+	var trees, topRows int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM trees").Scan(&trees))
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM trees WHERE hash = $1", top.Hash.Bytes()).Scan(&topRows))
+	require.Equal(t, 1, topRows, "every push kept top as the same row")
+	// The first commit stores root, top, a, b and other; each later push
+	// stores a new root and a new other.
+	require.Equal(t, 5+2*later, trees)
 	leaf, err := plain.GetTreeChildByName(ctx, top.ID, "a")
 	require.NoError(t, err)
 
@@ -141,15 +146,16 @@ func (s *BranchRepositorySuite) TestFileReads_FolderOfFoldersCostDoesNotGrowWith
 
 	explained := 0
 	for _, q := range rec.calls {
-		if !strings.Contains(q.query, "FROM files") {
+		if !strings.Contains(q.query, "FROM trees") && !strings.Contains(q.query, "FROM content_chunks") {
 			continue
 		}
 		explained++
 		blocks := sharedBlocks(t, db, q)
-		// Probing every node of the hash for files costs a few blocks per
-		// node (177 for the batched read here, growing with every push); the
-		// oldest node is found in a handful.
-		require.Less(t, blocks, int64(60), "%s touched %d blocks", strings.SplitN(q.query, "\n", 2)[0], blocks)
+		// The old layout's resolution probed the nodes of a hash (177
+		// blocks for the batched read here before it stopped at the oldest
+		// node, under 60 after); a listing or chunk-list read by primary key
+		// touches a handful.
+		require.Less(t, blocks, int64(20), "%s touched %d blocks", strings.SplitN(q.query, "\n", 2)[0], blocks)
 	}
-	require.GreaterOrEqual(t, explained, 4, "the batched, single and metadata file reads and the chunk read")
+	require.GreaterOrEqual(t, explained, 4, "the batched, single and metadata listing reads and the chunk read")
 }

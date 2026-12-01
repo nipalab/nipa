@@ -25,7 +25,6 @@ import (
 
 	postgresmigrations "github.com/nipalab/nipa/ee/db/migrations/postgres"
 	"github.com/nipalab/nipa/ee/repository/postgres"
-	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
 	"github.com/nipalab/nipa/internal/snow"
@@ -180,21 +179,25 @@ func (f *fakeStore) DeleteProject(_ context.Context, projectID snow.ID) error {
 	return nil
 }
 
-func (s *purgeSuite) tree(hash []byte, name string, parent *int64) int64 {
+// tree stores a trees row of the project (one per hash, like a push); the
+// purge never reads listings, so it lists nothing.
+func (s *purgeSuite) tree(projectID snow.ID, hash []byte) int64 {
 	s.T().Helper()
 	var id int64
 	s.Require().NoError(s.db.QueryRowContext(context.Background(),
-		`INSERT INTO tree_nodes (hash, name, parent_tree_id) VALUES ($1, $2, $3) RETURNING id`, hash, name, parent).Scan(&id))
+		`INSERT INTO trees (project_id, hash, entries) VALUES ($1, $2, '\x0100')
+ON CONFLICT (project_id, hash) DO UPDATE SET hash = excluded.hash RETURNING id`, projectID.Int64(), hash).Scan(&id))
 	return id
 }
 
-func (s *purgeSuite) file(treeID, chunkID int64, name string) {
+// file stores a file content of the project listing the chunk row.
+func (s *purgeSuite) file(projectID snow.ID, chunkID int64) {
 	s.T().Helper()
-	var fileID int64
+	var contentID int64
 	s.Require().NoError(s.db.QueryRowContext(context.Background(),
-		`INSERT INTO files (name, tree_id, hash, size_bytes) VALUES ($1, $2, $3, 10) RETURNING id`,
-		name, treeID, uniqueHash()).Scan(&fileID))
-	s.exec(`INSERT INTO file_chunks (file_id, chunk_id, chunk_index) VALUES ($1, $2, 0)`, fileID, chunkID)
+		`INSERT INTO file_contents (project_id, hash, size_bytes) VALUES ($1, $2, 10) RETURNING id`,
+		projectID.Int64(), uniqueHash()).Scan(&contentID))
+	s.exec(`INSERT INTO content_chunks (content_id, chunk_index, chunk_id) VALUES ($1, 0, $2)`, contentID, chunkID)
 }
 
 func (s *purgeSuite) commit(projectID snow.ID, treeID int64, parent *int64) int64 {
@@ -205,20 +208,21 @@ func (s *purgeSuite) commit(projectID snow.ID, treeID int64, parent *int64) int6
 	return id
 }
 
-// seedFullProject gives a project a two-commit history whose first commit
-// holds an "assets" directory with the content hash shared, refs, a merge
+// seedFullProject gives a project a two-commit history (three trees: two
+// roots and an "assets" directory with the hash shared both keep, and two
+// file contents listing its chunk), refs, a merge
 // request with every commit-referencing child, a file lock, its chunk row,
 // upload marker and usage counter. It returns the commit ids.
 func (s *purgeSuite) seedFullProject(projectID snow.ID, shared []byte) (int64, int64) {
 	s.T().Helper()
 	chunkID := s.chunk(projectID)
-	root1 := s.tree(uniqueHash(), "", nil)
-	assets := s.tree(shared, "assets", &root1)
-	s.file(assets, chunkID, "hero.png")
-	s.file(root1, chunkID, "README.md")
+	root1 := s.tree(projectID, uniqueHash())
+	s.tree(projectID, shared) // assets
+	s.file(projectID, chunkID)
+	s.file(projectID, chunkID)
 	c1 := s.commit(projectID, root1, nil)
-	root2 := s.tree(uniqueHash(), "", nil)
-	s.tree(shared, "assets", &root2) // kept directory: a bare node
+	root2 := s.tree(projectID, uniqueHash())
+	s.tree(projectID, shared) // kept directory: the same row
 	c2 := s.commit(projectID, root2, &c1)
 
 	pid := projectID.Int64()
@@ -254,28 +258,21 @@ func (s *purgeSuite) TestPurgeExpired_RemovesTheProjectForGood() {
 	purged := s.project("old-game")
 	s.seedFullProject(purged, shared)
 
-	// A live project created later keeps an "assets" directory with the same
-	// content: its bare node resolves by hash to the oldest content node,
-	// which belongs to the purged project until the purge.
+	// A live project created later holds an "assets" directory with the same
+	// content: trees are per project, so its row is its own.
 	live := s.project("live-game")
 	liveChunk := s.chunk(live)
-	liveRoot1 := s.tree(uniqueHash(), "", nil)
-	liveAssets := s.tree(shared, "assets", &liveRoot1)
-	s.file(liveAssets, liveChunk, "hero.png")
+	liveRoot1 := s.tree(live, uniqueHash())
+	liveAssets := s.tree(live, shared)
+	s.file(live, liveChunk)
 	liveC1 := s.commit(live, liveRoot1, nil)
-	liveRoot2 := s.tree(uniqueHash(), "", nil)
-	liveKept := s.tree(shared, "assets", &liveRoot2)
+	liveRoot2 := s.tree(live, uniqueHash())
 	s.commit(live, liveRoot2, &liveC1)
 
 	recent := s.project("recent")
 	s.seedFullProject(recent, uniqueHash())
 	s.deleteProject(recent, 24*time.Hour)
 	s.deleteProject(purged, 31*24*time.Hour)
-
-	queries := sqlcPostgres.New(s.db)
-	files, err := queries.FileListByTree(ctx, liveKept)
-	s.Require().NoError(err)
-	s.Require().Len(files, 1, "the kept directory reads through the oldest content node")
 
 	node, err := snow.NewNode(1)
 	s.Require().NoError(err)
@@ -289,7 +286,8 @@ func (s *purgeSuite) TestPurgeExpired_RemovesTheProjectForGood() {
 	s.Require().Len(stats, 1, "only the project past its retention")
 	s.Equal(purged, stats[0].ProjectID)
 	s.Equal(int64(2), stats[0].Commits)
-	s.Equal(int64(2), stats[0].Trees)
+	s.Equal(int64(3), stats[0].Trees)
+	s.Equal(int64(2), stats[0].Contents)
 	s.Equal([]snow.ID{purged}, releaser.released)
 	s.Equal(int64(1), stats[0].Chunks)
 	s.Equal([]snow.ID{purged}, store.deleted, "the project's objects go with one prefix delete")
@@ -304,20 +302,18 @@ func (s *purgeSuite) TestPurgeExpired_RemovesTheProjectForGood() {
 		"file_locks":            `SELECT count(*) FROM file_locks WHERE project_id = $1`,
 		"project_chunk_uploads": `SELECT count(*) FROM project_chunk_uploads WHERE project_id = $1`,
 		"chunks":                `SELECT count(*) FROM chunks WHERE project_id = $1`,
+		"trees":                 `SELECT count(*) FROM trees WHERE project_id = $1`,
+		"file_contents":         `SELECT count(*) FROM file_contents WHERE project_id = $1`,
 		"project_usage":         `SELECT count(*) FROM project_usage WHERE project_id = $1`,
 	} {
 		s.Zero(s.count(query, pid), "%s rows remain", table)
 	}
-	s.Equal(3, s.count(`SELECT count(*) FROM files`), "the live (1) and the recent (2) project keep their files")
-	s.Zero(s.count(`SELECT count(*) FROM file_chunks fc LEFT JOIN files f ON f.id = fc.file_id WHERE f.id IS NULL`))
-	s.Zero(s.count(`SELECT count(*) FROM tree_nodes t WHERE t.parent_tree_id IS NULL AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.tree_id = t.id)`),
-		"no orphaned tree root is left behind")
+	s.Equal(3, s.count(`SELECT count(*) FROM file_contents`), "the live (1) and the recent (2) project keep their contents")
+	s.Equal(3, s.count(`SELECT count(*) FROM content_chunks`), "and their chunk lists")
 	s.Equal(2, s.count(`SELECT count(*) FROM chunks`), "the live and the recent project keep their chunk rows")
-
-	files, err = queries.FileListByTree(ctx, liveKept)
-	s.Require().NoError(err)
-	s.Require().Len(files, 1, "the live project still reads its kept directory, now through its own content")
-	s.Equal("hero.png", files[0].Name)
+	s.Equal(liveAssets, int64(s.count(`SELECT id FROM trees WHERE project_id = $1 AND hash = $2`, live.Int64(), shared)),
+		"the live project's tree with the same hash is its own and stays")
+	s.Equal(6, s.count(`SELECT count(*) FROM trees`), "the live (3) and the recent (3) project keep their trees")
 
 	s.Equal(1, s.count(`SELECT count(*) FROM projects WHERE id = $1 AND deleted`, recent.Int64()), "inside the window it stays")
 	s.Positive(s.count(`SELECT count(*) FROM commits WHERE project_id = $1`, recent.Int64()))
