@@ -48,114 +48,23 @@ WHERE c.project_id = sqlc.arg(project_id) AND c.id <> sqlc.arg(stop_commit_id)::
 ORDER BY cc.depth ASC, c.id DESC
 LIMIT sqlc.arg('limit')::bigint;
 
--- RETIRED until the sqlite server moves to the new tree tables: the
--- TreeNode*, FileListBy*, ChunkListByTree, ChunkListByContentTrees and
--- ChunkListByFiles queries below read the frozen tree_nodes / files /
--- file_chunks tables. Postgres keeps them only for the dialect parity test
--- (ee/repository/parity) and the conversion verifier (ee/treeconvert); the
--- repositories read trees / content_chunks (tree_listing.sql).
+-- The old tree readers, kept for the tree conversion verifier only
+-- (internal/treeconvert Verify): TreeNodeGet, TreeNodeListChildrenByTrees,
+-- FileListByTrees and ChunkListByContentTrees read the frozen tree_nodes /
+-- files / file_chunks tables exactly as the readers before the conversion
+-- did, so the verifier can compare every converted commit with them. No
+-- server path runs them; the repositories read trees / content_chunks
+-- (tree_listing.sql).
 -- name: TreeNodeGet :one
 SELECT *
 FROM tree_nodes
 WHERE id = sqlc.arg(id)
 LIMIT 1;
 
--- name: TreeNodeGetChildByName :one
-SELECT t.*
-FROM tree_nodes t
-WHERE t.parent_tree_id = (
-        SELECT x.id
-        FROM tree_nodes ref
-        CROSS JOIN LATERAL (
-            SELECT content.id
-            FROM tree_nodes content
-            WHERE content.hash = ref.hash
-              AND (
-                  EXISTS (SELECT 1 FROM files f WHERE f.tree_id = content.id)
-                  OR EXISTS (SELECT 1 FROM tree_nodes c WHERE c.parent_tree_id = content.id)
-              )
-            ORDER BY content.id
-            LIMIT 1
-        ) x
-        WHERE ref.id = sqlc.arg(parent_tree_id)
-    )
-    AND t.name = sqlc.arg(name)
-LIMIT 1;
-
--- name: TreeNodeListChildren :many
-SELECT t.*
-FROM tree_nodes t
-WHERE t.parent_tree_id = (
-        SELECT x.id
-        FROM tree_nodes ref
-        CROSS JOIN LATERAL (
-            SELECT content.id
-            FROM tree_nodes content
-            WHERE content.hash = ref.hash
-              AND (
-                  EXISTS (SELECT 1 FROM files f WHERE f.tree_id = content.id)
-                  OR EXISTS (SELECT 1 FROM tree_nodes c WHERE c.parent_tree_id = content.id)
-              )
-            ORDER BY content.id
-            LIMIT 1
-        ) x
-        WHERE ref.id = sqlc.arg(parent_tree_id)
-    )
-ORDER BY t.name;
-
--- name: FileListByTree :many
-SELECT f.*
-FROM files f
-WHERE f.tree_id = (
-        SELECT x.id
-        FROM tree_nodes ref
-        CROSS JOIN LATERAL (
-            SELECT content.id
-            FROM tree_nodes content
-            WHERE content.hash = ref.hash
-              AND (
-                  EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
-                  OR EXISTS (SELECT 1 FROM tree_nodes cc WHERE cc.parent_tree_id = content.id)
-              )
-            ORDER BY content.id
-            LIMIT 1
-        ) x
-        WHERE ref.id = sqlc.arg(tree_id)
-    )
-ORDER BY f.name;
-
--- name: ChunkListByTree :many
-SELECT chunks.id, chunks.hash, chunks.size_bytes, chunks.created_at, file_chunks.file_id
-FROM chunks
-JOIN file_chunks ON file_chunks.chunk_id = chunks.id
-WHERE file_chunks.file_id IN (
-        SELECT f.id
-        FROM files f
-        WHERE f.tree_id = (
-                SELECT x.id
-                FROM tree_nodes ref
-                CROSS JOIN LATERAL (
-                    SELECT content.id
-                    FROM tree_nodes content
-                    WHERE content.hash = ref.hash
-                      AND (
-                          EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
-                          OR EXISTS (SELECT 1 FROM tree_nodes cc WHERE cc.parent_tree_id = content.id)
-                      )
-                    ORDER BY content.id
-                    LIMIT 1
-                ) x
-                WHERE ref.id = sqlc.arg(tree_id)
-            )
-    )
-ORDER BY file_chunks.file_id, file_chunks.chunk_index;
-
--- The *ByTrees queries are the batched twins of TreeNodeListChildren,
--- FileListByTree and ChunkListByTree: one statement serves a whole tree level.
--- Each requested id is a "ref" and is resolved to its content node exactly as
--- the single-directory queries do: the lowest id sharing the hash that owns
--- rows (files or children). Rows carry ref_id so the caller can group them per
--- requested node.
+-- The *ByTrees queries serve a whole tree level in one statement. Each
+-- requested id is a "ref" and is resolved to its content node: the lowest id
+-- sharing the hash that owns rows (files or children), in any project. Rows
+-- carry ref_id so the caller can group them per requested node.
 --
 -- The files queries resolve the content node by files OR children too, not by
 -- files alone: nodes that share a hash hold the same files and subdirectories
@@ -212,16 +121,6 @@ JOIN file_chunks ON file_chunks.file_id = f.id
 JOIN chunks ON chunks.id = file_chunks.chunk_id
 WHERE f.tree_id = ANY(sqlc.arg(tree_ids)::bigint[])
 ORDER BY f.tree_id, f.name, file_chunks.chunk_index;
-
--- ChunkListByFiles returns the chunk lists of the given files only, for
--- callers that already hold the file rows (the delta manifest loads chunks
--- just for added and modified files). Callers group the rows per file_id.
--- name: ChunkListByFiles :many
-SELECT chunks.id, chunks.hash, chunks.size_bytes, chunks.created_at, file_chunks.file_id
-FROM file_chunks
-JOIN chunks ON chunks.id = file_chunks.chunk_id
-WHERE file_chunks.file_id = ANY(sqlc.arg(file_ids)::bigint[])
-ORDER BY file_chunks.file_id, file_chunks.chunk_index;
 
 -- name: CommitAncestors :many
 WITH RECURSIVE anc(id) AS (

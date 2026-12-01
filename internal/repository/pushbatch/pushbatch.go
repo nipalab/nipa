@@ -1,7 +1,9 @@
-// Package pushbatch writes the files of a push in a few bulk statements instead
-// of one statement per chunk, file and link. The sqlite and postgres push
-// repositories share it and only provide the three statements in Store, so both
-// editions keep the same ordering, limits and error behaviour.
+// Package pushbatch batches the bulk statements of a push. Both push
+// repositories resolve a push's chunks through ResolveChunks (ChunkLookup) and
+// insert chunk rows through InsertChunkRows/InsertHashes. InsertNodes and
+// InsertFiles (Store) are the old tree layout's write path (tree_nodes /
+// files / file_chunks); no repository runs them since the tree conversion,
+// and they stay for the old-layout fixtures of the conversion tests.
 package pushbatch
 
 import (

@@ -19,6 +19,7 @@ import (
 	"github.com/nipalab/nipa/internal/serverapp"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/storage"
+	"github.com/nipalab/nipa/internal/treeconvert"
 	"github.com/nipalab/nipa/internal/usecase"
 	"github.com/nipalab/nipa/internal/version"
 	"github.com/nipalab/nipa/internal/webhook"
@@ -127,8 +128,9 @@ func main() {
 	metrics.RegisterDB("sqlite", dbConn)
 
 	slog.Info("migrating database...")
-	err = db.MigrateUp(dbConn, "sqlite3")
-	if err != nil {
+	// Schema migrations, then the one-time tree storage conversion
+	// (internal/treeconvert), so the server only ever serves converted trees.
+	if err := sqlite.MigrateUp(context.Background(), dbConn, treeconvert.Options{}); err != nil {
 		panic(err)
 	}
 	slog.Info("database migration completed")

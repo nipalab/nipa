@@ -1,9 +1,8 @@
 // Package treelisting is the binary encoding of one directory listing: the
 // entries of a single directory, as the trees.entries column holds them (one
 // immutable row per distinct directory content, shared by every commit and
-// every path holding that content). The enterprise postgres repositories
-// store trees in it (internal/repository/treestore); the free sqlite server
-// still stores tree_nodes / files / file_chunks rows and moves later.
+// every path holding that content). The repositories of both dialects store
+// trees in it (internal/repository/treestore).
 //
 // The package is pure (it imports internal/domain only) so the free sqlite
 // repositories and the enterprise postgres ones share one implementation.

@@ -13,6 +13,7 @@ import (
 	"github.com/nipalab/nipa/db/dbtest"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treelisting"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treedelta"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -39,20 +40,12 @@ func (p *stubPermission) CompileFilter(context.Context, snow.ID, domain.Permissi
 
 func (p *stubPermission) AdminHasProject(context.Context, snow.ID) bool { return false }
 
-// pushed inserts dir the way a push leaves it: a directory whose hash is
-// already stored becomes a bare reference, anything else a content row with
-// its files and its children.
+// pushed stores dir the way a push leaves it: a directory whose hash is
+// already stored is reused, anything else gets a row with its files and its
+// children.
 func (s *treeSeeder) pushed(dir *manifestDir, parent sql.NullInt64, stored map[domain.Hash]bool) int64 {
-	id := s.ref(dir, parent)
-	if dir.empty || stored[dir.hash] {
-		return id
-	}
 	stored[dir.hash] = true
-	s.files(dir, id)
-	for _, sub := range dir.dirs {
-		s.pushed(sub, sql.NullInt64{Int64: id, Valid: true}, stored)
-	}
-	return id
+	return s.content(dir, parent)
 }
 
 func (d *manifestDir) find(path string) *manifestDir {
@@ -352,9 +345,10 @@ func TestManifestDelta_CostFollowsTheChange(t *testing.T) {
 	require.Equal(t, 11, counts.fileRows)
 	// Root 8+8, top (10+10)*2, middle (25+25)*3.
 	require.Equal(t, 206, counts.childRows)
-	// Four touched files of two chunks each (setFile) except the three that
-	// kept their single chunk.
-	require.Equal(t, 3+2, counts.chunkRows)
+	// Four touched files: three kept their single chunk (setFile), the new
+	// one has two; the two changed f0001.bin are one content (same chunks),
+	// read once. (Before immutable trees: 3+2, one list per file row.)
+	require.Equal(t, 2+2, counts.chunkRows)
 
 	require.NotNil(t, got.Delta.RootHash, "a sound tree in an unfiltered view has a provable root hash")
 	f.requireDeltaLeadsTo(got, "base", "target")
@@ -605,12 +599,12 @@ func TestManifestDelta_RootHashOnlyWhenProvable(t *testing.T) {
 	require.Nil(t, got.Delta.RootHash)
 	f.requireDeltaLeadsTo(got, "void", "v1")
 
-	// Legacy hashes: the stored hashes of v1 and v2 predate file modes, so an
+	// Unsound stored hashes (a listing whose entries no longer hash to the
+	// tree's stored hash, as legacy hashes that predate file modes were): an
 	// executable inside an unchanged directory makes every manifest hash on
 	// the way up differ from the stored one. Equal stored hashes still mean
 	// equal subtrees, so the delta is right; it just has no root hash.
-	_, err = f.db.Exec(`UPDATE files SET mode = 493 WHERE name = 'guide.md'`)
-	require.NoError(t, err)
+	setListedMode(t, f.db, "guide.md", 0o755)
 	stored, err := f.repo.GetTreeNode(ctx, mustTreeID(t, f, "v1"))
 	require.NoError(t, err)
 	require.NotEqual(t, stored.Hash, f.full("v1").Hash)
@@ -620,12 +614,44 @@ func TestManifestDelta_RootHashOnlyWhenProvable(t *testing.T) {
 	f.requireDeltaLeadsTo(got, "v1", "v2")
 	// Even a client that names the stored root hash gets none once a walked
 	// directory fails the check.
-	_, err = f.db.Exec(`UPDATE files SET mode = 493 WHERE name = 'main.go'`)
-	require.NoError(t, err)
+	setListedMode(t, f.db, "main.go", 0o755)
 	forced, err := f.uc.GetTreeManifestDelta(ctx, 1, usecase.ManifestTarget{CommitID: &v2}, nil,
 		usecase.ManifestBase{CommitID: f.commits["v1"], View: f.view(), TreeHash: &stored.Hash})
 	require.NoError(t, err)
 	require.Nil(t, forced.Delta.RootHash)
+}
+
+// setListedMode rewrites, behind the repositories, the mode of every listed
+// file of that name, leaving the trees' stored hashes as they are.
+func setListedMode(t *testing.T, db *sql.DB, name string, mode int) {
+	t.Helper()
+	rows, err := db.Query(`SELECT id, entries FROM trees`)
+	require.NoError(t, err)
+	changed := map[int64][]byte{}
+	for rows.Next() {
+		var id int64
+		var raw []byte
+		require.NoError(t, rows.Scan(&id, &raw))
+		entries, err := treelisting.Decode(raw)
+		require.NoError(t, err)
+		touched := false
+		for i := range entries {
+			if entries[i].Name == name && entries[i].Kind == treelisting.KindFile {
+				entries[i].Mode = mode
+				touched = true
+			}
+		}
+		if touched {
+			changed[id], err = treelisting.Encode(entries)
+			require.NoError(t, err)
+		}
+	}
+	require.NoError(t, rows.Close())
+	require.NotEmpty(t, changed, "no tree lists %s", name)
+	for id, raw := range changed {
+		_, err := db.Exec(`UPDATE trees SET entries = ? WHERE id = ?`, raw, id)
+		require.NoError(t, err)
+	}
 }
 
 func mustTreeID(t *testing.T, f *deltaFixture, commit string) int64 {
@@ -760,9 +786,9 @@ func TestManifestDelta_RepositoryErrors(t *testing.T) {
 		})
 	}
 	run("control", `SELECT 1`, false)
-	run("chunk batch", `DROP TABLE file_chunks`, true)
-	run("file batch", `ALTER TABLE files RENAME COLUMN name TO label`, true)
-	run("children batch", `ALTER TABLE tree_nodes RENAME COLUMN name TO label`, true)
+	run("chunk batch", `DROP TABLE content_chunks`, true)
+	run("listing batch", `ALTER TABLE trees RENAME COLUMN entries TO label`, true)
+	run("corrupt listing", `UPDATE trees SET entries = x'09'`, true)
 	run("target root", `SELECT 1`, true, 1)
 	run("base root", `SELECT 1`, true, 2)
 	run("commits", `ALTER TABLE commits RENAME COLUMN message TO label`, true)

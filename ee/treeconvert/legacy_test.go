@@ -28,7 +28,7 @@ func (p legacyPushRepository) ApplyPush(ctx context.Context, req usecase.ApplyPu
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcPostgres.New(tx)
-	store := legacyStore{q: q, projectID: req.ProjectID.Int64()}
+	store := legacyStore{q: q, tx: tx, projectID: req.ProjectID.Int64()}
 	chunkIDs, err := pushbatch.ResolveChunks(ctx, store, req.Files)
 	if err != nil {
 		return err
@@ -76,6 +76,7 @@ func nullID[T interface{ Int64() int64 }](id *T) sql.NullInt64 {
 
 type legacyStore struct {
 	q         *sqlcPostgres.Queries
+	tx        *sql.Tx
 	projectID int64
 }
 
@@ -91,36 +92,73 @@ func (s legacyStore) ChunkIDs(ctx context.Context, hashes [][]byte) (map[domain.
 	return out, nil
 }
 
+// The old write statements (TreeNodeInsertMany, FileInsertMany and
+// FileChunkInsertMany as the push repository ran them before the
+// conversion), kept here since no server path writes the old tables.
+const (
+	legacyInsertNodes = `INSERT INTO tree_nodes (hash, name, mode, parent_tree_id)
+SELECT decode(e.r->>'hash', 'hex'), e.r->>'name', (e.r->>'mode')::bigint, (e.r->>'parent_tree_id')::bigint
+FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(r, ord)
+ORDER BY e.ord
+RETURNING id, parent_tree_id, name`
+	legacyInsertFiles = `INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary, encoding)
+SELECT r->>'name', (r->>'mode')::bigint, (r->>'tree_id')::bigint, decode(r->>'hash', 'hex'),
+       (r->>'size_bytes')::bigint, (r->>'is_binary')::boolean, r->>'encoding'
+FROM jsonb_array_elements($1::jsonb) AS r
+RETURNING id, tree_id, name`
+	legacyInsertLinks = `INSERT INTO file_chunks (file_id, chunk_id, chunk_index)
+SELECT (r->>0)::bigint, (r->>1)::bigint, (r->>2)::bigint
+FROM jsonb_array_elements($1::jsonb) AS r
+ON CONFLICT (file_id, chunk_index) DO UPDATE SET chunk_id = excluded.chunk_id`
+)
+
 func (s legacyStore) InsertNodes(ctx context.Context, payload []byte) (map[pushbatch.NodeKey]int64, error) {
-	rows, err := s.q.TreeNodeInsertMany(ctx, payload)
+	rows, err := s.tx.QueryContext(ctx, legacyInsertNodes, payload)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
 	out := map[pushbatch.NodeKey]int64{}
-	for _, row := range rows {
-		out[pushbatch.NodeKey{ParentID: row.ParentTreeID.Int64, Name: row.Name}] = row.ID
+	for rows.Next() {
+		var id int64
+		var parent sql.NullInt64
+		var name string
+		if err := rows.Scan(&id, &parent, &name); err != nil {
+			return nil, err
+		}
+		out[pushbatch.NodeKey{ParentID: parent.Int64, Name: name}] = id
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (s legacyStore) InsertFiles(ctx context.Context, payload []byte) (map[pushbatch.FileKey]int64, error) {
-	rows, err := s.q.FileInsertMany(ctx, payload)
+	rows, err := s.tx.QueryContext(ctx, legacyInsertFiles, payload)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
 	out := map[pushbatch.FileKey]int64{}
-	for _, row := range rows {
-		out[pushbatch.FileKey{TreeID: row.TreeID.Int64, Name: row.Name}] = row.ID
+	for rows.Next() {
+		var id int64
+		var tree sql.NullInt64
+		var name string
+		if err := rows.Scan(&id, &tree, &name); err != nil {
+			return nil, err
+		}
+		out[pushbatch.FileKey{TreeID: tree.Int64, Name: name}] = id
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (s legacyStore) InsertLinks(ctx context.Context, payload []byte) error {
-	return s.q.FileChunkInsertMany(ctx, payload)
+	_, err := s.tx.ExecContext(ctx, legacyInsertLinks, payload)
+	return err
 }
 
 // legacyBranchRepository reads trees from the old tables the way the
-// pre-conversion repository did; everything else is the current repository.
+// pre-conversion repository did (its single-directory reads resolve exactly
+// like the batched old readers the verifier keeps); everything else is the
+// current repository.
 type legacyBranchRepository struct {
 	*postgres.BranchRepository
 	q *sqlcPostgres.Queries
@@ -128,15 +166,6 @@ type legacyBranchRepository struct {
 
 func newLegacyBranchRepository(db *sql.DB) legacyBranchRepository {
 	return legacyBranchRepository{BranchRepository: postgres.NewBranchRepository(db), q: sqlcPostgres.New(db)}
-}
-
-func legacyNode(t sqlcPostgres.TreeNode) *domain.TreeNode {
-	n := &domain.TreeNode{ID: t.ID, Hash: hashOf(t.Hash), Name: t.Name, Mode: int(t.Mode)}
-	if t.ParentTreeID.Valid {
-		id := t.ParentTreeID.Int64
-		n.ParentID = &id
-	}
-	return n
 }
 
 func notFound(err error) error {
@@ -151,31 +180,46 @@ func (r legacyBranchRepository) GetTreeNode(ctx context.Context, id int64) (*dom
 	if err != nil {
 		return nil, notFound(err)
 	}
-	return legacyNode(row), nil
+	n := &domain.TreeNode{ID: row.ID, Hash: hashOf(row.Hash), Name: row.Name, Mode: int(row.Mode)}
+	if row.ParentTreeID.Valid {
+		parent := row.ParentTreeID.Int64
+		n.ParentID = &parent
+	}
+	return n, nil
 }
 
 func (r legacyBranchRepository) GetTreeChildByName(ctx context.Context, parentID int64, name string) (*domain.TreeNode, error) {
-	row, err := r.q.TreeNodeGetChildByName(ctx, sqlcPostgres.TreeNodeGetChildByNameParams{ParentTreeID: parentID, Name: name})
+	children, err := r.ListTreeChildren(ctx, parentID)
 	if err != nil {
-		return nil, notFound(err)
+		return nil, err
 	}
-	return legacyNode(row), nil
+	for _, c := range children {
+		if c.Name == name {
+			return c, nil
+		}
+	}
+	return nil, domain.NewErrorRecordNotFound()
 }
 
 func (r legacyBranchRepository) ListTreeChildren(ctx context.Context, parentID int64) ([]*domain.TreeNode, error) {
-	rows, err := r.q.TreeNodeListChildren(ctx, parentID)
+	rows, err := r.q.TreeNodeListChildrenByTrees(ctx, []int64{parentID})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]*domain.TreeNode, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, legacyNode(row))
+		n := &domain.TreeNode{ID: row.ID, Hash: hashOf(row.Hash), Name: row.Name, Mode: int(row.Mode)}
+		if row.ParentTreeID.Valid {
+			parent := row.ParentTreeID.Int64
+			n.ParentID = &parent
+		}
+		out = append(out, n)
 	}
 	return out, nil
 }
 
 func (r legacyBranchRepository) ListFileMetaByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {
-	rows, err := r.q.FileListByTree(ctx, treeID)
+	rows, err := r.q.FileListByTrees(ctx, []int64{treeID})
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +236,7 @@ func (r legacyBranchRepository) ListFilesByTree(ctx context.Context, treeID int6
 	if err != nil || len(files) == 0 {
 		return files, err
 	}
-	chunks, err := r.q.ChunkListByTree(ctx, treeID)
+	chunks, err := r.q.ChunkListByContentTrees(ctx, []int64{files[0].TreeID})
 	if err != nil {
 		return nil, err
 	}

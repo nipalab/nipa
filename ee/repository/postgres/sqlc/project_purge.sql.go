@@ -9,8 +9,6 @@ import (
 	"context"
 	"database/sql"
 	"time"
-
-	"github.com/lib/pq"
 )
 
 const detachProjectCommitParents = `-- name: DetachProjectCommitParents :execrows
@@ -312,23 +310,6 @@ type PurgeProjectTreesParams struct {
 // (project_id, hash) index instead of sorting the project's rows again.
 func (q *Queries) PurgeProjectTrees(ctx context.Context, arg PurgeProjectTreesParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, purgeProjectTrees, arg.ProjectID, arg.Limit)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const purgeTreeRoots = `-- name: PurgeTreeRoots :execrows
-DELETE FROM tree_nodes t
-WHERE t.id = ANY($1::bigint[])
-  AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.tree_id = t.id)
-`
-
-// PurgeTreeRoots is retired until the sqlite server moves to the new tree
-// tables (it deletes frozen tree_nodes rows); postgres keeps it only for the
-// dialect parity test. Nothing calls it.
-func (q *Queries) PurgeTreeRoots(ctx context.Context, treeIds []int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, purgeTreeRoots, pq.Array(treeIds))
 	if err != nil {
 		return 0, err
 	}

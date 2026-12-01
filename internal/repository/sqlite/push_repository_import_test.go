@@ -184,9 +184,9 @@ func TestPushRepositorySQLite_ApplyImportDuplicateOrigin(t *testing.T) {
 
 	_, err = f.branches.GetCommit(ctx, snow.ID(2))
 	require.True(t, domain.IsErrorNotFound(err), "a duplicate origin writes nothing")
-	var nodes int
-	require.NoError(t, f.db.QueryRow("SELECT COUNT(*) FROM tree_nodes").Scan(&nodes))
-	require.Equal(t, 1, nodes)
+	var trees int
+	require.NoError(t, f.db.QueryRow("SELECT COUNT(*) FROM trees").Scan(&trees))
+	require.Equal(t, 1, trees)
 }
 
 func TestPushRepositorySQLite_ApplyImportConcurrentSameOrigin(t *testing.T) {

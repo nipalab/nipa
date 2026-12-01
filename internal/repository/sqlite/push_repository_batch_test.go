@@ -77,13 +77,21 @@ func TestPushRepositorySQLite_BatchedPushCrossesBatchBoundaries(t *testing.T) {
 		want[fmt.Sprintf("d%d/%s", dir, name)] = expectation{chunks: chunks, hash: fileHash}
 	}
 
-	require.NoError(t, repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5001, batchNodes(dirs), files)))
+	require.NoError(t, repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5001, withTreeHashes(batchNodes(dirs), files), files)))
 
-	var fileRows, linkRows int
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM files`).Scan(&fileRows))
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM file_chunks`).Scan(&linkRows))
-	require.Equal(t, fileCnt, fileRows)
-	require.Equal(t, fileCnt*perFile, linkRows)
+	// Files cycle through the pool: file i and file i+poolSize/gcd list the
+	// same chunks, so contents (and their chunk lists) are stored once each.
+	var contentRows, linkRows, treeRows int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM file_contents`).Scan(&contentRows))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM content_chunks`).Scan(&linkRows))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&treeRows))
+	distinct := map[domain.Hash]bool{}
+	for _, f := range files {
+		distinct[f.Hash] = true
+	}
+	require.Equal(t, len(distinct), contentRows)
+	require.Equal(t, len(distinct)*perFile, linkRows)
+	require.Equal(t, dirs+1, treeRows)
 
 	branch := getBranch(t, branchRepo, projectID, branchID)
 	commit, err := branchRepo.GetCommit(ctx, *branch.CommitID)
@@ -129,7 +137,7 @@ func TestPushRepositorySQLite_BatchedPushKeepsAwkwardFieldValues(t *testing.T) {
 		})
 	}
 
-	require.NoError(t, repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5002, batchNodes(1), files)))
+	require.NoError(t, repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5002, withTreeHashes(batchNodes(1), files), files)))
 
 	branch := getBranch(t, branchRepo, projectID, branchID)
 	commit, err := branchRepo.GetCommit(ctx, *branch.CommitID)
@@ -144,7 +152,9 @@ func TestPushRepositorySQLite_BatchedPushKeepsAwkwardFieldValues(t *testing.T) {
 		f := got[name]
 		require.NotNil(t, f, "file %q", name)
 		require.Equal(t, 0o755-i, f.Mode)
-		require.Equal(t, int64(1<<40+i), f.SizeBytes)
+		// All five names list one content: its size is the first one
+		// stored (file_contents.size_bytes), the rest is per listing entry.
+		require.Equal(t, int64(1<<40), f.SizeBytes)
 		require.Equal(t, i%2 == 1, f.IsBinary)
 		require.Equal(t, []string{"raw", "zstd"}[i%2], f.Encoding)
 		require.Equal(t, zeroHash, f.Hash)
@@ -178,15 +188,15 @@ func TestPushRepositorySQLite_BatchedPushRejectsMissingChunkInLaterBatch(t *test
 		})
 	}
 
-	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5003, batchNodes(1), files))
+	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5003, withTreeHashes(batchNodes(1), files), files))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing chunk data for "+chunks[total-1].String())
 
-	var fileRows, nodeRows int
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM files`).Scan(&fileRows))
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM tree_nodes`).Scan(&nodeRows))
-	require.Zero(t, fileRows, "a rejected push writes nothing")
-	require.Zero(t, nodeRows)
+	var contentRows, treeRows int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM file_contents`).Scan(&contentRows))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&treeRows))
+	require.Zero(t, contentRows, "a rejected push writes nothing")
+	require.Zero(t, treeRows)
 	require.Equal(t, before.CommitID, getBranch(t, branchRepo, projectID, branchID).CommitID)
 }
 
@@ -199,7 +209,7 @@ func TestPushRepositorySQLite_BatchedPushRequiresTheProjectsOwnChunkLink(t *test
 	require.NoError(t, repo.InsertChunksIfNotExist(ctx, other, []usecase.ChunkRef{{Hash: hash, SizeBytes: size}}))
 
 	files := []usecase.PushFileRow{{Name: "stolen.bin", Mode: 0o644, SizeBytes: size, Hash: fileHash, TreeID: 2, ChunkHashes: []domain.Hash{hash}}}
-	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5004, batchNodes(1), files))
+	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5004, withTreeHashes(batchNodes(1), files), files))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing chunk data for "+hash.String(),
 		"a chunk that exists but is linked to another project must not be usable")
@@ -214,10 +224,11 @@ func TestPushRepositorySQLite_BatchedPushRollsBackOnDuplicateFileName(t *testing
 	require.NoError(t, repo.InsertChunksIfNotExist(ctx, projectID, []usecase.ChunkRef{{Hash: hash, SizeBytes: size}}))
 	twin := usecase.PushFileRow{Name: "same.txt", Mode: 0o644, SizeBytes: size, Hash: fileHash, TreeID: 2, ChunkHashes: []domain.Hash{hash}}
 
-	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5005, batchNodes(1), []usecase.PushFileRow{twin, twin}))
+	twins := []usecase.PushFileRow{twin, twin}
+	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5005, withTreeHashes(batchNodes(1), twins), twins))
 	require.Error(t, err)
 
-	for _, table := range []string{"files", "file_chunks", "tree_nodes", "commits"} {
+	for _, table := range []string{"file_contents", "content_chunks", "trees", "commits"} {
 		var rows int
 		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&rows))
 		require.Zero(t, rows, "%s must be rolled back", table)

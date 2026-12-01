@@ -58,15 +58,19 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `domain.ClassifyStoredMode` (canonical values, legacy decimal 444/755, zero as
   read-write, anything else by `ClassifyPerm`), the same rule
   `domainFileModeToPB` uses. A mode-only push therefore gets a new tree hash
-  and a real commit, and the hash-shared reads (`FileListByTree`,
-  `TreeNodeListChildren`, `ChunkListByTree`, which resolve a node to the oldest
-  content node with its hash) only ever share rows whose modes match.
-  On postgres the tree conversion (`ee/treeconvert`, `server.md` "Tree
-  storage") recomputed every stored hash from the converted listings, so the
-  backfill below has nothing to do there: its postgres repository reports an
-  empty range without touching a table and knows no legacy root hash (a
-  client sending a pre-backfill base tree hash is told the branch moved).
-  On sqlite, hashes stored before this were recomputed by `usecase.BackfillTreeHashes`,
+  and a real commit, and trees shared by hash (one `trees` row per distinct
+  directory content; before the tree conversion, the old readers resolved a
+  node to the oldest content node with its hash) only ever share listings
+  whose modes match.
+  The tree conversion (`internal/treeconvert`, run by both servers at
+  startup; `server.md` "Tree storage") recomputed every stored hash from the
+  converted listings, so the backfill below has nothing to do any more: the
+  repositories of both dialects report an empty range without touching a
+  table and know no legacy root hash (a client sending a pre-backfill base
+  tree hash is told the branch moved and pushes again after `nipa update`).
+  The rest of this item describes the retired backfill (the usecase stays
+  until a later release removes it).
+  Before the conversion, hashes stored before this were recomputed by `usecase.BackfillTreeHashes`,
   which both servers run after migrating and before serving
   (`serverapp.BackfillTreeHashes`; migration `tree_hash_modes`): seeds are the
   nodes owning a file whose stored mode is not 0/0o644, changes propagate to
@@ -722,13 +726,15 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
     changed directories only. Each level is one `ListFileMetaByTrees` and one
     `ListTreeChildrenByTrees` over the changed directories of both sides, and
     one `ListChunksByFiles` at the end loads chunk lists for added/modified
-    files only (`ChunkListByFiles`, ids batched by `treeBatchSize`;
-    `ListFileMetaByTrees` reuses `FileListByTrees`). BASE == TARGET (same
+    files only (`ContentChunkListByContents` over the distinct content ids;
+    `ListFileMetaByTrees` decodes the same listings as `ListFilesByTrees`
+    without reading chunks). BASE == TARGET (same
     stored root hash) reads the two commits and their root rows, nothing
     else.
   - *Root hash*: manifests carry rehashed directories, which equal the stored
     hashes only when the view hides nothing and the stored hashes are sound
-    (no pre-backfill legacy hashes, no empty directory rows). The server
+    (no listing whose entries no longer hash to its stored hash, no empty
+    directory entries). The server
     vouches for the target's root hash only when it can prove that without
     reading unchanged directories: the client's `base_tree_hash` must equal
     the stored base root, and every directory the walk reads, on both sides,
@@ -750,22 +756,16 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   one `ListTreeChildrenByTrees` call for all its directories, so repository
   calls follow the tree depth, not the directory count (a 1,649-directory
   tree: 8 calls / 19 statements instead of 3,298 calls / 4,899 statements).
-  The repositories split the ids into `treeBatchSize` (500) slices. Postgres
-  reads the trees' listings (`TreeListingsByIDs`, one statement for files and
+  The repositories split the ids into `treeBatchSize` (500) slices and read
+  the trees' listings (`TreeListingsByIDs`, one statement for files and
   children of a level) and the chunk lists of the listed contents
-  (`ContentChunkListByContents`); a tree id there is shared by every path
-  holding that content. Sqlite runs
+  (`ContentChunkListByContents`, 50,000 content ids per statement, one JSON
+  array on sqlite); a tree id is shared by every
+  path holding that content, and files come in name order, chunks in
+  chunk-index order per content. (Before the tree conversion they ran
   `TreeNodeListChildrenByTrees`, `FileListByTrees` and
-  `ChunkListByContentTrees`: the first two resolve every requested ref id to
-  its content node exactly like the single-directory queries (lowest id
-  sharing the hash that owns rows, files OR children, for the children and the
-  files reads alike: nodes sharing a hash hold the same files and folders, so
-  that node holds the files if any node of the hash does; resolving the files
-  reads by files alone probed every node of the hash for a directory without
-  files, and every push adds one such node per directory it keeps, see
-  `server.md` "Everyday mix cost") and return `ref_id` so rows are grouped per requested node, files
-  and children ordered by name; the chunk query takes the content ids the file
-  rows carry (`files.tree_id`) and only guarantees chunk-index order within a
+  `ChunkListByContentTrees`, which resolved every requested ref id to its
+  content node by hash; only the conversion verifier runs them now.)
   file. Permission (`filter.Allow`/`CanDescend`) and sparse filtering happen
   before a directory joins the next level, so pruned subtrees are never
   queried; directories left without files and subdirectories are dropped in a
@@ -818,27 +818,22 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   are written at confirm time. `ApplyPush` (both repositories) resolves every chunk a push
   references in one lookup of the project's own chunk rows before it writes
   anything (a chunk the project has no row for fails with
-  `missing chunk data for <hash>`). The enterprise (postgres) repository then
-  writes the immutable tree tables through `internal/repository/treestore`:
-  new file contents with their chunk lists, one statement that resolves every
-  tree hash of the push and allocates ids for the new ones, and one insert of
-  the new listings, so a push costs the same statements at any width or depth
-  and a kept directory costs no row (`server.md` "Tree storage"). The free
-  (sqlite) repository still
-  inserts the files and their chunk links in bulk through
-  `internal/repository/pushbatch`: one JSON document per batch of 5000 files or
-  20000 links, expanded by `json_each` on sqlite and `jsonb_array_elements` on
-  postgres, with ids matched back by `(tree_id, name)`. A 10k-file push is a
-  handful of statements instead of ~30k round trips. The tree nodes go the
-  same way (`pushbatch.InsertNodes`, `TreeNodeInsertMany`): one statement per
-  tree level, ids matched back by `(parent_tree_id, name)`. A push writes a
-  node row for every rebuilt directory and for every sibling directory a
-  rebuilt one keeps (`KeepDirs`), so a one-file push into a 25 x 66 tree is
-  92 rows and a 20-file push about 1,000; they used to be one `INSERT` round
-  trip each (on postgres ~2.4 ms and 92 statements of a one-file push, the
-  largest write cost of the push). `TestApplyPush_StatementCountFollowsDepthNotWidth`
-  pins the push transaction for 4 and for 40 top-level directories at 10
-  statements on sqlite and 9 on postgres.
+  `missing chunk data for <hash>`). It then writes the immutable tree tables
+  through `internal/repository/treestore`: new file contents with their chunk
+  lists, one statement that resolves every tree hash of the push and
+  allocates ids for the new ones, and one insert of the new listings, so a
+  push costs the same statements at any width or depth and a kept directory
+  costs no row (`server.md` "Tree storage"). Sqlite passes the rows as one
+  JSON document per batch (expanded by `json_each`; postgres binds arrays).
+  `TestApplyPush_StatementCountFollowsDepthNotWidth` pins the push
+  transaction for 4 and for 40 top-level directories at 10 statements on
+  sqlite (it looks the stored contents up before inserting the new ones) and
+  9 on postgres; the sqlite `TestApplyPush_OneFilePushCost` pins a one-file
+  push into a 63-file leaf three levels deep at 10 statements and 4 trees, 1
+  content and 1 chunk-list row (the old layout: 11 statements and 9
+  tree_nodes, 63 files and 63 file_chunks rows). `internal/repository/pushbatch`
+  keeps the old bulk node/file/link inserts only for the old-layout test
+  fixtures of the conversion; both repositories use its chunk lookup.
   `DownloadChunksStream` is `DownloadChunks` plus an optional
   `domain.ChunkStream`: a chunk its `Wants` picks is not buffered, the
   response body (capped at `chunker.MaxChunkSize()`) is handed to `Write`,

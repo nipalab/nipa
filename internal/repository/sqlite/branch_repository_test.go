@@ -13,6 +13,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/domain"
 	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/snow"
 )
 
@@ -437,51 +438,19 @@ func testHashBytes() []byte {
 	return b
 }
 
+// seedTreeNode stores an empty tree of project 1 with a fresh hash, for
+// tests that only need a commit root id.
 func seedTreeNode(t *testing.T, db *sql.DB, name string, parentID sql.NullInt64) int64 {
 	t.Helper()
+	require.False(t, parentID.Valid, "trees have no parent rows; build %q with seedFxTree", name)
 
-	res, err := db.ExecContext(context.Background(),
-		`INSERT INTO tree_nodes (hash, name, mode, parent_tree_id) VALUES (?, ?, ?, ?)`,
-		testHashBytes(), name, 0o755, parentID,
-	)
-	require.NoError(t, err)
-	id, err := res.LastInsertId()
+	var id int64
+	err := db.QueryRowContext(context.Background(),
+		`INSERT INTO trees (project_id, hash, entries) VALUES (1, ?, ?) RETURNING id`,
+		testHashBytes(), treestore.EmptyListing,
+	).Scan(&id)
 	require.NoError(t, err)
 	return id
-}
-
-func seedFile(t *testing.T, db *sql.DB, treeID int64, name string, sizeBytes int64) int64 {
-	t.Helper()
-
-	res, err := db.ExecContext(context.Background(),
-		`INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary) VALUES (?, ?, ?, ?, ?, ?)`,
-		name, 0o644, treeID, testHashBytes(), sizeBytes, false,
-	)
-	require.NoError(t, err)
-	id, err := res.LastInsertId()
-	require.NoError(t, err)
-	return id
-}
-
-func seedChunk(t *testing.T, db *sql.DB, fileID int64, index int) int64 {
-	t.Helper()
-
-	res, err := db.ExecContext(context.Background(),
-		// The tree readers join chunks by id only; the owning project does
-		// not matter here (sqlite does not enforce the foreign key).
-		`INSERT INTO chunks (project_id, hash, size_bytes) VALUES (1, ?, ?)`,
-		testHashBytes(), 100,
-	)
-	require.NoError(t, err)
-	chunkID, err := res.LastInsertId()
-	require.NoError(t, err)
-
-	_, err = db.ExecContext(context.Background(),
-		`INSERT INTO file_chunks (file_id, chunk_id, chunk_index) VALUES (?, ?, ?)`,
-		fileID, chunkID, index,
-	)
-	require.NoError(t, err)
-	return chunkID
 }
 
 func seedCommit(t *testing.T, db *sql.DB, q *sqlcSqlite.Queries, projectID snow.ID, treeID int64) snow.ID {
@@ -525,125 +494,6 @@ func TestBranchRepositorySQLite_GetCommit_NotFound(t *testing.T) {
 
 	_, err := repo.GetCommit(ctx, 999999)
 	requireRecordNotFound(t, err)
-}
-
-func TestBranchRepositorySQLite_GetTreeNode(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newSQLiteTestDB(t)
-	repo := NewBranchRepository(db)
-
-	rootID := seedTreeNode(t, db, "root", sql.NullInt64{})
-	childID := seedTreeNode(t, db, "assets", sql.NullInt64{Int64: rootID, Valid: true})
-
-	got, err := repo.GetTreeNode(ctx, childID)
-	require.NoError(t, err)
-	require.Equal(t, childID, got.ID)
-	require.Equal(t, "assets", got.Name)
-	require.NotNil(t, got.ParentID)
-	require.Equal(t, rootID, *got.ParentID)
-}
-
-func TestBranchRepositorySQLite_GetTreeNode_NotFound(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newSQLiteTestDB(t)
-	repo := NewBranchRepository(db)
-
-	_, err := repo.GetTreeNode(ctx, 999999)
-	requireRecordNotFound(t, err)
-}
-
-func TestBranchRepositorySQLite_GetTreeChildByName(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newSQLiteTestDB(t)
-	repo := NewBranchRepository(db)
-
-	rootID := seedTreeNode(t, db, "root", sql.NullInt64{})
-	childID := seedTreeNode(t, db, "assets", sql.NullInt64{Int64: rootID, Valid: true})
-
-	got, err := repo.GetTreeChildByName(ctx, rootID, "assets")
-	require.NoError(t, err)
-	require.Equal(t, childID, got.ID)
-	require.Equal(t, "assets", got.Name)
-}
-
-func TestBranchRepositorySQLite_GetTreeChildByName_NotFound(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newSQLiteTestDB(t)
-	repo := NewBranchRepository(db)
-
-	rootID := seedTreeNode(t, db, "root", sql.NullInt64{})
-
-	_, err := repo.GetTreeChildByName(ctx, rootID, "missing")
-	requireRecordNotFound(t, err)
-}
-
-func TestBranchRepositorySQLite_ListTreeChildren(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newSQLiteTestDB(t)
-	repo := NewBranchRepository(db)
-
-	rootID := seedTreeNode(t, db, "root", sql.NullInt64{})
-	otherID := seedTreeNode(t, db, "other", sql.NullInt64{})
-	seedTreeNode(t, db, "b-dir", sql.NullInt64{Int64: rootID, Valid: true})
-	seedTreeNode(t, db, "a-dir", sql.NullInt64{Int64: rootID, Valid: true})
-	seedTreeNode(t, db, "unrelated", sql.NullInt64{Int64: otherID, Valid: true})
-
-	children, err := repo.ListTreeChildren(ctx, rootID)
-	require.NoError(t, err)
-	require.Len(t, children, 2)
-	require.Equal(t, "a-dir", children[0].Name)
-	require.Equal(t, "b-dir", children[1].Name)
-}
-
-func TestBranchRepositorySQLite_ListTreeChildren_Empty(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newSQLiteTestDB(t)
-	repo := NewBranchRepository(db)
-
-	rootID := seedTreeNode(t, db, "root", sql.NullInt64{})
-
-	children, err := repo.ListTreeChildren(ctx, rootID)
-	require.NoError(t, err)
-	require.Empty(t, children)
-}
-
-func TestBranchRepositorySQLite_ListFilesByTree(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newSQLiteTestDB(t)
-	repo := NewBranchRepository(db)
-
-	treeID := seedTreeNode(t, db, "root", sql.NullInt64{})
-	fileID := seedFile(t, db, treeID, "a.txt", 10)
-	chunkIdx1 := seedChunk(t, db, fileID, 1)
-	chunkIdx0 := seedChunk(t, db, fileID, 0)
-	seedFile(t, db, treeID, "b.txt", 20)
-
-	files, err := repo.ListFilesByTree(ctx, treeID)
-	require.NoError(t, err)
-	require.Len(t, files, 2)
-
-	require.Equal(t, "a.txt", files[0].Name)
-	require.Equal(t, int64(10), files[0].SizeBytes)
-	require.Len(t, files[0].Chunks, 2)
-	require.Equal(t, chunkIdx0, files[0].Chunks[0].ID)
-	require.Equal(t, chunkIdx1, files[0].Chunks[1].ID)
-	require.Equal(t, int64(100), files[0].Chunks[0].SizeBytes, "manifest chunk sizes come from the same query")
-	require.Equal(t, int64(100), files[0].Chunks[1].SizeBytes)
-
-	require.Equal(t, "b.txt", files[1].Name)
-	require.Empty(t, files[1].Chunks)
-}
-
-func TestBranchRepositorySQLite_ListFilesByTree_Empty(t *testing.T) {
-	ctx := context.Background()
-	db, _ := newSQLiteTestDB(t)
-	repo := NewBranchRepository(db)
-
-	treeID := seedTreeNode(t, db, "root", sql.NullInt64{})
-
-	files, err := repo.ListFilesByTree(ctx, treeID)
-	require.NoError(t, err)
-	require.Empty(t, files)
 }
 
 func TestBranchRepositorySQLite_CreateBranch(t *testing.T) {

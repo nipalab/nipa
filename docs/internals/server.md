@@ -777,23 +777,32 @@ a push still upserts every file content of each rebuilt directory
 (`FileContentUpsertMany`, 63 rows and ~0.65 ms for a one-file push into a
 63-file leaf) because the request does not say which files are unchanged.
 
-## Tree storage (enterprise postgres; sqlite follows)
+## Tree storage
 
-The enterprise server stores trees as immutable per-project rows
-(migration `000024_tree_listings`); the free sqlite server still uses
-`tree_nodes` / `files` / `file_chunks` and moves in a later release.
+Both servers store trees as immutable per-project rows (postgres migration
+`000024_tree_listings`, sqlite `000033_tree_listings`). The writes, the reads'
+decoding and the conversion are dialect-neutral
+(`internal/repository/treestore`, `internal/treeconvert`); each dialect only
+provides statements (`ee/repository/postgres/tree_store.go`,
+`internal/repository/sqlite/tree_store.go` and `tree_conversion.go`).
 
 - **Tables.** `trees(id, project_id, hash, entries)`: one row per distinct
   directory content of a project, `UNIQUE (project_id, hash)`, `entries` a
-  `treelisting` v1 listing (below), stored `STORAGE EXTERNAL` (hashes defeat
-  pglz; large listings still go out of line, uncompressed, so a root read of
-  `id, hash` never touches them). `file_contents(id, project_id, hash,
+  `treelisting` v1 listing (below), on postgres stored `STORAGE EXTERNAL`
+  (hashes defeat pglz; large listings still go out of line, uncompressed, so a
+  root read of `id, hash` never touches them). `file_contents(id, project_id, hash,
   size_bytes)`: one row per distinct file content, `UNIQUE (project_id,
   hash)`. `content_chunks(content_id, chunk_index, chunk_id)`: the content's
   chunk list (PK `(content_id, chunk_index)`, index on `chunk_id`;
   `chunk_id` references `chunks` without cascade, so a listed chunk row can
-  never be deleted). Rows are never updated. `commits.tree_id` is the root's
-  `trees.id` (foreign key `commits_tree_id_fkey` to `trees`).
+  never be deleted; sqlite has the table `WITHOUT ROWID`). Rows are never
+  updated. `commits.tree_id` is the root's `trees.id`: on postgres under the
+  foreign key `commits_tree_id_fkey` to `trees`. On sqlite the server opens
+  the database without `PRAGMA foreign_keys` (`db.OpenSQLite`), so no
+  `REFERENCES` clause is enforced there; `commits` keeps its old declaration
+  (`REFERENCES tree_nodes(id)`, which SQLite cannot drop in place, and which
+  blocks nothing) and its `tree_id` values are rewritten in place. The release
+  that drops `tree_nodes` rebuilds `commits` with `REFERENCES trees(id)`.
 - **Ids.** A tree id names one directory content wherever it appears (several
   paths, parents and commits), so `TreeNode.ParentID` is nil on every read
   and `GetTreeNode` (only ever called with a commit root) reports the name
@@ -802,16 +811,18 @@ The enterprise server stores trees as immutable per-project rows
   back with their own `File` and chunk slice (`treestore.AttachChunks`).
   Listings sort names bytewise (the old postgres reads followed the database
   collation; sqlite was always bytewise).
-- **Reads** (`ee/repository/postgres/branch_repository.go`, decoding in
+- **Reads** (`branch_repository.go` of both dialects, decoding in
   `internal/repository/treestore`): a level is one `TreeListingsByIDs`
-  (`SELECT id, hash, entries FROM trees WHERE id = ANY($1)`, 500 ids per
+  (`SELECT id, hash, entries FROM trees WHERE id IN (...)`, 500 ids per
   statement) for children, files and file metadata alike, plus one
-  `ContentChunkListByContents` (50,000 content ids per statement) only where
+  `ContentChunkListByContents` (50,000 content ids per statement; sqlite
+  passes them as one JSON array, since binding tens of thousands of
+  parameters cost the driver more than the read) only where
   chunks are asked for (`ListFilesByTree(s)`, `ListChunksByFiles`). A child by
   name is one `TreeListingGet` and `treelisting.Listing.Find` (one restart
   group decoded). A root is `TreeRootGet` (`id, hash`). Unknown ids have no
   entry; a listing that does not decode is a database error.
-- **Writes** (`treestore.WritePushes`, the postgres `TreeStore`). Pushes,
+- **Writes** (`treestore.WritePushes` over each dialect's `TreeStore`). Pushes,
   merges and imports keep sending today's `ApplyPushRequest` (rebuilt
   directories with every file and chunk list, a reference node per kept
   sub-directory); inside the push transaction the repository resolves the
@@ -826,11 +837,19 @@ The enterprise server stores trees as immutable per-project rows
   their resolved or allocated ids, so no level ordering is needed), checks it
   hashes to the hash the request carries, and inserts the new trees in hash
   order (`TreeInsertMany ... ON CONFLICT DO NOTHING`). A one-file push is 9
-  statements whatever the tree's width or depth (with the commit row, its
-  path change rows and the branch head) and writes one content, its chunk
-  list and one tree per rebuilt directory (old layout: 10 statements and a
-  row per rebuilt directory, kept sibling, file of each rebuilt directory and
-  chunk link). A kept directory or a rebuilt one's
+  statements on postgres whatever the tree's width or depth (with the commit
+  row, its path change rows and the branch head) and writes one content, its
+  chunk list and one tree per rebuilt directory (old layout: 10 statements and
+  a row per rebuilt directory, kept sibling, file of each rebuilt directory and
+  chunk link). Sqlite sends the rows as JSON documents (`json_each`) and has
+  no `INSERT ... RETURNING` inside a CTE, so its `UpsertContents` first reads
+  the stored contents (`FileContentsByHashes`) and then inserts only the new
+  ones (`FileContentUpsertMany`, which there returns the inserted rows only):
+  10 statements, and 7 for a push whose contents and trees are all stored
+  already (`TestApplyPush_OneFilePushCost`). Its `TreeResolveOrAllocate`
+  allocates fresh ids as `MAX(stored id, ids this write allocated) + position`
+  inside the write transaction, which is immediate (`_txlock=immediate`), so
+  no other writer allocates or stores a tree in between. A kept directory or a rebuilt one's
   hash that the project does not store is an internal error, never a silent
   re-create. Several requests (a rebase) are written together, so a later
   commit may keep a tree an earlier one stores.
@@ -849,32 +868,42 @@ The enterprise server stores trees as immutable per-project rows
   rolls the transaction back and `ApplyPushAll` / `ApplyImport` run it again
   (up to 5 attempts, then a 409). Pushes take no project lock (imports take
   their own import lock); `TestApplyPush_ConcurrentPushesStoreOneTree` holds
-  four pushes on separate connections at the upsert, resolve and insert
-  statements and checks every hash is stored once.
+  four postgres pushes on separate connections at the upsert, resolve and
+  insert statements and checks every hash is stored once. On sqlite the
+  immediate write transactions serialize pushes, so the race cannot happen;
+  the sqlite repository keeps the same bounded retry (tested by answering
+  every tree insert with nothing inserted), and its concurrency test checks
+  that four simultaneous pushes store every hash once without a retry.
 - **Empty tree.** The directory without entries is an ordinary row (hash
   `treehash.TreeHash(nil, nil)`, listing `0x01 0x00`), stored per project the
   first time a commit removes everything or a listing names an empty
   directory.
-- **Chunk GC and purge.** A chunk is referenced when a `content_chunks` row
-  lists it (`MarkUnreferencedChunks`, `LockSweepableChunks`,
+- **Chunk GC and purge** (enterprise; the free server collects no chunks
+  and purges no projects, and none of its queries reads `file_chunks` any
+  more). A chunk is referenced when a `content_chunks` row lists it (`MarkUnreferencedChunks`, `LockSweepableChunks`,
   `CountSweepableChunks`, `PurgeProjectChunkRows`), and the collector refuses
   to run before the conversion is done (`TreeConversionDone`). The purge
   deletes commits, then the project's trees, then its file contents (which
   cascade to their chunk lists), then its chunk rows, each in batches by
   `project_id`.
-- **Tree hash backfill.** The postgres `TreeHashRepository` reports nothing
-  pending without touching any table: the conversion recomputed every hash in
+- **Tree hash backfill.** The `TreeHashRepository` of both dialects reports
+  nothing pending without touching any table: the conversion recomputed every hash in
   the current format and pushes store nothing else. `LegacyTreeHash` returns
   none, so a client that still sends a pre-backfill base tree hash (without
   `base_commit_id`) is refused as if the branch had moved and pushes again
   after `nipa update`.
 
-### Conversion (`ee/treeconvert`)
+### Conversion (`internal/treeconvert`)
 
-`ee/db.MigrateUp` (nipad-ee startup, `ee/cmd/migrate -action up`) runs the
-schema migrations and then `treeconvert.Convert`, so the server serves only
-converted data. On a database without commits the migration itself adds the
-foreign key and marks the conversion done.
+`ee/db.MigrateUp` (nipad-ee startup, `ee/cmd/migrate -action up`) and
+`sqlite.MigrateUp` (nipad startup, `cmd/migrate -action up`) run the schema
+migrations and then the conversion, so a server serves only converted data.
+The algorithm (`internal/treeconvert.Convert`, `Verify`) is shared: a
+`Dialect` runs its statements (postgres: `ee/treeconvert`, which adds the
+advisory lock and the foreign key; sqlite: `internal/repository/sqlite`
+`tree_conversion.go`, queries in `db/queries/sqlite/tree_conversion.sql`).
+On a database without commits the migration itself marks the conversion done
+(postgres also adds the foreign key).
 
 - **What it stores.** Every tree_nodes row is resolved the way the old
   readers resolved it: the lowest tree_nodes id with the same hash that owns
@@ -889,7 +918,10 @@ foreign key and marks the conversion done.
   first); a stored hash that differs (a legacy, mode-less hash the backfill
   never rewrote, or a row whose hash did not match its content) is counted
   as `rehashed` and logged, and the recomputed hash is stored. Commit hashes
-  are identities and are kept.
+  are identities and are kept. A directory the old layout held as both a file
+  and a folder of one name (a commit stored before the push check) has no
+  listing (names are unique) and fails the conversion naming the tree node;
+  the data has to be repaired first.
 - **Cost.** Per project: the commits' roots, then the directory graph level by
   level (children rows, hash resolution memoised per hash), then every
   distinct content node once, in batches of 500 by height (children first):
@@ -904,42 +936,63 @@ foreign key and marks the conversion done.
   converted entirely or not at all. When none is left, `commits_tree_id_fkey`
   is added and `tree_conversion.done_at` set; later calls return after one
   read.
-- **Several instances.** A session advisory lock (`pg_advisory_lock`, key
-  "NIPTREE") makes instances starting together wait for the one converting;
-  they find it done and continue.
-- **Checking.** `treeconvert.Verify` (`ee/cmd/migrate -action verify-trees`)
+- **Several instances.** On postgres a session advisory lock
+  (`pg_advisory_lock`, key "NIPTREE") makes instances starting together wait
+  for the one converting; they find it done and continue. The free server is
+  one instance and takes no lock; a second converter running anyway fails a
+  batch on the trees the first stored instead of storing them twice.
+- **Checking.** `treeconvert.Verify` (`ee/cmd/migrate` and `cmd/migrate`
+  `-action verify-trees`)
   walks every converted commit's old and new trees together, each distinct
   (old directory, new tree) pair once, and compares paths, file modes, sizes,
   binary flags, encodings, hashes, chunk lists (hash and size) and directory
   modes, and that every tree's hash is the hash of what it lists. The tests
-  (`ee/treeconvert`) build old-layout histories through the push usecase on
-  the old write path (kept as test code), convert, verify, re-run,
-  interrupt and resume, convert from three instances at once, run the chunk
-  GC (loose and packed chunks) and the purge on the result, and check with
-  `pg_stat_user_tables` that pushes and reads afterwards never touch the old
-  tables; `ee/e2e`'s `TestMain` makes the same check over the whole e2e
-  suite.
-- **Down.** `000024_tree_listings.down.sql` moves converted commits back to
-  their saved roots and restores the old foreign keys; it refuses once a
-  commit exists only on the new tables.
+  (`ee/treeconvert` on postgres, `internal/treeconvert` on sqlite) build
+  old-layout histories through the push usecase on the old write path (kept
+  as test code, with the old statements), convert, verify, re-run, interrupt
+  and resume, refuse broken old rows, migrate down and up again, and break
+  rows on purpose for the verifier to report; postgres also converts from
+  three instances at once and runs the chunk GC (loose and packed chunks) and
+  the purge on the result. That pushes and reads afterwards never touch the
+  old tables is checked on postgres with `pg_stat_user_tables`
+  (`ee/treeconvert`, and `ee/e2e`'s `TestMain` over the whole e2e suite).
+  SQLite keeps no table statistics, so its tests trace every statement sent
+  (`dbtest.Tracer`, a wrapping driver connection) and compile each one with
+  `EXPLAIN` on the same schema: no program may open a b-tree (table or index)
+  of `tree_nodes`, `files` or `file_chunks` (`dbtest.TablesTouched`). The
+  check fails unless `trees`, `file_contents` and `content_chunks` show up,
+  and the old readers traced the same way do open the frozen tables, so it
+  cannot pass vacuously; `internal/treeconvert` runs it after converting a
+  legacy history and `internal/e2e`'s `TestMain` over every database the e2e
+  suite opens.
+- **Down.** `000024_tree_listings.down.sql` (postgres) and
+  `000033_tree_listings.down.sql` (sqlite) move converted commits back to
+  their saved roots (postgres also restores the old foreign keys) and drop the
+  new tables; they refuse once a commit exists only on the new tables (sqlite
+  has no `RAISE` outside triggers: a guard row fails a named `CHECK`).
 
 ### Frozen until they are dropped
 
 `tree_nodes`, `files`, `file_chunks`, `tree_hash_backfill`,
-`tree_hash_legacy` and `tree_hash_rewrites` stay on postgres, unread and
+`tree_hash_legacy` and `tree_hash_rewrites` stay on both dialects, unread and
 unwritten, until a later release drops them (nothing but the conversion and
-its verifier reads them). The migration drops `commits_tree_id_fkey` (to
-`tree_nodes`) and `file_chunks_chunk_id_fkey`, so frozen rows never block a
-chunk row delete. The postgres queries over them stay in
-`ee/repository/postgres/queries` (marked retired) only because the dialect
-parity test needs a postgres twin of every sqlite query.
+its verifier reads them). The postgres migration drops `commits_tree_id_fkey`
+(to `tree_nodes`) and `file_chunks_chunk_id_fkey`, so frozen rows never block
+a chunk row delete; on sqlite the foreign keys are not enforced (above). The
+only queries over them left are the conversion's (`tree_conversion.sql`) and
+the four old readers the verifier compares with (`TreeNodeGet`,
+`TreeNodeListChildrenByTrees`, `FileListByTrees`, `ChunkListByContentTrees`
+in `tree.sql`), in both dialects. The rest (the single-directory old readers,
+`ChunkListByFiles`, the old push inserts, every `tree_hash.sql` query and
+`PurgeTreeRoots`) was deleted from both; the old-layout test fixtures carry
+the old insert statements themselves.
 
 ## Directory listing format
 
 `internal/repository/treelisting` is the binary encoding of one directory's
 entries, the content of `trees.entries` (one immutable row per distinct
 directory content, shared ids: a sub-directory entry carries the child tree
-id, a file entry a content id). The enterprise postgres repositories store
+id, a file entry a content id). The repositories of both dialects store
 trees in it (above). It is pure (imports `internal/domain` only) so both
 dialects share it.
 

@@ -281,6 +281,11 @@ declared size (413) before reading chunks, serves `ETag` = file hash with
 
 ### Deferred: simplify the `tree_nodes` content lookup
 
+Superseded: both servers now store immutable per-project trees (one `trees`
+row per distinct directory content, read by primary key; see
+`docs/internals/server.md` "Tree storage"), and the queries below survive
+only for the one-time conversion's verifier. Kept for the record:
+
 Tree nodes are deduplicated by hash: identical subtrees share a hash, but only
 one `tree_nodes` row holds the files and children. `TreeNodeGetChildByName`,
 `TreeNodeListChildren`, `FileListByTree` and `ChunkListByTree`, and the

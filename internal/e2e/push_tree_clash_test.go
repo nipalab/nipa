@@ -212,9 +212,10 @@ func TestEndToEnd_PushAllowsFileFolderSwaps(t *testing.T) {
 	assertFileContent(t, dir, "e/only", "")
 }
 
-// storeClashingCommit writes, behind the usecases, the tree a push could
-// store before the check: a/x as a file and as a directory holding a/x/one.
-func storeClashingCommit(t *testing.T, env *strategyEnv) {
+// storeClashingCommit tries to write, behind the usecases, the tree a push
+// could store before the check: a/x as a file and as a directory holding
+// a/x/one. It returns what the push repository answered.
+func storeClashingCommit(t *testing.T, env *strategyEnv) error {
 	t.Helper()
 	ctx := context.Background()
 	org, err := sqlite.NewOrgRepository(env.dbConn).GetBySlug(ctx, e2eOrgSlug)
@@ -252,54 +253,42 @@ func storeClashingCommit(t *testing.T, env *strategyEnv) {
 			{Name: "one", Mode: 0o644, Encoding: "raw", Hash: empty, TreeID: 3},
 		},
 	}
-	require.NoError(t, sqlite.NewPushRepository(env.dbConn).ApplyPush(ctx, req))
+	return sqlite.NewPushRepository(env.dbConn).ApplyPush(ctx, req)
 }
 
-// TestEndToEnd_CloneOfAClashingTreeFailsCleanly covers a commit stored
-// before the check: a clone names the path and writes no working file, and
-// the branch is repaired by a push that deletes one of the two.
-func TestEndToEnd_CloneOfAClashingTreeFailsCleanly(t *testing.T) {
+// TestEndToEnd_AClashingTreeCannotBeStored covers a commit that holds a path
+// as both a file and a folder, which a push could store before the check: a
+// directory listing (internal/repository/treelisting) holds every name once,
+// so the tree storage refuses it even behind the usecases. Nothing is stored,
+// the branch keeps its head and clones and pushes go on as before. (The
+// client still refuses such a commit from a server cleanly; its own tests
+// cover that.)
+func TestEndToEnd_AClashingTreeCannotBeStored(t *testing.T) {
 	t.Parallel()
 	env := setupStrategyEnv(t)
 	_, err := env.rawPushOnto(t, "main", nil, []string{"a/x/one", "keep"}, nil)
 	require.NoError(t, err)
-	earlier := cloneWorktree(t, env.grpcClient, env.auth, env.host, "main")
-	storeClashingCommit(t, env)
+	before := branchHeadCommit(t, env.dbConn, "main")
+	var trees int
+	require.NoError(t, env.dbConn.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&trees))
 
-	// An update of an existing clone stops before it writes: the file a/x
-	// cannot replace the folder that keeps a/x/one.
-	err = clientusecase.NewUpdate(env.auth, env.grpcClient, localrepo.NewLocalRepo()).Run(context.Background(), earlier)
+	err = storeClashingCommit(t, env)
 	require.Error(t, err)
-	t.Logf("update error: %v", err)
-	require.ErrorContains(t, err, "a/x/one (tracked file the target commit keeps: that commit holds a path as both a file and a folder)")
-	require.ErrorContains(t, err, "the target commit is damaged")
-	assertFileContent(t, earlier, "a/x/one", "")
+	var domErr *serverDomain.Error
+	require.ErrorAs(t, err, &domErr)
+	require.Equal(t, 500, domErr.Code)
+	require.Contains(t, domErr.InternalMessage, `directory "a"`)
+	require.Equal(t, before.ID, branchHeadCommit(t, env.dbConn, "main").ID)
+	var after int
+	require.NoError(t, env.dbConn.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&after))
+	require.Equal(t, trees, after, "nothing is stored")
 
-	repo := clientusecase.NewRepo(env.auth, env.grpcClient, localrepo.NewLocalRepo())
-	url := "http://" + env.host + "/" + e2eOrgSlug + "/" + e2eProjectSlug
-	target := filepath.Join(t.TempDir(), "main")
-	err = repo.Clone(context.Background(), url, env.host, e2eOrgSlug, e2eProjectSlug, "", nil, target)
-	require.Error(t, err)
-	t.Logf("clone error: %v", err)
-	require.ErrorContains(t, err, `"a/x"`)
-	require.ErrorContains(t, err, "both a file and a folder")
-	_, statErr := os.Stat(filepath.Join(target, "keep"))
-	require.True(t, os.IsNotExist(statErr), "no working file is written")
-	_, statErr = os.Stat(filepath.Join(target, "a"))
-	require.True(t, os.IsNotExist(statErr), "no folder is created")
-
-	// A push onto the damaged head that leaves the clash alone is refused;
-	// one that deletes the file repairs the branch.
-	_, err = env.rawPush(t, "main", []string{"a/z"}, nil)
-	require.Error(t, err)
-	require.Contains(t, status.Convert(err).Message(), `"a/x" already is a file and a folder`)
 	_, err = env.rawPush(t, "main", []string{"other"}, nil)
-	require.NoError(t, err, "a push that does not rebuild the damaged directory is not checked against it")
-	_, err = env.rawPush(t, "main", nil, []string{"a/x"})
 	require.NoError(t, err)
 	files, _ := env.treePaths(t, "main")
 	require.Equal(t, []string{"a/x/one", "keep", "other"}, files)
-	cloneWorktree(t, env.grpcClient, env.auth, env.host, "main")
+	dir := cloneWorktree(t, env.grpcClient, env.auth, env.host, "main")
+	assertFileContent(t, dir, "a/x/one", "")
 }
 
 func addPaths(t *testing.T, dir string, paths ...string) {
