@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -47,22 +48,36 @@ func (l *LocalRepo) Init(target string) error {
 	if err := os.MkdirAll(filepath.Join(dir, ObjectsDir), 0o755); err != nil {
 		return err
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, DBFile)+"?_pragma=foreign_keys(ON)&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	db, err := openDB(filepath.Join(dir, DBFile))
 	if err != nil {
 		return err
 	}
-	if err := db.Ping(); err != nil {
+	if err := ensureSchema(context.Background(), db); err != nil {
 		_ = db.Close()
 		return err
 	}
 	l.target = target
 	l.db = db
-	if _, err := db.Exec(schemaSQL); err != nil {
-		_ = db.Close()
-		l.db = nil
-		return err
-	}
 	return nil
+}
+
+// busyTimeoutMS is how long a connection waits for another one's write lock
+// before SQLITE_BUSY (a variable so tests can make the wait short).
+var busyTimeoutMS = 10000
+
+// openDB opens the local database with the pragmas every connection needs:
+// foreign keys (cascades silently do not fire otherwise), a busy timeout and
+// WAL, so readers never wait for a writer.
+func openDB(file string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=foreign_keys(ON)&_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-65536)", file, busyTimeoutMS))
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
 }
 
 func (l *LocalRepo) Close() error {
@@ -94,8 +109,9 @@ func (l *LocalRepo) saveTree(root *domain.TreeNode, record func(ctx context.Cont
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-
-	q := sqlcLocalrepo.New(tx)
+	stmts := newStmtCache(tx)
+	defer func() { _ = stmts.Close() }()
+	q := sqlcLocalrepo.New(stmts)
 
 	token := ""
 	if root != nil {
@@ -181,7 +197,7 @@ func (l *LocalRepo) syncRows(ctx context.Context, q *sqlcLocalrepo.Queries, node
 	for _, n := range storedNodes {
 		nodeByPath[n.Path] = n
 	}
-	fileByPath := make(map[string]sqlcLocalrepo.File, len(storedFiles))
+	fileByPath := make(map[string]sqlcLocalrepo.FileListRow, len(storedFiles))
 	for _, f := range storedFiles {
 		fileByPath[f.Path] = f
 	}
@@ -226,7 +242,7 @@ func sameNode(stored sqlcLocalrepo.TreeNode, want sqlcLocalrepo.TreeNodeUpsertPa
 		bytes.Equal(stored.Hash, want.Hash)
 }
 
-func sameFile(stored sqlcLocalrepo.File, want sqlcLocalrepo.FileUpsertParams) bool {
+func sameFile(stored sqlcLocalrepo.FileListRow, want sqlcLocalrepo.FileUpsertParams) bool {
 	return stored.TreePath == want.TreePath &&
 		stored.SizeBytes == want.SizeBytes &&
 		stored.Mode == want.Mode &&

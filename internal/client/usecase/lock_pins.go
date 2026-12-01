@@ -56,7 +56,8 @@ func (p *LockPins) Pin(ctx context.Context, root, path string) error {
 
 // Unpin drops the lock path and prunes the content it kept: the chunks of the
 // raw files it covered, unless another pin still covers a file that lists
-// them. A repository that cannot scan for a set of chunks gets the full sweep.
+// them. A repository without the by-path and by-chunk reads gets the full
+// sweep.
 func (p *LockPins) Unpin(ctx context.Context, root, path string) (err error) {
 	var released []domain.Hash
 	targeted := false
@@ -79,7 +80,7 @@ func (p *LockPins) Unpin(ctx context.Context, root, path string) (err error) {
 		return err
 	}
 	pin, normErr := domain.NormalizePathPrefix(path)
-	if _, scans := p.localRepo.(chunkSetScanner); !scans || normErr != nil || pin == "" {
+	if _, targets := p.localRepo.(targetedPruneRepo); !targets || normErr != nil || pin == "" {
 		return nil
 	}
 	if _, scoped := p.localRepo.(scopedSnapshotRepo); !scoped {

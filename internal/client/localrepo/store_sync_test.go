@@ -89,6 +89,9 @@ type storedState struct {
 
 func readState(t *testing.T, lr *LocalRepo) storedState {
 	t.Helper()
+	// Every test that compares stored rows also checks the chunk index the
+	// writes maintained (SaveTree, ApplyPush, ApplyTreeDelta).
+	requireChunkIndexConsistent(t, lr)
 	var st storedState
 	require.NoError(t, lr.db.QueryRow(`SELECT COALESCE((SELECT value FROM meta WHERE key='tree_hash'), '')`).Scan(&st.treeHash))
 

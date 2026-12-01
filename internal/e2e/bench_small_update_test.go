@@ -166,9 +166,9 @@ func (p *phasedRepo) PruneObjects(keep map[serverDomain.Hash]struct{}) (int, int
 	return p.LocalRepo.PruneObjects(keep)
 }
 
-func (p *phasedRepo) FilesWithChunk(hash serverDomain.Hash) ([]domain.SnapshotFile, error) {
-	defer p.record("FilesWithChunk (SQL scan)", time.Now())
-	return p.LocalRepo.FilesWithChunk(hash)
+func (p *phasedRepo) FilesWithAnyChunk(hashes []serverDomain.Hash) ([]domain.SnapshotFile, error) {
+	defer p.record("FilesWithAnyChunk (chunk index)", time.Now())
+	return p.LocalRepo.FilesWithAnyChunk(hashes)
 }
 
 func (p *phasedRepo) Init(target string) error {

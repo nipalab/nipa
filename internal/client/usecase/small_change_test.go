@@ -586,9 +586,8 @@ func TestPruneChunks_SkipsLikeTheFullSweep(t *testing.T) {
 		return fx, []serverDomain.Hash{orphan}
 	}
 	requireSkipped := func(t *testing.T, fx *smallRepo, orphan []serverDomain.Hash, reason string) {
-		result, handled, err := pruneChunks(fx.lr, orphan, nil)
+		result, err := pruneChunks(fx.lr, orphan, nil)
 		require.NoError(t, err)
-		require.True(t, handled)
 		require.True(t, result.Skipped)
 		require.Equal(t, reason, result.SkipReason)
 		require.True(t, fx.cached(t, orphan))
@@ -618,9 +617,8 @@ func TestPruneChunks_SkipsLikeTheFullSweep(t *testing.T) {
 		require.NoError(t, err)
 		requireSkipped(t, fx, orphan, PruneSkipBusy)
 		release()
-		result, handled, err := pruneChunks(fx.lr, orphan, nil)
+		result, err := pruneChunks(fx.lr, orphan, nil)
 		require.NoError(t, err)
-		require.True(t, handled)
 		require.Equal(t, PruneResult{Objects: 1, Bytes: int64(len("orphan"))}, result)
 		require.False(t, fx.cached(t, orphan))
 	})
@@ -646,9 +644,8 @@ func TestPruneChunks_KeepsWhatTheFullSweepKeeps(t *testing.T) {
 	candidates = append(candidates, absent, stray)
 
 	// Reference: what the full sweep leaves in an identical repository.
-	result, handled, err := pruneChunks(fx.lr, candidates, []string{"a.txt", "not/tracked.txt"})
+	result, err := pruneChunks(fx.lr, candidates, []string{"a.txt", "not/tracked.txt"})
 	require.NoError(t, err)
-	require.True(t, handled)
 	require.Equal(t, len(fx.chunks["top.bin"])+1, result.Objects)
 	after := fx.objects(t)
 	full, err := pruneCache(fx.lr)
@@ -664,60 +661,46 @@ func TestPruneChunks_KeepsWhatTheFullSweepKeeps(t *testing.T) {
 	release, err := fx.lr.LockShared()
 	require.NoError(t, err)
 	defer release()
-	result, handled, err = pruneChunks(fx.lr, []serverDomain.Hash{absent}, nil)
+	result, err = pruneChunks(fx.lr, []serverDomain.Hash{absent}, nil)
 	require.NoError(t, err)
-	require.True(t, handled)
 	require.Equal(t, PruneResult{}, result)
-	result, handled, err = pruneChunks(fx.lr, nil, nil)
+	result, err = pruneChunks(fx.lr, nil, nil)
 	require.NoError(t, err)
-	require.True(t, handled)
 	require.Equal(t, PruneResult{}, result)
 }
 
-// noSetScanRepo is a local repository without the one-scan chunk lookup
+// noChunkIndexRepo is a local repository without the by-chunk lookup
 // (FilesWithAnyChunk), as test stubs and older implementations are.
-type noSetScanRepo struct{ *readCountingRepo }
+type noChunkIndexRepo struct{ *readCountingRepo }
 
-func (noSetScanRepo) FilesWithAnyChunk() {}
+func (noChunkIndexRepo) FilesWithAnyChunk() {}
 
-func TestPruneChunks_LeavesManyLookupsToTheFullSweep(t *testing.T) {
+func TestPrune_RepositoryWithoutChunkLookupGetsTheFullSweep(t *testing.T) {
 	fx := newSmallRepo(t, smallChangeFiles)
-	var orphans []serverDomain.Hash
-	for i := 0; i <= maxTargetedPruneChunks; i++ {
-		h := serverDomain.Hash{0xab, byte(i)}
+	orphans := []serverDomain.Hash{{0xab, 1}, {0xab, 2}}
+	for _, h := range orphans {
 		require.NoError(t, fx.lr.StoreChunk(h, []byte("x")))
-		orphans = append(orphans, h)
 	}
-	legacy := noSetScanRepo{&readCountingRepo{LocalRepo: fx.lr}}
-	_, handled, err := pruneChunks(legacy, orphans, nil)
-	require.NoError(t, err)
-	require.False(t, handled)
-	require.True(t, fx.cached(t, orphans), "nothing is deleted before the full sweep takes over")
-
-	legacy = noSetScanRepo{&readCountingRepo{LocalRepo: fx.lr}}
-	pruneAfterPush(legacy, &pushCacheEffect{applied: true, chunks: orphans}, nil)
+	legacy := noChunkIndexRepo{&readCountingRepo{LocalRepo: fx.lr}}
+	pruneAfterPush(legacy, &pushCacheEffect{applied: true, chunks: orphans[:1]}, nil)
 	require.Equal(t, 1, legacy.sweeps)
 	require.False(t, fx.cached(t, orphans))
 
-	// One fewer is looked up chunk by chunk.
-	for _, h := range orphans[1:] {
-		require.NoError(t, fx.lr.StoreChunk(h, []byte("x")))
-	}
-	legacy = noSetScanRepo{&readCountingRepo{LocalRepo: fx.lr}}
-	pruneAfterPush(legacy, &pushCacheEffect{applied: true, chunks: orphans[1:]}, nil)
-	require.Zero(t, legacy.sweeps)
-	require.Equal(t, maxTargetedPruneChunks, legacy.chunkScans)
-	require.False(t, fx.cached(t, orphans[1:]))
+	require.NoError(t, fx.lr.StoreChunk(orphans[0], []byte("x")))
+	legacy = noChunkIndexRepo{&readCountingRepo{LocalRepo: fx.lr}}
+	pruneCandidates(legacy, orphans[:1], nil)
+	require.Equal(t, 1, legacy.sweeps)
+	require.False(t, fx.cached(t, orphans[:1]))
 }
 
-// With the one-scan lookup, any number of chunks is pruned without the full
-// sweep: one scan of the files table for all of them, one FilesWithChunk for
-// a single one.
-func TestPruneChunks_SetScanHandlesManyChunks(t *testing.T) {
+// With the chunk index any number of chunks is pruned without the full
+// sweep, in one lookup: there is no cap on the candidates any more, because a
+// lookup no longer scans the files table.
+func TestPruneChunks_OneIndexLookupForAnyNumberOfChunks(t *testing.T) {
 	fx := newSmallRepo(t, smallChangeFiles)
 	var orphans []serverDomain.Hash
-	for i := 0; i < 4*maxTargetedPruneChunks; i++ {
-		h := serverDomain.Hash{0xab, byte(i)}
+	for i := 0; i < 600; i++ {
+		h := serverDomain.Hash{0xab, byte(i), byte(i >> 8)}
 		require.NoError(t, fx.lr.StoreChunk(h, []byte("x")))
 		orphans = append(orphans, h)
 	}
@@ -727,25 +710,35 @@ func TestPruneChunks_SetScanHandlesManyChunks(t *testing.T) {
 	pruneAfterPush(counting, &pushCacheEffect{applied: true, chunks: append(append([]serverDomain.Hash(nil), orphans...), kept...)}, nil)
 	require.Zero(t, counting.sweeps)
 	require.Zero(t, counting.snapshots)
-	require.Zero(t, counting.chunkScans)
-	require.Equal(t, 1, counting.setScans)
+	require.Equal(t, 1, counting.chunkLookups)
 	require.False(t, fx.cached(t, orphans))
 	require.True(t, fx.cached(t, kept), "a tracked text file keeps its chunks")
 
 	require.NoError(t, fx.lr.StoreChunk(orphans[0], []byte("x")))
 	counting = &readCountingRepo{LocalRepo: fx.lr}
 	pruneAfterPush(counting, &pushCacheEffect{applied: true, chunks: orphans[:1]}, nil)
-	require.Equal(t, 1, counting.chunkScans)
-	require.Zero(t, counting.setScans)
+	require.Equal(t, 1, counting.chunkLookups)
 	require.False(t, fx.cached(t, orphans[:1]))
 
-	counting = &readCountingRepo{LocalRepo: fx.lr, setScanErr: errors.New("scan failed")}
+	counting = &readCountingRepo{LocalRepo: fx.lr, chunkLookupErr: errors.New("lookup failed")}
 	require.NoError(t, fx.lr.StoreChunk(orphans[0], []byte("x")))
 	require.NoError(t, fx.lr.StoreChunk(orphans[1], []byte("x")))
-	_, handled, err := pruneChunks(counting, orphans[:2], nil)
-	require.ErrorContains(t, err, "scan failed")
-	require.False(t, handled)
+	_, err := pruneChunks(counting, orphans[:2], nil)
+	require.ErrorContains(t, err, "lookup failed")
 	require.True(t, fx.cached(t, orphans[:2]), "a failed lookup deletes nothing")
+}
+
+// An object that a tracked file other than the changed ones lists is never
+// pruned: the changed rows (src/main.go) do not keep the candidates, so they
+// are settled by the index lookup, which finds a.txt.
+func TestPruneChunks_NeverDeletesAnObjectAnotherTrackedFileLists(t *testing.T) {
+	fx := newSmallRepo(t, smallChangeFiles)
+	shared := fx.chunks["a.txt"]
+	require.True(t, fx.cached(t, shared))
+	result, err := pruneChunks(fx.lr, shared, []string{"src/main.go"})
+	require.NoError(t, err)
+	require.Zero(t, result.Objects)
+	require.True(t, fx.cached(t, shared), "a.txt still lists the chunks")
 }
 
 func TestPruneAfterPush_FullSweepWheneverTheEffectIsNotKnown(t *testing.T) {
@@ -790,7 +783,7 @@ func TestPruneAfterPush_FullSweepWheneverTheEffectIsNotKnown(t *testing.T) {
 	})
 	t.Run("failed targeted prune is only logged", func(t *testing.T) {
 		fx, counting := setup(t)
-		counting.chunkScanErr = errors.New("scan failed")
+		counting.chunkLookupErr = errors.New("lookup failed")
 		pruneAfterPush(counting, &pushCacheEffect{applied: true, chunks: orphan}, nil)
 		require.Zero(t, counting.sweeps)
 		require.True(t, fx.cached(t, orphan))
@@ -819,22 +812,20 @@ func TestPush_ConcludingAMergeSweepsTheWholeCache(t *testing.T) {
 // repository, and the rows the by-path reads return.
 type readCountingRepo struct {
 	*localrepo.LocalRepo
-	snapshots    int
-	statLoads    int
-	sweeps       int
-	pathReads    int
-	dirReads     int
-	chunkScans   int
-	setScans     int
-	rows         int
-	chunkScanErr error
-	setScanErr   error
+	snapshots      int
+	statLoads      int
+	sweeps         int
+	pathReads      int
+	dirReads       int
+	chunkLookups   int
+	rows           int
+	chunkLookupErr error
 }
 
 func (c *readCountingRepo) FilesWithAnyChunk(hashes []serverDomain.Hash) ([]domain.SnapshotFile, error) {
-	c.setScans++
-	if c.setScanErr != nil {
-		return nil, c.setScanErr
+	c.chunkLookups++
+	if c.chunkLookupErr != nil {
+		return nil, c.chunkLookupErr
 	}
 	rows, err := c.LocalRepo.FilesWithAnyChunk(hashes)
 	c.rows += len(rows)
@@ -877,22 +868,12 @@ func (c *readCountingRepo) StatEntries(paths []string) (map[string]domain.StatEn
 	return rows, err
 }
 
-func (c *readCountingRepo) FilesWithChunk(hash serverDomain.Hash) ([]domain.SnapshotFile, error) {
-	c.chunkScans++
-	if c.chunkScanErr != nil {
-		return nil, c.chunkScanErr
-	}
-	rows, err := c.LocalRepo.FilesWithChunk(hash)
-	c.rows += len(rows)
-	return rows, err
-}
-
 // The reads of a one-file add and a one-file push do not depend on how many
 // files the repository tracks: no whole-table load, and the same number of
 // by-path reads and rows whatever the size.
 func TestSmallChange_ReadsDoNotGrowWithTheRepository(t *testing.T) {
 	type reads struct {
-		pathReads, dirReads, chunkScans, rows int
+		pathReads, dirReads, chunkLookups, rows int
 	}
 	measure := func(n int) (add, addDir, pushed reads) {
 		fx := newScaleRepo(t, n, false)
@@ -906,7 +887,7 @@ func TestSmallChange_ReadsDoNotGrowWithTheRepository(t *testing.T) {
 			require.Zero(t, c.snapshots, "no whole-snapshot load at %d files", n)
 			require.Zero(t, c.statLoads, "no whole stat cache load at %d files", n)
 			require.Zero(t, c.sweeps, "no cache listing at %d files", n)
-			return reads{c.pathReads, c.dirReads, c.chunkScans, c.rows}
+			return reads{c.pathReads, c.dirReads, c.chunkLookups, c.rows}
 		}
 
 		counting := &readCountingRepo{LocalRepo: fx.lr}
@@ -947,5 +928,5 @@ func TestSmallChange_ReadsDoNotGrowWithTheRepository(t *testing.T) {
 	require.Equal(t, smallPush, bigPush)
 	require.Equal(t, reads{pathReads: 2, rows: 2}, bigAdd, "one snapshot row and one fingerprint")
 	require.Equal(t, 1, bigDir.dirReads)
-	require.Equal(t, 1, bigPush.chunkScans, "one lookup for the one replaced chunk")
+	require.Equal(t, 1, bigPush.chunkLookups, "one lookup for the one replaced chunk")
 }

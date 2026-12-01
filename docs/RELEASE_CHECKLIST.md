@@ -100,8 +100,9 @@ pre-release step, not a replacement for the automated gates below.
   line or a results file).
 - [ ] **Upgrade & backup contract.** Test `make migrate-down` on both
   dialects, document SQLite backup/VACUUM and postgres backup guidance, and
-  state the local-clone policy (no local schema migration — re-clone) in the
-  deployment docs.
+  state the local-clone policy (local clones are upgraded in place on first
+  open by a newer client, a clone from a newer client is refused;
+  `docs/internals/localrepo.md`) in the deployment docs.
 - [ ] **Database move rehearsal.** Run the `docs/MAINTENANCE.md` runbooks on
   staging hosts once per edition: postgres replica → `frozen` → read-only old
   primary → `pg_promote()` → color switch → `maintenance end`, including the

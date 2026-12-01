@@ -26,8 +26,11 @@ import (
 )
 
 // costRepo is the local repository with the reads whose cost can follow the
-// size of the repository counted: the whole-table loads, the object cache
-// listing and the chunk scans, plus the rows the by-path reads return.
+// size of the repository counted: the whole-table loads and the object cache
+// listing, plus the by-chunk lookups (index seeks in the file_chunks table
+// since the local schema version 1, never a scan of the files table: pinned
+// by TestFilesWithAnyChunk_UsesTheIndex in localrepo) and the rows the
+// by-path reads return.
 type costRepo struct {
 	*localrepo.LocalRepo
 	c *repoCost
@@ -37,18 +40,19 @@ type repoCost struct {
 	snapshotRows   atomic.Int64
 	statCacheRows  atomic.Int64
 	objectListings atomic.Int64
-	chunkScans     atomic.Int64
+	chunkLookups   atomic.Int64
 	scopedRows     atomic.Int64
 	// whole is the time spent in the reads above that can follow the size
-	// of the clone (whole-table loads, cache listings, chunk scans).
+	// of the clone (whole-table loads, cache listings) plus the chunk
+	// lookups.
 	whole atomic.Int64
 }
 
 func (c *repoCost) timed(start time.Time) { c.whole.Add(int64(time.Since(start))) }
 
 func (c *repoCost) String() string {
-	return fmt.Sprintf("snapshot rows %d, stat_cache rows %d, cache listings %d, chunk scans %d, by-path rows %d",
-		c.snapshotRows.Load(), c.statCacheRows.Load(), c.objectListings.Load(), c.chunkScans.Load(), c.scopedRows.Load())
+	return fmt.Sprintf("snapshot rows %d, stat_cache rows %d, cache listings %d, chunk lookups %d, by-path rows %d",
+		c.snapshotRows.Load(), c.statCacheRows.Load(), c.objectListings.Load(), c.chunkLookups.Load(), c.scopedRows.Load())
 }
 
 func (r *costRepo) Snapshot() (*domain.Snapshot, error) {
@@ -73,21 +77,15 @@ func (r *costRepo) PruneObjects(keep map[serverDomain.Hash]struct{}) (int, int64
 	return r.LocalRepo.PruneObjects(keep)
 }
 
-func (r *costRepo) FilesWithChunk(hash serverDomain.Hash) ([]domain.SnapshotFile, error) {
-	defer r.c.timed(time.Now())
-	r.c.chunkScans.Add(1)
-	return r.LocalRepo.FilesWithChunk(hash)
-}
-
 func (r *costRepo) FilesWithAnyChunk(hashes []serverDomain.Hash) ([]domain.SnapshotFile, error) {
 	defer r.c.timed(time.Now())
-	r.c.chunkScans.Add(1)
+	r.c.chunkLookups.Add(1)
 	return r.LocalRepo.FilesWithAnyChunk(hashes)
 }
 
-// legacyPruneRepo hides the one-scan chunk lookup, so the commands prune as
-// they did before it: a few chunks looked up one by one, more by the full
-// sweep (and blame and unlock always by the full sweep).
+// legacyPruneRepo hides the by-chunk lookup, so every command prunes by the
+// full sweep (snapshot plus cache listing), the reference the targeted prune
+// is compared with.
 type legacyPruneRepo struct{ *costRepo }
 
 func (legacyPruneRepo) FilesWithAnyChunk() {}
@@ -193,10 +191,10 @@ type commandSample struct {
 // 20 files (on the branch and on a fresh feature branch), a switch between
 // two branches 20 files apart (delta manifest) and blame of a file with
 // NIPA_BENCH_HISTORY versions (default 40). Each command runs "before"
-// (through a repository that hides the reads the fix added, so the command
-// takes the path it took before: the full cache sweep after a prune of more
-// than 16 chunks, and for lock the whole snapshot and stat cache) and
-// "after". Each figure is the median of NIPA_BENCH_RUNS runs (default 3):
+// (through a repository that hides the by-chunk lookup and lock's scoped
+// reads, so it prunes by the full cache sweep, and lock reads the whole
+// snapshot and stat cache) and "after" (the targeted prune through the
+// file_chunks index, which never scans the files table). Each figure is the median of NIPA_BENCH_RUNS runs (default 3):
 // wall time, bytes allocated and the peak heap (objects, sampled every millisecond) above the heap before the
 // command (client and the in-process server together), and the repository
 // reads that can follow the size of the clone.
@@ -367,7 +365,7 @@ func TestEndToEnd_SmallCommandScale(t *testing.T) {
 		}
 	}
 
-	t.Logf("%d files, median of %d runs; before = without the one-scan chunk lookup and lock's scoped reads; heap = peak heap objects above the start (client and in-process server)", total, runs)
+	t.Logf("%d files, median of %d runs; before = full-sweep prune and lock's whole-table reads; after = chunk index lookups; heap = peak heap objects above the start (client and in-process server)", total, runs)
 	t.Logf("%-36s %10s %10s %11s %11s %11s %11s %11s %11s", "command", "before", "after", "alloc bef.", "alloc aft.", "heap bef.", "heap aft.", "O(N) bef.", "O(N) aft.")
 	median := func(key string) commandSample {
 		list := append([]commandSample(nil), samples[key]...)
@@ -380,7 +378,7 @@ func TestEndToEnd_SmallCommandScale(t *testing.T) {
 		t.Logf("%-36s %10s %10s %11s %11s %11s %11s %11s %11s", name, b.elapsed.Round(100*time.Microsecond), a.elapsed.Round(100*time.Microsecond),
 			mib(b.alloc), mib(a.alloc), mib(b.peak), mib(a.peak), b.whole.Round(100*time.Microsecond), a.whole.Round(100*time.Microsecond))
 	}
-	t.Logf("O(N) = time inside the reads that follow the size of the clone (snapshot, stat cache, cache listing, chunk scans)")
+	t.Logf("O(N) = time inside the reads that follow the size of the clone (snapshot, stat cache, cache listing) plus the chunk index lookups")
 	t.Logf("repository reads that can follow the size of the clone (median run):")
 	for _, name := range order {
 		t.Logf("  %-34s before: %s", name, median(name+"\x00before").cost)

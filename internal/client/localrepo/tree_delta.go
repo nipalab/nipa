@@ -78,7 +78,9 @@ func (l *LocalRepo) ApplyTreeDelta(in clientDomain.TreeDeltaApply, planned *clie
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	q := sqlcLocalrepo.New(tx)
+	stmts := newStmtCache(tx)
+	defer func() { _ = stmts.Close() }()
+	q := sqlcLocalrepo.New(stmts)
 
 	plan, err := planTreeDelta(ctx, q, in, planned)
 	if err != nil {

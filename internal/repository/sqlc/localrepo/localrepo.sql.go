@@ -128,15 +128,26 @@ SELECT path, tree_path, hash, size_bytes, mode, is_binary, encoding, chunks
 FROM files
 `
 
-func (q *Queries) FileList(ctx context.Context) ([]File, error) {
+type FileListRow struct {
+	Path      string `json:"path"`
+	TreePath  string `json:"tree_path"`
+	Hash      []byte `json:"hash"`
+	SizeBytes int64  `json:"size_bytes"`
+	Mode      int64  `json:"mode"`
+	IsBinary  bool   `json:"is_binary"`
+	Encoding  string `json:"encoding"`
+	Chunks    []byte `json:"chunks"`
+}
+
+func (q *Queries) FileList(ctx context.Context) ([]FileListRow, error) {
 	rows, err := q.db.QueryContext(ctx, fileList)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []File
+	var items []FileListRow
 	for rows.Next() {
-		var i File
+		var i FileListRow
 		if err := rows.Scan(
 			&i.Path,
 			&i.TreePath,
@@ -160,13 +171,18 @@ func (q *Queries) FileList(ctx context.Context) ([]File, error) {
 	return items, nil
 }
 
-const fileListByChunk = `-- name: FileListByChunk :many
+const fileListByChunkKeys = `-- name: FileListByChunkKeys :many
 SELECT path, hash, size_bytes, mode, is_binary, encoding, chunks
 FROM files
-WHERE instr(chunks, CAST(?1 AS BLOB)) > 0
+WHERE id IN (
+    SELECT file_id
+    FROM file_chunks
+    WHERE chunk_key IN (/*SLICE:keys*/?)
+)
+ORDER BY path
 `
 
-type FileListByChunkRow struct {
+type FileListByChunkKeysRow struct {
 	Path      string `json:"path"`
 	Hash      []byte `json:"hash"`
 	SizeBytes int64  `json:"size_bytes"`
@@ -176,65 +192,28 @@ type FileListByChunkRow struct {
 	Chunks    []byte `json:"chunks"`
 }
 
-func (q *Queries) FileListByChunk(ctx context.Context, chunk []byte) ([]FileListByChunkRow, error) {
-	rows, err := q.db.QueryContext(ctx, fileListByChunk, chunk)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FileListByChunkRow
-	for rows.Next() {
-		var i FileListByChunkRow
-		if err := rows.Scan(
-			&i.Path,
-			&i.Hash,
-			&i.SizeBytes,
-			&i.Mode,
-			&i.IsBinary,
-			&i.Encoding,
-			&i.Chunks,
-		); err != nil {
-			return nil, err
+// The files that list a chunk whose key (the first 8 bytes of its hash) is
+// among keys, through the file_chunks index: candidates only, the caller
+// re-checks the full hash on the chunk list.
+func (q *Queries) FileListByChunkKeys(ctx context.Context, keys [][]byte) ([]FileListByChunkKeysRow, error) {
+	query := fileListByChunkKeys
+	var queryParams []interface{}
+	if len(keys) > 0 {
+		for _, v := range keys {
+			queryParams = append(queryParams, v)
 		}
-		items = append(items, i)
+		query = strings.Replace(query, "/*SLICE:keys*/?", strings.Repeat(",?", len(keys))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:keys*/?", "NULL", 1)
 	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const fileListByChunkSet = `-- name: FileListByChunkSet :many
-SELECT path, hash, size_bytes, mode, is_binary, encoding, chunks
-FROM files
-WHERE nipa_lists_any_chunk(chunks, CAST(?1 AS INTEGER)) = 1
-`
-
-type FileListByChunkSetRow struct {
-	Path      string `json:"path"`
-	Hash      []byte `json:"hash"`
-	SizeBytes int64  `json:"size_bytes"`
-	Mode      int64  `json:"mode"`
-	IsBinary  bool   `json:"is_binary"`
-	Encoding  string `json:"encoding"`
-	Chunks    []byte `json:"chunks"`
-}
-
-// nipa_lists_any_chunk is registered by the localrepo package (chunkset.go):
-// it is 1 when the chunk list holds a hash of the set registered under
-// set_id, so SQLite filters the table in one pass and returns the matches.
-func (q *Queries) FileListByChunkSet(ctx context.Context, setID int64) ([]FileListByChunkSetRow, error) {
-	rows, err := q.db.QueryContext(ctx, fileListByChunkSet, setID)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []FileListByChunkSetRow
+	var items []FileListByChunkKeysRow
 	for rows.Next() {
-		var i FileListByChunkSetRow
+		var i FileListByChunkKeysRow
 		if err := rows.Scan(
 			&i.Path,
 			&i.Hash,

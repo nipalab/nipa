@@ -50,7 +50,9 @@ func (l *LocalRepo) ApplyPush(in clientDomain.PushApply) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	q := sqlcLocalrepo.New(tx)
+	stmts := newStmtCache(tx)
+	defer func() { _ = stmts.Close() }()
+	q := sqlcLocalrepo.New(stmts)
 
 	stored, err := checkPushBase(ctx, q, in.BaseCommitID)
 	if err != nil {
