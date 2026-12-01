@@ -282,7 +282,7 @@ func (c *cursor) next(e *Entry, prev []byte) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, corrupt("entry %d mode: %v", i, err)
 	}
-	e.Mode = int(mode)
+	e.Mode = mode
 	if e.ID, pos, err = readInt[int64](b, pos, math.MaxInt64); err != nil {
 		return 0, nil, corrupt("entry %d id: %v", i, err)
 	}

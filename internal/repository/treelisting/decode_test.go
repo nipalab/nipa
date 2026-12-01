@@ -60,7 +60,7 @@ func TestRawListingMatchesEncode(t *testing.T) {
 	// differ from a valid listing in the one way they name.
 	got := rawListing(
 		rawEntry{tag: 0, suffix: "a", mode: 1, id: 2, size: 3},
-		rawEntry{tag: 1 | 0, shared: 1, suffix: "b", mode: 4, id: 5},
+		rawEntry{tag: 1, shared: 1, suffix: "b", mode: 4, id: 5},
 		rawEntry{tag: 63 << 2, suffix: "c", size: 6, otherEnc: str("lz4")},
 	)
 	want := mustEncode(t, []Entry{
