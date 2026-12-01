@@ -106,7 +106,6 @@ type Querier interface {
 	FileLockRequestListProject(ctx context.Context, projectID int64) ([]FileLockRequestListProjectRow, error)
 	FileLockRequestUpdate(ctx context.Context, arg FileLockRequestUpdateParams) (int64, error)
 	FileLockSetExpiry(ctx context.Context, arg FileLockSetExpiryParams) (int64, error)
-	FileSetTree(ctx context.Context, arg FileSetTreeParams) error
 	GetDeletedProjectByOrgIDAndID(ctx context.Context, arg GetDeletedProjectByOrgIDAndIDParams) (Project, error)
 	GetOrganization(ctx context.Context, id int64) (Organization, error)
 	GetOrganizationBySlug(ctx context.Context, slug string) (Organization, error)
@@ -325,7 +324,6 @@ type Querier interface {
 	TreeHashSeeds(ctx context.Context, arg TreeHashSeedsParams) ([]int64, error)
 	TreeNodeGet(ctx context.Context, id int64) (TreeNode, error)
 	TreeNodeGetChildByName(ctx context.Context, arg TreeNodeGetChildByNameParams) (TreeNode, error)
-	TreeNodeInsert(ctx context.Context, arg TreeNodeInsertParams) (int64, error)
 	// TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
 	// inserted by an earlier call), in array order. Names are unique per parent,
 	// so (parent_tree_id, name) maps the returned ids back; the root has no parent.
@@ -349,7 +347,6 @@ type Querier interface {
 	TreeNodeListChildrenByTrees(ctx context.Context, treeIds []int64) ([]TreeNodeListChildrenByTreesRow, error)
 	TreeNodeMaxID(ctx context.Context) (int64, error)
 	TreeNodeSetHash(ctx context.Context, arg TreeNodeSetHashParams) error
-	TreeNodeSetParent(ctx context.Context, arg TreeNodeSetParentParams) error
 	UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error)
 	UserCreate(ctx context.Context, arg UserCreateParams) (int64, error)
 	UserDeleteByID(ctx context.Context, id int64) error

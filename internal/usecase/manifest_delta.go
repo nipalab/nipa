@@ -388,13 +388,16 @@ func (w *deltaWalk) prove(node *domain.TreeNode, files []*domain.File, dirs []*d
 }
 
 // sameManifestFile reports whether a manifest carries the same entry for both
-// files. A file hash covers the chunk hashes (Push checks it), and a chunk's
-// size follows from its hash within a project, so equal hashes mean equal
-// chunk lists.
+// files: the fields a manifest file reports (hash, mode class, binary flag,
+// encoding, size), compared from the metadata the level read already holds,
+// so it costs no statement and no chunk load. A file hash covers the chunk
+// hashes (Push checks it), and a chunk's size follows from its hash within a
+// project, so equal hashes mean equal chunk lists.
+//
+// File.ID is deliberately not a shortcut: once it is a content id shared by
+// every entry with the same content, two entries with one id may still differ
+// in mode, binary flag or encoding.
 func sameManifestFile(a, b *domain.File) bool {
-	if a.ID == b.ID {
-		return true
-	}
 	return a.Hash == b.Hash &&
 		domain.ClassifyStoredMode(a.Mode) == domain.ClassifyStoredMode(b.Mode) &&
 		a.IsBinary == b.IsBinary &&

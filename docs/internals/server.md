@@ -756,3 +756,39 @@ folders of 66 leaves), postgres capped at 4 CPUs:
   sibling directory, which is what grows `tree_nodes` by ~92 rows per push;
   sharing unchanged rows needs a schema change. A sparse working copy
   re-fetches its manifest after every push.
+
+## Directory listing format (groundwork, not used by storage yet)
+
+`internal/repository/treelisting` is the binary encoding of one directory's
+entries, the planned content of a `trees.entries` column (one immutable row
+per distinct directory content, shared ids: a sub-directory entry carries the
+child tree id, a file entry a content id). Nothing reads or writes it yet;
+storage is still `tree_nodes` / `files` / `file_chunks`. It is pure (imports
+`internal/domain` only) so both dialects share it.
+
+- **Layout v1** (full byte layout in the package doc): version byte `0x01`,
+  uvarint count, entries sorted bytewise by name, then a restart table of
+  little-endian uint32 offsets. An entry is a tag byte (kind, binary flag,
+  encoding code: `raw` 0, `zstd` 1, other spelled out), a front-coded name
+  (shared prefix length + suffix), mode, id, 32-byte hash and, for files,
+  size. Every 16th entry restarts the front coding and is indexed, so `Find`
+  binary-searches restart names and decodes at most 16 entries.
+- **Invariants and strictness.** Names non-empty, no `/`, strictly increasing
+  (files and directories together); minimal varints; ids, sizes and modes
+  non-negative int64. The encoding is canonical (decode then encode gives the
+  same bytes), decode rejects anything else with `ErrCorrupt`, never panics
+  and never sizes an allocation from an unchecked length (`FuzzDecode`). An
+  unknown version byte is `*UnsupportedVersionError`. The codec owns only
+  structure; semantic name rules (`domain.ValidatePathSegment`, case folding)
+  stay with push validation, so every tree stored today is representable.
+- **Not the tree hash.** `internal/treehash` stays the authority; a listing
+  holds everything it covers plus what readers return beyond it (raw mode,
+  size, binary flag, encoding).
+- **Compatibility.** Version 1 is frozen and pinned by
+  `testdata/v1.hex`; a new layout (e.g. paged listings for huge directories)
+  is a new version byte.
+- **Cost** (prototype mix, `go test -bench . ./internal/repository/treelisting`):
+  ~51 bytes per entry, of which ~0.6 is the restart index; encode ~3 us /
+  0.4 ms / 3.9 ms and decode ~6 us / 0.85 ms / 6.3 ms for 70 / 10,000 /
+  100,000 entries; `Find` 0.5 / 1.0 / 1.4 us against 6 us / 0.8 ms / 7 ms for
+  a full decode and search.

@@ -305,22 +305,6 @@ func (q *Queries) FileInsertMany(ctx context.Context, fileRows json.RawMessage) 
 	return items, nil
 }
 
-const fileSetTree = `-- name: FileSetTree :exec
-UPDATE files
-SET tree_id = $1
-WHERE id = $2
-`
-
-type FileSetTreeParams struct {
-	TreeID sql.NullInt64 `json:"tree_id"`
-	ID     int64         `json:"id"`
-}
-
-func (q *Queries) FileSetTree(ctx context.Context, arg FileSetTreeParams) error {
-	_, err := q.db.ExecContext(ctx, fileSetTree, arg.TreeID, arg.ID)
-	return err
-}
-
 const projectChunkRecords = `-- name: ProjectChunkRecords :many
 SELECT c.hash, c.size_bytes, c.pack_id, c.pack_offset, p.state AS pack_state
 FROM chunks c
@@ -426,30 +410,6 @@ func (q *Queries) ProjectChunkUploadInsertMany(ctx context.Context, arg ProjectC
 	return err
 }
 
-const treeNodeInsert = `-- name: TreeNodeInsert :one
-INSERT INTO tree_nodes (hash, name, mode, parent_tree_id) VALUES ($1, $2, $3, $4)
-RETURNING id
-`
-
-type TreeNodeInsertParams struct {
-	Hash         []byte        `json:"hash"`
-	Name         string        `json:"name"`
-	Mode         int64         `json:"mode"`
-	ParentTreeID sql.NullInt64 `json:"parent_tree_id"`
-}
-
-func (q *Queries) TreeNodeInsert(ctx context.Context, arg TreeNodeInsertParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, treeNodeInsert,
-		arg.Hash,
-		arg.Name,
-		arg.Mode,
-		arg.ParentTreeID,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const treeNodeInsertMany = `-- name: TreeNodeInsertMany :many
 INSERT INTO tree_nodes (hash, name, mode, parent_tree_id)
 SELECT decode(e.r->>'hash', 'hex'), e.r->>'name', (e.r->>'mode')::bigint, (e.r->>'parent_tree_id')::bigint
@@ -488,20 +448,4 @@ func (q *Queries) TreeNodeInsertMany(ctx context.Context, nodeRows json.RawMessa
 		return nil, err
 	}
 	return items, nil
-}
-
-const treeNodeSetParent = `-- name: TreeNodeSetParent :exec
-UPDATE tree_nodes
-SET parent_tree_id = $1
-WHERE id = $2
-`
-
-type TreeNodeSetParentParams struct {
-	ParentTreeID sql.NullInt64 `json:"parent_tree_id"`
-	ID           int64         `json:"id"`
-}
-
-func (q *Queries) TreeNodeSetParent(ctx context.Context, arg TreeNodeSetParentParams) error {
-	_, err := q.db.ExecContext(ctx, treeNodeSetParent, arg.ParentTreeID, arg.ID)
-	return err
 }
