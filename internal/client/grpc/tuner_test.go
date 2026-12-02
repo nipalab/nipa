@@ -184,6 +184,12 @@ func TestConcurrencyTuner_ClampsAtMaximum(t *testing.T) {
 // Four uploads run at once, like the push uploader's windows. The auto-tuned
 // upload limit must climb to 32 or more and stay there once the store
 // saturates; the old tuner walked it down to the minimum on this store.
+//
+// The windows are short (three latencies), so the test also depends on the
+// limiter admitting exactly the limit: a limiter that let every waiting worker
+// through on a step up made each raise flood the store up to its capacity and
+// the next window look like a 30% drop, so the limit oscillated below 32
+// (TestTransferLimiter_RaiseAdmitsOnlyTheNewSlots pins that down directly).
 func TestUploadChunks_AutoTunedPushHoldsOnSlowStore(t *testing.T) {
 	const (
 		latency  = 100 * time.Millisecond

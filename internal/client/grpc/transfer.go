@@ -117,16 +117,23 @@ func (p *transferPool) record(bytes int64, transferErr error) {
 // adjusted while transfers are in flight. Workers holding a slot keep it until
 // their transfer completes; lowering the limit therefore converges as active
 // transfers drain.
+//
+// issued counts the slots in existence, free in the channel or held by a
+// worker, and changes only under mu. Counting held slots after the token left
+// the channel instead would miss workers between the two steps: a raise would
+// keep topping up while waiting workers take every token before they are
+// counted, admitting all of them at once.
 type transferLimiter struct {
 	mu     sync.Mutex
 	tokens chan struct{}
-	active int
+	issued int
 	limit  int
 }
 
 func newTransferLimiter(limit, maxLimit int) *transferLimiter {
 	l := &transferLimiter{
 		tokens: make(chan struct{}, maxLimit),
+		issued: limit,
 		limit:  limit,
 	}
 	for i := 0; i < limit; i++ {
@@ -138,22 +145,23 @@ func newTransferLimiter(limit, maxLimit int) *transferLimiter {
 func (l *transferLimiter) acquire(ctx context.Context) error {
 	select {
 	case <-l.tokens:
-		l.mu.Lock()
-		l.active++
-		l.mu.Unlock()
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
+// release gives the slot back, or retires it while more slots exist than the
+// limit allows. The channel always has room for it: issued never exceeds its
+// capacity and the caller holds one of them.
 func (l *transferLimiter) release() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.active--
-	if len(l.tokens)+l.active < l.limit {
-		l.tokens <- struct{}{}
+	if l.issued > l.limit {
+		l.issued--
+		return
 	}
+	l.tokens <- struct{}{}
 }
 
 func (l *transferLimiter) setLimit(limit int) {
@@ -161,16 +169,15 @@ func (l *transferLimiter) setLimit(limit int) {
 	defer l.mu.Unlock()
 	limit = min(max(limit, 1), cap(l.tokens))
 	l.limit = limit
-	for len(l.tokens)+l.active > limit {
+	for l.issued < limit {
+		l.tokens <- struct{}{}
+		l.issued++
+	}
+	// Free slots go first; held ones are retired as they are released.
+	for l.issued > limit {
 		select {
 		case <-l.tokens:
-		default:
-			return
-		}
-	}
-	for len(l.tokens)+l.active < limit {
-		select {
-		case l.tokens <- struct{}{}:
+			l.issued--
 		default:
 			return
 		}
