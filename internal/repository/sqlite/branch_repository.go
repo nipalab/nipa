@@ -8,6 +8,7 @@ import (
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
 	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/snow"
 	"gopkg.in/typ.v4/slices"
@@ -17,10 +18,23 @@ type BranchRepository struct {
 	db      *sql.DB
 	tx      *dbtx.Transactor
 	queries *sqlcSqlite.Queries
+	trees   treestore.Reader
 }
 
 func NewBranchRepository(db *sql.DB) *BranchRepository {
-	return &BranchRepository{db: db, tx: dbtx.NewTransactor(db), queries: sqlcSqlite.New(dbtx.New(db))}
+	return newBranchRepository(db, sqlcSqlite.New(dbtx.New(db)))
+}
+
+func newBranchRepository(db *sql.DB, queries *sqlcSqlite.Queries) *BranchRepository {
+	return &BranchRepository{db: db, tx: dbtx.NewTransactor(db), queries: queries, trees: treestore.NewReader(treeSource{queries}, nil)}
+}
+
+// WithTreeCache makes the tree reads use cache (nil: none, the default) and
+// returns the repository. The push repository of the same server must use
+// the same cache, so the trees a push writes are cached once it commits.
+func (b *BranchRepository) WithTreeCache(cache *treecache.Cache) *BranchRepository {
+	b.trees = treestore.NewReader(treeSource{b.queries}, cache)
+	return b
 }
 
 func (b *BranchRepository) ListBranches(ctx context.Context, projectID snow.ID, limit int, updatedAfter *time.Time, lastID snow.ID) ([]*domain.Branch, error) {
@@ -315,39 +329,24 @@ const originBatch = 500
 // Trees are immutable per-project rows (treestore): a tree id names one
 // directory content wherever it appears, so the nodes read here have no
 // parent, and a file's ID is its content id (TreeID is the tree that lists
-// it). Every read below is one statement per batch of trees, plus one for
-// chunk lists where the caller asks for chunks.
+// it). Every read below goes through treestore.Reader: listings and chunk
+// lists the tree cache holds cost no statement (WithTreeCache), the others
+// one statement per batch of trees, plus one for chunk lists where the
+// caller asks for chunks.
 
 func (b *BranchRepository) GetTreeNode(ctx context.Context, id int64) (*domain.TreeNode, error) {
-	row, err := b.queries.TreeRootGet(ctx, id)
-	if err != nil {
-		return nil, handleError(err)
-	}
-	return treestore.RootNode(row.ID, row.Hash), nil
+	return b.trees.Root(ctx, id)
 }
 
 func (b *BranchRepository) GetTreeChildByName(ctx context.Context, parentID int64, name string) (*domain.TreeNode, error) {
-	row, err := b.queries.TreeListingGet(ctx, parentID)
-	if err != nil {
-		return nil, handleError(err)
-	}
-	return treestore.FindDir(treestore.Row{ID: row.ID, Hash: row.Hash, Entries: row.Entries}, name)
+	return b.trees.ChildDir(ctx, parentID, name)
 }
 
-// level reads and decodes the listings of the given trees, one statement per
-// treeBatchSize ids. Unknown ids are absent from the result.
+// level reads and decodes the listings of the given trees (treestore.Reader:
+// cached listings, the others one statement per treestore.ReadBatch ids).
+// Unknown ids are absent from the result.
 func (b *BranchRepository) level(ctx context.Context, ids []int64) (treestore.Level, error) {
-	var rows []treestore.Row
-	for _, batch := range treeIDBatches(ids) {
-		got, err := b.queries.TreeListingsByIDs(ctx, batch)
-		if err != nil {
-			return treestore.Level{}, handleError(err)
-		}
-		for _, row := range got {
-			rows = append(rows, treestore.Row{ID: row.ID, Hash: row.Hash, Entries: row.Entries})
-		}
-	}
-	return treestore.DecodeLevel(rows)
+	return b.trees.Level(ctx, ids)
 }
 
 func (b *BranchRepository) ListTreeChildren(ctx context.Context, parentID int64) ([]*domain.TreeNode, error) {
@@ -376,13 +375,9 @@ func (b *BranchRepository) ListFileMetaByTree(ctx context.Context, treeID int64)
 }
 
 // ListTreeEntries returns the entries of one directory without chunk lists:
-// one listing read.
+// one listing read, or none when the listing is cached.
 func (b *BranchRepository) ListTreeEntries(ctx context.Context, treeID int64) ([]domain.TreeEntry, error) {
-	row, err := b.queries.TreeListingGet(ctx, treeID)
-	if err != nil {
-		return nil, handleError(err)
-	}
-	return treestore.Entries(treestore.Row{ID: row.ID, Hash: row.Hash, Entries: row.Entries})
+	return b.trees.Entries(ctx, treeID)
 }
 
 func (b *BranchRepository) ListFilesByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {
@@ -397,15 +392,9 @@ func (b *BranchRepository) ListFilesByTree(ctx context.Context, treeID int64) ([
 	return files, nil
 }
 
-// treeBatchSize bounds how many tree ids one batched tree statement carries.
-// It stays far below SQLite's bound-parameter limit and keeps a single result
-// set to a slice of a tree level.
-const treeBatchSize = 500
-
-// contentBatchSize bounds the content ids of one chunk-list statement (one
-// JSON argument): a level of treeBatchSize leaf directories lists tens of
-// thousands of files.
-const contentBatchSize = 50000
+// treeBatchSize bounds the ids of one batched statement (branch ids here;
+// tree reads batch by treestore.ReadBatch, the same bound).
+const treeBatchSize = treestore.ReadBatch
 
 // ListTreeChildrenByTrees is the batched ListTreeChildren: it returns the
 // sub-directories of every requested tree, keyed by the requested id and
@@ -424,19 +413,7 @@ func (b *BranchRepository) ListTreeChildrenByTrees(ctx context.Context, parentID
 // no entry. Every name gets its own File value and chunk slice, also when two
 // names (or two trees) list the same content.
 func (b *BranchRepository) ListFilesByTrees(ctx context.Context, treeIDs []int64) (map[int64][]*domain.File, error) {
-	level, err := b.level(ctx, treeIDs)
-	if err != nil {
-		return nil, err
-	}
-	if len(level.ContentIDs) == 0 {
-		return level.Files, nil
-	}
-	chunks, err := b.ListChunksByFiles(ctx, level.ContentIDs)
-	if err != nil {
-		return nil, err
-	}
-	treestore.AttachChunks(level.Files, chunks)
-	return level.Files, nil
+	return b.trees.Files(ctx, treeIDs)
 }
 
 // ListFileMetaByTrees is the batched ListFileMetaByTree: the files of every
@@ -454,26 +431,7 @@ func (b *BranchRepository) ListFileMetaByTrees(ctx context.Context, treeIDs []in
 // the content id) in chunk-index order. Files without chunks (and unknown ids)
 // have no entry.
 func (b *BranchRepository) ListChunksByFiles(ctx context.Context, fileIDs []int64) (map[int64][]domain.Chunk, error) {
-	out := make(map[int64][]domain.Chunk)
-	for _, batch := range idBatches(fileIDs, contentBatchSize) {
-		payload, err := jsonPayload(batch)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := b.queries.ContentChunkListByContents(ctx, payload)
-		if err != nil {
-			return nil, handleError(err)
-		}
-		for _, row := range rows {
-			out[row.ContentID] = append(out[row.ContentID], chunkToDomain(sqlcSqlite.Chunk{
-				ID:        row.ID,
-				Hash:      row.Hash,
-				SizeBytes: row.SizeBytes,
-				CreatedAt: row.CreatedAt,
-			}))
-		}
-	}
-	return out, nil
+	return b.trees.Chunks(ctx, fileIDs)
 }
 
 // treeIDBatches drops duplicate ids and splits the rest into treeBatchSize
@@ -645,4 +603,57 @@ func bytesToHash(b []byte) domain.Hash {
 	var h domain.Hash
 	copy(h[:], b)
 	return h
+}
+
+// treeSource reads trees rows for treestore.Reader.
+type treeSource struct {
+	q *sqlcSqlite.Queries
+}
+
+func (s treeSource) Root(ctx context.Context, id int64) (treestore.Row, error) {
+	row, err := s.q.TreeRootGet(ctx, id)
+	if err != nil {
+		return treestore.Row{}, handleError(err)
+	}
+	return treestore.Row{ID: row.ID, Hash: row.Hash}, nil
+}
+
+func (s treeSource) Listing(ctx context.Context, id int64) (treestore.Row, error) {
+	row, err := s.q.TreeListingGet(ctx, id)
+	if err != nil {
+		return treestore.Row{}, handleError(err)
+	}
+	return treestore.Row{ID: row.ID, ProjectID: row.ProjectID, Hash: row.Hash, Entries: row.Entries}, nil
+}
+
+func (s treeSource) Listings(ctx context.Context, ids []int64) ([]treestore.Row, error) {
+	rows, err := s.q.TreeListingsByIDs(ctx, ids)
+	if err != nil {
+		return nil, handleError(err)
+	}
+	out := make([]treestore.Row, len(rows))
+	for i, row := range rows {
+		out[i] = treestore.Row{ID: row.ID, ProjectID: row.ProjectID, Hash: row.Hash, Entries: row.Entries}
+	}
+	return out, nil
+}
+
+func (s treeSource) ChunkLists(ctx context.Context, ids []int64, add func(treestore.ChunkRow)) error {
+	payload, err := jsonPayload(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := s.q.ContentChunkListByContents(ctx, payload)
+	if err != nil {
+		return handleError(err)
+	}
+	for _, row := range rows {
+		add(treestore.ChunkRow{ContentID: row.ContentID, ProjectID: row.ProjectID, Chunk: chunkToDomain(sqlcSqlite.Chunk{
+			ID:        row.ID,
+			Hash:      row.Hash,
+			SizeBytes: row.SizeBytes,
+			CreatedAt: row.CreatedAt,
+		})})
+	}
+	return nil
 }

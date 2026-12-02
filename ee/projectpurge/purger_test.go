@@ -27,6 +27,7 @@ import (
 	"github.com/nipalab/nipa/ee/repository/postgres"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/usecase"
 )
@@ -345,6 +346,30 @@ func (s *purgeSuite) TestPurgeProject_OwnStorageKeepsItsObjects() {
 	s.Require().NoError(err)
 	s.Empty(store.deleted, "the customer's bucket is never touched")
 	s.Zero(s.count(`SELECT count(*) FROM chunks WHERE project_id = $1`, project.Int64()), "the rows go anyway")
+}
+
+// TestPurgeProject_DropsTheProjectFromTheTreeCache: the purge drops the
+// purged project's listings and chunk lists from this instance's tree cache
+// and keeps the other projects'.
+func (s *purgeSuite) TestPurgeProject_DropsTheProjectFromTheTreeCache() {
+	ctx := context.Background()
+	project := s.project("cached")
+	other := s.project("kept")
+	s.seedFullProject(project, uniqueHash())
+	s.deleteProject(project, 40*24*time.Hour)
+	cache := treecache.New(1 << 20)
+	cache.PutTree(treecache.NewTree(1, project.Int64(), domain.Hash{}, nil))
+	cache.PutChunkList(treecache.NewChunkList(2, project.Int64(), []domain.Chunk{{ID: 1}}))
+	cache.PutTree(treecache.NewTree(3, other.Int64(), domain.Hash{}, nil))
+
+	_, err := s.newPurger(10).WithTreeCache(cache).PurgeProject(ctx, project, s.now.Add(-30*24*time.Hour))
+	s.Require().NoError(err)
+	_, ok := cache.Tree(1)
+	s.False(ok)
+	_, ok = cache.ChunkList(2)
+	s.False(ok)
+	_, ok = cache.Tree(3)
+	s.True(ok, "another project's listing stays")
 }
 
 func (s *purgeSuite) TestPurgeProject_StoreErrorStopsBeforeTheProjectRow() {

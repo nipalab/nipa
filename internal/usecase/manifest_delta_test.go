@@ -13,6 +13,7 @@ import (
 	"github.com/nipalab/nipa/db/dbtest"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/repository/treelisting"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treedelta"
@@ -378,6 +379,52 @@ func TestManifestDelta_CostFollowsTheChange(t *testing.T) {
 	f.repo.reset()
 	back := f.delta("target", "base")
 	f.requireDeltaLeadsTo(back, "target", "base")
+}
+
+// TestManifestDelta_CostFollowsTheChangeWarmCache is the walk above on a
+// repository with a tree cache: the usecase makes the same repository calls
+// (the pins above hold whatever the cache), and once the listings and chunk
+// lists it reads are cached, the same delta again reads nothing from the
+// database (every tree and chunk-list lookup is a cache hit).
+func TestManifestDelta_CostFollowsTheChangeWarmCache(t *testing.T) {
+	f := newDeltaFixture(t)
+	cache := treecache.New(64 << 20)
+	f.repo.WithTreeCache(cache)
+	base, _, _ := wideTree(8, 10, 25, 2)
+	target, _, _ := wideTree(8, 10, 25, 2)
+	target.find("t000/m000/l000").setFile("f0000.bin", "changed")
+	target.find("t000/m000/l000").setFile("f0001.bin", "changed")
+	target.find("t000/m001/l005").setFile("f0001.bin", "changed")
+	target.find("t007/m003").setFile("new.bin", "added")
+	f.commit(1, map[string]*manifestDir{"base": base, "target": target}, "base", "target")
+	baseFull := f.full("base")
+	view := f.view()
+	targetID := f.commits["target"]
+	run := func() deltaCountingRepo {
+		f.repo.reset()
+		got, err := f.uc.GetTreeManifestDelta(context.Background(), 1, usecase.ManifestTarget{CommitID: &targetID}, nil,
+			usecase.ManifestBase{CommitID: f.commits["base"], View: view, TreeHash: &baseFull.Hash})
+		require.NoError(t, err)
+		counts := *f.repo
+		f.requireDeltaLeadsTo(got, "base", "target")
+		return counts
+	}
+	cold := run()
+	require.Equal(t, 4, cold.metaBatches)
+	require.Equal(t, 4, cold.childBatches)
+	require.Equal(t, 1, cold.chunkBatches)
+	misses := func() uint64 {
+		var n uint64
+		for _, k := range cache.Stats().Kinds {
+			n += k.Misses
+		}
+		return n
+	}
+	before := misses()
+	warm := run()
+	warm.BranchRepository, cold.BranchRepository = nil, nil
+	require.Equal(t, cold, warm, "the same repository calls")
+	require.Equal(t, before, misses(), "no tree or chunk list went to the database")
 }
 
 // deltaShapes are targets that differ from equivalenceTree("v1") in ways the

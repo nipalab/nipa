@@ -13,6 +13,7 @@ import (
 	"github.com/nipalab/nipa/internal/domain"
 	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
 	"github.com/nipalab/nipa/internal/repository/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/repository/treelisting"
 	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/snow"
@@ -558,6 +559,15 @@ func BenchmarkLoadTreeManifest(b *testing.B) {
 		return uc.LoadTreeManifestRecursive(ctx, root, "", true, usecase.AllowAllFilter(), nil)
 	})
 	run("level-batched", func(root *domain.TreeNode) error {
+		return uc.LoadTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil)
+	})
+	// The same loads through a warm tree cache (the first iteration fills
+	// it): no listing or chunk list is read from the database.
+	repo.BranchRepository = sqlite.NewBranchRepository(db).WithTreeCache(treecache.New(256 << 20))
+	run("per-directory/warm-cache", func(root *domain.TreeNode) error {
+		return uc.LoadTreeManifestRecursive(ctx, root, "", true, usecase.AllowAllFilter(), nil)
+	})
+	run("level-batched/warm-cache", func(root *domain.TreeNode) error {
 		return uc.LoadTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil)
 	})
 }

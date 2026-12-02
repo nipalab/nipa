@@ -179,6 +179,7 @@ func main() {
 	maintenanceRepository := sqlite.NewMaintenanceRepository(dbConn)
 	maintenanceService, maintenancePoller := serverapp.NewMaintenance(cfg, maintenanceRepository, metrics)
 
+	treeCache := serverapp.NewTreeCache(cfg, metrics)
 	reg := serverapp.NewRegistry(serverapp.BuildUsecases(usecase.Repositories{
 		Org:                sqlite.NewOrgRepository(dbConn),
 		OrgInvitation:      sqlite.NewOrgInvitationRepository(dbConn),
@@ -187,8 +188,8 @@ func main() {
 		SSHKey:             sqlite.NewSSHKeyRepository(dbConn),
 		MFA:                sqlite.NewMFARepository(dbConn),
 		User:               sqlite.NewUserRepository(dbConn),
-		Branch:             sqlite.NewBranchRepository(dbConn),
-		Push:               sqlite.NewPushRepository(dbConn),
+		Branch:             sqlite.NewBranchRepository(dbConn).WithTreeCache(treeCache),
+		Push:               sqlite.NewPushRepository(dbConn).WithTreeCache(treeCache),
 		PBAC:               sqlite.NewPBACRepository(dbConn),
 		Group:              sqlite.NewGroupRepository(dbConn),
 		FileLock:           sqlite.NewFileLockRepository(dbConn),

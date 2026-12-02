@@ -29,6 +29,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/pushbatch"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/repository/treelisting"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -136,6 +137,12 @@ type WriteResult struct {
 	Contents int
 	Links    int
 	Bases    int
+	// Cacheable holds, when the write was given a cache, the decoded
+	// listings of the trees it inserted and of the base listings it read
+	// from the table. They are committed rows only once the transaction
+	// commits: the caller puts them in the cache after the commit
+	// (treecache.Cache.PutTrees) and drops them when it rolls back.
+	Cacheable []*treecache.Tree
 }
 
 // dir is one rebuilt directory of a request with its rebuilt sub-directories.
@@ -162,6 +169,16 @@ type dir struct {
 // (treelisting.MergeEntries) and is stored only when it hashes to the hash
 // the request carries.
 func WritePushes(ctx context.Context, store Store, reqs []usecase.ApplyPushRequest) (WriteResult, error) {
+	return WritePushesCached(ctx, store, nil, reqs)
+}
+
+// WritePushesCached is WritePushes reading the base listings from cache
+// when it holds them (a listing is immutable, so one read before the
+// transaction is as good as one read inside it; a cached listing of another
+// project is not taken, the read stays scoped to the project). With a cache,
+// the result lists the listings the caller caches once the transaction
+// commits (WriteResult.Cacheable); the write itself never fills the cache.
+func WritePushesCached(ctx context.Context, store Store, cache *treecache.Cache, reqs []usecase.ApplyPushRequest) (WriteResult, error) {
 	var result WriteResult
 	roots := make([]*dir, len(reqs))
 	var ordered []*dir
@@ -212,11 +229,15 @@ func WritePushes(ctx context.Context, store Store, reqs []usecase.ApplyPushReque
 			pending = append(pending, byHash[h])
 		}
 	}
-	bases, err := readBases(ctx, store, pending)
+	projectID := reqs[0].ProjectID.Int64()
+	bases, read, err := readBases(ctx, store, cache, projectID, pending)
 	if err != nil {
 		return result, err
 	}
-	result.Bases = len(bases)
+	result.Bases = len(read)
+	if cache != nil {
+		result.Cacheable = append(result.Cacheable, read...)
+	}
 
 	rows := make([]Tree, 0, len(pending))
 	for _, d := range pending {
@@ -224,7 +245,15 @@ func WritePushes(ctx context.Context, store Store, reqs []usecase.ApplyPushReque
 		if err != nil {
 			return result, err
 		}
-		rows = append(rows, Tree{ID: refs[d.row.Hash].ID, Hash: d.row.Hash, Entries: entries})
+		encoded, err := treelisting.Encode(entries)
+		if err != nil {
+			return result, domain.NewErrorInternalServer(fmt.Sprintf("directory %q: %v", d.row.Name, err))
+		}
+		id := refs[d.row.Hash].ID
+		rows = append(rows, Tree{ID: id, Hash: d.row.Hash, Entries: encoded})
+		if cache != nil {
+			result.Cacheable = append(result.Cacheable, treecache.NewTree(id, projectID, d.row.Hash, treecache.Compact(entries)))
+		}
 	}
 	inserted, err := insertTrees(ctx, store, rows)
 	if err != nil {
@@ -382,47 +411,57 @@ func resolveTrees(ctx context.Context, store Store, hashes []domain.Hash) (map[d
 	return refs, nil
 }
 
-// readBases reads the base listings of the directories (one statement per
-// baseBatch distinct ids). A base the project does not store is an internal
-// error: the usecase read it from the project's tree.
-func readBases(ctx context.Context, store Store, dirs []*dir) (map[int64]*treelisting.Listing, error) {
+// readBases returns the decoded base listings of the directories: the
+// project's listings the cache holds, the others read from the table (one
+// statement per baseBatch distinct ids), and the ones it read. A base the
+// project does not store is an internal error: the usecase read it from the
+// project's tree.
+func readBases(ctx context.Context, store Store, cache *treecache.Cache, projectID int64, dirs []*dir) (map[int64]*treecache.Tree, []*treecache.Tree, error) {
 	var ids []int64
-	seen := map[int64]bool{}
+	bases := map[int64]*treecache.Tree{}
 	for _, d := range dirs {
-		if id := d.row.BaseTreeID; id != 0 && !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
+		id := d.row.BaseTreeID
+		if _, seen := bases[id]; id == 0 || seen {
+			continue
 		}
+		bases[id] = nil
+		if t, ok := cache.Tree(id); ok && t.ProjectID() == projectID {
+			bases[id] = t
+			continue
+		}
+		ids = append(ids, id)
 	}
-	bases := make(map[int64]*treelisting.Listing, len(ids))
+	var read []*treecache.Tree
 	for start := 0; start < len(ids); start += baseBatch {
 		batch := ids[start:min(start+baseBatch, len(ids))]
 		rows, err := store.ReadTrees(ctx, batch)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, row := range rows {
-			l, err := treelisting.Open(row.Entries)
+			row.ProjectID = projectID // ReadTrees is scoped to the project
+			t, err := decodeTree(row)
 			if err != nil {
-				return nil, corrupt(row.ID, err)
+				return nil, nil, err
 			}
-			bases[row.ID] = l
+			bases[row.ID] = t
+			read = append(read, t)
 		}
 	}
-	for _, id := range ids {
-		if bases[id] == nil {
-			return nil, domain.NewErrorInternalServer(fmt.Sprintf("base tree %d of a rebuilt directory is not stored in the project", id))
+	for id, t := range bases {
+		if t == nil {
+			return nil, nil, domain.NewErrorInternalServer(fmt.Sprintf("base tree %d of a rebuilt directory is not stored in the project", id))
 		}
 	}
-	return bases, nil
+	return bases, read, nil
 }
 
-// listingOf builds a rebuilt directory's listing: its base listing merged
+// listingOf builds a rebuilt directory's entries: its base listing merged
 // with the written files (content ids and first-stored sizes from contents),
 // the rebuilt sub-directories (resolved or allocated ids) and the removed
 // names. It checks that the merged entries hash to the hash the request
 // carries, so a listing is stored only under the hash of what it lists.
-func listingOf(d *dir, bases map[int64]*treelisting.Listing, refs map[domain.Hash]TreeRef, contents map[domain.Hash]StoredContent) ([]byte, error) {
+func listingOf(d *dir, bases map[int64]*treecache.Tree, refs map[domain.Hash]TreeRef, contents map[domain.Hash]StoredContent) ([]treelisting.Entry, error) {
 	puts := make([]treelisting.Entry, 0, len(d.row.Files)+len(d.children))
 	for _, f := range d.row.Files {
 		c := contents[f.Hash]
@@ -448,19 +487,12 @@ func listingOf(d *dir, bases map[int64]*treelisting.Listing, refs map[domain.Has
 	}
 	entries, err := bases[d.row.BaseTreeID].Merge(puts, d.row.Removed)
 	if err != nil {
-		if d.row.BaseTreeID != 0 && errors.Is(err, treelisting.ErrCorrupt) {
-			return nil, corrupt(d.row.BaseTreeID, err)
-		}
 		return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q: %v", d.row.Name, err))
 	}
 	if got := HashEntries(entries); got != d.row.Hash {
 		return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q hashes to %s, not %s", d.row.Name, got, d.row.Hash))
 	}
-	encoded, err := treelisting.Encode(entries)
-	if err != nil {
-		return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q: %v", d.row.Name, err))
-	}
-	return encoded, nil
+	return entries, nil
 }
 
 // HashEntries is the tree hash (treehash.TreeHash) of a listing's entries.

@@ -228,6 +228,7 @@ func main() {
 	if guard := newChunkGCGuard(gcMode, dbConn); guard != nil {
 		deps.ChunkGCGuard = guard
 	}
+	treeCache := serverapp.NewTreeCache(cfg, metrics)
 	uc := serverapp.BuildUsecases(usecase.Repositories{
 		Org:                postgres.NewOrgRepository(dbConn),
 		OrgInvitation:      postgres.NewOrgInvitationRepository(dbConn),
@@ -236,8 +237,8 @@ func main() {
 		SSHKey:             postgres.NewSSHKeyRepository(dbConn),
 		MFA:                postgres.NewMFARepository(dbConn),
 		User:               userRepo,
-		Branch:             postgres.NewBranchRepository(dbConn),
-		Push:               postgres.NewPushRepository(dbConn),
+		Branch:             postgres.NewBranchRepository(dbConn).WithTreeCache(treeCache),
+		Push:               postgres.NewPushRepository(dbConn).WithTreeCache(treeCache),
 		PBAC:               postgres.NewPBACRepository(dbConn),
 		Group:              postgres.NewGroupRepository(dbConn),
 		FileLock:           fileLockRepo,
@@ -269,7 +270,7 @@ func main() {
 	if reconciler := quotaReconciler(cfg, dbConn, storageLedger, billingSetup, uc.Audit); reconciler != nil {
 		dispatchers = append(dispatchers, newQuotaReconcileJob(reconciler))
 	}
-	purgeJob, err := newPurgeJob(cfg, dbConn, storageLedger, uc.Audit, chunkStore)
+	purgeJob, err := newPurgeJob(cfg, dbConn, storageLedger, uc.Audit, chunkStore, treeCache)
 	if err != nil {
 		panic(fmt.Errorf("project purge: %w", err))
 	}

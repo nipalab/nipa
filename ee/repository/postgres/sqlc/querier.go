@@ -77,6 +77,8 @@ type Querier interface {
 	ContentChunkInsertMany(ctx context.Context, arg ContentChunkInsertManyParams) error
 	// ContentChunkListByContents returns the chunk lists of the given contents;
 	// callers group the rows per content_id, in chunk_index order.
+	// project_id (a listed chunk's project is its content's) is what the tree
+	// cache keeps with a chunk list.
 	ContentChunkListByContents(ctx context.Context, contentIds []int64) ([]ContentChunkListByContentsRow, error)
 	CountOwnerSeats(ctx context.Context, ownerID int64) (int64, error)
 	CountStorageServersByOwner(ctx context.Context, ownerUserID int64) (int64, error)
@@ -432,9 +434,12 @@ type Querier interface {
 	// same order, so concurrent writes cannot deadlock) and returns the ids it
 	// inserted; a hash another transaction stored meanwhile is skipped.
 	TreeInsertMany(ctx context.Context, arg TreeInsertManyParams) ([]int64, error)
-	TreeListingGet(ctx context.Context, id int64) (TreeListingGetRow, error)
+	// TreeListingGet and TreeListingsByIDs also return project_id, which the
+	// tree cache keeps with a listing (a push accepts a cached base listing only
+	// from its own project).
+	TreeListingGet(ctx context.Context, id int64) (Tree, error)
 	// TreeListingsByIDs serves a whole tree level in one statement.
-	TreeListingsByIDs(ctx context.Context, ids []int64) ([]TreeListingsByIDsRow, error)
+	TreeListingsByIDs(ctx context.Context, ids []int64) ([]Tree, error)
 	// TreeListingsForProject reads the project's stored trees among ids: the
 	// base listings a push merges its changes into.
 	TreeListingsForProject(ctx context.Context, arg TreeListingsForProjectParams) ([]TreeListingsForProjectRow, error)

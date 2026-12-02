@@ -241,3 +241,73 @@ func TestClient_WithHTTPClient(t *testing.T) {
 	require.NotNil(t, c.http)
 	require.NotSame(t, custom, c.http)
 }
+
+// TestTransferLimiter_RaiseAdmitsOnlyTheNewSlots raises the limit while many
+// workers wait on it. Only the added slots may be handed out: a limiter that
+// tops up the token channel until it counts enough held slots keeps pushing
+// while the waiting workers take each token before they are counted, and
+// admits every one of them, so the tuner's step up briefly floods the store
+// and the windows it measures swing far beyond the limit.
+func TestTransferLimiter_RaiseAdmitsOnlyTheNewSlots(t *testing.T) {
+	const (
+		workers = 64
+		final   = 8
+	)
+	l := newTransferLimiter(1, maxUploadWorkers)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var (
+		inFlight, peak atomic.Int32
+		wg             sync.WaitGroup
+	)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for l.acquire(ctx) == nil {
+				current := inFlight.Add(1)
+				for {
+					old := peak.Load()
+					if current <= old || peak.CompareAndSwap(old, current) {
+						break
+					}
+				}
+				time.Sleep(100 * time.Microsecond)
+				inFlight.Add(-1)
+				l.release()
+			}
+		}()
+	}
+	for limit := 2; limit <= final; limit++ {
+		time.Sleep(5 * time.Millisecond)
+		l.setLimit(limit)
+	}
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	wg.Wait()
+	require.LessOrEqual(t, int(peak.Load()), final, "never more transfers in flight than the limit")
+	require.Equal(t, final, int(peak.Load()), "the raised limit is used")
+}
+
+// TestTransferLimiter_LowerLimitAbsorbsHeldSlots lowers the limit while every
+// slot is held; the releases give back only what the new limit allows.
+func TestTransferLimiter_LowerLimitAbsorbsHeldSlots(t *testing.T) {
+	l := newTransferLimiter(4, maxUploadWorkers)
+	ctx := context.Background()
+	for range 4 {
+		require.NoError(t, l.acquire(ctx))
+	}
+	l.setLimit(1)
+	for range 4 {
+		l.release()
+	}
+	require.Len(t, l.tokens, 1, "one slot left for the lowered limit")
+	l.setLimit(3)
+	require.Len(t, l.tokens, 3, "raising tops up to the new limit")
+	require.NoError(t, l.acquire(ctx))
+	l.setLimit(2)
+	require.Len(t, l.tokens, 1, "lowering takes back the free slots first")
+	l.release()
+	require.Len(t, l.tokens, 2)
+}

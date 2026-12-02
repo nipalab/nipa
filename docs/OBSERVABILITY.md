@@ -158,6 +158,8 @@ with the standard Go/process/build-info collectors and:
 | `nipa_issue_tracker_jobs` | gauge | `state=pending\|delivered\|failed` | `issue_tracker_jobs` rows by state, recounted every minute by the dispatcher |
 | `nipa_db_pool_open_connections` / `_idle` / `_in_use` | gauge | `db` | `Metrics.RegisterDB` (custom collector reading `sql.DBStats`) |
 | `nipa_db_pool_wait_count_total` / `_wait_seconds_total` | counter (func) | `db` | same |
+| `nipa_tree_cache_bytes` / `_budget_bytes` / `_entries` | gauge (func) | — | the in-process tree cache (`internal/repository/treecache`, `Metrics.RegisterTreeCache` from `serverapp.NewTreeCache`): bytes held by its own accounting, `TREE_CACHE_BYTES`, entries; absent when the cache is disabled |
+| `nipa_tree_cache_hits_total` / `_misses_total` / `_evictions_total` / `_rejected_total` | counter (func) | `kind=trees\|chunks` | lookups served from memory or sent to the database, entries evicted for the budget, entries refused for being larger than 1/8 of the budget (see `docs/internals/server.md` "Tree cache") |
 | `nipa_maintenance_server_mode` | gauge | `mode=off\|read_only\|full\|frozen` | 1 for the effective server maintenance mode, 0 for the others; set on every published snapshot (`serverapp.NewMaintenance`) |
 | `nipa_maintenance_windows` | gauge | `scope=org\|project`, `mode=read_only\|full` | active org and project maintenance windows; same hook |
 | `nipa_maintenance_poll_errors_total` | counter | — | failed maintenance reloads (`maintenance.Poller.WithErrorHook`) |

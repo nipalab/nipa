@@ -286,6 +286,19 @@ func TestEnterpriseEverydayMixScale(t *testing.T) {
 	t.Cleanup(func() { _ = dbConn.Close() })
 	require.NoError(t, eedb.MigrateUp(dbConn))
 	host, _ := startEnterpriseServerWithUsecases(t, dbConn, newS3ChunkStore(t), mustSnowNode(t, 0), nil)
+	treeCache := lastTreeCache
+	logTreeCache := func(when string) {
+		if treeCache == nil {
+			t.Logf("tree cache (%s): disabled", when)
+			return
+		}
+		st := treeCache.Stats()
+		line := fmt.Sprintf("tree cache (%s): %d entries, %.1f MiB of %.0f MiB", when, st.Entries, float64(st.Bytes)/(1<<20), float64(st.Budget)/(1<<20))
+		for _, k := range st.Kinds {
+			line += fmt.Sprintf("; %s: hits %d, misses %d, evictions %d, rejected %d", k.Kind, k.Hits, k.Misses, k.Evictions, k.Rejected)
+		}
+		t.Log(line)
+	}
 	c, _ := newEverydayClient(t, ctx, host)
 
 	paths := make([]string, total)
@@ -434,6 +447,7 @@ func TestEnterpriseEverydayMixScale(t *testing.T) {
 		}
 	}
 
+	logTreeCache("after the operations alone")
 	for _, n := range workerCounts {
 		t.Logf("--- %d workers, %ds, history %d commits; %s ---", n, seconds, countCommits(), tableRows())
 		type opStat struct {
@@ -514,6 +528,7 @@ func TestEnterpriseEverydayMixScale(t *testing.T) {
 		for _, s := range top {
 			planMS += s.planMS
 		}
+		logTreeCache(fmt.Sprintf("after %d workers", n))
 		t.Logf("top statements by exec + plan time (share, calls, ms/call, plan ms/call, rows/call, blks hit/call); planning is %.1f%% of the total", 100*planMS/max(totalMS, 1e-9))
 		for i, s := range top {
 			if i >= 25 {

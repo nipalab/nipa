@@ -800,6 +800,39 @@ op; the one left is the sparse working copy's manifest after the push). The
 new base listing read (`TreeListingsForProject`) is a primary-key read of
 the rebuilt directories. The other operations are unchanged within noise.
 
+**Tree cache ("Tree cache" below).** Same harness, `files=100000
+history=3000`, one postgres 17 container (4 CPUs, `pg_stat_statements`), a
+fresh database per run, back to back: the commit before, this one
+(`TREE_CACHE_BYTES` default, 256 MiB) and this one with the cache off
+(`NIPA_TEST_TREE_CACHE_BYTES=0`); then the same three with `nipa log -n 50`
+(`NIPA_BENCH_LOG_LIMIT=50`), where the full history read no longer hides the
+rest:
+
+| | before | cache | cache off |
+| --- | --- | --- | --- |
+| alone, db ms per op: manifest / switch / push / clone | 0.39 / 0.48 / 1.84 / 1.33 | 0.03 / 0.11 / 0.96 / 0.55 | 0.37 / 0.30 / 1.53 / 1.07 |
+| alone, statements per op: manifest / switch / push / clone | 15 / 22.5 / 56 / 24 | 5 / 12 / 36 / 14 | 15 / 22.5 / 56 / 24 |
+| statements per loop (32 clients) | 201 | 140 | 201 |
+| 8 clients: loops/s, db ms per loop, postgres CPU per loop | 40.8, 22.8, 34.7 ms | 47.5, 18.7, 26.7 ms | 43.9, 21.3, 32.4 ms |
+| 32 clients: loops/s, db ms per loop, postgres CPU per loop | 48.5, 32.5, 43.4 ms | 50.7, 27.6, 35.7 ms | 47.4, 32.5, 43.9 ms |
+| `log -n 50`, 8 clients: loops/s, db ms per loop | 50.4, 7.4 | 56.5, 4.3 | 49.3, 6.9 |
+| `log -n 50`, 32 clients: loops/s, db ms, postgres CPU per loop | 55.7, 9.9, 20.3 ms | 59.7, 5.5, 12.9 ms | 57.2, 9.6, 20.4 ms |
+| cache at the end (32 clients) | - | 24,694 entries, 112 MiB | - |
+
+Every tree read of the mix is a hit (0 tree misses over a run: the seed push
+and every later push cache what they write); chunk lists miss once per new
+content (~5,000 misses against 560,000 hits). `TreeListingsByIDs`,
+`TreeListingGet`, `TreeRootGet` and `TreeListingsForProject` are gone from
+the statements, `ContentChunkListByContents` drops to the one new content a
+loop reads, and planning falls from 7.5% to 3.3-4.4% of database time. The
+full `nipa log` (`CommitLog`, 77% of the database time with the cache) and
+the clients' own CPU (7.2 of the 16 cores at 32 clients, the harness runs
+them in process) bound the throughput, so database time per loop falls by
+15-45% while loops/s rise by 4-16%; runs of one configuration differ by
+about 5%. What is left of a commit lookup is `CommitGet`, 0.7% (2.9% with
+`-n 50`) of database time, so commit -> root tree is not cached. The whole
+100,000-file tree is ~62 MiB of cache.
+
 ## Tree storage
 
 Both servers store trees as immutable per-project rows (postgres migration
@@ -834,8 +867,10 @@ provides statements (`ee/repository/postgres/tree_store.go`,
   back with their own `File` and chunk slice (`treestore.AttachChunks`).
   Listings sort names bytewise (the old postgres reads followed the database
   collation; sqlite was always bytewise).
-- **Reads** (`branch_repository.go` of both dialects, decoding in
-  `internal/repository/treestore`): a level is one `TreeListingsByIDs`
+- **Reads** (`branch_repository.go` of both dialects, through
+  `treestore.Reader` over each dialect's `treeSource`; with a tree cache,
+  "Tree cache" below, a cached listing or chunk list sends no statement and
+  what follows is the cost of a miss): a level is one `TreeListingsByIDs`
   (`SELECT id, hash, entries FROM trees WHERE id IN (...)`, 500 ids per
   statement) for children, files and file metadata alike, plus one
   `ContentChunkListByContents` (50,000 content ids per statement; sqlite
@@ -863,7 +898,9 @@ provides statements (`ee/repository/postgres/tree_store.go`,
   without chunk lists (`ListTreeEntries`, one `TreeListingGet`) to hash the
   new directory and to run the clash and name collision checks; the base
   of every directory of every caller is a stored tree of the project (a
-  rebase builds every replayed commit on the target head).
+  rebase builds every replayed commit on the target head). With a tree
+  cache both base reads, the usecase's and the transaction's, are usually
+  hits (the listing the previous push wrote; "Tree cache" below).
   Inside the push transaction the repository resolves the chunk ids of the
   written files (`ChunkListByHashesForProject`), upserts their distinct
   contents in hash order (postgres `FileContentUpsertMany`: `INSERT ... ON
@@ -957,6 +994,121 @@ provides statements (`ee/repository/postgres/tree_store.go`,
   the branch had moved and pushes again after `nipa update`
   (`TestEndToEnd_ModelessRootHashIsAnOutdatedBase`). Its tables stay frozen
   (below).
+
+### Tree cache
+
+`internal/repository/treecache` keeps decoded listings (tree id ->
+`treecache.Tree`) and content chunk lists (content id ->
+`treecache.ChunkList`) in process memory under one byte budget,
+`TREE_CACHE_BYTES` (default 256 MiB; 0 or less disables it and every path
+reads the tables as before). Both dialects use it through the same code:
+`treestore.Reader` (all tree reads of `BranchRepository`) and
+`treestore.WritePushesCached` (the push transaction), wired by
+`BranchRepository.WithTreeCache` and `PushRepository.WithTreeCache`;
+`serverapp.NewTreeCache` builds it in both mains and registers its metrics.
+Repositories built without it (tests, the conversion's verifier) read the
+tables only.
+
+- **Why no invalidation.** A `trees` row and a content's `content_chunks`
+  rows are never updated, so an id always means the same listing or chunk
+  list. What a chunk list returns (chunk id, hash, size, `created_at`) is
+  fixed too: on postgres a chunk row a `content_chunks` row lists cannot be
+  deleted (`content_chunks.chunk_id` references `chunks` without cascade,
+  and the collector only marks unreferenced chunks), sqlite deletes no
+  chunk rows at all, and `ChunkRelocate` changes only
+  `pack_id`/`pack_offset`, which the chunk-list read does not return. So
+  several `nipad-ee` instances each keep their own cache with nothing to
+  notify.
+- **Ids are never reused for another listing** (evidence):
+  postgres allocates tree ids from the `trees` identity sequence
+  (`nextval` in `TreeResolveOrAllocate`), which never hands a value out
+  twice, rolled back or not; `file_contents` ids are a sequence too. Rows
+  are deleted only by the project purge, never re-inserted under their
+  ids. Sqlite allocates `MAX(id) + n` inside the write transaction (and
+  `file_contents` uses the rowid, also `MAX + 1`), so a rolled-back write's
+  ids **are** allocated again by the next write for other listings
+  (`TestTreeCache_RolledBackPushLeavesNoEntry` shows the reuse); rows are
+  never deleted there (the free server purges nothing), so only uncommitted
+  ids repeat. Hence the one rule the cache depends on: **it only ever holds
+  committed rows.** Down-migrating `000024`/`000033` and migrating up again
+  restarts the ids, which needs every server stopped, and so an empty cache.
+- **Filling.** Reads fill on a miss, but only when the context carries no
+  transaction (`dbtx.InTx`): a read inside one may see that transaction's
+  uncommitted rows (no transaction writes trees through the context today:
+  the push and import repositories and the conversion use their own; the
+  rule does not depend on it). Reads inside a transaction still use the
+  cache. The push writes nothing into the cache itself: `WritePushesCached`
+  returns the listings it inserted (merged entries, names compacted into
+  one string) and the base listings it read from the table
+  (`WriteResult.Cacheable`), and `applyPushAll` / `applyImport` put them in
+  the cache only after `tx.Commit()` returned nil. A rolled-back attempt
+  (an error, or `ErrConcurrentTree` before its retry) never reaches that
+  line; a commit error caches nothing (a missing entry is only a miss).
+  Pinned on both dialects by `TestTreeCache_RolledBackPushLeavesNoEntry`
+  and `TestTreeCache_ConcurrentTreeRetryCachesTheCommittedAttempt`, which
+  compare every cached entry with the tables. Chunk lists are filled on read
+  only (the write does not know the chunk rows' sizes and times); an empty
+  result is not cached (it cannot tell an empty content from an unknown id).
+- **Inside the push transaction** a cached base listing is used without the
+  `TreeListingsForProject` read, but only when it is the push's project's
+  (`Tree.ProjectID`; `TreeListingGet`/`TreeListingsByIDs` and
+  `ContentChunkListByContents` return `project_id` for this): otherwise the
+  read stays scoped to the project as before. A listing read before the
+  transaction is as good as one read in it, the row being immutable.
+- **Cached form: decoded entries**, not the encoded bytes. Measured per hit
+  (`BenchmarkCachedForm` in `treecache`): building the domain values of a
+  63-entry leaf 4.2 us from decoded entries vs 28 us from bytes (decode +
+  build), `ListTreeEntries` 2.4 vs 11 us, a child by name 28 ns vs 1.4 us
+  (`Open` + `Find`); 10,000 entries 1.4 vs 2.6 ms; at 2.5x the memory:
+  ~120 bytes per entry against ~48 encoded (a 100,000-file flat folder
+  ~12 MB). A child-by-name miss still searches the encoded listing in place
+  (one restart group) when the decoded listing would not be admitted.
+- **Accounting.** An entry costs the decoded slice (by capacity), its names
+  (one string), encodings spelled out, the value struct and the cache's own
+  node and map slot (`entryOverhead`); a chunk list its `domain.Chunk`
+  slice. `TestCache_AccountingMatchesTheHeap` compares it with the heap
+  growth: 0.94-1.02 for listings of 8, 63 and 10,000 entries.
+- **Eviction.** 16 shards, each an LRU list under its own mutex, sharing a
+  global byte count. A shard keeps itself within budget/16 by evicting its
+  least recently used entries when it admits one; an entry bigger than that
+  share still goes in (it empties its shard first) and, if such entries push
+  the total over the budget, the other shards evict their oldest entries in
+  turn until it fits. An entry bigger than budget/8 (32 MiB by default, a
+  flat folder of ~270,000 files) is not cached at all (`rejected`), so a
+  few huge directories never flush everything else; a lookup of it reads
+  the table every time. The budget holds after every put
+  (`TestCache_BudgetNeverExceededUnderRandomSizes`, under `-race` with 48
+  goroutines in `TestCache_ConcurrentAccess`).
+- **Concurrency.** A hit takes one shard lock (moves the entry to the front)
+  and returns the shared immutable value; counters live in the shard under
+  the same lock. 4,096 warm ids (`BenchmarkCache_ParallelHits`, 16 cores):
+  1 shard 280 ns per hit at 32 and 64 goroutines, 4 shards 73-97 ns, 16
+  shards 26 ns, 64 shards 16-19 ns; with 10% puts that evict, 170 / 43 / 33
+  ns for 1 / 16 / 64 shards. 16 keeps the LRU close to global for 10 ns that
+  are lost in the microseconds of building the caller's values. Concurrent
+  misses of one id are not collapsed (no singleflight): in the everyday mix
+  every listing a client reads was cached by the push that wrote it (0
+  tree misses over a run, below), so there was nothing to collapse; after a
+  restart each id costs at most one read per concurrent reader, once.
+- **No aliasing.** Nothing returned shares mutable memory with the cache:
+  `Tree.Domain` builds fresh `File`/`TreeNode` values (every name its own,
+  as before), `TreeEntries` a fresh slice, `Find` a copy, `Merge` a new
+  slice; chunk lists are copied per file (`AttachChunks`) or per call
+  (`Reader.Chunks`). Strings are shared, being immutable. Tested by changing
+  every returned value, concurrently under `-race`
+  (`TestTree_ReadsNeverAlias`, `TestReader_ConcurrentReadersShareTheCache`,
+  `TestReader_WarmCacheSendsNoRead`).
+- **Purge.** `projectpurge.Purger.WithTreeCache` drops the purged
+  project's entries from the purging instance's cache once its trees are
+  deleted (`DropProject`, one pass over the shards). It frees memory early
+  and nothing more: the purged ids are never reused and no remaining commit
+  names them, so on the other instances the entries are unreachable and age
+  out by LRU.
+- **Commit -> root tree: not cached.** With the listing cache, a cached
+  root answers `GetTreeNode` (`TreeRootGet` is gone from the mix); what is
+  left of a commit lookup is `CommitGet`, 0.6% of the everyday mix's
+  database time, and callers need the whole commit row anyway.
+- **Metrics**: `nipa_tree_cache_*` (`docs/OBSERVABILITY.md`).
 
 ### Conversion (`internal/treeconvert`)
 

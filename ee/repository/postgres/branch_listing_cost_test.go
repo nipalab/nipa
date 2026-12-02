@@ -89,7 +89,7 @@ func (s *BranchRepositorySuite) TestListing_StatementCountIsConstant() {
 	for _, n := range []int{0, 15, 200} {
 		db, q := newTestDB(t)
 		counter := &countingDBTX{inner: dbtx.New(db)}
-		repo := &BranchRepository{db: db, tx: dbtx.NewTransactor(db), queries: sqlcPostgres.New(counter)}
+		repo := newBranchRepository(db, sqlcPostgres.New(counter))
 		uc := usecase.NewBranch(allowAllPermissions{}, repo, newTestNode(t))
 
 		projectID := seedProject(t, q, 1, "game")
@@ -165,7 +165,7 @@ func requireBatchedProtectionMatches(t *testing.T, repo *BranchRepository, branc
 func testBatchedProtectionEmpty(t *testing.T, db *sql.DB, q *sqlcPostgres.Queries) {
 	ctx := context.Background()
 	counter := &countingDBTX{inner: dbtx.New(db)}
-	repo := &BranchRepository{db: db, tx: dbtx.NewTransactor(db), queries: sqlcPostgres.New(counter)}
+	repo := newBranchRepository(db, sqlcPostgres.New(counter))
 	projectID := seedProject(t, q, 1, "game")
 	seedProtectedBranches(t, db, repo, projectID, "release", 2, seedReviewers(t, q, 1))
 
@@ -245,7 +245,7 @@ func testBatchedProtectionMixed(t *testing.T, db *sql.DB, q *sqlcPostgres.Querie
 func testBatchedProtectionManyBranches(t *testing.T, db *sql.DB, q *sqlcPostgres.Queries) {
 	ctx := context.Background()
 	counter := &countingDBTX{inner: dbtx.New(db)}
-	repo := &BranchRepository{db: db, tx: dbtx.NewTransactor(db), queries: sqlcPostgres.New(counter)}
+	repo := newBranchRepository(db, sqlcPostgres.New(counter))
 	projectID := seedProject(t, q, 1, "game")
 	users := seedReviewers(t, q, 3)
 

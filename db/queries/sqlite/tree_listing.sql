@@ -6,14 +6,17 @@ SELECT id, hash
 FROM trees
 WHERE id = sqlc.arg(id);
 
+-- TreeListingGet and TreeListingsByIDs also return project_id, which the
+-- tree cache keeps with a listing (a push accepts a cached base listing only
+-- from its own project).
 -- name: TreeListingGet :one
-SELECT id, hash, entries
+SELECT id, project_id, hash, entries
 FROM trees
 WHERE id = sqlc.arg(id);
 
 -- TreeListingsByIDs serves a whole tree level in one statement.
 -- name: TreeListingsByIDs :many
-SELECT id, hash, entries
+SELECT id, project_id, hash, entries
 FROM trees
 WHERE id IN (sqlc.slice('ids'));
 
@@ -29,8 +32,10 @@ WHERE project_id = sqlc.arg(project_id) AND id IN (SELECT value FROM json_each(s
 -- order. The ids come as one JSON argument, not one bound parameter each:
 -- binding tens of thousands of parameters costs the driver more than the
 -- whole read.
+-- project_id (a listed chunk's project is its content's) is what the tree
+-- cache keeps with a chunk list.
 -- name: ContentChunkListByContents :many
-SELECT cc.content_id, c.id, c.hash, c.size_bytes, c.created_at
+SELECT cc.content_id, c.project_id, c.id, c.hash, c.size_bytes, c.created_at
 FROM content_chunks cc
 JOIN chunks c ON c.id = cc.chunk_id
 WHERE cc.content_id IN (SELECT value FROM json_each(sqlc.arg(content_ids)))

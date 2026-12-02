@@ -77,6 +77,7 @@ type Config struct {
 	PushMaxFiles                    int     `mapstructure:"PUSH_MAX_FILES"`
 	ChunkVisibilityCacheHashes      int     `mapstructure:"CHUNK_VISIBILITY_CACHE_HASHES"`
 	ChunkVisibilityTimeoutSeconds   int     `mapstructure:"CHUNK_VISIBILITY_TIMEOUT_SECONDS"`
+	TreeCacheBytes                  int64   `mapstructure:"TREE_CACHE_BYTES"`
 	StorageLedger                   string  `mapstructure:"STORAGE_LEDGER"`
 	StorageLedgerDefaultQuotaBytes  int64   `mapstructure:"STORAGE_LEDGER_DEFAULT_QUOTA_BYTES"`
 	StoragePurgeRetentionDays       int     `mapstructure:"STORAGE_PURGE_RETENTION_DAYS"`
@@ -184,6 +185,7 @@ func LoadConfig() (*Config, error) {
 	v.SetDefault("PUSH_MAX_FILES", 2_000_000)
 	v.SetDefault("CHUNK_VISIBILITY_CACHE_HASHES", 2_000_000)
 	v.SetDefault("CHUNK_VISIBILITY_TIMEOUT_SECONDS", 30)
+	v.SetDefault("TREE_CACHE_BYTES", DefaultTreeCacheBytes)
 	v.SetDefault("DATABASE_MAX_OPEN_CONNS", DefaultDatabaseMaxOpenConns)
 	v.SetDefault("DATABASE_MAX_IDLE_CONNS", 0)
 	v.SetDefault("DATABASE_CONN_MAX_LIFETIME_SECONDS", DefaultDatabaseConnMaxLifetimeSeconds)
@@ -322,6 +324,11 @@ func (c *Config) SSHLoginAudience() (string, error) {
 	}
 	return "", nil
 }
+
+// DefaultTreeCacheBytes is the byte budget of the in-process tree listing
+// cache when TREE_CACHE_BYTES is unset (0 or less disables the cache; see
+// docs/internals/server.md "Tree cache").
+const DefaultTreeCacheBytes int64 = 256 << 20
 
 const minSecretLength = 32
 

@@ -191,6 +191,13 @@ CHUNK_VISIBILITY_CACHE_HASHES: 2000000
 # Longest one visible chunk set computation (tree walk) may run, in seconds
 # (default 30, <= 0 means the default).
 CHUNK_VISIBILITY_TIMEOUT_SECONDS: 30
+# Byte budget of the in-process tree cache (decoded directory listings and
+# content chunk lists, which are immutable rows, so the cache needs no
+# invalidation, also with several nipad-ee instances). Default 268435456
+# (256 MiB); 0 disables it. A listing or chunk list larger than 1/8 of the
+# budget is not cached. Metrics: nipa_tree_cache_* (docs/OBSERVABILITY.md);
+# design and sizing: docs/internals/server.md "Tree cache".
+TREE_CACHE_BYTES: 268435456
 # Enterprise storage accounting and quota (`nipad-ee` only, see
 # docs/CLOUD_STORAGE_QUOTA.md). Empty disables the ledger and its
 # /orgs/{org}/storage and /billing/me routes; `cloud` tracks usage per

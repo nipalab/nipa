@@ -159,6 +159,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   feed the tuner from `runChunks`; cancellations and final non-retryable
   failures do not. `defaultHTTPClient` pools 256 connections per host (the
   larger maximum), so the transport never caps a limit the tuner chose.
+  The limiter counts issued slots (free tokens plus held ones) under its
+  mutex, never "held" after the token left the channel: that count missed
+  workers between the receive and the increment, so a raise admitted every
+  waiting worker at once and the tuner measured the flood, then a drop.
   **Chunk protocol and per-project scope.** Dedup is per project: a chunk
   belongs to exactly one project (`chunks.project_id`, `UNIQUE (project_id,
   hash)`), two projects holding the same bytes store them twice, and the
