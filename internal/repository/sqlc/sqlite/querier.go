@@ -78,6 +78,8 @@ type Querier interface {
 	// order. The ids come as one JSON argument, not one bound parameter each:
 	// binding tens of thousands of parameters costs the driver more than the
 	// whole read.
+	// project_id (a listed chunk's project is its content's) is what the tree
+	// cache keeps with a chunk list.
 	ContentChunkListByContents(ctx context.Context, contentIds interface{}) ([]ContentChunkListByContentsRow, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
@@ -344,9 +346,12 @@ type Querier interface {
 	// array (hash) order and returns the ids it inserted; a stored hash is
 	// skipped.
 	TreeInsertMany(ctx context.Context, arg TreeInsertManyParams) ([]int64, error)
-	TreeListingGet(ctx context.Context, id int64) (TreeListingGetRow, error)
+	// TreeListingGet and TreeListingsByIDs also return project_id, which the
+	// tree cache keeps with a listing (a push accepts a cached base listing only
+	// from its own project).
+	TreeListingGet(ctx context.Context, id int64) (Tree, error)
 	// TreeListingsByIDs serves a whole tree level in one statement.
-	TreeListingsByIDs(ctx context.Context, ids []int64) ([]TreeListingsByIDsRow, error)
+	TreeListingsByIDs(ctx context.Context, ids []int64) ([]Tree, error)
 	// TreeListingsForProject reads the project's stored trees among the JSON
 	// array of ids: the base listings a push merges its changes into.
 	TreeListingsForProject(ctx context.Context, arg TreeListingsForProjectParams) ([]TreeListingsForProjectRow, error)

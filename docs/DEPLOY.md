@@ -229,6 +229,11 @@ Caddy proxy); it is not part of the Netlify deployment.
    `CHUNK_PROXY_BUFFER_MIB` (default 256) of bundle bodies in memory and
    writes R2 itself, so server to R2 traffic counts against the VPS
    outbound transfer; bring-your-own storage projects still upload directly.
+   Each instance also keeps up to `TREE_CACHE_BYTES` (default 256 MiB) of
+   decoded tree listings and chunk lists in memory (a 100,000-file project's
+   whole tree is ~60 MiB); size the container for both. The cache needs no
+   coordination between colors or instances (see
+   `docs/internals/server.md` "Tree cache").
    The SaaS default is provisional until the push-throughput loadtest rerun
    (MinIO, R2 direct, R2 proxy) picks it. Directly uploaded chunks (direct
    mode, bring-your-own storage) are read back and hashed at confirm; with

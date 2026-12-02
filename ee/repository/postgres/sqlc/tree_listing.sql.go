@@ -34,7 +34,7 @@ func (q *Queries) ContentChunkInsertMany(ctx context.Context, arg ContentChunkIn
 }
 
 const contentChunkListByContents = `-- name: ContentChunkListByContents :many
-SELECT cc.content_id, c.id, c.hash, c.size_bytes, c.created_at
+SELECT cc.content_id, c.project_id, c.id, c.hash, c.size_bytes, c.created_at
 FROM content_chunks cc
 JOIN chunks c ON c.id = cc.chunk_id
 WHERE cc.content_id = ANY($1::bigint[])
@@ -43,6 +43,7 @@ ORDER BY cc.content_id, cc.chunk_index
 
 type ContentChunkListByContentsRow struct {
 	ContentID int64        `json:"content_id"`
+	ProjectID int64        `json:"project_id"`
 	ID        int64        `json:"id"`
 	Hash      []byte       `json:"hash"`
 	SizeBytes int64        `json:"size_bytes"`
@@ -51,6 +52,8 @@ type ContentChunkListByContentsRow struct {
 
 // ContentChunkListByContents returns the chunk lists of the given contents;
 // callers group the rows per content_id, in chunk_index order.
+// project_id (a listed chunk's project is its content's) is what the tree
+// cache keeps with a chunk list.
 func (q *Queries) ContentChunkListByContents(ctx context.Context, contentIds []int64) ([]ContentChunkListByContentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, contentChunkListByContents, pq.Array(contentIds))
 	if err != nil {
@@ -62,6 +65,7 @@ func (q *Queries) ContentChunkListByContents(ctx context.Context, contentIds []i
 		var i ContentChunkListByContentsRow
 		if err := rows.Scan(
 			&i.ContentID,
+			&i.ProjectID,
 			&i.ID,
 			&i.Hash,
 			&i.SizeBytes,
@@ -254,47 +258,48 @@ func (q *Queries) TreeInsertMany(ctx context.Context, arg TreeInsertManyParams) 
 }
 
 const treeListingGet = `-- name: TreeListingGet :one
-SELECT id, hash, entries
+SELECT id, project_id, hash, entries
 FROM trees
 WHERE id = $1
 `
 
-type TreeListingGetRow struct {
-	ID      int64  `json:"id"`
-	Hash    []byte `json:"hash"`
-	Entries []byte `json:"entries"`
-}
-
-func (q *Queries) TreeListingGet(ctx context.Context, id int64) (TreeListingGetRow, error) {
+// TreeListingGet and TreeListingsByIDs also return project_id, which the
+// tree cache keeps with a listing (a push accepts a cached base listing only
+// from its own project).
+func (q *Queries) TreeListingGet(ctx context.Context, id int64) (Tree, error) {
 	row := q.db.QueryRowContext(ctx, treeListingGet, id)
-	var i TreeListingGetRow
-	err := row.Scan(&i.ID, &i.Hash, &i.Entries)
+	var i Tree
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Hash,
+		&i.Entries,
+	)
 	return i, err
 }
 
 const treeListingsByIDs = `-- name: TreeListingsByIDs :many
-SELECT id, hash, entries
+SELECT id, project_id, hash, entries
 FROM trees
 WHERE id = ANY($1::bigint[])
 `
 
-type TreeListingsByIDsRow struct {
-	ID      int64  `json:"id"`
-	Hash    []byte `json:"hash"`
-	Entries []byte `json:"entries"`
-}
-
 // TreeListingsByIDs serves a whole tree level in one statement.
-func (q *Queries) TreeListingsByIDs(ctx context.Context, ids []int64) ([]TreeListingsByIDsRow, error) {
+func (q *Queries) TreeListingsByIDs(ctx context.Context, ids []int64) ([]Tree, error) {
 	rows, err := q.db.QueryContext(ctx, treeListingsByIDs, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []TreeListingsByIDsRow
+	var items []Tree
 	for rows.Next() {
-		var i TreeListingsByIDsRow
-		if err := rows.Scan(&i.ID, &i.Hash, &i.Entries); err != nil {
+		var i Tree
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Hash,
+			&i.Entries,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

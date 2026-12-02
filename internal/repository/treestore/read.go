@@ -15,11 +15,13 @@ const (
 	RootMode = 0o444
 )
 
-// Row is a stored trees row as a dialect reads it.
+// Row is a stored trees row as a dialect reads it. ProjectID is set by the
+// reads that return it (Source.Listing, Source.Listings, Store.ReadTrees).
 type Row struct {
-	ID      int64
-	Hash    []byte
-	Entries []byte
+	ID        int64
+	ProjectID int64
+	Hash      []byte
+	Entries   []byte
 }
 
 // RootNode is the domain node of the tree with the given id and hash read on
@@ -60,44 +62,16 @@ func FindDir(row Row, name string) (*domain.TreeNode, error) {
 	return e.TreeNode(), nil
 }
 
-// Level is the decoded content of several trees read together: files and
-// sub-directories keyed by tree id, each in name order. Trees without files
-// (or without sub-directories) have no entry in that map.
+// Level is the decoded content of several trees read together
+// (Reader.Level): files and sub-directories keyed by tree id, each in name
+// order. Trees without files (or without sub-directories) have no entry in
+// that map.
 type Level struct {
 	Files map[int64][]*domain.File
 	Dirs  map[int64][]*domain.TreeNode
 	// ContentIDs lists the distinct content ids of all files, in first-seen
 	// order.
 	ContentIDs []int64
-}
-
-// DecodeLevel decodes rows. Files carry the id of the tree that lists them
-// as TreeID and their content id as ID; the same content listed under
-// several names or trees gets one File value per listing entry.
-func DecodeLevel(rows []Row) (Level, error) {
-	level := Level{Files: map[int64][]*domain.File{}, Dirs: map[int64][]*domain.TreeNode{}}
-	seen := map[int64]struct{}{}
-	for _, row := range rows {
-		entries, err := treelisting.Decode(row.Entries)
-		if err != nil {
-			return Level{}, corrupt(row.ID, err)
-		}
-		files, dirs := treelisting.ToDomain(entries, row.ID)
-		if len(files) > 0 {
-			level.Files[row.ID] = files
-		}
-		if len(dirs) > 0 {
-			level.Dirs[row.ID] = dirs
-		}
-		for _, f := range files {
-			if _, ok := seen[f.ID]; ok {
-				continue
-			}
-			seen[f.ID] = struct{}{}
-			level.ContentIDs = append(level.ContentIDs, f.ID)
-		}
-	}
-	return level, nil
 }
 
 // AttachChunks gives every file its own copy of its content's chunk list, so
@@ -110,28 +84,4 @@ func AttachChunks(files map[int64][]*domain.File, chunks map[int64][]domain.Chun
 			}
 		}
 	}
-}
-
-// Entries returns the entries of the stored tree in name order, files and
-// sub-directories together, without chunk lists.
-func Entries(row Row) ([]domain.TreeEntry, error) {
-	entries, err := treelisting.Decode(row.Entries)
-	if err != nil {
-		return nil, corrupt(row.ID, err)
-	}
-	out := make([]domain.TreeEntry, len(entries))
-	for i := range entries {
-		e := &entries[i]
-		out[i] = domain.TreeEntry{
-			Name:      e.Name,
-			IsDir:     e.IsDir(),
-			Mode:      e.Mode,
-			ID:        e.ID,
-			Hash:      e.Hash,
-			SizeBytes: e.Size,
-			IsBinary:  e.IsBinary,
-			Encoding:  e.Encoding,
-		}
-	}
-	return out, nil
 }

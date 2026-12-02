@@ -13,6 +13,7 @@ import (
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
 	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
@@ -113,7 +114,7 @@ func jsonLen(t *testing.T, arg any) int {
 // usecase's reads (reads) and of the push transaction (writes).
 func (f *pathHistoryFixture) logPush() (reads *statementLog, writes func() *statementLog) {
 	reads = &statementLog{DBTX: dbtx.New(f.pushes.db)}
-	repo := &BranchRepository{db: f.pushes.db, tx: dbtx.NewTransactor(f.pushes.db), queries: sqlcSqlite.New(reads)}
+	repo := newBranchRepository(f.pushes.db, sqlcSqlite.New(reads)).WithTreeCache(f.cache)
 	f.push = usecase.NewPush(allowAllPermissions{}, repo, f.pushes, newTestNode(f.t))
 	var last *statementLog
 	f.pushes.wrapTx = func(inner sqlcSqlite.DBTX) sqlcSqlite.DBTX {
@@ -318,18 +319,26 @@ func TestFileReads_FolderOfFoldersCostDoesNotGrowWithPushes(t *testing.T) {
 // BenchmarkPush_OneFile times a one-file push through the push usecase and
 // the sqlite repository (reads, tree build, request and transaction) into a
 // 63-file leaf three levels deep and into a flat directory of 10,000 files.
-// Each iteration writes new content.
+// Each iteration writes new content. The /cache variants run with a tree
+// cache, as the server does (every listing the push reads is the one the
+// previous push wrote); the others without one.
 func BenchmarkPush_OneFile(b *testing.B) {
 	for _, tc := range []struct {
 		name  string
 		files int
 		path  func(int) string
+		cache bool
 	}{
-		{"leaf63", 63, func(i int) string { return fmt.Sprintf("a/b/leaf/f%02d.txt", i) }},
-		{"flat10000", 10_000, func(i int) string { return fmt.Sprintf("flat/f%05d.txt", i) }},
+		{"leaf63", 63, func(i int) string { return fmt.Sprintf("a/b/leaf/f%02d.txt", i) }, false},
+		{"flat10000", 10_000, func(i int) string { return fmt.Sprintf("flat/f%05d.txt", i) }, false},
+		{"leaf63/cache", 63, func(i int) string { return fmt.Sprintf("a/b/leaf/f%02d.txt", i) }, true},
+		{"flat10000/cache", 10_000, func(i int) string { return fmt.Sprintf("flat/f%05d.txt", i) }, true},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			f := newPathHistoryFixture(b)
+			if tc.cache {
+				f.withTreeCache(treecache.New(256 << 20))
+			}
 			seed := make(map[string]string, tc.files)
 			for i := 0; i < tc.files; i++ {
 				seed[tc.path(i)] = fmt.Sprintf("seed %d", i)
@@ -342,4 +351,126 @@ func BenchmarkPush_OneFile(b *testing.B) {
 			}
 		})
 	}
+}
+
+// The warm-cache variants below pin the same pushes and reads on a server
+// with a tree cache (treecache): the listings a push writes are cached once
+// it commits, so the next push reads no listing, in the usecase or in the
+// transaction, and reading the new head's trees sends no statement. The
+// tests above keep the cold numbers (no cache).
+
+func TestApplyPush_StatementCountFollowsDepthNotWidthWarmCache(t *testing.T) {
+	for _, tops := range []int{4, 40} {
+		f := newPathHistoryFixture(t).withTreeCache(treecache.New(64 << 20))
+		seed := map[string]string{}
+		for top := 0; top < tops; top++ {
+			for leaf := 0; leaf < 6; leaf++ {
+				seed[fmt.Sprintf("t%02d/l%d/f.txt", top, leaf)] = fmt.Sprintf("seed %d %d", top, leaf)
+			}
+		}
+		f.commit(seed)
+		_, writes := f.logPush()
+		f.commit(map[string]string{"t00/l0/f.txt": "changed", "t01/l3/g.txt": "added"})
+		// Cold: 10, with the base listings read.
+		require.Len(t, writes().names, 9, "%d top-level directories", tops)
+		require.NotContains(t, writes().names, "TreeListingsForProject")
+	}
+}
+
+func TestApplyPush_OneFilePushCostWarmCache(t *testing.T) {
+	f := newPathHistoryFixture(t).withTreeCache(treecache.New(64 << 20))
+	seed := map[string]string{}
+	for i := 0; i < 63; i++ {
+		seed[fmt.Sprintf("a/b/leaf/f%02d.txt", i)] = fmt.Sprintf("seed %d", i)
+	}
+	for i := 0; i < 5; i++ {
+		seed[fmt.Sprintf("a/side%d/x.txt", i)] = fmt.Sprintf("side %d", i)
+	}
+	f.commit(seed)
+	reads, writes := f.logPush()
+
+	before := f.rows()
+	f.commit(map[string]string{"a/b/leaf/f07.txt": "changed"})
+	after := f.rows()
+	require.Equal(t, [3]int{before[0] + 4, before[1] + 1, before[2] + 1}, after)
+	require.Equal(t, []string{
+		"ChunkListByHashesForProject", "FileContentUpsertMany", "ContentChunkInsertMany",
+		"TreeResolveOrAllocate", "TreeInsertMany",
+		"CommitInsert", "CommitPathChangeInsertMany", "CommitPathIndexMark", "BranchUpdateCommit",
+	}, writes().names, "cold: TreeListingsForProject reads the four bases too")
+	require.Equal(t, []string{"BranchGetByName", "CommitGet"}, reads.names,
+		"cold: TreeRootGet and four TreeListingGet as well")
+
+	// The trees of the new head were cached when the push committed.
+	f.counter.statements.Store(0)
+	head := mustCommit(t, f)
+	f.counter.statements.Store(0)
+	leaf := mustChild(t, f, head.TreeID, "a", "b", "leaf")
+	files, err := f.repo.ListFileMetaByTree(f.ctx, leaf.ID)
+	require.NoError(t, err)
+	require.Len(t, files, 63)
+	root, err := f.repo.GetTreeNode(f.ctx, head.TreeID)
+	require.NoError(t, err)
+	require.Equal(t, head.TreeID, root.ID)
+	require.Zero(t, f.counter.statements.Load(), "the new head's trees are read from the cache")
+
+	// Back to stored content: no tree to insert and no base to read, as cold.
+	f.commit(map[string]string{"a/b/leaf/f07.txt": "seed 7"})
+	require.Equal(t, []string{
+		"ChunkListByHashesForProject", "FileContentUpsertMany", "FileContentsByHashes", "TreeResolveOrAllocate",
+		"CommitInsert", "CommitPathChangeInsertMany", "CommitPathIndexMark", "BranchUpdateCommit",
+	}, writes().names)
+}
+
+func TestApplyPush_OneFilePushIntoAWideDirectoryWarmCache(t *testing.T) {
+	if testing.Short() {
+		t.Skip("seeds 10,000 files")
+	}
+	const width = 10_000
+	f := newPathHistoryFixture(t).withTreeCache(treecache.New(64 << 20))
+	seed := make(map[string]string, width)
+	for i := 0; i < width; i++ {
+		seed[fmt.Sprintf("flat/f%05d.txt", i)] = fmt.Sprintf("seed %d", i)
+	}
+	f.commit(seed)
+	reads, writes := f.logPush()
+	f.commit(map[string]string{"flat/f04321.txt": "changed"})
+	tx := writes()
+	require.Len(t, tx.names, 9)
+	require.NotContains(t, tx.names, "TreeListingsForProject", "the flat base listing comes from the cache")
+	require.Equal(t, []string{"BranchGetByName", "CommitGet"}, reads.names, "no listing read")
+
+	head := mustCommit(t, f)
+	f.counter.statements.Store(0)
+	flat := mustChild(t, f, head.TreeID, "flat")
+	files, err := f.repo.ListFileMetaByTree(f.ctx, flat.ID)
+	require.NoError(t, err)
+	require.Len(t, files, width)
+	require.Zero(t, f.counter.statements.Load())
+}
+
+func TestFileReads_FolderOfFoldersCostDoesNotGrowWithPushesWarmCache(t *testing.T) {
+	f := newPathHistoryFixture(t).withTreeCache(treecache.New(64 << 20))
+	f.commit(map[string]string{"top/a/f.txt": "a", "top/b/g.txt": "b", "other/x.txt": "seed"})
+	for i := 0; i < 150; i++ {
+		f.commit(map[string]string{"other/x.txt": fmt.Sprintf("change %d", i)})
+	}
+	head := mustCommit(t, f)
+	top := mustChild(t, f, head.TreeID, "top")
+	leaf := mustChild(t, f, top.ID, "a")
+
+	f.counter.statements.Store(0)
+	byTrees, err := f.repo.ListFilesByTrees(f.ctx, []int64{top.ID, head.TreeID, leaf.ID})
+	require.NoError(t, err)
+	require.Len(t, byTrees[leaf.ID][0].Chunks, 1)
+	require.Equal(t, int64(1), f.counter.statements.Load(), "cold: listings, then chunk lists; the listings are cached")
+
+	f.counter.statements.Store(0)
+	again, err := f.repo.ListFilesByTrees(f.ctx, []int64{top.ID, head.TreeID, leaf.ID})
+	require.NoError(t, err)
+	require.Equal(t, byTrees, again)
+	files, err := f.repo.ListFilesByTree(f.ctx, top.ID)
+	require.NoError(t, err)
+	require.Empty(t, files)
+	require.Zero(t, f.counter.statements.Load(), "and now the chunk lists too")
 }

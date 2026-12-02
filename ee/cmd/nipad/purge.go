@@ -8,6 +8,7 @@ import (
 	"github.com/nipalab/nipa/ee/projectpurge"
 	"github.com/nipalab/nipa/ee/storageusage"
 	"github.com/nipalab/nipa/internal/config"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/storage"
 	"github.com/nipalab/nipa/internal/usecase"
 )
@@ -25,7 +26,7 @@ func purgeRetention(cfg *config.Config) time.Duration {
 // retention; nil when STORAGE_PURGE_RETENTION_DAYS is 0.
 // The project's chunk objects are deleted from chunkStore when it can delete
 // a project's prefix (storage.ProjectDeleter).
-func newPurgeJob(cfg *config.Config, dbConn *sql.DB, ledger *storageusage.Ledger, audit usecase.AuditRecorder, chunkStore storage.ChunkStore) (*projectpurge.Job, error) {
+func newPurgeJob(cfg *config.Config, dbConn *sql.DB, ledger *storageusage.Ledger, audit usecase.AuditRecorder, chunkStore storage.ChunkStore, treeCache *treecache.Cache) (*projectpurge.Job, error) {
 	retention := purgeRetention(cfg)
 	if retention == 0 {
 		slog.Info("project purge disabled; deleted projects stay restorable")
@@ -38,7 +39,7 @@ func newPurgeJob(cfg *config.Config, dbConn *sql.DB, ledger *storageusage.Ledger
 	if err != nil {
 		return nil, err
 	}
-	purger.WithAudit(audit)
+	purger.WithAudit(audit).WithTreeCache(treeCache)
 	if ledger != nil {
 		purger.WithReleaser(ledger)
 	}

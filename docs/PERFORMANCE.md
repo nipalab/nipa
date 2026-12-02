@@ -53,7 +53,7 @@ baseline table. They are skipped unless the env var is set, so CI stays fast.
 | `make bench-scale-files-ee files=10000` | the same push/manifest/diff scenario and `ApplyPush` on postgres + MinIO (Docker); `NIPA_BENCH_LATENCY=500us` adds a one-way delay in front of postgres | per change that touches these paths |
 | `make bench-small-change files=100000` | client-side cost of `nipa add` and of the local side of `nipa push` for one changed file in a working copy of N tracked text files (real localrepo, stubbed server; median of `NIPA_BENCH_RUNS`, default 5, with the costliest local calls) | per change that touches add, push or the post-push prune |
 | `make bench-small-update files=100000` | `nipa update` and `nipa switch` across a handful of changed files in a clone of N files (1,676 directories), through a real server over loopback: a client without delta manifests vs the shipped one, unforced and forced, each split into time inside server calls and client-local time (median of `NIPA_BENCH_RUNS`, default 5) | per change that touches update, switch or the manifest paths |
-| `go test ./internal/repository/sqlite -run '^$' -bench 'BenchmarkPush_OneFile\|BenchmarkImport_History'` | one-file push (usecase + sqlite repository) into a 63-file leaf and into a flat directory of 10,000 files; one imported commit of 5 changed files on a 4,000-file tree | per change that touches the push write path |
+| `go test ./internal/repository/sqlite -run '^$' -bench 'BenchmarkPush_OneFile\|BenchmarkImport_History'` | one-file push (usecase + sqlite repository) into a 63-file leaf and into a flat directory of 10,000 files, without and with a tree cache (`/cache`); one imported commit of 5 changed files on a 4,000-file tree | per change that touches the push write path |
 | `make bench-manifest` | one full recursive manifest of a 1,649-directory / ~97.6k-file tree, per-directory walk vs the level-batched loader: Go benchmark on SQLite, then a timed harness on postgres (Docker) | per change that touches manifest loading or the tree queries |
 
 Expected shape (loopback, modern laptop): encode is roughly 0.5–1 GiB/s for
@@ -128,6 +128,32 @@ directory: its listing is read and decoded twice (by the usecase to hash and
 check the directory, by the transaction to merge), hashed twice and
 rewritten as one blob; on sqlite most of the remaining time is the
 `TreeInsertMany` JSON document carrying the 500 KB listing hex-encoded.
+
+### Tree cache (2026-12-02)
+
+Both servers keep decoded tree listings and content chunk lists in an
+in-process cache bounded by `TREE_CACHE_BYTES` (default 256 MiB; design,
+correctness argument and measurements in `docs/internals/server.md` "Tree
+cache", postgres everyday-mix numbers in "Everyday mix cost"). Trees and
+chunk lists are immutable rows, so the cache needs no invalidation; a push
+caches the listings it wrote once it commits, so the next push and every
+read of the new head find them. Same machine, median of 5, the commit
+before, this one without a cache (`TREE_CACHE_BYTES=0`, the old path) and
+with one:
+
+| Benchmark (sqlite) | Before | No cache | Cache |
+|---|---|---|---|
+| `BenchmarkPush_OneFile/leaf63` (63-file leaf, 3 levels) | 1.38 ms, 150 KB, 913 allocs | 1.39 ms, 150 KB, 930 allocs | 0.92 ms, 115 KB, 681 allocs |
+| `BenchmarkPush_OneFile/flat10000` (flat, 10,000 files) | 22.9 ms, 15.2 MB, 737 allocs | 22.1 ms, 15.1 MB, 746 allocs | 17.2 ms, 11.1 MB, 581 allocs |
+| `BenchmarkLoadTreeManifest` per-directory (1,641 dirs, 97.6k files) | 450 ms, 206 MB, 1.79 M allocs | 455 ms, 200 MB, 1.79 M allocs | 67 ms, 75 MB, 0.41 M allocs |
+| `BenchmarkLoadTreeManifest` level-batched | 356 ms, 222 MB, 1.55 M allocs | 357 ms, 218 MB, 1.55 M allocs | 79 ms, 70 MB, 0.33 M allocs |
+
+Before and no-cache are within run-to-run noise (+-5% when interleaved).
+With the cache the push reads no listing (the usecase's base reads and the
+transaction's `TreeListingsForProject` are hits): one statement less in the
+transaction and no listing statement before it. What is left of a warm
+manifest load is building the caller's values (a fresh `File` per name and
+chunk slice per file, so nothing the caller changes reaches the cache).
 
 ### Small change in a large working copy (100,000 tracked text files)
 

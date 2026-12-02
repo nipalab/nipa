@@ -48,6 +48,14 @@ func Detach(ctx context.Context) context.Context {
 	return context.WithValue(ctx, txKey{}, (*sql.Tx)(nil))
 }
 
+// InTx reports whether ctx carries a transaction, so queries made with it
+// may see that transaction's uncommitted writes (the tree cache fills only
+// from reads outside one).
+func InTx(ctx context.Context) bool {
+	_, ok := txFromContext(ctx)
+	return ok
+}
+
 func txFromContext(ctx context.Context) (*sql.Tx, bool) {
 	tx, ok := ctx.Value(txKey{}).(*sql.Tx)
 	return tx, ok && tx != nil

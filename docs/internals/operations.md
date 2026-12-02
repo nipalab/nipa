@@ -339,7 +339,11 @@ server started with `shared_preload_libraries=pg_stat_statements` and
 neither), statements, database time and planning time per operation and the
 top statements by total time. `NIPA_BENCH_LOG_LIMIT` is the log's `-n` (0, the
 CLI default, reads the full history), `NIPA_BENCH_PROFILE=<dir>` writes a CPU
-profile per concurrency. A kept database is reused: the seed is skipped and
+profile per concurrency. The server reads through the tree cache like
+`nipad-ee` (`server.md` "Tree cache"); `NIPA_TEST_TREE_CACHE_BYTES` sets its
+budget for every e2e server of `ee/e2e` and `internal/e2e` (0 runs them
+uncached), and the harness logs the cache's entries, bytes and per-kind
+hits, misses, evictions and rejections after each phase. A kept database is reused: the seed is skipped and
 the history only grows to `NIPA_BENCH_HISTORY` on main, and each depth gets
 its own worker branches (`wNN-h<history>`), so one seed serves several
 depths. Findings and numbers: `server.md` "Everyday mix cost".

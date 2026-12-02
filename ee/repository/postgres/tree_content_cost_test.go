@@ -14,6 +14,7 @@ import (
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
 )
@@ -108,7 +109,7 @@ func (s *BranchRepositorySuite) TestFileReads_FolderOfFoldersCostDoesNotGrowWith
 	}
 
 	rec := &recordingDBTX{inner: dbtx.New(db)}
-	repo := &BranchRepository{db: db, tx: dbtx.NewTransactor(db), queries: sqlcPostgres.New(rec)}
+	repo := newBranchRepository(db, sqlcPostgres.New(rec))
 	plain := NewBranchRepository(db)
 	branch, err := plain.GetBranchByName(ctx, 1, "main")
 	require.NoError(t, err)
@@ -158,4 +159,22 @@ func (s *BranchRepositorySuite) TestFileReads_FolderOfFoldersCostDoesNotGrowWith
 		require.Less(t, blocks, int64(20), "%s touched %d blocks", strings.SplitN(q.query, "\n", 2)[0], blocks)
 	}
 	require.GreaterOrEqual(t, explained, 4, "the batched, single and metadata listing reads and the chunk read")
+
+	// Warm cache: the same reads through a tree cache send two statements
+	// (the listings, the chunk list) the first time and none after.
+	warmRec := &recordingDBTX{inner: dbtx.New(db)}
+	warm := newBranchRepository(db, sqlcPostgres.New(warmRec)).WithTreeCache(treecache.New(64 << 20))
+	for pass := 0; pass < 2; pass++ {
+		got, err := warm.ListFilesByTrees(ctx, []int64{top.ID, headCommit.TreeID, leaf.ID})
+		require.NoError(t, err)
+		require.Equal(t, byTrees, got)
+		empty, err := warm.ListFilesByTree(ctx, top.ID)
+		require.NoError(t, err)
+		require.Empty(t, empty)
+		if pass == 0 {
+			require.Len(t, warmRec.calls, 2, "cold: listings, then chunk lists")
+			warmRec.calls = nil
+		}
+	}
+	require.Empty(t, warmRec.calls, "warm: nothing")
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +32,7 @@ import (
 	"github.com/nipalab/nipa/internal/hasher"
 	"github.com/nipalab/nipa/internal/http/api"
 	"github.com/nipalab/nipa/internal/repository/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/serverapp"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/storage"
@@ -120,6 +122,17 @@ func startTestServerWithUsecases(t *testing.T, dbConn *sql.DB, opts ...func(*ser
 // startTestServerWithRepos is startTestServerWithUsecases with a hook that may
 // replace repositories (e.g. wrap one to count its calls) before the usecases
 // are wired.
+// e2eTreeCacheBytes is the tree cache budget of the suite's servers:
+// NIPA_TEST_TREE_CACHE_BYTES, or the server default.
+func e2eTreeCacheBytes() int64 {
+	if v := strings.TrimSpace(os.Getenv("NIPA_TEST_TREE_CACHE_BYTES")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return n
+		}
+	}
+	return config.DefaultTreeCacheBytes
+}
+
 func startTestServerWithRepos(t *testing.T, dbConn *sql.DB, wrap func(*serverusecase.Repositories), opts ...func(*serverapp.UsecaseDeps)) (string, serverapp.Usecases) {
 	t.Helper()
 
@@ -157,6 +170,9 @@ func startTestServerWithRepos(t *testing.T, dbConn *sql.DB, wrap func(*serveruse
 	for _, opt := range opts {
 		opt(&deps)
 	}
+	// Every server of the suite reads through a tree cache, as nipad does
+	// (NIPA_TEST_TREE_CACHE_BYTES overrides the budget; 0 runs uncached).
+	treeCache := treecache.New(e2eTreeCacheBytes())
 	repos := serverusecase.Repositories{
 		Org:                sqlite.NewOrgRepository(dbConn),
 		OrgInvitation:      sqlite.NewOrgInvitationRepository(dbConn),
@@ -165,8 +181,8 @@ func startTestServerWithRepos(t *testing.T, dbConn *sql.DB, wrap func(*serveruse
 		SSHKey:             sqlite.NewSSHKeyRepository(dbConn),
 		MFA:                sqlite.NewMFARepository(dbConn),
 		User:               sqlite.NewUserRepository(dbConn),
-		Branch:             sqlite.NewBranchRepository(dbConn),
-		Push:               sqlite.NewPushRepository(dbConn),
+		Branch:             sqlite.NewBranchRepository(dbConn).WithTreeCache(treeCache),
+		Push:               sqlite.NewPushRepository(dbConn).WithTreeCache(treeCache),
 		PBAC:               sqlite.NewPBACRepository(dbConn),
 		Group:              sqlite.NewGroupRepository(dbConn),
 		FileLock:           sqlite.NewFileLockRepository(dbConn),

@@ -13,6 +13,7 @@ import (
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
@@ -117,7 +118,7 @@ func arrayLen(arg any) int {
 // usecase's reads (reads) and of the push transaction (writes).
 func (f *pathHistoryFixture) logPush() (reads *statementLog, writes func() *statementLog) {
 	reads = &statementLog{DBTX: dbtx.New(f.pushes.db)}
-	repo := &BranchRepository{db: f.pushes.db, tx: dbtx.NewTransactor(f.pushes.db), queries: sqlcPostgres.New(reads)}
+	repo := newBranchRepository(f.pushes.db, sqlcPostgres.New(reads)).WithTreeCache(f.cache)
 	f.push = usecase.NewPush(allowAllPermissions{}, repo, f.pushes, newTestNode(f.t))
 	var last *statementLog
 	f.pushes.wrapTx = func(inner sqlcPostgres.DBTX) sqlcPostgres.DBTX {
@@ -247,4 +248,93 @@ func mustChild(t *testing.T, f *pathHistoryFixture, parent int64, names ...strin
 		node, parent = child, child.ID
 	}
 	return node
+}
+
+// The warm-cache variants below pin the same pushes on a server with a tree
+// cache (the sqlite twins have the same pins): the listings a push writes are
+// cached once it commits, so the next push reads no listing, in the usecase
+// or in the transaction, and reading the new head's trees sends no
+// statement. The tests above keep the cold numbers (no cache).
+
+func (s *PushRepositorySuite) TestApplyPush_StatementCountFollowsDepthNotWidthWarmCache() {
+	t := s.T()
+	for _, tops := range []int{4, 40} {
+		f := newPathHistoryFixture(t).withTreeCache(treecache.New(64 << 20))
+		seed := map[string]string{}
+		for top := 0; top < tops; top++ {
+			for leaf := 0; leaf < 6; leaf++ {
+				seed[fmt.Sprintf("t%02d/l%d/f.txt", top, leaf)] = fmt.Sprintf("seed %d %d", top, leaf)
+			}
+		}
+		f.commit(seed)
+		_, writes := f.logPush()
+		f.commit(map[string]string{"t00/l0/f.txt": "changed", "t01/l3/g.txt": "added"})
+		require.Len(t, writes().names, 9, "%d top-level directories; cold: 10", tops)
+		require.NotContains(t, writes().names, "TreeListingsForProject")
+	}
+}
+
+func (s *PushRepositorySuite) TestApplyPush_OneFilePushCostWarmCache() {
+	t := s.T()
+	f := newPathHistoryFixture(t).withTreeCache(treecache.New(64 << 20))
+	seed := map[string]string{}
+	for i := 0; i < 63; i++ {
+		seed[fmt.Sprintf("a/b/leaf/f%02d.txt", i)] = fmt.Sprintf("seed %d", i)
+	}
+	for i := 0; i < 5; i++ {
+		seed[fmt.Sprintf("a/side%d/x.txt", i)] = fmt.Sprintf("side %d", i)
+	}
+	f.commit(seed)
+	reads, writes := f.logPush()
+
+	before := f.rows()
+	f.commit(map[string]string{"a/b/leaf/f07.txt": "changed"})
+	after := f.rows()
+	require.Equal(t, [3]int{before[0] + 4, before[1] + 1, before[2] + 1}, after)
+	require.Equal(t, []string{
+		"ChunkListByHashesForProject", "FileContentUpsertMany", "ContentChunkInsertMany",
+		"TreeResolveOrAllocate", "TreeInsertMany",
+		"CommitInsert", "CommitPathChangeInsertMany", "CommitPathIndexMark", "BranchUpdateCommit",
+	}, writes().names, "cold: TreeListingsForProject reads the four bases too")
+	require.Equal(t, []string{"BranchGetByName", "CommitGet"}, reads.names,
+		"cold: TreeRootGet and four TreeListingGet as well")
+
+	head := mustCommit(t, f)
+	f.counter.statements.Store(0)
+	leaf := mustChild(t, f, head.TreeID, "a", "b", "leaf")
+	files, err := f.repo.ListFileMetaByTree(f.ctx, leaf.ID)
+	require.NoError(t, err)
+	require.Len(t, files, 63)
+	require.Zero(t, f.counter.statements.Load(), "the new head's trees are read from the cache")
+
+	f.commit(map[string]string{"a/b/leaf/f07.txt": "seed 7"})
+	require.Equal(t, []string{
+		"ChunkListByHashesForProject", "FileContentUpsertMany", "TreeResolveOrAllocate",
+		"CommitInsert", "CommitPathChangeInsertMany", "CommitPathIndexMark", "BranchUpdateCommit",
+	}, writes().names)
+}
+
+func (s *PushRepositorySuite) TestApplyPush_OneFilePushIntoAWideDirectoryWarmCache() {
+	t := s.T()
+	const width = 10_000
+	f := newPathHistoryFixture(t).withTreeCache(treecache.New(64 << 20))
+	seed := make(map[string]string, width)
+	for i := 0; i < width; i++ {
+		seed[fmt.Sprintf("flat/f%05d.txt", i)] = fmt.Sprintf("seed %d", i)
+	}
+	f.commit(seed)
+	reads, writes := f.logPush()
+	f.commit(map[string]string{"flat/f04321.txt": "changed"})
+	tx := writes()
+	require.Len(t, tx.names, 9)
+	require.NotContains(t, tx.names, "TreeListingsForProject", "the flat base listing comes from the cache")
+	require.Equal(t, []string{"BranchGetByName", "CommitGet"}, reads.names, "no listing read")
+
+	head := mustCommit(t, f)
+	f.counter.statements.Store(0)
+	flat := mustChild(t, f, head.TreeID, "flat")
+	files, err := f.repo.ListFileMetaByTree(f.ctx, flat.ID)
+	require.NoError(t, err)
+	require.Len(t, files, width)
+	require.Zero(t, f.counter.statements.Load())
 }

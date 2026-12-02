@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -44,6 +45,7 @@ import (
 	servergrpc "github.com/nipalab/nipa/internal/grpc/server"
 	"github.com/nipalab/nipa/internal/hasher"
 	"github.com/nipalab/nipa/internal/http/api"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/serverapp"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/storage"
@@ -211,6 +213,21 @@ type serverOptions struct {
 	verifyMode string
 }
 
+// lastTreeCache is the tree cache of the server started last (the everyday
+// mix reports its size).
+var lastTreeCache *treecache.Cache
+
+// e2eTreeCacheBytes is the tree cache budget of the suite's servers:
+// NIPA_TEST_TREE_CACHE_BYTES, or the server default.
+func e2eTreeCacheBytes() int64 {
+	if v := strings.TrimSpace(os.Getenv("NIPA_TEST_TREE_CACHE_BYTES")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return n
+		}
+	}
+	return config.DefaultTreeCacheBytes
+}
+
 func startEnterpriseServerWith(t *testing.T, dbConn *sql.DB, chunkStore storage.ChunkStore, node snow.Node, opts serverOptions) (string, serverapp.Usecases) {
 	t.Helper()
 	ledger := opts.ledger
@@ -254,6 +271,10 @@ func startEnterpriseServerWith(t *testing.T, dbConn *sql.DB, chunkStore storage.
 	deps.ChunkStores = opts.chunkStores
 	deps.ProjectStorage = opts.projectStorage
 	deps.ChunkGCGuard = opts.gcGuard
+	// Every server of the suite reads through a tree cache, as nipad-ee does
+	// (NIPA_TEST_TREE_CACHE_BYTES overrides the budget; 0 runs uncached).
+	treeCache := treecache.New(e2eTreeCacheBytes())
+	lastTreeCache = treeCache
 	uc := serverapp.BuildUsecases(serverusecase.Repositories{
 		Org:                postgres.NewOrgRepository(dbConn),
 		OrgInvitation:      postgres.NewOrgInvitationRepository(dbConn),
@@ -262,8 +283,8 @@ func startEnterpriseServerWith(t *testing.T, dbConn *sql.DB, chunkStore storage.
 		SSHKey:             postgres.NewSSHKeyRepository(dbConn),
 		MFA:                postgres.NewMFARepository(dbConn),
 		User:               postgres.NewUserRepository(dbConn),
-		Branch:             postgres.NewBranchRepository(dbConn),
-		Push:               postgres.NewPushRepository(dbConn),
+		Branch:             postgres.NewBranchRepository(dbConn).WithTreeCache(treeCache),
+		Push:               postgres.NewPushRepository(dbConn).WithTreeCache(treeCache),
 		PBAC:               postgres.NewPBACRepository(dbConn),
 		Group:              postgres.NewGroupRepository(dbConn),
 		FileLock:           fileLockRepo,

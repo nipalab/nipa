@@ -20,6 +20,7 @@ import (
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/usecase"
 )
@@ -76,6 +77,7 @@ type Purger struct {
 	audit      usecase.AuditRecorder
 	releaser   Releaser
 	store      ProjectStore
+	treeCache  *treecache.Cache
 	retention  time.Duration
 	batch      int64
 	now        func() time.Time
@@ -116,6 +118,15 @@ func (p *Purger) WithReleaser(releaser Releaser) *Purger {
 // does not adopt objects of a project that no longer exists).
 func (p *Purger) WithStore(store ProjectStore) *Purger {
 	p.store = store
+	return p
+}
+
+// WithTreeCache drops the purged project's listings from this instance's
+// tree cache once its trees are deleted. That only frees memory early:
+// tree ids are never reused, so the listings are unreachable either way and
+// other instances, which are not told, let them age out.
+func (p *Purger) WithTreeCache(cache *treecache.Cache) *Purger {
+	p.treeCache = cache
 	return p
 }
 
@@ -208,6 +219,7 @@ func (p *Purger) PurgeProject(ctx context.Context, projectID snow.ID, cutoff tim
 	}); err != nil {
 		return stats, err
 	}
+	p.treeCache.DropProject(id)
 	if err := p.drain(ctx, projectID, cutoff, func(ctx context.Context) (int64, error) {
 		n, err := p.queries.PurgeProjectFileContents(ctx, sqlcPostgres.PurgeProjectFileContentsParams{
 			ProjectID: id,

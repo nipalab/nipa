@@ -10,6 +10,7 @@ import (
 	"github.com/nipalab/nipa/internal/repository/dbtx"
 	"github.com/nipalab/nipa/internal/repository/pushbatch"
 	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -20,10 +21,22 @@ type PushRepository struct {
 	// wrapTx, when set (tests only), wraps the push transaction, so a test
 	// can count the statements a push sends.
 	wrapTx func(sqlcSqlite.DBTX) sqlcSqlite.DBTX
+	// cache receives the listings a push wrote or read once its
+	// transaction committed (nil: no cache).
+	cache *treecache.Cache
 }
 
 func NewPushRepository(db *sql.DB) *PushRepository {
 	return &PushRepository{db: db}
+}
+
+// WithTreeCache makes the push read cached base listings and cache the
+// listings it writes (and the bases it read) after its transaction commits,
+// and returns the repository. It must be the cache of the server's branch
+// repository (nil: none, the default).
+func (p *PushRepository) WithTreeCache(cache *treecache.Cache) *PushRepository {
+	p.cache = cache
+	return p
 }
 
 // InsertChunksIfNotExist records loose chunk rows (InsertChunkRows).
@@ -123,7 +136,8 @@ func (p *PushRepository) applyPushAll(ctx context.Context, reqs []usecase.ApplyP
 	defer func() { _ = tx.Rollback() }()
 
 	q := sqlcSqlite.New(p.wrap(tx))
-	if err := insertCommits(ctx, q, reqs); err != nil {
+	cacheable, err := insertCommits(ctx, q, p.cache, reqs)
+	if err != nil {
 		return err
 	}
 	for _, req := range reqs {
@@ -140,6 +154,9 @@ func (p *PushRepository) applyPushAll(ctx context.Context, reqs []usecase.ApplyP
 	if err := tx.Commit(); err != nil {
 		return handleError(err)
 	}
+	// Only now are the listings committed rows; a rolled-back attempt
+	// (ErrConcurrentTree included) never reaches this line.
+	p.cache.PutTrees(cacheable)
 	return nil
 }
 
@@ -186,7 +203,8 @@ func (p *PushRepository) applyImport(ctx context.Context, req usecase.ApplyPushR
 	if err != nil || existing != nil {
 		return existing, err
 	}
-	if err := insertCommits(ctx, q, []usecase.ApplyPushRequest{req}); err != nil {
+	cacheable, err := insertCommits(ctx, q, p.cache, []usecase.ApplyPushRequest{req})
+	if err != nil {
 		return nil, err
 	}
 	row, err := q.CommitGet(ctx, req.CommitID.Int64())
@@ -196,6 +214,7 @@ func (p *PushRepository) applyImport(ctx context.Context, req usecase.ApplyPushR
 	if err := tx.Commit(); err != nil {
 		return nil, handleError(err)
 	}
+	p.cache.PutTrees(cacheable)
 	return commitToDomain(row), nil
 }
 
@@ -216,20 +235,21 @@ func commitByOrigin(ctx context.Context, q *sqlcSqlite.Queries, req usecase.Appl
 // insertCommits stores the trees of the requests (treestore: one write for
 // all of them, so a later commit of a rebase can keep a directory an earlier
 // one stored) and then their commit rows and path change rows. Every request
-// is for one project.
-func insertCommits(ctx context.Context, q *sqlcSqlite.Queries, reqs []usecase.ApplyPushRequest) error {
+// is for one project. With a cache it returns the listings to cache once the
+// transaction commits (treestore.WriteResult.Cacheable).
+func insertCommits(ctx context.Context, q *sqlcSqlite.Queries, cache *treecache.Cache, reqs []usecase.ApplyPushRequest) ([]*treecache.Tree, error) {
 	if len(reqs) == 0 {
-		return nil
+		return nil, nil
 	}
 	projectID := reqs[0].ProjectID
 	for _, req := range reqs[1:] {
 		if req.ProjectID != projectID {
-			return domain.NewErrorInternalServer("one push writes commits of several projects")
+			return nil, domain.NewErrorInternalServer("one push writes commits of several projects")
 		}
 	}
-	written, err := treestore.WritePushes(ctx, NewTreeStore(q, projectID.Int64()), reqs)
+	written, err := treestore.WritePushesCached(ctx, NewTreeStore(q, projectID.Int64()), cache, reqs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for i, req := range reqs {
 		if err := q.CommitInsert(ctx, sqlcSqlite.CommitInsertParams{
@@ -247,16 +267,16 @@ func insertCommits(ctx context.Context, q *sqlcSqlite.Queries, reqs []usecase.Ap
 			CreatedAt:   commitCreatedAt(req.CreatedAt),
 			Origin:      optionalString(req.Origin),
 		}); err != nil {
-			return handleError(err)
+			return nil, handleError(err)
 		}
 		if !req.IndexPaths {
 			continue
 		}
 		if err := writePathIndex(ctx, q, req.CommitID, req.PathChanges); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return written.Cacheable, nil
 }
 
 func nullID(id *snow.ID) sql.NullInt64 {

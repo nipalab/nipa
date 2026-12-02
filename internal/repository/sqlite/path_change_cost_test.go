@@ -11,6 +11,7 @@ import (
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/dbtx"
 	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -28,13 +29,28 @@ type pathHistoryFixture struct {
 	push    *usecase.Push
 	pushes  *PushRepository
 	head    string
+	// cache is the tree cache every repository of the fixture shares (nil:
+	// none, the default).
+	cache *treecache.Cache
+}
+
+// withTreeCache makes every repository of the fixture read and write through
+// cache, as a server does.
+func (f *pathHistoryFixture) withTreeCache(cache *treecache.Cache) *pathHistoryFixture {
+	f.cache = cache
+	f.repo.WithTreeCache(cache)
+	f.pushes.WithTreeCache(cache)
+	node := newTestNode(f.t)
+	f.branch = usecase.NewBranch(allowAllPermissions{}, f.repo, node)
+	f.push = usecase.NewPush(allowAllPermissions{}, NewBranchRepository(f.pushes.db).WithTreeCache(cache), f.pushes, node)
+	return f
 }
 
 func newPathHistoryFixture(t testing.TB) *pathHistoryFixture {
 	t.Helper()
 	db, _ := newSQLiteTestDB(t)
 	counter := &countingDBTX{inner: dbtx.New(db)}
-	repo := &BranchRepository{db: db, tx: dbtx.NewTransactor(db), queries: sqlcSqlite.New(counter)}
+	repo := newBranchRepository(db, sqlcSqlite.New(counter))
 	pushes := NewPushRepository(db)
 	node := newTestNode(t)
 	return &pathHistoryFixture{

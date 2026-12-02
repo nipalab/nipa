@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/repository/treelisting"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -497,7 +498,8 @@ func TestRead(t *testing.T) {
 	_, err = FindDir(Row{ID: 1, Entries: []byte{1, 1}}, "sub")
 	require.Error(t, err)
 
-	level, err := DecodeLevel([]Row{{ID: 1, Entries: entries}, {ID: 2, Entries: entries}, {ID: 3, Entries: EmptyListing}})
+	src := newFakeSource(Row{ID: 1, Entries: entries}, Row{ID: 2, Entries: entries}, Row{ID: 3, Entries: EmptyListing})
+	level, err := NewReader(src, nil).Level(context.Background(), []int64{1, 2, 3})
 	require.NoError(t, err)
 	require.Len(t, level.Files[1], 2)
 	require.Len(t, level.Dirs[2], 1)
@@ -505,9 +507,6 @@ func TestRead(t *testing.T) {
 	require.Equal(t, []int64{7}, level.ContentIDs)
 	require.Equal(t, int64(2), level.Files[2][0].TreeID)
 	require.NotSame(t, level.Files[1][0], level.Files[2][0])
-	_, err = DecodeLevel([]Row{{ID: 1, Entries: []byte{1, 5}}})
-	var domErr *domain.Error
-	require.ErrorAs(t, err, &domErr)
 
 	chunks := map[int64][]domain.Chunk{7: {{ID: 1}, {ID: 2}}}
 	AttachChunks(level.Files, chunks)
@@ -515,16 +514,96 @@ func TestRead(t *testing.T) {
 	require.Equal(t, int64(1), level.Files[1][1].Chunks[0].ID, "names never share a chunk slice")
 	require.Equal(t, int64(1), level.Files[2][0].Chunks[0].ID)
 
-	listed, err := Entries(Row{ID: 1, Entries: entries})
-	require.NoError(t, err)
-	require.Equal(t, []domain.TreeEntry{
-		{Name: "f", Mode: 0o755, ID: 7, Hash: file.Hash, SizeBytes: 3, IsBinary: true, Encoding: "zstd"},
-		{Name: "g", Mode: 0o755, ID: 7, Hash: file.Hash, SizeBytes: 3, IsBinary: true, Encoding: "zstd"},
-		{Name: "sub", IsDir: true, Mode: 0o444, ID: 9, Hash: dir.Hash},
-	}, listed)
-	_, err = Entries(Row{ID: 1, Entries: []byte{1, 5}})
-	require.ErrorAs(t, err, &domErr)
-
 	root := RootNode(4, sum("r").Bytes())
 	require.Equal(t, &domain.TreeNode{ID: 4, Hash: sum("r"), Name: "root", Mode: 0o444}, root)
+}
+
+// storedTree is the stored tree of id decoded as the cache keeps it.
+func (m *memStore) storedTree(t *testing.T, id, projectID int64) *treecache.Tree {
+	t.Helper()
+	for _, tree := range m.trees {
+		if tree.ID == id {
+			entries, err := treelisting.Decode(tree.Entries)
+			require.NoError(t, err)
+			return treecache.NewTree(id, projectID, tree.Hash, entries)
+		}
+	}
+	t.Fatalf("tree %d is not stored", id)
+	return nil
+}
+
+// TestWritePushesCached_ListsWhatToCacheAfterCommit: the write never fills
+// the cache itself; it returns the listings it inserted and the bases it
+// read, decoded exactly as a read of the stored rows decodes them.
+func TestWritePushesCached_ListsWhatToCacheAfterCommit(t *testing.T) {
+	ctx := context.Background()
+	m := newMemStore()
+	rootHash, aHash, kHash := seed(t, m)
+	req := change(t, m, rootHash, aHash, kHash)
+	req.ProjectID = 4
+	cache := treecache.New(1 << 20)
+	res, err := WritePushesCached(ctx, m, cache, []usecase.ApplyPushRequest{req})
+	require.NoError(t, err)
+	require.Zero(t, cache.Stats().Entries, "the write never fills the cache")
+	require.Equal(t, 2, res.Bases)
+	require.Len(t, res.Cacheable, 4, "two bases read and two trees written")
+	ids := map[int64]bool{}
+	for _, tree := range res.Cacheable {
+		ids[tree.ID()] = true
+		require.Equal(t, int64(4), tree.ProjectID())
+		stored := m.storedTree(t, tree.ID(), 4)
+		require.Equal(t, stored.Hash(), tree.Hash())
+		require.Equal(t, stored.TreeEntries(), tree.TreeEntries())
+		require.Equal(t, stored.Size(), tree.Size(), "a written listing is compacted like a decoded one")
+	}
+	for _, d := range req.Dirs {
+		require.True(t, ids[d.BaseTreeID], "base %d", d.BaseTreeID)
+		require.True(t, ids[m.stored(t, d.Hash).ID], "new tree %s", d.Hash)
+	}
+
+	// Without a cache nothing is collected.
+	m2 := newMemStore()
+	r2, a2, k2 := seed(t, m2)
+	res, err = WritePushes(ctx, m2, []usecase.ApplyPushRequest{change(t, m2, r2, a2, k2)})
+	require.NoError(t, err)
+	require.Nil(t, res.Cacheable)
+}
+
+// TestWritePushesCached_ReadsCachedBasesOfItsProjectOnly: a base listing the
+// cache holds for the project is not read again; one cached for another
+// project is not taken (the table read stays scoped to the project).
+func TestWritePushesCached_ReadsCachedBasesOfItsProjectOnly(t *testing.T) {
+	ctx := context.Background()
+	fresh := func() (*memStore, usecase.ApplyPushRequest) {
+		m := newMemStore()
+		rootHash, aHash, kHash := seed(t, m)
+		req := change(t, m, rootHash, aHash, kHash)
+		req.ProjectID = 4
+		m.calls = map[string]int{}
+		return m, req
+	}
+
+	m, req := fresh()
+	cache := treecache.New(1 << 20)
+	for _, d := range req.Dirs {
+		cache.PutTree(m.storedTree(t, d.BaseTreeID, 4))
+	}
+	res, err := WritePushesCached(ctx, m, cache, []usecase.ApplyPushRequest{req})
+	require.NoError(t, err)
+	require.Zero(t, m.calls["ReadTrees"], "both bases came from the cache")
+	require.Zero(t, res.Bases)
+	require.Len(t, res.Cacheable, 2, "only the new trees")
+	require.Equal(t, 2, res.Trees)
+
+	// Cached under another project, and listing something else: not used
+	// (were it used, the merged listing would not hash to the request's).
+	m, req = fresh()
+	cache = treecache.New(1 << 20)
+	for _, d := range req.Dirs {
+		cache.PutTree(treecache.NewTree(d.BaseTreeID, 5, domain.Hash{}, nil))
+	}
+	res, err = WritePushesCached(ctx, m, cache, []usecase.ApplyPushRequest{req})
+	require.NoError(t, err)
+	require.Equal(t, 1, m.calls["ReadTrees"])
+	require.Equal(t, 2, res.Bases)
 }
