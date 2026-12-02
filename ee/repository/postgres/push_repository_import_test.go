@@ -12,6 +12,7 @@ import (
 
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/treestore/treetest"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -58,8 +59,7 @@ func rootImport(projectID snow.ID, id snow.ID, origin string, name string, ch do
 		AuthorName:  "Ada Lovelace",
 		AuthorEmail: "ada@example.com",
 		CreatedAt:   &authored,
-		Nodes:       []usecase.PushNodeRow{{ID: 1, Hash: rootHash, Name: "root", Mode: 0o444}},
-		Files:       []usecase.PushFileRow{{Name: name, Mode: 0o644, SizeBytes: sz, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{ch}}},
+		Dirs:        treetest.Dirs([]treetest.Node{{ID: 1, Hash: rootHash, Name: "root", Mode: 0o444}}, []treetest.File{{Name: name, Mode: 0o644, SizeBytes: sz, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{ch}}}),
 	}
 }
 
@@ -128,14 +128,13 @@ func TestPushRepositoryPostgres_ApplyImportChildAndMerge(t *testing.T) {
 		UserID:     snow.ID(1),
 		Message:    "child",
 		Origin:     gitOrigin("3"),
-		Nodes: []usecase.PushNodeRow{
+		Dirs: treetest.Dirs([]treetest.Node{
 			{ID: 1, Hash: childHash, Name: "root", Mode: 0o444},
 			{ID: 2, Hash: dirHash, Name: "dir", Mode: 0o444, ParentID: ptr(int64(1))},
-		},
-		Files: []usecase.PushFileRow{
+		}, []treetest.File{
 			{Name: "a.txt", Mode: 0o644, SizeBytes: sz1, Hash: fh1, TreeID: 1, ChunkHashes: []domain.Hash{ch1}},
 			{Name: "b.txt", Mode: 0o644, SizeBytes: sz2, Hash: fh2, TreeID: 2, ChunkHashes: []domain.Hash{ch2}},
-		},
+		}),
 	})
 	require.NoError(t, err)
 	require.Equal(t, root.ID, *child.Parent1ID)
@@ -155,11 +154,10 @@ func TestPushRepositoryPostgres_ApplyImportChildAndMerge(t *testing.T) {
 		UserID:     snow.ID(1),
 		Message:    "merge",
 		Origin:     gitOrigin("4"),
-		Nodes: []usecase.PushNodeRow{
+		Dirs: treetest.Dirs([]treetest.Node{
 			{ID: 1, Hash: childHash, Name: "root", Mode: 0o444},
 			{ID: 2, Hash: dirHash, Name: "dir", Mode: 0o444, ParentID: ptr(int64(1))},
-		},
-		Files: []usecase.PushFileRow{{Name: "a.txt", Mode: 0o644, SizeBytes: sz1, Hash: fh1, TreeID: 1, ChunkHashes: []domain.Hash{ch1}}},
+		}, []treetest.File{{Name: "a.txt", Mode: 0o644, SizeBytes: sz1, Hash: fh1, TreeID: 1, ChunkHashes: []domain.Hash{ch1}}}),
 	})
 	require.NoError(t, err)
 	require.Equal(t, child.ID, *merge.Parent1ID)

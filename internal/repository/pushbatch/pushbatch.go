@@ -1,9 +1,10 @@
 // Package pushbatch batches the bulk statements of a push. Both push
 // repositories resolve a push's chunks through ResolveChunks (ChunkLookup) and
 // insert chunk rows through InsertChunkRows/InsertHashes. InsertNodes and
-// InsertFiles (Store) are the old tree layout's write path (tree_nodes /
-// files / file_chunks); no repository runs them since the tree conversion,
-// and they stay for the old-layout fixtures of the conversion tests.
+// InsertFiles (Store, over NodeRow and FileRow) are the old tree layout's
+// write path (tree_nodes / files / file_chunks); no repository runs them since
+// the tree conversion, and they stay, with LegacyRows, for the old-layout
+// fixtures of the conversion tests.
 package pushbatch
 
 import (
@@ -13,7 +14,6 @@ import (
 	"fmt"
 
 	"github.com/nipalab/nipa/internal/domain"
-	"github.com/nipalab/nipa/internal/usecase"
 )
 
 var (
@@ -27,6 +27,29 @@ var (
 	// nodeBatch bounds the tree nodes of one bulk insert.
 	nodeBatch = 5000
 )
+
+// NodeRow is an old-layout tree node (directory) to insert. IDs are logical
+// and parent-first; InsertNodes maps them to row ids.
+type NodeRow struct {
+	ID       int64
+	Hash     domain.Hash
+	Name     string
+	Mode     int
+	ParentID *int64
+}
+
+// FileRow is an old-layout file row attached to the node with the logical id
+// TreeID.
+type FileRow struct {
+	Name        string
+	Mode        int
+	SizeBytes   int64
+	IsBinary    bool
+	Encoding    string
+	Hash        domain.Hash
+	TreeID      int64
+	ChunkHashes []domain.Hash
+}
 
 // FileKey identifies an inserted file: names are unique within a tree node.
 type FileKey struct {
@@ -85,11 +108,11 @@ type fileRow struct {
 // per node: a push that rebuilds a directory of a wide tree writes a row for
 // every sibling directory it keeps, which used to be one round trip each.
 // Within a level, rows keep the request order, and so do their ids.
-func InsertNodes(ctx context.Context, store Store, nodes []usecase.PushNodeRow) (map[int64]int64, error) {
+func InsertNodes(ctx context.Context, store Store, nodes []NodeRow) (map[int64]int64, error) {
 	ids := make(map[int64]int64, len(nodes))
 	pending := nodes
 	for len(pending) > 0 {
-		var level, later []usecase.PushNodeRow
+		var level, later []NodeRow
 		for _, n := range pending {
 			if n.ParentID != nil {
 				if _, ok := ids[*n.ParentID]; !ok {
@@ -145,14 +168,14 @@ func InsertNodes(ctx context.Context, store Store, nodes []usecase.PushNodeRow) 
 	return ids, nil
 }
 
-// ResolveChunks looks up every chunk the files reference in as few queries as
-// possible and fails with the first missing hash in file order, before anything
-// is written.
-func ResolveChunks(ctx context.Context, store ChunkLookup, files []usecase.PushFileRow) (map[domain.Hash]int64, error) {
+// ResolveChunks looks up every chunk of the files' chunk lists (one list per
+// file) in as few queries as possible and fails with the first missing hash in
+// file order, before anything is written.
+func ResolveChunks(ctx context.Context, store ChunkLookup, chunkLists [][]domain.Hash) (map[domain.Hash]int64, error) {
 	var distinct [][]byte
 	seen := map[domain.Hash]struct{}{}
-	for _, f := range files {
-		for _, hash := range f.ChunkHashes {
+	for _, list := range chunkLists {
+		for _, hash := range list {
 			if _, ok := seen[hash]; ok {
 				continue
 			}
@@ -173,8 +196,8 @@ func ResolveChunks(ctx context.Context, store ChunkLookup, files []usecase.PushF
 		}
 	}
 
-	for _, f := range files {
-		for _, hash := range f.ChunkHashes {
+	for _, list := range chunkLists {
+		for _, hash := range list {
 			if _, ok := ids[hash]; !ok {
 				return nil, domain.NewErrorUser("missing chunk data for " + hash.String())
 			}
@@ -186,7 +209,7 @@ func ResolveChunks(ctx context.Context, store ChunkLookup, files []usecase.PushF
 // InsertFiles inserts the files and then their chunk links. nodeIDs maps the
 // logical tree ids of the request to real node ids and chunkIDs comes from
 // ResolveChunks.
-func InsertFiles(ctx context.Context, store Store, files []usecase.PushFileRow, nodeIDs map[int64]int64, chunkIDs map[domain.Hash]int64) error {
+func InsertFiles(ctx context.Context, store Store, files []FileRow, nodeIDs map[int64]int64, chunkIDs map[domain.Hash]int64) error {
 	fileIDs := make([]int64, len(files))
 	for start := 0; start < len(files); start += fileBatch {
 		end := min(start+fileBatch, len(files))

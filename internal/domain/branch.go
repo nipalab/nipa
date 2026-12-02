@@ -50,6 +50,20 @@ type TreeNode struct {
 	FileChildren []*File     `json:"file_children,omitempty"`
 }
 
+// TreeEntry is one entry of a stored directory listing, without chunk lists:
+// a file or (IsDir) a sub-directory. ID is the file's content id or the
+// sub-directory's tree id; SizeBytes, IsBinary and Encoding describe a file.
+type TreeEntry struct {
+	Name      string
+	IsDir     bool
+	Mode      int
+	ID        int64
+	Hash      Hash
+	SizeBytes int64
+	IsBinary  bool
+	Encoding  string
+}
+
 type Chunk struct {
 	ID        int64     `json:"id"`
 	Hash      Hash      `json:"hash"`

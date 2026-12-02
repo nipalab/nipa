@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,7 +13,6 @@ import (
 	"github.com/nipalab/nipa/internal/repository/treelisting"
 	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/treehash"
-	"github.com/nipalab/nipa/internal/usecase"
 )
 
 // fxFile is a file of a fixture tree. Chunks are chunk contents; the chunk
@@ -120,43 +118,4 @@ func writeFxDir(t *testing.T, ctx context.Context, tx *sql.Tx, store TreeStore, 
 		require.Equal(t, 1, n)
 	}
 	return ref.ID, hash
-}
-
-// withTreeHashes gives every node of a hand-built push request that lists
-// files or sub-directories its real tree hash, children first; leaf nodes
-// without files (kept directories) keep the hash they carry.
-func withTreeHashes(nodes []usecase.PushNodeRow, files []usecase.PushFileRow) []usecase.PushNodeRow {
-	out := append([]usecase.PushNodeRow(nil), nodes...)
-	byID := map[int64]int{}
-	children := map[int64][]int{}
-	for i, n := range out {
-		byID[n.ID] = i
-		if n.ParentID != nil {
-			children[*n.ParentID] = append(children[*n.ParentID], i)
-		}
-	}
-	filesOf := map[int64][]usecase.PushFileRow{}
-	for _, f := range files {
-		filesOf[f.TreeID] = append(filesOf[f.TreeID], f)
-	}
-	var hashOf func(i int) domain.Hash
-	hashOf = func(i int) domain.Hash {
-		n := &out[i]
-		if len(children[n.ID]) == 0 && len(filesOf[n.ID]) == 0 && n.ParentID != nil {
-			return n.Hash
-		}
-		var fe []treehash.FileEntry
-		for _, f := range filesOf[n.ID] {
-			fe = append(fe, treehash.FileEntry{Name: f.Name, Mode: f.Mode, Hash: f.Hash})
-		}
-		var te []treehash.TreeEntry
-		for _, c := range children[n.ID] {
-			te = append(te, treehash.TreeEntry{Name: out[c].Name, Hash: hashOf(c)})
-		}
-		sort.Slice(te, func(a, b int) bool { return te[a].Name < te[b].Name })
-		n.Hash = treehash.TreeHash(fe, te)
-		return n.Hash
-	}
-	hashOf(byID[out[0].ID])
-	return out
 }

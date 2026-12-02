@@ -14,7 +14,7 @@ import (
 	"github.com/nipalab/nipa/internal/snow"
 )
 
-func newSQLiteTestDB(t *testing.T) (*sql.DB, *sqlcSqlite.Queries) {
+func newSQLiteTestDB(t testing.TB) (*sql.DB, *sqlcSqlite.Queries) {
 	t.Helper()
 
 	db := dbtest.SQLite(t)

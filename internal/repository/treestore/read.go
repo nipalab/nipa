@@ -111,3 +111,27 @@ func AttachChunks(files map[int64][]*domain.File, chunks map[int64][]domain.Chun
 		}
 	}
 }
+
+// Entries returns the entries of the stored tree in name order, files and
+// sub-directories together, without chunk lists.
+func Entries(row Row) ([]domain.TreeEntry, error) {
+	entries, err := treelisting.Decode(row.Entries)
+	if err != nil {
+		return nil, corrupt(row.ID, err)
+	}
+	out := make([]domain.TreeEntry, len(entries))
+	for i := range entries {
+		e := &entries[i]
+		out[i] = domain.TreeEntry{
+			Name:      e.Name,
+			IsDir:     e.IsDir(),
+			Mode:      e.Mode,
+			ID:        e.ID,
+			Hash:      e.Hash,
+			SizeBytes: e.Size,
+			IsBinary:  e.IsBinary,
+			Encoding:  e.Encoding,
+		}
+	}
+	return out, nil
+}

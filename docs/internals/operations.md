@@ -356,7 +356,11 @@ depths. Findings and numbers: `server.md` "Everyday mix cost".
   `make bench-scale gb=2` pushes/clones one N-GiB file and asserts peak heap
   growth stays below the file size (`NIPA_BENCH_GB`,
   `TestEndToEnd_GBScaleMemoryCeiling`), `make bench-unit` runs the
-  chunker/diff/treehash micro-benchmarks, and `make load-test args='...'` runs
+  chunker/diff/treehash micro-benchmarks, `BenchmarkPush_OneFile` and
+  `BenchmarkImport_History` (`internal/repository/sqlite`, plain `go test
+  -bench`) time a one-file push (63-file leaf, 10,000-file flat directory)
+  and an imported commit through the usecase and the sqlite repository, and
+  `make load-test args='...'` runs
   the `tests/load` scenarios (push/clone/mixed, one branch and worktree per
   worker, client-side p50/p95/p99 plus a `/metrics` delta) against a running
   server. Requested metrics must be namespace-filtered (`nipa_*`), bench and
@@ -435,9 +439,9 @@ collector refuses to run until the conversion is done. `cmd/migrate` (sqlite)
 and `ee/cmd/migrate` (postgres) run the same conversion with `-action up` or
 `convert-trees` and compare the result with the frozen old tables with
 `verify-trees`. The startup tree hash backfill (`serverapp.BackfillTreeHashes`)
-has nothing left to do on converted databases (both repositories report an
-empty range); before the conversion it covered tree nodes up to the highest id
-at its start and repaired rows an old color wrote meanwhile on the next start.
+is deleted: the conversion recomputed every tree hash, so neither server runs a
+pass at startup any more, and its frozen tables stay until a later release
+drops them.
 
 Transport hardening: neither server terminates TLS (one cleartext HTTP/1.1 +
 h2c port), so every deployment, the free `nipad` included, needs a TLS proxy in

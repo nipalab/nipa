@@ -53,6 +53,7 @@ baseline table. They are skipped unless the env var is set, so CI stays fast.
 | `make bench-scale-files-ee files=10000` | the same push/manifest/diff scenario and `ApplyPush` on postgres + MinIO (Docker); `NIPA_BENCH_LATENCY=500us` adds a one-way delay in front of postgres | per change that touches these paths |
 | `make bench-small-change files=100000` | client-side cost of `nipa add` and of the local side of `nipa push` for one changed file in a working copy of N tracked text files (real localrepo, stubbed server; median of `NIPA_BENCH_RUNS`, default 5, with the costliest local calls) | per change that touches add, push or the post-push prune |
 | `make bench-small-update files=100000` | `nipa update` and `nipa switch` across a handful of changed files in a clone of N files (1,676 directories), through a real server over loopback: a client without delta manifests vs the shipped one, unforced and forced, each split into time inside server calls and client-local time (median of `NIPA_BENCH_RUNS`, default 5) | per change that touches update, switch or the manifest paths |
+| `go test ./internal/repository/sqlite -run '^$' -bench 'BenchmarkPush_OneFile\|BenchmarkImport_History'` | one-file push (usecase + sqlite repository) into a 63-file leaf and into a flat directory of 10,000 files; one imported commit of 5 changed files on a 4,000-file tree | per change that touches the push write path |
 | `make bench-manifest` | one full recursive manifest of a 1,649-directory / ~97.6k-file tree, per-directory walk vs the level-batched loader: Go benchmark on SQLite, then a timed harness on postgres (Docker) | per change that touches manifest loading or the tree queries |
 
 Expected shape (loopback, modern laptop): encode is roughly 0.5–1 GiB/s for
@@ -106,6 +107,27 @@ write checks and binary-lock planning (`commitChanges`) use the same walk, and
 `VisibleChunks` skips directories it has already visited across the requested
 commits. The stored hash is compared before permission filtering; both sides
 use the same filter, so equal hashes stay equal after it.
+
+### Push write path: only the change (2026-12-02)
+
+A push hands the repository only the directories it rebuilds, each as a
+change against its stored base listing (`docs/internals/server.md` "Tree
+storage", "Writes"); unchanged files and sub-directories are carried over
+from the base listing, so neither the usecase nor the repository reads,
+looks up or upserts anything per unchanged sibling. Usecase plus sqlite
+repository, same machine, the commit before and after:
+
+| Benchmark | Before | After |
+|---|---|---|
+| One-file push into a 63-file leaf, 3 levels deep | 1.80 ms, 407 KB, 2,990 allocs | 1.2 ms, 149 KB, 907 allocs |
+| One-file push into a flat directory of 10,000 files | 142 ms, 68.7 MB, 312,000 allocs | 22 ms, 15.2 MB, 750 allocs |
+| Imported commit (5 files changed, 4,000-file tree) | 6.7 ms, 2.0 MB, 11,800 allocs | 3.1 ms, 0.69 MB, 1,530 allocs |
+
+What is left for the wide directory is inherent to one listing per
+directory: its listing is read and decoded twice (by the usecase to hash and
+check the directory, by the transaction to merge), hashed twice and
+rewritten as one blob; on sqlite most of the remaining time is the
+`TreeInsertMany` JSON document carrying the 500 KB listing hex-encoded.
 
 ### Small change in a large working copy (100,000 tracked text files)
 

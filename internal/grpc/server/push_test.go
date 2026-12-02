@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -157,8 +158,7 @@ func TestPushHandler_MergeWithParent2(t *testing.T) {
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).
 		Return(&domain.TreeNode{ID: 100, Hash: hdHash, Name: "root"}, nil).
 		Times(2)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(100)).Return(nil, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(100)).Return(nil, nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(100)).Return(entriesOf(nil, nil), nil)
 
 	var got usecase.ApplyPushRequest
 	pushRepo.EXPECT().ApplyPush(gomock.Any(), gomock.Any()).DoAndReturn(
@@ -181,4 +181,18 @@ func TestPushHandler_MergeWithParent2(t *testing.T) {
 	require.Equal(t, headCommitID, *got.ParentID)
 	require.NotNil(t, got.ParentID2)
 	require.Equal(t, parent2ID, *got.ParentID2)
+}
+
+// entriesOf is the ListTreeEntries answer of a directory holding files and
+// dirs, in bytewise name order.
+func entriesOf(files []*domain.File, dirs []*domain.TreeNode) []domain.TreeEntry {
+	out := make([]domain.TreeEntry, 0, len(files)+len(dirs))
+	for _, f := range files {
+		out = append(out, domain.TreeEntry{Name: f.Name, Mode: f.Mode, ID: f.ID, Hash: f.Hash, SizeBytes: f.SizeBytes, IsBinary: f.IsBinary, Encoding: f.Encoding})
+	}
+	for _, d := range dirs {
+		out = append(out, domain.TreeEntry{Name: d.Name, IsDir: true, Mode: d.Mode, ID: d.ID, Hash: d.Hash})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }

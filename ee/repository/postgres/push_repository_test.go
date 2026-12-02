@@ -12,6 +12,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/treestore/treetest"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -60,13 +61,12 @@ func (s *PushRepositorySuite) TestFirstPush() {
 		CommitHash: treehash.CommitHash(treehash.TreeHash(nil, nil), nil, "first"),
 		UserID:     snow.ID(1),
 		Message:    "first commit",
-		Nodes: []usecase.PushNodeRow{
+		Dirs: treetest.Dirs([]treetest.Node{
 			{ID: 1, Hash: rootHash, Name: "root", Mode: 0o444},
 			{ID: 2, Hash: assetsHash, Name: "assets", Mode: 0o444, ParentID: ptr(int64(1))},
-		},
-		Files: []usecase.PushFileRow{
+		}, []treetest.File{
 			{Name: "logo.bin", Mode: 0o644, SizeBytes: size, IsBinary: true, Hash: fileHash, TreeID: 2, ChunkHashes: []domain.Hash{chunkHash}},
-		},
+		}),
 	})
 	s.Require().NoError(err)
 
@@ -99,6 +99,12 @@ func (s *PushRepositorySuite) TestFirstPush() {
 	s.True(meta[0].IsBinary)
 	s.Empty(meta[0].Chunks, "the metadata listing must not load chunks")
 
+	entries, err := branchRepo.ListTreeEntries(ctx, root.ID)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), []domain.TreeEntry{{Name: "assets", IsDir: true, Mode: 0o444, ID: children[0].ID, Hash: children[0].Hash}}, entries)
+	_, err = branchRepo.ListTreeEntries(ctx, 999999)
+	require.True(s.T(), domain.IsErrorNotFound(err), "%v", err)
+
 	none, err := branchRepo.ListFileMetaByTree(ctx, 999999)
 	s.Require().NoError(err)
 	s.Empty(none)
@@ -128,29 +134,26 @@ func (s *PushRepositorySuite) TestIncrementalPushKeepsOldCommitReadable() {
 	s.Require().NoError(repo.ApplyPush(ctx, usecase.ApplyPushRequest{
 		ProjectID: projectID, BranchID: branchID, CommitID: snow.ID(1), UserID: snow.ID(1), Message: "c1",
 		CommitHash: treehash.CommitHash(rootHash1, nil, "c1"),
-		Nodes: []usecase.PushNodeRow{
+		Dirs: treetest.Dirs([]treetest.Node{
 			{ID: 1, Hash: rootHash1, Name: "root", Mode: 0o444},
 			{ID: 2, Hash: d1Hash1, Name: "d1", Mode: 0o444, ParentID: ptr(int64(1))},
 			{ID: 3, Hash: d2Hash, Name: "d2", Mode: 0o444, ParentID: ptr(int64(1))},
-		},
-		Files: []usecase.PushFileRow{
+		}, []treetest.File{
 			{Name: "a.txt", Mode: 0o644, SizeBytes: sz1, Hash: fh1, TreeID: 2, ChunkHashes: []domain.Hash{ch1}},
 			{Name: "keep.txt", Mode: 0o644, SizeBytes: sz1, IsBinary: true, Hash: fh1, TreeID: 3, ChunkHashes: []domain.Hash{ch1}},
-		},
+		}),
 	}))
 
 	s.Require().NoError(repo.ApplyPush(ctx, usecase.ApplyPushRequest{
 		ProjectID: projectID, BranchID: branchID, CommitID: snow.ID(2), UserID: snow.ID(1), Message: "c2",
 		CommitHash: treehash.CommitHash(rootHash2, nil, "c2"),
-		Nodes: []usecase.PushNodeRow{
-			{ID: 1, Hash: rootHash2, Name: "root", Mode: 0o444},
+		Dirs: treetest.Dirs([]treetest.Node{
+			// d2 is untouched: carried over from commit 1's root listing.
+			{ID: 1, Hash: rootHash2, Name: "root", Mode: 0o444, Base: firstRoot(s.T(), branchRepo)},
 			{ID: 2, Hash: d1Hash2, Name: "d1", Mode: 0o444, ParentID: ptr(int64(1))},
-			// d2 is untouched: only a hash reference, its rows live in commit 1.
-			{ID: 3, Hash: d2Hash, Name: "d2", Mode: 0o444, ParentID: ptr(int64(1))},
-		},
-		Files: []usecase.PushFileRow{
+		}, []treetest.File{
 			{Name: "a.txt", Mode: 0o644, SizeBytes: sz2, Hash: fh2, TreeID: 2, ChunkHashes: []domain.Hash{ch2}},
-		},
+		}),
 	}))
 
 	// Old commit must still be readable after the branch moved.
@@ -178,6 +181,14 @@ func (s *PushRepositorySuite) TestIncrementalPushKeepsOldCommitReadable() {
 	s.Equal(fh1, keep[0].Hash)
 }
 
+// firstRoot is the root tree of commit 1.
+func firstRoot(t *testing.T, branchRepo *BranchRepository) int64 {
+	t.Helper()
+	commit, err := branchRepo.GetCommit(context.Background(), snow.ID(1))
+	require.NoError(t, err)
+	return commit.TreeID
+}
+
 func (s *PushRepositorySuite) TestRemoveAllFiles() {
 	ctx := context.Background()
 	repo, branchRepo, projectID, branchID := s.newPushTestEnv()
@@ -188,17 +199,16 @@ func (s *PushRepositorySuite) TestRemoveAllFiles() {
 	s.Require().NoError(repo.ApplyPush(ctx, usecase.ApplyPushRequest{
 		ProjectID: projectID, BranchID: branchID, CommitID: snow.ID(1), UserID: snow.ID(1), Message: "c1",
 		CommitHash: treehash.CommitHash(rootHash1, nil, "c1"),
-		Nodes: []usecase.PushNodeRow{
+		Dirs: treetest.Dirs([]treetest.Node{
 			{ID: 1, Hash: rootHash1, Name: "root", Mode: 0o444},
-		},
-		Files: []usecase.PushFileRow{{Name: "gone.txt", Mode: 0o644, SizeBytes: sz, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{ch}}},
+		}, []treetest.File{{Name: "gone.txt", Mode: 0o644, SizeBytes: sz, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{ch}}}),
 	}))
 	s.Require().NoError(repo.ApplyPush(ctx, usecase.ApplyPushRequest{
 		ProjectID: projectID, BranchID: branchID, CommitID: snow.ID(2), UserID: snow.ID(1), Message: "c2",
 		CommitHash: treehash.CommitHash(treehash.TreeHash(nil, nil), nil, "c2"),
-		Nodes: []usecase.PushNodeRow{
+		Dirs: treetest.Dirs([]treetest.Node{
 			{ID: 1, Hash: treehash.TreeHash(nil, nil), Name: "root", Mode: 0o444},
-		},
+		}, nil),
 	}))
 
 	branch := getBranch(s.T(), branchRepo, projectID, branchID)
@@ -220,10 +230,9 @@ func (s *PushRepositorySuite) TestMissingChunkDataRejected() {
 		CommitHash: treehash.CommitHash(treehash.TreeHash(nil, nil), nil, "first"),
 		UserID:     snow.ID(1),
 		Message:    "first",
-		Nodes: []usecase.PushNodeRow{
+		Dirs: treetest.Dirs([]treetest.Node{
 			{ID: 1, Hash: treehash.TreeHash(nil, nil), Name: "root", Mode: 0o444},
-		},
-		Files: []usecase.PushFileRow{{Name: "x", Mode: 0o644, SizeBytes: 5, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{chunkHash}}},
+		}, []treetest.File{{Name: "x", Mode: 0o644, SizeBytes: 5, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{chunkHash}}}),
 	})
 	s.Require().Error(err)
 	var dErr *domain.Error
@@ -243,16 +252,14 @@ func (s *PushRepositorySuite) TestMergeCommitWithParent2() {
 	s.Require().NoError(repo.ApplyPush(ctx, usecase.ApplyPushRequest{
 		ProjectID: projectID, BranchID: branchID, CommitID: snow.ID(1), UserID: snow.ID(1), Message: "A",
 		CommitHash: treehash.CommitHash(rootHashA, nil, "A"),
-		Nodes:      []usecase.PushNodeRow{{ID: 1, Hash: rootHashA, Name: "root", Mode: 0o444}},
-		Files:      []usecase.PushFileRow{{Name: "a.txt", Mode: 0o644, SizeBytes: sz, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{ch}}},
+		Dirs:       treetest.Dirs([]treetest.Node{{ID: 1, Hash: rootHashA, Name: "root", Mode: 0o444}}, []treetest.File{{Name: "a.txt", Mode: 0o644, SizeBytes: sz, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{ch}}}),
 	}))
 
 	s.Require().NoError(repo.ApplyPush(ctx, usecase.ApplyPushRequest{
 		ProjectID: projectID, BranchID: branchID, CommitID: snow.ID(2), UserID: snow.ID(1), Message: "B",
 		CommitHash: treehash.CommitHash(rootHashB, nil, "B"),
 		ParentID:   ptr(snow.ID(1)),
-		Nodes:      []usecase.PushNodeRow{{ID: 1, Hash: rootHashB, Name: "root", Mode: 0o444}},
-		Files:      []usecase.PushFileRow{{Name: "b.txt", Mode: 0o644, SizeBytes: sz, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{ch}}},
+		Dirs:       treetest.Dirs([]treetest.Node{{ID: 1, Hash: rootHashB, Name: "root", Mode: 0o444}}, []treetest.File{{Name: "b.txt", Mode: 0o644, SizeBytes: sz, Hash: fh, TreeID: 1, ChunkHashes: []domain.Hash{ch}}}),
 	}))
 
 	s.Require().NoError(repo.ApplyPush(ctx, usecase.ApplyPushRequest{
@@ -260,7 +267,7 @@ func (s *PushRepositorySuite) TestMergeCommitWithParent2() {
 		CommitHash: treehash.CommitHash(treehash.TreeHash(nil, nil), []domain.Hash{{1}, {2}}, "merge"),
 		ParentID:   ptr(snow.ID(2)),
 		ParentID2:  ptr(snow.ID(1)),
-		Nodes:      []usecase.PushNodeRow{{ID: 1, Hash: treehash.TreeHash(nil, nil), Name: "root", Mode: 0o444}},
+		Dirs:       treetest.Dirs([]treetest.Node{{ID: 1, Hash: treehash.TreeHash(nil, nil), Name: "root", Mode: 0o444}}, nil),
 	}))
 
 	branch := getBranch(s.T(), branchRepo, projectID, branchID)
@@ -361,10 +368,9 @@ func (s *PushRepositorySuite) TestChunkRowsArePerProject() {
 		CommitHash: treehash.CommitHash(treehash.TreeHash(nil, nil), nil, "first"),
 		UserID:     snow.ID(1),
 		Message:    "first commit",
-		Nodes:      []usecase.PushNodeRow{{ID: 1, Hash: treehash.TreeHash(nil, nil), Name: "root", Mode: 0o444}},
-		Files: []usecase.PushFileRow{
+		Dirs: treetest.Dirs([]treetest.Node{{ID: 1, Hash: treehash.TreeHash(nil, nil), Name: "root", Mode: 0o444}}, []treetest.File{
 			{Name: "stolen.bin", Mode: 0o644, SizeBytes: size, IsBinary: true, Hash: fileHash, TreeID: 1, ChunkHashes: []domain.Hash{other}},
-		},
+		}),
 	})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "missing chunk data")
@@ -412,7 +418,7 @@ func (s *PushRepositorySuite) TestIdenticalRootCommitInTwoProjects() {
 			CommitHash: commitHash,
 			UserID:     snow.ID(1),
 			Message:    "Initial commit",
-			Nodes:      []usecase.PushNodeRow{{ID: 1, Hash: treeHash, Name: "root", Mode: 0o444}},
+			Dirs:       treetest.Dirs([]treetest.Node{{ID: 1, Hash: treeHash, Name: "root", Mode: 0o444}}, nil),
 		})
 	}
 

@@ -50,41 +50,13 @@ func (s *TreeStore) ChunkIDs(ctx context.Context, hashes [][]byte) (map[domain.H
 	return pushBatchStore{q: s.q, projectID: s.projectID}.ChunkIDs(ctx, hashes)
 }
 
-// UpsertContents reads the stored contents first and inserts only the new
-// ones, so a push that rewrites a directory of stored files sends one lookup
-// and no insert for them.
+// UpsertContents inserts the contents and reads back only the ones that
+// were stored already: a push sends only the files it writes, mostly new
+// contents, so a one-file push is one statement here.
 func (s *TreeStore) UpsertContents(ctx context.Context, contents []treestore.Content) (map[domain.Hash]treestore.StoredContent, error) {
-	hexes := make([]string, len(contents))
+	rows := make([][2]any, len(contents))
 	for i, c := range contents {
-		hexes[i] = hex.EncodeToString(c.Hash[:])
-	}
-	lookup, err := jsonPayload(hexes)
-	if err != nil {
-		return nil, err
-	}
-	stored, err := s.q.FileContentsByHashes(ctx, sqlcSqlite.FileContentsByHashesParams{
-		ProjectID: s.projectID,
-		Hashes:    lookup,
-	})
-	if err != nil {
-		return nil, handleError(err)
-	}
-	out := make(map[domain.Hash]treestore.StoredContent, len(contents))
-	for _, row := range stored {
-		h, err := hashFromRow(row.Hash)
-		if err != nil {
-			return nil, err
-		}
-		out[h] = treestore.StoredContent{ID: row.ID, Size: row.SizeBytes}
-	}
-	var rows [][2]any
-	for _, c := range contents {
-		if _, ok := out[c.Hash]; !ok {
-			rows = append(rows, [2]any{hex.EncodeToString(c.Hash[:]), c.Size})
-		}
-	}
-	if len(rows) == 0 {
-		return out, nil
+		rows[i] = [2]any{hex.EncodeToString(c.Hash[:]), c.Size}
 	}
 	payload, err := jsonPayload(rows)
 	if err != nil {
@@ -97,12 +69,40 @@ func (s *TreeStore) UpsertContents(ctx context.Context, contents []treestore.Con
 	if err != nil {
 		return nil, handleError(err)
 	}
+	out := make(map[domain.Hash]treestore.StoredContent, len(contents))
 	for _, row := range inserted {
 		h, err := hashFromRow(row.Hash)
 		if err != nil {
 			return nil, err
 		}
 		out[h] = treestore.StoredContent{ID: row.ID, Size: row.SizeBytes, Created: true}
+	}
+	if len(out) == len(contents) {
+		return out, nil
+	}
+	var stored []string
+	for _, c := range contents {
+		if _, ok := out[c.Hash]; !ok {
+			stored = append(stored, hex.EncodeToString(c.Hash[:]))
+		}
+	}
+	lookup, err := jsonPayload(stored)
+	if err != nil {
+		return nil, err
+	}
+	found, err := s.q.FileContentsByHashes(ctx, sqlcSqlite.FileContentsByHashesParams{
+		ProjectID: s.projectID,
+		Hashes:    lookup,
+	})
+	if err != nil {
+		return nil, handleError(err)
+	}
+	for _, row := range found {
+		h, err := hashFromRow(row.Hash)
+		if err != nil {
+			return nil, err
+		}
+		out[h] = treestore.StoredContent{ID: row.ID, Size: row.SizeBytes}
 	}
 	return out, nil
 }
@@ -147,6 +147,25 @@ func (s *TreeStore) ResolveTrees(ctx context.Context, hashes [][]byte) (map[doma
 			s.allocated = max(s.allocated, row.ID)
 		}
 		out[h] = treestore.TreeRef{ID: row.ID, Stored: stored}
+	}
+	return out, nil
+}
+
+func (s *TreeStore) ReadTrees(ctx context.Context, ids []int64) ([]treestore.Row, error) {
+	payload, err := jsonPayload(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.TreeListingsForProject(ctx, sqlcSqlite.TreeListingsForProjectParams{
+		ProjectID: s.projectID,
+		Ids:       payload,
+	})
+	if err != nil {
+		return nil, handleError(err)
+	}
+	out := make([]treestore.Row, len(rows))
+	for i, row := range rows {
+		out[i] = treestore.Row{ID: row.ID, Hash: row.Hash, Entries: row.Entries}
 	}
 	return out, nil
 }

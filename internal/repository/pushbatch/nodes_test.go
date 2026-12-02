@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nipalab/nipa/internal/domain"
-	"github.com/nipalab/nipa/internal/usecase"
 )
 
 // nodeStore records the node batches; the other statements are not used.
@@ -46,8 +45,8 @@ func (s *nodeStore) InsertNodes(_ context.Context, payload []byte) (map[NodeKey]
 	return ids, nil
 }
 
-func pushNode(id int64, name string, parent int64) usecase.PushNodeRow {
-	n := usecase.PushNodeRow{ID: id, Hash: hashOf(int(id)), Name: name, Mode: 0o444}
+func pushNode(id int64, name string, parent int64) NodeRow {
+	n := NodeRow{ID: id, Hash: hashOf(int(id)), Name: name, Mode: 0o444}
 	if parent != 0 {
 		p := parent
 		n.ParentID = &p
@@ -57,8 +56,8 @@ func pushNode(id int64, name string, parent int64) usecase.PushNodeRow {
 
 // The breadth-first node list of a push into a/x of a tree with a, b at the
 // top and x, y under a: root, a (rebuilt), b (kept), x (rebuilt), y (kept).
-func pushTreeNodes() []usecase.PushNodeRow {
-	return []usecase.PushNodeRow{
+func pushTreeNodes() []NodeRow {
+	return []NodeRow{
 		pushNode(1, "root", 0),
 		pushNode(2, "a", 1),
 		pushNode(3, "b", 1),
@@ -91,7 +90,7 @@ func TestInsertNodes_SplitsWideLevels(t *testing.T) {
 	nodeBatch = 2
 	t.Cleanup(func() { nodeBatch = old })
 	store := &nodeStore{}
-	nodes := []usecase.PushNodeRow{pushNode(1, "root", 0)}
+	nodes := []NodeRow{pushNode(1, "root", 0)}
 	for i := int64(2); i <= 6; i++ {
 		nodes = append(nodes, pushNode(i, string(rune('a'+i)), 1))
 	}
@@ -115,14 +114,14 @@ func TestInsertNodes_Errors(t *testing.T) {
 		require.Contains(t, domErr.InternalMessage, `"y"`)
 	})
 	t.Run("a parent outside the push", func(t *testing.T) {
-		_, err := InsertNodes(context.Background(), &nodeStore{}, []usecase.PushNodeRow{pushNode(1, "root", 0), pushNode(2, "a", 9)})
+		_, err := InsertNodes(context.Background(), &nodeStore{}, []NodeRow{pushNode(1, "root", 0), pushNode(2, "a", 9)})
 		var domErr *domain.Error
 		require.ErrorAs(t, err, &domErr)
 		require.Equal(t, 500, domErr.Code)
 	})
 	t.Run("a name twice under one parent", func(t *testing.T) {
 		store := &nodeStore{}
-		_, err := InsertNodes(context.Background(), store, []usecase.PushNodeRow{pushNode(1, "root", 0), pushNode(2, "a", 1), pushNode(3, "a", 1)})
+		_, err := InsertNodes(context.Background(), store, []NodeRow{pushNode(1, "root", 0), pushNode(2, "a", 1), pushNode(3, "a", 1)})
 		var domErr *domain.Error
 		require.ErrorAs(t, err, &domErr)
 		require.Equal(t, 500, domErr.Code)

@@ -154,10 +154,10 @@ serving pool of `nipad-ee` comes from config (`databasePool` in
   chunk its project holds no row for stops the conversion with the project
   and hash named; fix the data and restart. `ee/cmd/migrate -action
   verify-trees` compares every converted commit with the frozen old tables.
-- The tree hash backfill (`serverapp.BackfillTreeHashes`, see
-  `docs/internals/protocol.md`) still runs after migrating, but on postgres
-  it has nothing to do: the conversion recomputed every hash, and the
-  postgres repository reports an empty range without touching a table.
+- The startup tree hash backfill (`serverapp.BackfillTreeHashes`) is
+  deleted: the conversion recomputed every hash (see
+  `docs/internals/protocol.md`). Its tables stay frozen until a later release
+  drops them.
 - `ee/cmd/migrate` is the standalone CLI (`-action up` migrates and converts,
   `down` reverts, `convert-trees` runs the conversion alone, `verify-trees`
   checks it); `make migrate-up-postgres DSN=...` / `make

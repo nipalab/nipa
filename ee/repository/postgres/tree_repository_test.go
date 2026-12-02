@@ -16,6 +16,7 @@ import (
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/treestore"
+	"github.com/nipalab/nipa/internal/repository/treestore/treetest"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -293,8 +294,8 @@ func requireInternal(t *testing.T, err error, contains string) {
 
 // pushReq builds a request for project/branch on top of parent (nil for a
 // root commit) from nodes and files, hashing the rebuilt nodes.
-func pushReq(projectID, branchID snow.ID, commit int64, parent *snow.ID, message string, nodes []usecase.PushNodeRow, files []usecase.PushFileRow) usecase.ApplyPushRequest {
-	nodes = withTreeHashes(nodes, files)
+func pushReq(projectID, branchID snow.ID, commit int64, parent *snow.ID, message string, nodes []treetest.Node, files []treetest.File) usecase.ApplyPushRequest {
+
 	return usecase.ApplyPushRequest{
 		ProjectID:  projectID,
 		BranchID:   branchID,
@@ -303,8 +304,7 @@ func pushReq(projectID, branchID snow.ID, commit int64, parent *snow.ID, message
 		ParentID:   parent,
 		UserID:     snow.ID(1),
 		Message:    message,
-		Nodes:      nodes,
-		Files:      files,
+		Dirs:       treetest.Dirs(nodes, files),
 	}
 }
 
@@ -320,8 +320,8 @@ func (s *PushRepositorySuite) pushChunks(projectID snow.ID, data ...string) []do
 	return hashes
 }
 
-func fileRow(name string, tree int64, size int64, chunks ...domain.Hash) usecase.PushFileRow {
-	return usecase.PushFileRow{Name: name, Mode: 0o644, SizeBytes: size, Encoding: "raw", Hash: treehash.FileHash(chunks), TreeID: tree, ChunkHashes: chunks}
+func fileRow(name string, tree int64, size int64, chunks ...domain.Hash) treetest.File {
+	return treetest.File{Name: name, Mode: 0o644, SizeBytes: size, Encoding: "raw", Hash: treehash.FileHash(chunks), TreeID: tree, ChunkHashes: chunks}
 }
 
 func (s *PushRepositorySuite) commitTree(branchRepo *BranchRepository, commit int64) int64 {
@@ -330,30 +330,34 @@ func (s *PushRepositorySuite) commitTree(branchRepo *BranchRepository, commit in
 	return c.TreeID
 }
 
-// TestApplyPush_KeptDirectoryIsReused: a kept directory costs no row and
-// resolves to the stored tree; a kept directory the project does not store is
-// an internal error, never a silent re-create.
+// TestApplyPush_KeptDirectoryIsReused: a directory the change does not touch
+// is carried over from the rebuilt parent's base listing and costs no row; a
+// base the project does not store is an internal error, never a silent
+// re-create.
 func (s *PushRepositorySuite) TestApplyPush_KeptDirectoryIsReused() {
 	ctx := context.Background()
 	repo, branchRepo, projectID, branchID := s.newPushTestEnv()
 	c := s.pushChunks(projectID, "lib", "app", "app 2")
-	root := usecase.PushNodeRow{ID: 1, Name: "root", Mode: 0o444}
-	nodes := []usecase.PushNodeRow{root,
+	root := treetest.Node{ID: 1, Name: "root", Mode: 0o444}
+	nodes := []treetest.Node{root,
 		{ID: 2, Name: "lib", Mode: 0o444, ParentID: ptr(int64(1))},
 		{ID: 3, Name: "app", Mode: 0o444, ParentID: ptr(int64(1))}}
 	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 1, nil, "one", nodes,
-		[]usecase.PushFileRow{fileRow("l.txt", 2, 3, c[0]), fileRow("a.txt", 3, 3, c[1])})))
+		[]treetest.File{fileRow("l.txt", 2, 3, c[0]), fileRow("a.txt", 3, 3, c[1])})))
 	first := s.commitTree(branchRepo, 1)
 	lib, err := branchRepo.GetTreeChildByName(ctx, first, "lib")
+	s.Require().NoError(err)
+	app, err := branchRepo.GetTreeChildByName(ctx, first, "app")
 	s.Require().NoError(err)
 
 	var before int
 	s.Require().NoError(s.db.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&before))
-	kept := []usecase.PushNodeRow{root,
-		{ID: 2, Name: "lib", Mode: 0o444, ParentID: ptr(int64(1)), Hash: lib.Hash},
-		{ID: 3, Name: "app", Mode: 0o444, ParentID: ptr(int64(1))}}
-	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 2, ptr(snow.ID(1)), "two", kept,
-		[]usecase.PushFileRow{fileRow("a.txt", 3, 5, c[2])})))
+	changed := fileRow("a.txt", 3, 5, c[2])
+	appHash := treehash.TreeHash([]treehash.FileEntry{{Name: "a.txt", Mode: 0o644, Hash: changed.Hash}}, nil)
+	rootHash := treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "app", Hash: appHash}, {Name: "lib", Hash: lib.Hash}})
+	kept := []treetest.Node{{ID: 1, Name: "root", Mode: 0o444, Base: first, Hash: rootHash},
+		{ID: 3, Name: "app", Mode: 0o444, ParentID: ptr(int64(1)), Base: app.ID, Hash: appHash}}
+	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 2, ptr(snow.ID(1)), "two", kept, []treetest.File{changed})))
 	var after int
 	s.Require().NoError(s.db.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&after))
 	s.Equal(before+2, after, "a new root and app; lib is reused")
@@ -362,23 +366,17 @@ func (s *PushRepositorySuite) TestApplyPush_KeptDirectoryIsReused() {
 	s.Require().NoError(err)
 	s.Equal(lib.ID, lib2.ID)
 
-	missing := []usecase.PushNodeRow{root,
-		{ID: 2, Name: "ghost", Mode: 0o444, ParentID: ptr(int64(1)), Hash: domain.Hash{7}},
-		{ID: 3, Name: "app", Mode: 0o444, ParentID: ptr(int64(1))}}
-	err = repo.ApplyPush(ctx, pushReq(projectID, branchID, 3, ptr(snow.ID(2)), "three", missing,
-		[]usecase.PushFileRow{fileRow("a.txt", 3, 3, c[1])}))
-	s.Require().Error(err)
-	var domErr *domain.Error
-	s.Require().ErrorAs(err, &domErr)
-	s.Equal(500, domErr.Code)
-	s.Contains(domErr.InternalMessage, `kept directory "ghost"`)
+	// A base the project does not store.
+	missing := []treetest.Node{{ID: 1, Name: "root", Mode: 0o444, Base: 999999, Hash: domain.Hash{7}}}
+	err = repo.ApplyPush(ctx, pushReq(projectID, branchID, 3, ptr(snow.ID(2)), "three", missing, nil))
+	requireInternal(s.T(), err, "base tree 999999")
 	s.Equal(snow.ID(2), *getBranch(s.T(), branchRepo, projectID, branchID).CommitID)
 
-	// A kept directory of another project is not this project's either.
+	// A base of another project is not this project's either.
 	other := seedProject(s.T(), s.q, 1, "other")
 	otherBranch := seedBranch(s.T(), s.db, other, "main", sql.NullInt64{})
-	s.pushChunks(other, "app")
-	err = repo.ApplyPush(ctx, pushReq(other, otherBranch, 4, nil, "foreign", kept, []usecase.PushFileRow{fileRow("a.txt", 3, 3, c[1])}))
+	s.pushChunks(other, "app 2")
+	err = repo.ApplyPush(ctx, pushReq(other, otherBranch, 4, nil, "foreign", kept, []treetest.File{changed}))
 	requireInternal(s.T(), err, "not stored in the project")
 }
 
@@ -388,12 +386,12 @@ func (s *PushRepositorySuite) TestApplyPush_RejectsAMislabelledTree() {
 	ctx := context.Background()
 	repo, _, projectID, branchID := s.newPushTestEnv()
 	c := s.pushChunks(projectID, "x")
-	req := pushReq(projectID, branchID, 1, nil, "bad", []usecase.PushNodeRow{{ID: 1, Name: "root", Mode: 0o444}},
-		[]usecase.PushFileRow{fileRow("x", 1, 1, c[0])})
-	req.Nodes[0].Hash = domain.Hash{1}
+	req := pushReq(projectID, branchID, 1, nil, "bad", []treetest.Node{{ID: 1, Name: "root", Mode: 0o444}},
+		[]treetest.File{fileRow("x", 1, 1, c[0])})
+	req.Dirs[0].Hash = domain.Hash{1}
 	requireInternal(s.T(), repo.ApplyPush(ctx, req), "hashes to")
 
-	for _, broken := range [][]usecase.PushNodeRow{
+	for _, broken := range [][]treetest.Node{
 		nil,
 		{{ID: 1, Name: "root", ParentID: ptr(int64(9))}},
 		{{ID: 1, Name: "root"}, {ID: 1, Name: "dup", ParentID: ptr(int64(1))}},
@@ -401,12 +399,12 @@ func (s *PushRepositorySuite) TestApplyPush_RejectsAMislabelledTree() {
 		{{ID: 1, Name: "root"}, {ID: 2, Name: "b"}},
 		{{ID: 1, Name: "root"}, {ID: 2, Name: "c", ParentID: ptr(int64(3))}, {ID: 3, Name: "d", ParentID: ptr(int64(2))}},
 	} {
-		req := usecase.ApplyPushRequest{ProjectID: projectID, BranchID: branchID, CommitID: 2, UserID: 1, Nodes: broken}
+		req := usecase.ApplyPushRequest{ProjectID: projectID, BranchID: branchID, CommitID: 2, UserID: 1, Dirs: treetest.Dirs(broken, nil)}
 		s.Require().Error(repo.ApplyPush(ctx, req))
 	}
-	orphanFile := usecase.ApplyPushRequest{ProjectID: projectID, CommitID: 3, UserID: 1,
-		Nodes: []usecase.PushNodeRow{{ID: 1, Name: "root"}}, Files: []usecase.PushFileRow{fileRow("x", 5, 1, c[0])}}
-	requireInternal(s.T(), repo.ApplyPush(ctx, orphanFile), "not in the push")
+	removesNothing := usecase.ApplyPushRequest{ProjectID: projectID, CommitID: 3, UserID: 1,
+		Dirs: treetest.Dirs([]treetest.Node{{ID: 1, Name: "root", Removed: []string{"x"}}}, nil)}
+	requireInternal(s.T(), repo.ApplyPush(ctx, removesNothing), `deleted "x" is not in the listing`)
 }
 
 // TestApplyPush_FirstStoredWins: a content keeps the size it was first stored
@@ -416,15 +414,15 @@ func (s *PushRepositorySuite) TestApplyPush_FirstStoredWins() {
 	ctx := context.Background()
 	repo, branchRepo, projectID, branchID := s.newPushTestEnv()
 	c := s.pushChunks(projectID, "payload")
-	rootOnly := []usecase.PushNodeRow{{ID: 1, Name: "root", Mode: 0o444}}
+	rootOnly := []treetest.Node{{ID: 1, Name: "root", Mode: 0o444}}
 	f := fileRow("p.bin", 1, 7, c[0])
 	f.IsBinary, f.Encoding = false, "raw"
-	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 1, nil, "one", rootOnly, []usecase.PushFileRow{f})))
+	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 1, nil, "one", rootOnly, []treetest.File{f})))
 
 	// Same tree hash (name, mode class, file hash), other uncovered attributes.
 	g := f
 	g.Mode, g.SizeBytes, g.IsBinary, g.Encoding = 0, 99, true, "zstd"
-	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 2, ptr(snow.ID(1)), "two", rootOnly, []usecase.PushFileRow{g})))
+	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 2, ptr(snow.ID(1)), "two", rootOnly, []treetest.File{g})))
 	s.Equal(s.commitTree(branchRepo, 1), s.commitTree(branchRepo, 2), "one tree")
 	files := getFilesByTree(s.T(), branchRepo, s.commitTree(branchRepo, 2))
 	s.Require().Len(files, 1)
@@ -437,7 +435,7 @@ func (s *PushRepositorySuite) TestApplyPush_FirstStoredWins() {
 	// content's stored size.
 	h := g
 	h.Name = "copy.bin"
-	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 3, ptr(snow.ID(2)), "three", rootOnly, []usecase.PushFileRow{f, h})))
+	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 3, ptr(snow.ID(2)), "three", rootOnly, []treetest.File{f, h})))
 	files = getFilesByTree(s.T(), branchRepo, s.commitTree(branchRepo, 3))
 	s.Require().Len(files, 2)
 	s.Equal("copy.bin", files[0].Name)
@@ -452,26 +450,49 @@ func (s *PushRepositorySuite) TestApplyPush_FirstStoredWins() {
 	s.Equal(1, links, "chunk rows only for the content that was new")
 }
 
-// TestApplyPushAll_LaterCommitKeepsEarlierTree: a rebase writes its commits
-// together, and a later one may keep a directory an earlier one rebuilt.
-func (s *PushRepositorySuite) TestApplyPushAll_LaterCommitKeepsEarlierTree() {
+// TestApplyPushAll_LaterCommitRepeatsEarlierTree: a rebase writes its commits
+// together, each built on the target head, and a later one may store a
+// directory an earlier one stores: it is stored once.
+func (s *PushRepositorySuite) TestApplyPushAll_LaterCommitRepeatsEarlierTree() {
 	ctx := context.Background()
 	repo, branchRepo, projectID, branchID := s.newPushTestEnv()
-	c := s.pushChunks(projectID, "lib", "app", "app 2")
-	one := pushReq(projectID, 0, 1, nil, "one", []usecase.PushNodeRow{{ID: 1, Name: "root", Mode: 0o444},
-		{ID: 2, Name: "lib", Mode: 0o444, ParentID: ptr(int64(1))}, {ID: 3, Name: "app", Mode: 0o444, ParentID: ptr(int64(1))}},
-		[]usecase.PushFileRow{fileRow("l", 2, 3, c[0]), fileRow("a", 3, 3, c[1])})
-	libHash := one.Nodes[1].Hash
-	two := pushReq(projectID, branchID, 2, ptr(snow.ID(1)), "two", []usecase.PushNodeRow{{ID: 1, Name: "root", Mode: 0o444},
-		{ID: 2, Name: "lib", Mode: 0o444, ParentID: ptr(int64(1)), Hash: libHash}, {ID: 3, Name: "app", Mode: 0o444, ParentID: ptr(int64(1))}},
-		[]usecase.PushFileRow{fileRow("a", 3, 5, c[2])})
+	c := s.pushChunks(projectID, "lib", "app", "new", "more")
+	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 1, nil, "seed", []treetest.Node{{ID: 1, Name: "root", Mode: 0o444},
+		{ID: 2, Name: "lib", Mode: 0o444, ParentID: ptr(int64(1))}},
+		[]treetest.File{fileRow("l", 2, 3, c[0]), fileRow("a", 1, 3, c[1])})))
+	head := s.commitTree(branchRepo, 1)
+	lib, err := branchRepo.GetTreeChildByName(ctx, head, "lib")
+	s.Require().NoError(err)
+	appFile := fileRow("a", 1, 3, c[1])
+
+	// Both commits add new/ (the same tree) on the head; the second also
+	// adds a root file.
+	newFile := fileRow("n", 2, 3, c[2])
+	newHash := treehash.TreeHash([]treehash.FileEntry{{Name: "n", Mode: 0o644, Hash: newFile.Hash}}, nil)
+	more := fileRow("m", 1, 4, c[3])
+	rootOne := treehash.TreeHash([]treehash.FileEntry{{Name: "a", Mode: 0o644, Hash: appFile.Hash}},
+		[]treehash.TreeEntry{{Name: "lib", Hash: lib.Hash}, {Name: "new", Hash: newHash}})
+	rootTwo := treehash.TreeHash([]treehash.FileEntry{{Name: "a", Mode: 0o644, Hash: appFile.Hash}, {Name: "m", Mode: 0o644, Hash: more.Hash}},
+		[]treehash.TreeEntry{{Name: "lib", Hash: lib.Hash}, {Name: "new", Hash: newHash}})
+	one := pushReq(projectID, 0, 2, ptr(snow.ID(1)), "one", []treetest.Node{{ID: 1, Name: "root", Mode: 0o444, Base: head, Hash: rootOne},
+		{ID: 2, Name: "new", Mode: 0o444, ParentID: ptr(int64(1))}}, []treetest.File{newFile})
+	two := pushReq(projectID, branchID, 3, ptr(snow.ID(2)), "two", []treetest.Node{{ID: 1, Name: "root", Mode: 0o444, Base: head, Hash: rootTwo},
+		{ID: 2, Name: "new", Mode: 0o444, ParentID: ptr(int64(1))}}, []treetest.File{newFile, more})
+	var before int
+	s.Require().NoError(s.db.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&before))
 	s.Require().NoError(repo.ApplyPushAll(ctx, []usecase.ApplyPushRequest{one, two}))
-	s.Equal(snow.ID(2), *getBranch(s.T(), branchRepo, projectID, branchID).CommitID)
-	lib1, err := branchRepo.GetTreeChildByName(ctx, s.commitTree(branchRepo, 1), "lib")
+	var after int
+	s.Require().NoError(s.db.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&after))
+	s.Equal(before+3, after, "two roots and new/ once")
+	s.Equal(snow.ID(3), *getBranch(s.T(), branchRepo, projectID, branchID).CommitID)
+	new1, err := branchRepo.GetTreeChildByName(ctx, s.commitTree(branchRepo, 2), "new")
 	s.Require().NoError(err)
-	lib2, err := branchRepo.GetTreeChildByName(ctx, s.commitTree(branchRepo, 2), "lib")
+	new2, err := branchRepo.GetTreeChildByName(ctx, s.commitTree(branchRepo, 3), "new")
 	s.Require().NoError(err)
-	s.Equal(lib1.ID, lib2.ID)
+	s.Equal(new1.ID, new2.ID)
+	lib2, err := branchRepo.GetTreeChildByName(ctx, s.commitTree(branchRepo, 3), "lib")
+	s.Require().NoError(err)
+	s.Equal(lib.ID, lib2.ID, "lib is carried over from the head")
 
 	other := seedProject(s.T(), s.q, 1, "other")
 	mixed := one
@@ -484,7 +505,7 @@ func (s *PushRepositorySuite) TestApplyPushAll_LaterCommitKeepsEarlierTree() {
 func (s *PushRepositorySuite) TestApplyPush_EmptyRoot() {
 	ctx := context.Background()
 	repo, branchRepo, projectID, branchID := s.newPushTestEnv()
-	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 1, nil, "empty", []usecase.PushNodeRow{{ID: 1, Name: "root", Mode: 0o444}}, nil)))
+	s.Require().NoError(repo.ApplyPush(ctx, pushReq(projectID, branchID, 1, nil, "empty", []treetest.Node{{ID: 1, Name: "root", Mode: 0o444}}, nil)))
 	root := getTreeNode(s.T(), branchRepo, s.commitTree(branchRepo, 1))
 	s.Equal(treestore.EmptyTreeHash, root.Hash)
 	s.Empty(getFilesByTree(s.T(), branchRepo, root.ID))
@@ -540,7 +561,7 @@ func (b *barrierDBTX) QueryRowContext(ctx context.Context, query string, args ..
 // that create the same new contents and trees at the same moment (held at
 // the statement by a barrier) all succeed, and every hash is stored once.
 func (s *PushRepositorySuite) TestApplyPush_ConcurrentPushesStoreOneTree() {
-	for _, prefix := range []string{"-- name: FileContentUpsertMany", "-- name: TreeInsertMany", "-- name: TreeResolveOrAllocate"} {
+	for _, prefix := range []string{"-- name: FileContentUpsertMany", "-- name: TreeInsertMany", "-- name: TreeResolveOrAllocate", "-- name: TreeListingsForProject"} {
 		s.Run(prefix, func() {
 			db, q := newTestDB(s.T())
 			ctx := context.Background()
@@ -555,6 +576,18 @@ func (s *PushRepositorySuite) TestApplyPush_ConcurrentPushesStoreOneTree() {
 				hashes = append(hashes, h)
 			}
 			s.Require().NoError(NewPushRepository(db).InsertChunksIfNotExist(ctx, projectID, refs))
+			// Held at the base listing read, every push changes one stored
+			// root holding seed.
+			var base int64
+			seed := fileRow("seed", 1, 8, hashes[1])
+			if prefix == "-- name: TreeListingsForProject" {
+				seedBranchID := seedBranch(s.T(), db, projectID, "seed", sql.NullInt64{})
+				s.Require().NoError(NewPushRepository(db).ApplyPush(ctx, pushReq(projectID, seedBranchID, 99, nil, "seed",
+					[]treetest.Node{{ID: 1, Name: "root", Mode: 0o444}}, []treetest.File{seed})))
+				commit, err := NewBranchRepository(db).GetCommit(ctx, 99)
+				s.Require().NoError(err)
+				base = commit.TreeID
+			}
 
 			var barrier sync.WaitGroup
 			barrier.Add(pushers)
@@ -570,11 +603,21 @@ func (s *PushRepositorySuite) TestApplyPush_ConcurrentPushesStoreOneTree() {
 				}
 				// Every push stores the same lib/ and shared/ trees and
 				// contents, plus a root of its own.
-				nodes := []usecase.PushNodeRow{{ID: 1, Name: "root", Mode: 0o444},
+				nodes := []treetest.Node{{ID: 1, Name: "root", Mode: 0o444},
 					{ID: 2, Name: "shared", Mode: 0o444, ParentID: ptr(int64(1))},
 					{ID: 3, Name: "lib", Mode: 0o444, ParentID: ptr(int64(2))}}
-				files := []usecase.PushFileRow{fileRow("a", 2, 8, hashes[0]), fileRow("b", 2, 8, hashes[1]), fileRow("l", 3, 3, hashes[2]),
+				files := []treetest.File{fileRow("a", 2, 8, hashes[0]), fileRow("b", 2, 8, hashes[1]), fileRow("l", 3, 3, hashes[2]),
 					fileRow(fmt.Sprintf("own%d", i), 1, 8, hashes[0])}
+				if base != 0 {
+					// The root keeps seed from its base listing.
+					own := files[3]
+					lib := treehash.TreeHash([]treehash.FileEntry{{Name: "l", Mode: 0o644, Hash: files[2].Hash}}, nil)
+					shared := treehash.TreeHash([]treehash.FileEntry{{Name: "a", Mode: 0o644, Hash: files[0].Hash}, {Name: "b", Mode: 0o644, Hash: files[1].Hash}},
+						[]treehash.TreeEntry{{Name: "lib", Hash: lib}})
+					nodes[0].Base = base
+					nodes[0].Hash = treehash.TreeHash([]treehash.FileEntry{{Name: own.Name, Mode: 0o644, Hash: own.Hash}, {Name: "seed", Mode: 0o644, Hash: seed.Hash}},
+						[]treehash.TreeEntry{{Name: "shared", Hash: shared}})
+				}
 				req := pushReq(projectID, branch, int64(100+i), nil, fmt.Sprintf("push %d", i), nodes, files)
 				go func() { errs <- repo.ApplyPush(ctx, req) }()
 			}
@@ -585,7 +628,11 @@ func (s *PushRepositorySuite) TestApplyPush_ConcurrentPushesStoreOneTree() {
 			s.Require().NoError(db.QueryRow(`SELECT COUNT(*) FROM trees`).Scan(&trees))
 			s.Require().NoError(db.QueryRow(`SELECT COUNT(*) FROM file_contents`).Scan(&contents))
 			s.Require().NoError(db.QueryRow(`SELECT COUNT(*) FROM content_chunks`).Scan(&links))
-			s.Equal(2+pushers, trees, "shared, lib and one root per push")
+			seeded := 0
+			if base != 0 {
+				seeded = 1
+			}
+			s.Equal(2+pushers+seeded, trees, "shared, lib and one root per push (and the seed root)")
 			s.Equal(3, contents)
 			s.Equal(3, links)
 			branchRepo := NewBranchRepository(db)
@@ -617,7 +664,7 @@ func (s *PushRepositorySuite) TestApplyPush_ConcurrentTreeRetriesAreBounded() {
 	ctx := context.Background()
 	repo, _, projectID, branchID := s.newPushTestEnv()
 	c := s.pushChunks(projectID, "x")
-	req := pushReq(projectID, branchID, 1, nil, "lose", []usecase.PushNodeRow{{ID: 1, Name: "root", Mode: 0o444}}, []usecase.PushFileRow{fileRow("x", 1, 1, c[0])})
+	req := pushReq(projectID, branchID, 1, nil, "lose", []treetest.Node{{ID: 1, Name: "root", Mode: 0o444}}, []treetest.File{fileRow("x", 1, 1, c[0])})
 	attempts := 0
 	repo.wrapTx = func(inner sqlcPostgres.DBTX) sqlcPostgres.DBTX {
 		attempts++

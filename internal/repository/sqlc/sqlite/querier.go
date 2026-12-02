@@ -96,8 +96,9 @@ type Querier interface {
 	EmailDeliveryThreadRecipients(ctx context.Context, arg EmailDeliveryThreadRecipientsParams) ([]int64, error)
 	// FileContentUpsertMany inserts the JSON array of [hex hash, size_bytes] in
 	// array (hash) order and returns the rows it inserted; a stored hash is
-	// skipped (first stored wins for size_bytes). The store looks the stored ones
-	// up first (FileContentsByHashes), so it only sends the new ones.
+	// skipped (first stored wins for size_bytes) and the store reads it with
+	// FileContentsByHashes. A push sends only the files it writes, which are
+	// mostly new, so inserting first saves the lookup in the common case.
 	FileContentUpsertMany(ctx context.Context, arg FileContentUpsertManyParams) ([]FileContentUpsertManyRow, error)
 	// FileContentsByHashes reads the project's stored contents of the JSON array
 	// of hex hashes.
@@ -346,6 +347,9 @@ type Querier interface {
 	TreeListingGet(ctx context.Context, id int64) (TreeListingGetRow, error)
 	// TreeListingsByIDs serves a whole tree level in one statement.
 	TreeListingsByIDs(ctx context.Context, ids []int64) ([]TreeListingsByIDsRow, error)
+	// TreeListingsForProject reads the project's stored trees among the JSON
+	// array of ids: the base listings a push merges its changes into.
+	TreeListingsForProject(ctx context.Context, arg TreeListingsForProjectParams) ([]TreeListingsForProjectRow, error)
 	// The old tree readers, kept for the tree conversion verifier only
 	// (internal/treeconvert Verify): TreeNodeGet, TreeNodeListChildrenByTrees,
 	// FileListByTrees and ChunkListByContentTrees read the frozen tree_nodes /

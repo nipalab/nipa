@@ -9,21 +9,22 @@ import (
 
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/treestore/treetest"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
-func batchNodes(dirs int) []usecase.PushNodeRow {
-	nodes := []usecase.PushNodeRow{{ID: 1, Hash: chunker.Sum([]byte("batch root")), Name: "root", Mode: 0o444}}
+func batchNodes(dirs int) []treetest.Node {
+	nodes := []treetest.Node{{ID: 1, Hash: chunker.Sum([]byte("batch root")), Name: "root", Mode: 0o444}}
 	for d := 0; d < dirs; d++ {
 		name := fmt.Sprintf("d%d", d)
-		nodes = append(nodes, usecase.PushNodeRow{ID: int64(d + 2), Hash: chunker.Sum([]byte("batch " + name)), Name: name, Mode: 0o444, ParentID: ptr(int64(1))})
+		nodes = append(nodes, treetest.Node{ID: int64(d + 2), Hash: chunker.Sum([]byte("batch " + name)), Name: name, Mode: 0o444, ParentID: ptr(int64(1))})
 	}
 	return nodes
 }
 
-func batchRequest(projectID, branchID snow.ID, commit int64, nodes []usecase.PushNodeRow, files []usecase.PushFileRow) usecase.ApplyPushRequest {
+func batchRequest(projectID, branchID snow.ID, commit int64, nodes []treetest.Node, files []treetest.File) usecase.ApplyPushRequest {
 	return usecase.ApplyPushRequest{
 		ProjectID:  projectID,
 		BranchID:   branchID,
@@ -31,8 +32,7 @@ func batchRequest(projectID, branchID snow.ID, commit int64, nodes []usecase.Pus
 		CommitHash: treehash.CommitHash(treehash.TreeHash(nil, nil), nil, fmt.Sprintf("batch %d", commit)),
 		UserID:     snow.ID(1),
 		Message:    "batch",
-		Nodes:      nodes,
-		Files:      files,
+		Dirs:       treetest.Dirs(nodes, files),
 	}
 }
 
@@ -62,7 +62,7 @@ func (s *PushRepositorySuite) TestBatchedPushCrossesBatchBoundaries() {
 		hash   domain.Hash
 	}
 	want := map[string]expectation{}
-	files := make([]usecase.PushFileRow, 0, fileCnt)
+	files := make([]treetest.File, 0, fileCnt)
 	for i := 0; i < fileCnt; i++ {
 		chunks := make([]domain.Hash, perFile)
 		for k := range chunks {
@@ -71,14 +71,14 @@ func (s *PushRepositorySuite) TestBatchedPushCrossesBatchBoundaries() {
 		name := fmt.Sprintf("f%05d.bin", i)
 		fileHash := treehash.FileHash(chunks)
 		dir := i % dirs
-		files = append(files, usecase.PushFileRow{
+		files = append(files, treetest.File{
 			Name: name, Mode: 0o644, SizeBytes: int64(i), IsBinary: i%2 == 0, Encoding: "raw",
 			Hash: fileHash, TreeID: int64(dir + 2), ChunkHashes: chunks,
 		})
 		want[fmt.Sprintf("d%d/%s", dir, name)] = expectation{chunks: chunks, hash: fileHash}
 	}
 
-	require.NoError(t, repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5001, withTreeHashes(batchNodes(dirs), files), files)))
+	require.NoError(t, repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5001, batchNodes(dirs), files)))
 
 	// Files cycle through the pool: file i and file i+poolSize/gcd list the
 	// same chunks, so contents (and their chunk lists) are stored once each.
@@ -130,16 +130,16 @@ func (s *PushRepositorySuite) TestBatchedPushKeepsAwkwardFieldValues() {
 	zeroHash := domain.Hash{}
 	zeroHash[31] = 0xff
 	names := []string{`naïve "quoted" \ back.txt`, "日本語 ファイル.png", "emoji-🎮.bin", "it's [brackets] {braces}.txt", "tab\tand newline\n.txt"}
-	files := make([]usecase.PushFileRow, 0, len(names))
+	files := make([]treetest.File, 0, len(names))
 	for i, name := range names {
 		chunks := []domain.Hash{a, b, a}
-		files = append(files, usecase.PushFileRow{
+		files = append(files, treetest.File{
 			Name: name, Mode: 0o755 - i, SizeBytes: 1<<40 + int64(i), IsBinary: i%2 == 1, Encoding: []string{"raw", "zstd"}[i%2],
 			Hash: zeroHash, TreeID: 2, ChunkHashes: chunks,
 		})
 	}
 
-	require.NoError(t, repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5002, withTreeHashes(batchNodes(1), files), files)))
+	require.NoError(t, repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5002, batchNodes(1), files)))
 
 	branch := getBranch(t, branchRepo, projectID, branchID)
 	commit, err := branchRepo.GetCommit(ctx, *branch.CommitID)
@@ -184,15 +184,15 @@ func (s *PushRepositorySuite) TestBatchedPushRejectsMissingChunkInLaterBatch() {
 		}
 	}
 	require.NoError(t, repo.InsertChunksIfNotExist(ctx, projectID, rows))
-	files := make([]usecase.PushFileRow, 0, total)
+	files := make([]treetest.File, 0, total)
 	for i, hash := range chunks {
-		files = append(files, usecase.PushFileRow{
+		files = append(files, treetest.File{
 			Name: fmt.Sprintf("f%04d", i), Mode: 0o644, SizeBytes: 1, Hash: treehash.FileHash([]domain.Hash{hash}),
 			TreeID: 2, ChunkHashes: []domain.Hash{hash},
 		})
 	}
 
-	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5003, withTreeHashes(batchNodes(1), files), files))
+	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5003, batchNodes(1), files))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing chunk data for "+chunks[total-1].String())
 
@@ -213,8 +213,8 @@ func (s *PushRepositorySuite) TestBatchedPushRequiresTheProjectsOwnChunkLink() {
 	hash, size, fileHash := chunkRow(t, "someone else's chunk")
 	require.NoError(t, repo.InsertChunksIfNotExist(ctx, other, []usecase.ChunkRef{{Hash: hash, SizeBytes: size}}))
 
-	files := []usecase.PushFileRow{{Name: "stolen.bin", Mode: 0o644, SizeBytes: size, Hash: fileHash, TreeID: 2, ChunkHashes: []domain.Hash{hash}}}
-	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5004, withTreeHashes(batchNodes(1), files), files))
+	files := []treetest.File{{Name: "stolen.bin", Mode: 0o644, SizeBytes: size, Hash: fileHash, TreeID: 2, ChunkHashes: []domain.Hash{hash}}}
+	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5004, batchNodes(1), files))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing chunk data for "+hash.String(),
 		"a chunk that exists but is linked to another project must not be usable")
@@ -228,10 +228,10 @@ func (s *PushRepositorySuite) TestBatchedPushRollsBackOnDuplicateFileName() {
 
 	hash, size, fileHash := chunkRow(t, "duplicate name chunk")
 	require.NoError(t, repo.InsertChunksIfNotExist(ctx, projectID, []usecase.ChunkRef{{Hash: hash, SizeBytes: size}}))
-	twin := usecase.PushFileRow{Name: "same.txt", Mode: 0o644, SizeBytes: size, Hash: fileHash, TreeID: 2, ChunkHashes: []domain.Hash{hash}}
+	twin := treetest.File{Name: "same.txt", Mode: 0o644, SizeBytes: size, Hash: fileHash, TreeID: 2, ChunkHashes: []domain.Hash{hash}}
 
-	twins := []usecase.PushFileRow{twin, twin}
-	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5005, withTreeHashes(batchNodes(1), twins), twins))
+	twins := []treetest.File{twin, twin}
+	err := repo.ApplyPush(ctx, batchRequest(projectID, branchID, 5005, batchNodes(1), twins))
 	require.Error(t, err)
 
 	for _, table := range []string{"file_contents", "content_chunks", "trees", "commits"} {

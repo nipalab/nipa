@@ -1,3 +1,5 @@
+//go:build treeproto
+
 package treeproto
 
 import (

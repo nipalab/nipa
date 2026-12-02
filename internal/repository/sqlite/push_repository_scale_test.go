@@ -12,6 +12,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/treestore/treetest"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -29,17 +30,17 @@ func TestPushRepositorySQLite_ApplyPushScale(t *testing.T) {
 	ctx := context.Background()
 	repo, _, _, projectID, branchID := newPushTestEnv(t)
 
-	nodes := []usecase.PushNodeRow{{ID: 1, Hash: chunker.Sum([]byte("root")), Name: "root", Mode: 0o444}}
+	nodes := []treetest.Node{{ID: 1, Hash: chunker.Sum([]byte("root")), Name: "root", Mode: 0o444}}
 	for d := 0; d < dirs; d++ {
 		name := fmt.Sprintf("d%02d", d)
 		parent := int64(1)
-		nodes = append(nodes, usecase.PushNodeRow{ID: int64(d + 2), Hash: chunker.Sum([]byte(name)), Name: name, Mode: 0o444, ParentID: &parent})
+		nodes = append(nodes, treetest.Node{ID: int64(d + 2), Hash: chunker.Sum([]byte(name)), Name: name, Mode: 0o444, ParentID: &parent})
 	}
-	files := make([]usecase.PushFileRow, 0, total)
+	files := make([]treetest.File, 0, total)
 	for i := 0; i < total; i++ {
 		chunkHash, size, fileHash := chunkRow(t, fmt.Sprintf("scale file %06d", i))
 		require.NoError(t, repo.InsertChunksIfNotExist(ctx, projectID, []usecase.ChunkRef{{Hash: chunkHash, SizeBytes: size}}))
-		files = append(files, usecase.PushFileRow{
+		files = append(files, treetest.File{
 			Name: fmt.Sprintf("f%06d.txt", i), Mode: 0o644, SizeBytes: size, Hash: fileHash,
 			TreeID: int64(i%dirs + 2), ChunkHashes: []domain.Hash{chunkHash},
 		})
@@ -53,8 +54,7 @@ func TestPushRepositorySQLite_ApplyPushScale(t *testing.T) {
 		CommitHash: treehash.CommitHash(treehash.TreeHash(nil, nil), nil, "scale"),
 		UserID:     snow.ID(1),
 		Message:    "scale",
-		Nodes:      nodes,
-		Files:      files,
+		Dirs:       treetest.Dirs(nodes, files),
 	}))
 	t.Logf("ApplyPush %d files: %s", total, time.Since(start).Round(time.Millisecond))
 }

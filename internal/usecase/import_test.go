@@ -299,7 +299,7 @@ func TestImportCommit_Root(t *testing.T) {
 	require.Equal(t, 255, len([]rune(req.AuthorName)))
 	require.Equal(t, authored.UTC(), *req.CreatedAt)
 	require.True(t, file.IsBinary, "lockable extensions are binary")
-	root := req.Nodes[0]
+	root := req.Dirs[0]
 	require.Equal(t, treehash.CommitHashWithOrigin(root.Hash, nil, "first", gitOrigin(1)), req.CommitHash)
 	require.NotEqual(t, treehash.CommitHash(root.Hash, nil, "first"), req.CommitHash)
 }
@@ -311,8 +311,7 @@ func TestImportCommit_MergeOnParentTree(t *testing.T) {
 	f.branches.EXPECT().CommitsByOrigins(gomock.Any(), importProject, []string{gitOrigin(1), gitOrigin(2), gitOrigin(3)}).
 		Return([]*domain.Commit{p2, p1}, nil)
 	f.branches.EXPECT().GetTreeNode(gomock.Any(), int64(50)).Return(&domain.TreeNode{ID: 50, Name: "root"}, nil)
-	f.branches.EXPECT().ListFilesByTree(gomock.Any(), int64(50)).Return([]*domain.File{{Name: "keep.txt", Mode: 0o644, Hash: domain.Hash{7}}}, nil)
-	f.branches.EXPECT().ListTreeChildren(gomock.Any(), int64(50)).Return(nil, nil)
+	f.branches.EXPECT().ListTreeEntries(gomock.Any(), int64(50)).Return(entriesOf([]*domain.File{{Name: "keep.txt", Mode: 0o644, Hash: domain.Hash{7}}}, nil), nil)
 	var req ApplyPushRequest
 	echoApply(f, &req)
 	_, err := f.uc.Commit(importCtx(), importProject, ImportCommit{
@@ -325,8 +324,10 @@ func TestImportCommit_MergeOnParentTree(t *testing.T) {
 	require.Equal(t, snow.ID(5), *req.ParentID)
 	require.Equal(t, snow.ID(6), *req.ParentID2)
 	require.Nil(t, req.CreatedAt)
-	require.Len(t, req.Files, 2, "the tree starts from parent 1")
-	require.Equal(t, treehash.CommitHashWithOrigin(req.Nodes[0].Hash, []domain.Hash{p1.Hash, p2.Hash}, "merge", gitOrigin(1)), req.CommitHash)
+	require.Equal(t, int64(50), req.Dirs[0].BaseTreeID, "the tree starts from parent 1")
+	require.Len(t, req.Dirs[0].Files, 1, "keep.txt is carried over from it")
+	require.Equal(t, treehash.TreeHash([]treehash.FileEntry{{Name: "b.txt", Mode: 0o644, Hash: req.Dirs[0].Files[0].Hash}, {Name: "keep.txt", Mode: 0o644, Hash: domain.Hash{7}}}, nil), req.Dirs[0].Hash)
+	require.Equal(t, treehash.CommitHashWithOrigin(req.Dirs[0].Hash, []domain.Hash{p1.Hash, p2.Hash}, "merge", gitOrigin(1)), req.CommitHash)
 }
 
 func TestImportCommit_ApplyError(t *testing.T) {

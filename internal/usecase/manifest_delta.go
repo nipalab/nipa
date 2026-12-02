@@ -202,8 +202,8 @@ type deltaWalk struct {
 	// be its stored root hash. A manifest carries rehashed directories
 	// (rehashTree), which equal the stored hashes only when the view hides
 	// nothing of the tree and the stored hashes are sound all the way down:
-	// trees written before file modes were hashed and not yet backfilled
-	// (BackfillTreeHashes), or holding empty directory rows, are not. The
+	// trees whose stored hash predates file modes in the hash, or holding
+	// empty directory rows, are not. The
 	// proof needs no read of an unchanged directory. It starts from the
 	// client's own root hash of the base manifest equalling the stored base
 	// root, which already rules out a view that hides part of the base, and

@@ -19,6 +19,13 @@ SELECT id, hash, entries
 FROM trees
 WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 
+-- TreeListingsForProject reads the project's stored trees among ids: the
+-- base listings a push merges its changes into.
+-- name: TreeListingsForProject :many
+SELECT id, hash, entries
+FROM trees
+WHERE project_id = sqlc.arg(project_id)::bigint AND id = ANY(sqlc.arg(ids)::bigint[]);
+
 -- ContentChunkListByContents returns the chunk lists of the given contents;
 -- callers group the rows per content_id, in chunk_index order.
 -- name: ContentChunkListByContents :many

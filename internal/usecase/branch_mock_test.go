@@ -438,6 +438,21 @@ func (mr *MockbranchRepositoryMockRecorder) ListTreeChildrenByTrees(ctx, parentI
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTreeChildrenByTrees", reflect.TypeOf((*MockbranchRepository)(nil).ListTreeChildrenByTrees), ctx, parentIDs)
 }
 
+// ListTreeEntries mocks base method.
+func (m *MockbranchRepository) ListTreeEntries(ctx context.Context, treeID int64) ([]domain.TreeEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTreeEntries", ctx, treeID)
+	ret0, _ := ret[0].([]domain.TreeEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTreeEntries indicates an expected call of ListTreeEntries.
+func (mr *MockbranchRepositoryMockRecorder) ListTreeEntries(ctx, treeID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTreeEntries", reflect.TypeOf((*MockbranchRepository)(nil).ListTreeEntries), ctx, treeID)
+}
+
 // PathChangeLog mocks base method.
 func (m *MockbranchRepository) PathChangeLog(ctx context.Context, q PathChangeQuery) ([]*domain.CommitLogEntry, error) {
 	m.ctrl.T.Helper()
@@ -649,4 +664,43 @@ func (m *MockhookBranchGate) EmitBranch(ctx context.Context, event string, proje
 func (mr *MockhookBranchGateMockRecorder) EmitBranch(ctx, event, projectID, branch, actor any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EmitBranch", reflect.TypeOf((*MockhookBranchGate)(nil).EmitBranch), ctx, event, projectID, branch, actor)
+}
+
+// MockchunkRowLookup is a mock of chunkRowLookup interface.
+type MockchunkRowLookup struct {
+	ctrl     *gomock.Controller
+	recorder *MockchunkRowLookupMockRecorder
+	isgomock struct{}
+}
+
+// MockchunkRowLookupMockRecorder is the mock recorder for MockchunkRowLookup.
+type MockchunkRowLookupMockRecorder struct {
+	mock *MockchunkRowLookup
+}
+
+// NewMockchunkRowLookup creates a new mock instance.
+func NewMockchunkRowLookup(ctrl *gomock.Controller) *MockchunkRowLookup {
+	mock := &MockchunkRowLookup{ctrl: ctrl}
+	mock.recorder = &MockchunkRowLookupMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockchunkRowLookup) EXPECT() *MockchunkRowLookupMockRecorder {
+	return m.recorder
+}
+
+// ProjectChunkRecords mocks base method.
+func (m *MockchunkRowLookup) ProjectChunkRecords(ctx context.Context, projectID snow.ID, hashes []domain.Hash) (map[domain.Hash]ChunkRecord, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProjectChunkRecords", ctx, projectID, hashes)
+	ret0, _ := ret[0].(map[domain.Hash]ChunkRecord)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ProjectChunkRecords indicates an expected call of ProjectChunkRecords.
+func (mr *MockchunkRowLookupMockRecorder) ProjectChunkRecords(ctx, projectID, hashes any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProjectChunkRecords", reflect.TypeOf((*MockchunkRowLookup)(nil).ProjectChunkRecords), ctx, projectID, hashes)
 }

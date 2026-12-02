@@ -19,7 +19,7 @@ import (
 
 var testNodeCounter int64
 
-func newTestNode(t *testing.T) snow.Node {
+func newTestNode(t testing.TB) snow.Node {
 	t.Helper()
 	id := atomic.AddInt64(&testNodeCounter, 1) % 256
 	node, err := snow.NewNode(id)

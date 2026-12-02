@@ -133,6 +133,21 @@ func (m *memStore) InsertTrees(_ context.Context, rows []Tree) (int, error) {
 	return len(rows), nil
 }
 
+func (m *memStore) ReadTrees(_ context.Context, ids []int64) ([]Row, error) {
+	if err := m.call("ReadTrees"); err != nil {
+		return nil, err
+	}
+	var out []Row
+	for _, id := range ids {
+		for _, t := range m.trees {
+			if t.ID == id {
+				out = append(out, Row{ID: t.ID, Hash: t.Hash.Bytes(), Entries: t.Entries})
+			}
+		}
+	}
+	return out, nil
+}
+
 func sum(s string) domain.Hash { return treehash.FileHash([]domain.Hash{{byte(len(s)), s[0]}}) }
 
 func (m *memStore) chunk(s string) domain.Hash {
@@ -146,71 +161,169 @@ func (m *memStore) chunk(s string) domain.Hash {
 
 func ptr(v int64) *int64 { return &v }
 
-// request builds root -> dir "a" (files) and a kept "k", hashed for real.
-func (m *memStore) request(keptHash domain.Hash, names ...string) usecase.ApplyPushRequest {
-	var files []usecase.PushFileRow
-	var fileEntries []treehash.FileEntry
-	for _, n := range names {
-		c := m.chunk(n)
-		f := usecase.PushFileRow{Name: n, Mode: 0o644, SizeBytes: int64(len(n)), Encoding: "raw", Hash: treehash.FileHash([]domain.Hash{c}), TreeID: 2, ChunkHashes: []domain.Hash{c}}
-		files = append(files, f)
-		fileEntries = append(fileEntries, treehash.FileEntry{Name: n, Mode: 0o644, Hash: f.Hash})
-	}
-	aHash := treehash.TreeHash(fileEntries, nil)
-	nodes := []usecase.PushNodeRow{{ID: 1, Name: "root", Mode: 0o444}, {ID: 2, Name: "a", Mode: 0o444, ParentID: ptr(1), Hash: aHash}}
-	trees := []treehash.TreeEntry{{Name: "a", Hash: aHash}}
-	if keptHash != (domain.Hash{}) {
-		nodes = append(nodes, usecase.PushNodeRow{ID: 3, Name: "k", Mode: 0o444, ParentID: ptr(1), Hash: keptHash})
-		trees = append(trees, treehash.TreeEntry{Name: "k", Hash: keptHash})
-	}
-	nodes[0].Hash = treehash.TreeHash(nil, trees)
-	return usecase.ApplyPushRequest{Nodes: nodes, Files: files}
+// file is a written file whose content is its name.
+func (m *memStore) file(name string) usecase.PushFileRow {
+	c := m.chunk(name)
+	return usecase.PushFileRow{Name: name, Mode: 0o644, SizeBytes: int64(len(name)), Encoding: "raw", Hash: treehash.FileHash([]domain.Hash{c}), ChunkHashes: []domain.Hash{c}}
+}
+
+// stored returns the stored tree of hash h.
+func (m *memStore) stored(t *testing.T, h domain.Hash) Tree {
+	t.Helper()
+	tree, ok := m.trees[h]
+	require.True(t, ok, "tree %s is stored", h)
+	return tree
+}
+
+// entries decodes the stored tree of hash h.
+func (m *memStore) entries(t *testing.T, h domain.Hash) []treelisting.Entry {
+	t.Helper()
+	entries, err := treelisting.Decode(m.stored(t, h).Entries)
+	require.NoError(t, err)
+	return entries
+}
+
+// fileEntry and dirEntry are hash inputs.
+func fileEntry(f usecase.PushFileRow) treehash.FileEntry {
+	return treehash.FileEntry{Name: f.Name, Mode: f.Mode, Hash: f.Hash}
+}
+
+// seed writes root -> a (files x, y) and root -> k (file kx): the base of
+// the later pushes.
+func seed(t *testing.T, m *memStore) (rootHash, aHash, kHash domain.Hash) {
+	t.Helper()
+	x, y, kx := m.file("x"), m.file("y"), m.file("kx")
+	aHash = treehash.TreeHash([]treehash.FileEntry{fileEntry(x), fileEntry(y)}, nil)
+	kHash = treehash.TreeHash([]treehash.FileEntry{fileEntry(kx)}, nil)
+	rootHash = treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "a", Hash: aHash}, {Name: "k", Hash: kHash}})
+	_, err := WritePushes(context.Background(), m, []usecase.ApplyPushRequest{{Dirs: []usecase.PushDir{
+		{ID: 1, Name: "root", Mode: 0o444, Hash: rootHash},
+		{ID: 2, ParentID: ptr(1), Name: "a", Mode: 0o444, Hash: aHash, Files: []usecase.PushFileRow{x, y}},
+		{ID: 3, ParentID: ptr(1), Name: "k", Mode: 0o555, Hash: kHash, Files: []usecase.PushFileRow{kx}},
+	}}})
+	require.NoError(t, err)
+	return rootHash, aHash, kHash
+}
+
+// change writes z into a, replaces y and removes x, on the seeded base.
+func change(t *testing.T, m *memStore, rootHash, aHash, kHash domain.Hash) usecase.ApplyPushRequest {
+	t.Helper()
+	y2, z := m.file("y2"), m.file("z")
+	y2.Name = "y"
+	newA := treehash.TreeHash([]treehash.FileEntry{fileEntry(y2), fileEntry(z)}, nil)
+	newRoot := treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "a", Hash: newA}, {Name: "k", Hash: kHash}})
+	return usecase.ApplyPushRequest{Dirs: []usecase.PushDir{
+		{ID: 1, Name: "root", Mode: 0o444, Hash: newRoot, BaseTreeID: m.stored(t, rootHash).ID},
+		{ID: 2, ParentID: ptr(1), Name: "a", Mode: 0o444, Hash: newA, BaseTreeID: m.stored(t, aHash).ID,
+			Files: []usecase.PushFileRow{z, y2}, Removed: []string{"x"}},
+	}}
 }
 
 func TestWritePushes_StoresAndReuses(t *testing.T) {
 	ctx := context.Background()
 	m := newMemStore()
-	first := m.request(domain.Hash{}, "x", "y")
-	res, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{first})
-	require.NoError(t, err)
-	require.Len(t, res.RootIDs, 1)
-	require.Equal(t, 2, res.Trees)
-	require.Equal(t, 2, res.Contents)
-	require.Equal(t, 2, res.Links)
+	rootHash, aHash, kHash := seed(t, m)
+	require.Len(t, m.trees, 3)
+	require.Len(t, m.contents, 3)
+	require.Len(t, m.links, 3)
+	require.Zero(t, m.calls["ReadTrees"], "nothing has a base")
 
-	// The same content again: nothing new.
-	again, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{first})
+	req := change(t, m, rootHash, aHash, kHash)
+	m.calls = map[string]int{}
+	res, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
+	require.NoError(t, err)
+	require.Equal(t, 2, res.Trees, "the new root and a")
+	require.Equal(t, 2, res.Contents, "y2 and z: nothing for the carried-over k or its file")
+	require.Equal(t, 2, res.Links)
+	require.Equal(t, 2, res.Bases)
+	require.Equal(t, 1, m.calls["ReadTrees"], "both base listings in one read")
+
+	root := m.entries(t, req.Dirs[0].Hash)
+	require.Len(t, root, 2)
+	require.Equal(t, m.stored(t, kHash).ID, root[1].ID, "k is carried over from the base listing")
+	require.Equal(t, 0o555, root[1].Mode, "with its stored mode")
+	require.Equal(t, m.stored(t, req.Dirs[1].Hash).ID, root[0].ID, "a lists the new tree")
+	require.Equal(t, res.RootIDs[0], m.stored(t, req.Dirs[0].Hash).ID)
+	a := m.entries(t, req.Dirs[1].Hash)
+	require.Equal(t, []string{"y", "z"}, []string{a[0].Name, a[1].Name})
+	require.Equal(t, m.contents[req.Dirs[1].Files[1].Hash].ID, a[0].ID)
+
+	// The same change again: every tree is stored, no base is read.
+	m.calls = map[string]int{}
+	again, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
 	require.NoError(t, err)
 	require.Equal(t, res.RootIDs, again.RootIDs)
 	require.Zero(t, again.Trees)
 	require.Zero(t, again.Contents)
+	require.Zero(t, m.calls["ReadTrees"])
+}
 
-	// A later push keeps the stored "a" under the name k: its listing names
-	// the stored tree.
-	aHash := first.Nodes[1].Hash
-	keep := m.request(aHash, "z")
-	res, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{keep})
+// TestWritePushes_FirstStoredWins: a content keeps its first stored size and
+// the listing takes it; two directories of one hash store the first.
+func TestWritePushes_FirstStoredWins(t *testing.T) {
+	ctx := context.Background()
+	m := newMemStore()
+	x := m.file("x")
+	h := treehash.TreeHash([]treehash.FileEntry{fileEntry(x)}, nil)
+	_, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{{Dirs: []usecase.PushDir{{ID: 1, Name: "root", Hash: h, Files: []usecase.PushFileRow{x}}}}})
 	require.NoError(t, err)
-	root := m.trees[keep.Nodes[0].Hash]
-	entries, err := treelisting.Decode(root.Entries)
-	require.NoError(t, err)
-	require.Len(t, entries, 2)
-	require.Equal(t, m.trees[aHash].ID, entries[1].ID, "k lists the stored tree")
-	require.Equal(t, res.RootIDs[0], root.ID)
 
-	// A kept hash that is neither stored nor in the write.
-	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{m.request(domain.Hash{9}, "z")})
-	require.ErrorContains(t, err, "internal server error")
+	bigger := x
+	bigger.SizeBytes = 99
+	other := treehash.TreeHash([]treehash.FileEntry{fileEntry(x), {Name: "y", Mode: 0o644, Hash: x.Hash}}, nil)
+	yRow := bigger
+	yRow.Name = "y"
+	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{{Dirs: []usecase.PushDir{
+		{ID: 1, Name: "root", Hash: other, BaseTreeID: m.stored(t, h).ID, Files: []usecase.PushFileRow{yRow}},
+	}}})
+	require.NoError(t, err)
+	got := m.entries(t, other)
+	require.Equal(t, int64(1), got[1].Size, "the stored size, not the pushed one")
+}
+
+func TestWritePushes_RebaseWritesSeveralRequests(t *testing.T) {
+	ctx := context.Background()
+	m := newMemStore()
+	rootHash, aHash, kHash := seed(t, m)
+	first := change(t, m, rootHash, aHash, kHash)
+	// The second commit changes k on the same base; a is replayed as in the
+	// first (same hash, so stored once).
+	k2 := m.file("k2")
+	newK := treehash.TreeHash([]treehash.FileEntry{{Name: "kx", Mode: 0o644, Hash: m.file("kx").Hash}, fileEntry(k2)}, nil)
+	newRoot := treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "a", Hash: first.Dirs[1].Hash}, {Name: "k", Hash: newK}})
+	second := usecase.ApplyPushRequest{Dirs: []usecase.PushDir{
+		{ID: 1, Name: "root", Mode: 0o444, Hash: newRoot, BaseTreeID: m.stored(t, rootHash).ID},
+		first.Dirs[1],
+		{ID: 3, ParentID: ptr(1), Name: "k", Mode: 0o444, Hash: newK, BaseTreeID: m.stored(t, kHash).ID, Files: []usecase.PushFileRow{k2}},
+	}}
+	res, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{first, second})
+	require.NoError(t, err)
+	require.Equal(t, 4, res.Trees, "two roots, a and k")
+	require.Equal(t, 3, res.Bases)
+	require.Len(t, res.RootIDs, 2)
+	root := m.entries(t, newRoot)
+	require.Equal(t, m.stored(t, first.Dirs[1].Hash).ID, root[0].ID)
 }
 
 func TestWritePushes_BatchesAndOrder(t *testing.T) {
 	ctx := context.Background()
-	defer func(c, l, r, tr int) { contentBatch, linkBatch, resolveBatch, treeBatch = c, l, r, tr }(contentBatch, linkBatch, resolveBatch, treeBatch)
-	contentBatch, linkBatch, resolveBatch, treeBatch = 2, 3, 2, 2
+	defer func(c, l, r, tr, b int) { contentBatch, linkBatch, resolveBatch, treeBatch, baseBatch = c, l, r, tr, b }(contentBatch, linkBatch, resolveBatch, treeBatch, baseBatch)
+	contentBatch, linkBatch, resolveBatch, treeBatch, baseBatch = 2, 3, 2, 2, 1
 	m := newMemStore()
 	var reqs []usecase.ApplyPushRequest
 	for i := 0; i < 3; i++ {
-		reqs = append(reqs, m.request(domain.Hash{}, fmt.Sprintf("f%d", i), fmt.Sprintf("g%d", i), "shared"))
+		var files []usecase.PushFileRow
+		var hashes []treehash.FileEntry
+		for _, n := range []string{fmt.Sprintf("f%d", i), fmt.Sprintf("g%d", i), "shared"} {
+			f := m.file(n)
+			files = append(files, f)
+			hashes = append(hashes, fileEntry(f))
+		}
+		a := treehash.TreeHash(hashes, nil)
+		reqs = append(reqs, usecase.ApplyPushRequest{Dirs: []usecase.PushDir{
+			{ID: 1, Name: "root", Hash: treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "a", Hash: a}})},
+			{ID: 2, ParentID: ptr(1), Name: "a", Hash: a, Files: files},
+		}})
 	}
 	res, err := WritePushes(ctx, m, reqs)
 	require.NoError(t, err)
@@ -221,84 +334,147 @@ func TestWritePushes_BatchesAndOrder(t *testing.T) {
 	require.Equal(t, 3, m.calls["InsertContentChunks"])
 	require.Equal(t, 3, m.calls["ResolveTrees"])
 	require.Equal(t, 3, m.calls["InsertTrees"])
+
+	// Three bases in batches of one.
+	rootHash, aHash, kHash := seed(t, m)
+	req := change(t, m, rootHash, aHash, kHash)
+	req.Dirs = append(req.Dirs, usecase.PushDir{ID: 3, ParentID: ptr(1), Name: "k", Hash: kHash, BaseTreeID: m.stored(t, kHash).ID})
+	m.calls = map[string]int{}
+	// k rebuilt without a change hashes as stored: nothing to read for it,
+	// and nothing for root and a either once stored. Read them all fresh by
+	// changing k's mode-free content: add a file.
+	kz := m.file("kz")
+	req.Dirs[2].Files = []usecase.PushFileRow{kz}
+	req.Dirs[2].Hash = treehash.TreeHash([]treehash.FileEntry{{Name: "kx", Mode: 0o644, Hash: m.file("kx").Hash}, fileEntry(kz)}, nil)
+	req.Dirs[0].Hash = treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "a", Hash: req.Dirs[1].Hash}, {Name: "k", Hash: req.Dirs[2].Hash}})
+	res, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
+	require.NoError(t, err)
+	require.Equal(t, 3, res.Bases)
+	require.Equal(t, 3, m.calls["ReadTrees"])
 }
 
 func TestWritePushes_Errors(t *testing.T) {
 	ctx := context.Background()
-	for _, method := range []string{"ChunkIDs", "UpsertContents", "InsertContentChunks", "ResolveTrees", "InsertTrees"} {
+	fresh := func() (*memStore, usecase.ApplyPushRequest) {
 		m := newMemStore()
-		req := m.request(domain.Hash{}, "x")
+		rootHash, aHash, kHash := seed(t, m)
+		m.calls = map[string]int{}
+		return m, change(t, m, rootHash, aHash, kHash)
+	}
+	for _, method := range []string{"ChunkIDs", "UpsertContents", "InsertContentChunks", "ResolveTrees", "ReadTrees", "InsertTrees"} {
+		m, req := fresh()
 		m.failOn = method
 		_, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
 		require.ErrorIs(t, err, errBoom, method)
 	}
 
-	m := newMemStore()
-	req := m.request(domain.Hash{}, "x")
+	m, req := fresh()
 	m.steal = true
 	_, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
 	require.ErrorIs(t, err, ErrConcurrentTree)
 
-	m = newMemStore()
-	req = m.request(domain.Hash{}, "x")
+	m, req = fresh()
 	m.dropContent = true
 	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
 	require.ErrorContains(t, err, "database error")
 
-	m = newMemStore()
-	req = m.request(domain.Hash{}, "x")
+	m, req = fresh()
 	m.dropTree = true
 	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
 	require.ErrorContains(t, err, "database error")
 
-	m = newMemStore()
-	req = m.request(domain.Hash{}, "x")
-	req.Files[0].ChunkHashes = []domain.Hash{{0xee}}
+	m, req = fresh()
+	req.Dirs[1].Files[0].ChunkHashes = []domain.Hash{{0xee}}
 	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
 	require.ErrorContains(t, err, "missing chunk data")
 
-	m = newMemStore()
-	req = m.request(domain.Hash{}, "x", "x")
-	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
-	require.Error(t, err, "a name twice in one directory")
+	internal := func(t *testing.T, err error, want string) {
+		t.Helper()
+		var domErr *domain.Error
+		require.ErrorAs(t, err, &domErr)
+		require.Equal(t, 500, domErr.Code)
+		require.Contains(t, domErr.InternalMessage+domErr.Message, want)
+	}
 
-	m = newMemStore()
-	req = m.request(domain.Hash{}, "x")
-	req.Nodes[1].Hash = domain.Hash{1}
+	// The written listing does not hash to the request's hash.
+	m, req = fresh()
+	req.Dirs[1].Hash = domain.Hash{1}
+	req.Dirs[0].Hash = domain.Hash{2}
 	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
-	var domErr *domain.Error
-	require.ErrorAs(t, err, &domErr)
-	require.Contains(t, domErr.InternalMessage, "hashes to")
+	internal(t, err, "hashes to")
 
-	for name, nodes := range map[string][]usecase.PushNodeRow{
+	// A change that does not fit the base listing.
+	m, req = fresh()
+	req.Dirs[1].Removed = []string{"nope"}
+	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
+	internal(t, err, `deleted "nope" is not in the listing`)
+
+	// A base the project does not store.
+	m, req = fresh()
+	req.Dirs[1].BaseTreeID = 999
+	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
+	internal(t, err, "base tree 999")
+
+	// A stored base listing that does not decode.
+	for _, broken := range [][]byte{{9}, {treelisting.Version1, 2, 0}} {
+		m, req = fresh()
+		for h, tree := range m.trees {
+			if tree.ID == req.Dirs[1].BaseTreeID {
+				tree.Entries = broken
+				m.trees[h] = tree
+			}
+		}
+		_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
+		require.ErrorContains(t, err, "database error")
+	}
+
+	// A file name the codec refuses.
+	m, req = fresh()
+	req.Dirs[1].Files[0].Name = "a/b"
+	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{req})
+	require.Error(t, err)
+
+	for name, dirs := range map[string][]usecase.PushDir{
 		"none":         nil,
 		"rooted":       {{ID: 1, ParentID: ptr(5)}},
 		"duplicate id": {{ID: 1}, {ID: 1, ParentID: ptr(1)}},
 		"two roots":    {{ID: 1}, {ID: 2}},
 		"no parent":    {{ID: 1}, {ID: 2, ParentID: ptr(9)}},
-		"cycle":        {{ID: 1}, {ID: 2, ParentID: ptr(3)}, {ID: 3, ParentID: ptr(2)}},
+		"child first":  {{ID: 1}, {ID: 3, ParentID: ptr(2)}, {ID: 2, ParentID: ptr(1)}},
+		"file twice":   {{ID: 1, Files: []usecase.PushFileRow{{Name: "x"}, {Name: "x"}}}},
+		"file and dir": {{ID: 1, Files: []usecase.PushFileRow{{Name: "x"}}}, {ID: 2, ParentID: ptr(1), Name: "x"}},
+		"removed too":  {{ID: 1, Files: []usecase.PushFileRow{{Name: "x"}}, Removed: []string{"x"}}},
 	} {
-		_, err := WritePushes(ctx, newMemStore(), []usecase.ApplyPushRequest{{Nodes: nodes}})
+		_, err := WritePushes(ctx, newMemStore(), []usecase.ApplyPushRequest{{Dirs: dirs}})
 		require.Error(t, err, name)
 	}
-	_, err = WritePushes(ctx, newMemStore(), []usecase.ApplyPushRequest{{Nodes: []usecase.PushNodeRow{{ID: 1}}, Files: []usecase.PushFileRow{{Name: "x", TreeID: 4}}}})
-	require.Error(t, err)
 }
 
 func TestWritePushes_EmptyTree(t *testing.T) {
 	m := newMemStore()
-	res, err := WritePushes(context.Background(), m, []usecase.ApplyPushRequest{{Nodes: []usecase.PushNodeRow{{ID: 1, Name: "root", Hash: EmptyTreeHash}}}})
+	res, err := WritePushes(context.Background(), m, []usecase.ApplyPushRequest{{Dirs: []usecase.PushDir{{ID: 1, Name: "root", Hash: EmptyTreeHash}}}})
 	require.NoError(t, err)
 	require.Equal(t, EmptyListing, m.trees[EmptyTreeHash].Entries)
 	require.Equal(t, m.trees[EmptyTreeHash].ID, res.RootIDs[0])
 
-	// A kept leaf with the empty hash is stored too (it lists nothing).
-	req := usecase.ApplyPushRequest{Nodes: []usecase.PushNodeRow{
-		{ID: 1, Name: "root", Hash: treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "e", Hash: EmptyTreeHash}})},
-		{ID: 2, Name: "e", ParentID: ptr(1), Hash: EmptyTreeHash},
-	}}
-	_, err = WritePushes(context.Background(), newMemStore(), []usecase.ApplyPushRequest{req})
+	// Removing everything from a stored root stores the empty tree.
+	m = newMemStore()
+	rootHash, _, _ := seed(t, m)
+	res, err = WritePushes(context.Background(), m, []usecase.ApplyPushRequest{{Dirs: []usecase.PushDir{
+		{ID: 1, Name: "root", Hash: EmptyTreeHash, BaseTreeID: m.stored(t, rootHash).ID, Removed: []string{"k", "a"}},
+	}}})
 	require.NoError(t, err)
+	require.Equal(t, m.trees[EmptyTreeHash].ID, res.RootIDs[0])
+	require.Equal(t, EmptyListing, m.trees[EmptyTreeHash].Entries)
+}
+
+func TestHashEntries(t *testing.T) {
+	f := treelisting.Entry{Name: "f", Mode: 0o755, Hash: sum("f")}
+	d := treelisting.Entry{Name: "d", Kind: treelisting.KindDir, Hash: sum("d")}
+	require.Equal(t,
+		treehash.TreeHash([]treehash.FileEntry{{Name: "f", Mode: 0o755, Hash: f.Hash}}, []treehash.TreeEntry{{Name: "d", Hash: d.Hash}}),
+		HashEntries([]treelisting.Entry{d, f}))
+	require.Equal(t, EmptyTreeHash, HashEntries(nil))
 }
 
 func TestRead(t *testing.T) {
@@ -338,6 +514,16 @@ func TestRead(t *testing.T) {
 	level.Files[1][0].Chunks[0].ID = 99
 	require.Equal(t, int64(1), level.Files[1][1].Chunks[0].ID, "names never share a chunk slice")
 	require.Equal(t, int64(1), level.Files[2][0].Chunks[0].ID)
+
+	listed, err := Entries(Row{ID: 1, Entries: entries})
+	require.NoError(t, err)
+	require.Equal(t, []domain.TreeEntry{
+		{Name: "f", Mode: 0o755, ID: 7, Hash: file.Hash, SizeBytes: 3, IsBinary: true, Encoding: "zstd"},
+		{Name: "g", Mode: 0o755, ID: 7, Hash: file.Hash, SizeBytes: 3, IsBinary: true, Encoding: "zstd"},
+		{Name: "sub", IsDir: true, Mode: 0o444, ID: 9, Hash: dir.Hash},
+	}, listed)
+	_, err = Entries(Row{ID: 1, Entries: []byte{1, 5}})
+	require.ErrorAs(t, err, &domErr)
 
 	root := RootNode(4, sum("r").Bytes())
 	require.Equal(t, &domain.TreeNode{ID: 4, Hash: sum("r"), Name: "root", Mode: 0o444}, root)

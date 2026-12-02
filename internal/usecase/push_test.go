@@ -240,9 +240,7 @@ func TestPush_PersistsKeptDirs(t *testing.T) {
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).
 		Return(&domain.TreeNode{ID: 100, Hash: oldRootHash, Name: "root"}, nil).
 		Times(2)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(100)).Return(nil, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(100)).
-		Return([]*domain.TreeNode{{ID: 101, Name: "d", Hash: dHash}}, nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(100)).Return(entriesOf(nil, []*domain.TreeNode{{ID: 101, Name: "d", Hash: dHash}}), nil)
 
 	var got ApplyPushRequest
 	pushRepo.EXPECT().ApplyPush(gomock.Any(), gomock.Any()).DoAndReturn(
@@ -256,12 +254,13 @@ func TestPush_PersistsKeptDirs(t *testing.T) {
 	_, err := uc.Push(ctx, snow.ID(1), "main", oldRootHash.String(), "msg", []*domain.PushFile{file}, nil, "", "")
 	require.NoError(t, err)
 
-	require.Len(t, got.Nodes, 2, "the untouched directory must be persisted as a hash reference")
-	kept := got.Nodes[1]
-	require.Equal(t, "d", kept.Name)
-	require.Equal(t, dHash, kept.Hash)
-	require.NotNil(t, kept.ParentID)
-	require.Equal(t, got.Nodes[0].ID, *kept.ParentID)
+	require.Len(t, got.Dirs, 1, "the untouched directory is carried over from the base listing, not sent")
+	root := got.Dirs[0]
+	require.Equal(t, int64(100), root.BaseTreeID)
+	require.Empty(t, root.Removed)
+	require.Len(t, root.Files, 1)
+	require.Equal(t, "a.txt", root.Files[0].Name)
+	require.Equal(t, treehash.TreeHash([]treehash.FileEntry{{Name: "a.txt", Mode: 0o644, Hash: fh}}, []treehash.TreeEntry{{Name: "d", Hash: dHash}}), root.Hash)
 }
 
 func TestPush_PrunesDirectoriesLeftEmpty(t *testing.T) {
@@ -275,18 +274,12 @@ func TestPush_PrunesDirectoriesLeftEmpty(t *testing.T) {
 		Return(&domain.Commit{ID: 9, TreeID: 100, Hash: domain.Hash{5}}, nil)
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).
 		Return(&domain.TreeNode{ID: 100, Name: "root"}, nil)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(100)).
-		Return([]*domain.File{{Name: "keep.txt", Hash: domain.Hash{3}, Mode: 0o644}}, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(100)).Return([]*domain.TreeNode{
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(100)).Return(entriesOf([]*domain.File{{Name: "keep.txt", Hash: domain.Hash{3}, Mode: 0o644}}, []*domain.TreeNode{
 		{ID: 101, Name: "a", Hash: domain.Hash{6}},
 		{ID: 103, Name: "legacy-empty", Hash: emptyTreeHash},
-	}, nil)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(101)).Return(nil, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(101)).
-		Return([]*domain.TreeNode{{ID: 102, Name: "b", Hash: domain.Hash{7}}}, nil)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(102)).
-		Return([]*domain.File{{Name: "only.txt", Hash: domain.Hash{8}, Mode: 0o644}}, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(102)).Return(nil, nil)
+	}), nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(101)).Return(entriesOf(nil, []*domain.TreeNode{{ID: 102, Name: "b", Hash: domain.Hash{7}}}), nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(102)).Return(entriesOf([]*domain.File{{Name: "only.txt", Hash: domain.Hash{8}, Mode: 0o644}}, nil), nil)
 
 	var got ApplyPushRequest
 	pushRepo.EXPECT().ApplyPush(gomock.Any(), gomock.Any()).DoAndReturn(
@@ -297,9 +290,10 @@ func TestPush_PrunesDirectoriesLeftEmpty(t *testing.T) {
 
 	result, err := uc.Push(ctx, snow.ID(1), "main", "", "msg", nil, []string{"a/b/only.txt"}, "", idPtr(snow.ID(9)).Base36())
 	require.NoError(t, err)
-	require.Len(t, got.Nodes, 1, "a/b emptied, a with it, and the stored empty directory is dropped")
-	require.Equal(t, "root", got.Nodes[0].Name)
-	require.Len(t, got.Files, 1)
+	require.Len(t, got.Dirs, 1, "a/b emptied, a with it, and the stored empty directory is dropped")
+	require.Equal(t, "root", got.Dirs[0].Name)
+	require.Empty(t, got.Dirs[0].Files, "keep.txt is carried over")
+	require.Equal(t, []string{"a", "legacy-empty"}, got.Dirs[0].Removed)
 	require.Equal(t, treehash.TreeHash([]treehash.FileEntry{keep}, nil), result.TreeHash)
 }
 
@@ -313,8 +307,7 @@ func TestPush_BaseCommitIDMatch(t *testing.T) {
 		Return(&domain.Commit{ID: headID, TreeID: 100, Hash: domain.Hash{5}}, nil)
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).
 		Return(&domain.TreeNode{ID: 100, Name: "root"}, nil)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(100)).Return(nil, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(100)).Return(nil, nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(100)).Return(entriesOf(nil, nil), nil)
 	pushRepo.EXPECT().ApplyPush(gomock.Any(), gomock.Any()).Return(nil)
 
 	ch, fh := chunkAndFileHash(t, "aaa")
@@ -392,25 +385,26 @@ func TestPush_FirstCommitSuccess(t *testing.T) {
 	require.Equal(t, wantCommitHash, got.CommitHash)
 	require.Nil(t, got.ParentID)
 
-	require.Len(t, got.Nodes, 2)
-	require.Equal(t, "root", got.Nodes[0].Name)
-	require.Equal(t, rootHash, got.Nodes[0].Hash)
-	require.Nil(t, got.Nodes[0].ParentID)
-	require.Equal(t, "dir", got.Nodes[1].Name)
-	require.Equal(t, dirHash, got.Nodes[1].Hash)
-	require.Equal(t, int64(1), *got.Nodes[1].ParentID)
+	require.Len(t, got.Dirs, 2)
+	require.Equal(t, "root", got.Dirs[0].Name)
+	require.Equal(t, rootHash, got.Dirs[0].Hash)
+	require.Nil(t, got.Dirs[0].ParentID)
+	require.Zero(t, got.Dirs[0].BaseTreeID, "a root commit has no base")
+	require.Equal(t, "dir", got.Dirs[1].Name)
+	require.Equal(t, dirHash, got.Dirs[1].Hash)
+	require.Equal(t, int64(1), *got.Dirs[1].ParentID)
+	require.Zero(t, got.Dirs[1].BaseTreeID)
 
-	require.Len(t, got.Files, 2)
-	byName := map[string]PushFileRow{}
-	for _, f := range got.Files {
-		byName[f.Name] = f
-	}
-	require.Equal(t, fileA.FileHash, byName["a.txt"].Hash)
-	require.Equal(t, []domain.Hash{chA}, byName["a.txt"].ChunkHashes)
-	require.Equal(t, int64(1), byName["a.txt"].TreeID)
-	require.Equal(t, fileB.FileHash, byName["b.bin"].Hash)
-	require.Equal(t, int64(2), byName["b.bin"].TreeID)
-	require.True(t, byName["b.bin"].IsBinary)
+	require.Len(t, got.Dirs[0].Files, 1)
+	require.Len(t, got.Dirs[1].Files, 1)
+	a, b := got.Dirs[0].Files[0], got.Dirs[1].Files[0]
+	require.Equal(t, "a.txt", a.Name)
+	require.Equal(t, fileA.FileHash, a.Hash)
+	require.Equal(t, []domain.Hash{chA}, a.ChunkHashes)
+	require.Equal(t, "b.bin", b.Name)
+	require.Equal(t, fileB.FileHash, b.Hash)
+	require.Equal(t, 0o755, b.Mode)
+	require.True(t, b.IsBinary)
 }
 
 func TestPush_IncrementalWithRemoval(t *testing.T) {
@@ -426,16 +420,10 @@ func TestPush_IncrementalWithRemoval(t *testing.T) {
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).
 		Return(&domain.TreeNode{ID: 100, Hash: oldRootHash, Name: "root"}, nil).
 		Times(2)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(100)).
-		Return([]*domain.File{{Name: "keep.txt", Hash: domain.Hash{3}, Mode: 0o644}},
-			nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(100)).
-		Return([]*domain.TreeNode{{ID: 101, Name: "d", Hash: domain.Hash{4}}}, nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(100)).Return(entriesOf([]*domain.File{{Name: "keep.txt", Hash: domain.Hash{3}, Mode: 0o644}}, []*domain.TreeNode{{ID: 101, Name: "d", Hash: domain.Hash{4}}}), nil)
 
 	chY, fhY := chunkAndFileHash(t, "y")
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(101)).
-		Return([]*domain.File{{Name: "x.txt", Hash: domain.Hash{7}, Mode: 0o644, Chunks: []domain.Chunk{{Hash: domain.Hash{8}}}}}, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(101)).Return(nil, nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(101)).Return(entriesOf([]*domain.File{{Name: "x.txt", Hash: domain.Hash{7}, Mode: 0o644, Chunks: []domain.Chunk{{Hash: domain.Hash{8}}}}}, nil), nil)
 
 	newDHash := treehash.TreeHash(
 		[]treehash.FileEntry{{Name: "x.txt", Mode: 0o644, Hash: domain.Hash{7}},
@@ -460,24 +448,17 @@ func TestPush_IncrementalWithRemoval(t *testing.T) {
 	require.NotNil(t, got.ParentID)
 	require.Equal(t, snow.ID(9), *got.ParentID)
 
-	require.Len(t, got.Nodes, 2) // root + d rebuilt; keep.txt dropped from root
-	require.Len(t, got.Files, 2) // x.txt retained + y.txt new
-	found := map[string]bool{}
-	for _, f := range got.Files {
-		if f.Name == "x.txt" {
-			found["x"] = true
-			require.Equal(t, []domain.Hash{{8}}, f.ChunkHashes)
-			require.Equal(t, int64(2), f.TreeID)
-		}
-		if f.Name == "y.txt" {
-			found["y"] = true
-			require.Equal(t, []domain.Hash{chY}, f.ChunkHashes)
-		}
-		if f.Name == "keep.txt" {
-			t.Fatal("removed file must not be part of the new tree")
-		}
-	}
-	require.True(t, found["x"] && found["y"])
+	require.Len(t, got.Dirs, 2) // root + d rebuilt
+	root, d := got.Dirs[0], got.Dirs[1]
+	require.Equal(t, int64(100), root.BaseTreeID)
+	require.Equal(t, []string{"keep.txt"}, root.Removed, "keep.txt dropped from root")
+	require.Empty(t, root.Files)
+	require.Equal(t, int64(101), d.BaseTreeID)
+	require.Empty(t, d.Removed)
+	require.Len(t, d.Files, 1, "x.txt is carried over from the base listing; only y.txt is sent")
+	require.Equal(t, "y.txt", d.Files[0].Name)
+	require.Equal(t, []domain.Hash{chY}, d.Files[0].ChunkHashes)
+	require.Equal(t, newDHash, d.Hash)
 }
 
 func TestPush_StaleBaseSkipsApply(t *testing.T) {
@@ -530,8 +511,7 @@ func TestPush_MergeWithParent2(t *testing.T) {
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).
 		Return(&domain.TreeNode{ID: 100, Hash: baseRootHash, Name: "root"}, nil).
 		Times(2)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(100)).Return(nil, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(100)).Return(nil, nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(100)).Return(entriesOf(nil, nil), nil)
 
 	wantCommitHash := treehash.CommitHash(newRootHash, []domain.Hash{headHash, parent2Hash}, "merge msg")
 

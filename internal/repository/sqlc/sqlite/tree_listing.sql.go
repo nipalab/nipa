@@ -98,8 +98,9 @@ type FileContentUpsertManyRow struct {
 
 // FileContentUpsertMany inserts the JSON array of [hex hash, size_bytes] in
 // array (hash) order and returns the rows it inserted; a stored hash is
-// skipped (first stored wins for size_bytes). The store looks the stored ones
-// up first (FileContentsByHashes), so it only sends the new ones.
+// skipped (first stored wins for size_bytes) and the store reads it with
+// FileContentsByHashes. A push sends only the files it writes, which are
+// mostly new, so inserting first saves the lookup in the common case.
 func (q *Queries) FileContentUpsertMany(ctx context.Context, arg FileContentUpsertManyParams) ([]FileContentUpsertManyRow, error) {
 	rows, err := q.db.QueryContext(ctx, fileContentUpsertMany, arg.ProjectID, arg.Contents)
 	if err != nil {
@@ -270,6 +271,48 @@ func (q *Queries) TreeListingsByIDs(ctx context.Context, ids []int64) ([]TreeLis
 	var items []TreeListingsByIDsRow
 	for rows.Next() {
 		var i TreeListingsByIDsRow
+		if err := rows.Scan(&i.ID, &i.Hash, &i.Entries); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const treeListingsForProject = `-- name: TreeListingsForProject :many
+SELECT id, hash, entries
+FROM trees
+WHERE project_id = ?1 AND id IN (SELECT value FROM json_each(?2))
+`
+
+type TreeListingsForProjectParams struct {
+	ProjectID int64       `json:"project_id"`
+	Ids       interface{} `json:"ids"`
+}
+
+type TreeListingsForProjectRow struct {
+	ID      int64  `json:"id"`
+	Hash    []byte `json:"hash"`
+	Entries []byte `json:"entries"`
+}
+
+// TreeListingsForProject reads the project's stored trees among the JSON
+// array of ids: the base listings a push merges its changes into.
+func (q *Queries) TreeListingsForProject(ctx context.Context, arg TreeListingsForProjectParams) ([]TreeListingsForProjectRow, error) {
+	rows, err := q.db.QueryContext(ctx, treeListingsForProject, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TreeListingsForProjectRow
+	for rows.Next() {
+		var i TreeListingsForProjectRow
 		if err := rows.Scan(&i.ID, &i.Hash, &i.Entries); err != nil {
 			return nil, err
 		}

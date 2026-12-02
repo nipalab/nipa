@@ -29,10 +29,8 @@ func BenchmarkBuildNewTree_OneFileInWideTree(b *testing.B) {
 	rootFiles, rootDirs := level(1)
 	subFiles, subDirs := level(2)
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(1)).Return(&domain.TreeNode{ID: 1, Name: "root"}, nil).AnyTimes()
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(1)).Return(rootFiles, nil).AnyTimes()
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(1)).Return(rootDirs, nil).AnyTimes()
-	repo.EXPECT().ListFilesByTree(gomock.Any(), rootDirs[0].ID).Return(subFiles, nil).AnyTimes()
-	repo.EXPECT().ListTreeChildren(gomock.Any(), rootDirs[0].ID).Return(subDirs, nil).AnyTimes()
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(1)).Return(entriesOf(rootFiles, rootDirs), nil).AnyTimes()
+	repo.EXPECT().ListTreeEntries(gomock.Any(), rootDirs[0].ID).Return(entriesOf(subFiles, subDirs), nil).AnyTimes()
 	head := &domain.Commit{ID: 9, TreeID: 1}
 	files := []*domain.PushFile{{Path: "dir-0000/file-0500.txt", Mode: 0o644, FileHash: domain.Hash{3}}}
 

@@ -180,7 +180,6 @@ func startTestServerWithRepos(t *testing.T, dbConn *sql.DB, wrap func(*serveruse
 		ServiceToken:       sqlite.NewServiceTokenRepository(dbConn),
 		Maintenance:        maintenanceRepo,
 		IssueTracker:       sqlite.NewIssueTrackerRepository(dbConn),
-		TreeHash:           sqlite.NewTreeHashRepository(dbConn),
 	}
 	if wrap != nil {
 		wrap(&repos)
