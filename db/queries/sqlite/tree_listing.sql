@@ -17,6 +17,13 @@ SELECT id, hash, entries
 FROM trees
 WHERE id IN (sqlc.slice('ids'));
 
+-- TreeListingsForProject reads the project's stored trees among the JSON
+-- array of ids: the base listings a push merges its changes into.
+-- name: TreeListingsForProject :many
+SELECT id, hash, entries
+FROM trees
+WHERE project_id = sqlc.arg(project_id) AND id IN (SELECT value FROM json_each(sqlc.arg(ids)));
+
 -- ContentChunkListByContents returns the chunk lists of the contents of the
 -- JSON array of ids; callers group the rows per content_id, in chunk_index
 -- order. The ids come as one JSON argument, not one bound parameter each:
@@ -58,8 +65,9 @@ RETURNING id;
 
 -- FileContentUpsertMany inserts the JSON array of [hex hash, size_bytes] in
 -- array (hash) order and returns the rows it inserted; a stored hash is
--- skipped (first stored wins for size_bytes). The store looks the stored ones
--- up first (FileContentsByHashes), so it only sends the new ones.
+-- skipped (first stored wins for size_bytes) and the store reads it with
+-- FileContentsByHashes. A push sends only the files it writes, which are
+-- mostly new, so inserting first saves the lookup in the common case.
 -- name: FileContentUpsertMany :many
 INSERT INTO file_contents (project_id, hash, size_bytes)
 SELECT sqlc.arg(project_id), unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]')

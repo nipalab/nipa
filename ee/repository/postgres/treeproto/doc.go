@@ -1,3 +1,5 @@
+//go:build treeproto
+
 // Package treeproto is a throwaway prototype and measurement harness for a
 // Git-style tree storage on postgres (immutable per-project directory
 // listings, shared file contents and content chunk lists) compared with

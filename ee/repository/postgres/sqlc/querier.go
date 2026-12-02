@@ -435,6 +435,9 @@ type Querier interface {
 	TreeListingGet(ctx context.Context, id int64) (TreeListingGetRow, error)
 	// TreeListingsByIDs serves a whole tree level in one statement.
 	TreeListingsByIDs(ctx context.Context, ids []int64) ([]TreeListingsByIDsRow, error)
+	// TreeListingsForProject reads the project's stored trees among ids: the
+	// base listings a push merges its changes into.
+	TreeListingsForProject(ctx context.Context, arg TreeListingsForProjectParams) ([]TreeListingsForProjectRow, error)
 	// The old tree readers, kept for the tree conversion verifier only
 	// (internal/treeconvert Verify): TreeNodeGet, TreeNodeListChildrenByTrees,
 	// FileListByTrees and ChunkListByContentTrees read the frozen tree_nodes /

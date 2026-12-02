@@ -217,8 +217,7 @@ func TestImportStream_AppliesEachCommit(t *testing.T) {
 			Return([]*domain.Commit{{ID: 1, ProjectID: 42, Origin: origin('a')}}, nil),
 	)
 	d.branches.EXPECT().GetTreeNode(gomock.Any(), int64(80)).Return(&domain.TreeNode{ID: 80}, nil)
-	d.branches.EXPECT().ListFilesByTree(gomock.Any(), int64(80)).Return(nil, nil).AnyTimes()
-	d.branches.EXPECT().ListTreeChildren(gomock.Any(), int64(80)).Return(nil, nil).AnyTimes()
+	d.branches.EXPECT().ListTreeEntries(gomock.Any(), int64(80)).Return(entriesOf(nil, nil), nil).AnyTimes()
 	d.users.EXPECT().GetByID(gomock.Any(), snow.ID(11)).Return(&domain.User{ID: 11}, nil)
 	d.projects.EXPECT().ProjectOrgID(gomock.Any(), snow.ID(42)).Return(snow.ID(1), nil)
 	d.orgs.EXPECT().MemberRole(gomock.Any(), snow.ID(1), snow.ID(11)).Return(domain.OrgRoleMember, nil)
@@ -258,8 +257,8 @@ func TestImportStream_AppliesEachCommit(t *testing.T) {
 	require.Equal(t, snow.ID(11), req.UserID)
 	require.Equal(t, authored, *req.CreatedAt)
 	require.Equal(t, "Ann", req.AuthorName)
-	require.Len(t, req.Files, 1)
-	require.Equal(t, 0o755, req.Files[0].Mode)
+	require.Len(t, req.Dirs[0].Files, 1)
+	require.Equal(t, 0o755, req.Dirs[0].Files[0].Mode)
 }
 
 func TestImportStream_Errors(t *testing.T) {

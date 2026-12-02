@@ -43,6 +43,8 @@ var (
 	resolveBatch = 5000
 	// treeBatch bounds the listings of one tree insert.
 	treeBatch = 1000
+	// baseBatch bounds the ids of one base listing read.
+	baseBatch = 500
 )
 
 // EmptyTreeHash is the hash of a directory without entries. Its listing is
@@ -116,6 +118,9 @@ type Store interface {
 	InsertContentChunks(ctx context.Context, rows []ContentChunk) error
 	// ResolveTrees returns a TreeRef for every hash.
 	ResolveTrees(ctx context.Context, hashes [][]byte) (map[domain.Hash]TreeRef, error)
+	// ReadTrees returns the project's stored trees among ids (listings
+	// included); ids the project does not store are absent.
+	ReadTrees(ctx context.Context, ids []int64) ([]Row, error)
 	// InsertTrees inserts the rows in the given (hash) order, skipping hashes
 	// already stored, and returns how many rows it inserted.
 	InsertTrees(ctx context.Context, rows []Tree) (int, error)
@@ -126,110 +131,100 @@ type WriteResult struct {
 	// RootIDs holds the root tree id of every request, in request order.
 	RootIDs []int64
 	// Trees and Contents count the rows inserted; Links the content_chunks
-	// rows.
+	// rows; Bases the base listings read.
 	Trees    int
 	Contents int
 	Links    int
+	Bases    int
 }
 
-// node is one request node with its children and files.
-type node struct {
-	row      *usecase.PushNodeRow
-	children []*node
-	files    []*usecase.PushFileRow
-	root     bool
+// dir is one rebuilt directory of a request with its rebuilt sub-directories.
+type dir struct {
+	row      *usecase.PushDir
+	children []*dir
 }
 
-// rebuilt reports whether the node is a directory the request lists in full
-// (the root, or any directory with files or sub-directories) rather than a
-// reference to a stored directory it keeps unchanged.
-func (n *node) rebuilt() bool {
-	return n.root || len(n.children) > 0 || len(n.files) > 0 || n.row.Hash == EmptyTreeHash
-}
-
-// WritePushes stores the trees of the requests (today's push request shape:
-// every rebuilt directory with all its files and their chunk lists, plus a
-// reference node per kept sub-directory) and returns their root tree ids.
-// Requests are written together, so a later request may keep a directory an
-// earlier one rebuilt (a rebase replays several commits in one transaction).
+// WritePushes stores the trees of the requests and returns their root tree
+// ids. Each request names only the directories it rebuilds, each as a change
+// against its base listing (usecase.PushDir); every entry the change does not
+// name is carried over from the stored base listing as it is, so nothing is
+// looked up, upserted or resolved per unchanged file or sub-directory.
+// Requests are written together (a rebase replays several commits in one
+// transaction), and the first directory of a hash in request order is the
+// one stored.
 //
-// The statements do not depend on the tree depth: one chunk lookup and one
-// content upsert per batch, one content_chunks insert per batch of new
-// contents, one tree resolve (which also allocates ids for new trees) and one
-// tree insert per batch. A kept directory that is not stored is an internal
-// error, never a silent re-create.
+// The statements do not depend on the tree's width or depth: one chunk
+// lookup and one content upsert per batch of written files, one
+// content_chunks insert per batch of new contents, one tree resolve (which
+// also allocates ids for new trees), one read of the base listings of the
+// directories that are not stored yet and one tree insert per batch. Each new
+// listing is the base listing merged with the change
+// (treelisting.MergeEntries) and is stored only when it hashes to the hash
+// the request carries.
 func WritePushes(ctx context.Context, store Store, reqs []usecase.ApplyPushRequest) (WriteResult, error) {
 	var result WriteResult
-	var allFiles []usecase.PushFileRow
-	roots := make([]*node, len(reqs))
-	var ordered []*node
+	roots := make([]*dir, len(reqs))
+	var ordered []*dir
+	var chunkLists [][]domain.Hash
+	var written []*usecase.PushFileRow
 	for i := range reqs {
-		nodes, err := buildNodes(&reqs[i])
+		dirs, err := buildDirs(&reqs[i])
 		if err != nil {
 			return result, err
 		}
-		roots[i] = nodes[0]
-		ordered = append(ordered, nodes...)
-		allFiles = append(allFiles, reqs[i].Files...)
-	}
-
-	chunkIDs, err := pushbatch.ResolveChunks(ctx, store, allFiles)
-	if err != nil {
-		return result, err
-	}
-	contents, err := writeContents(ctx, store, allFiles, chunkIDs, &result)
-	if err != nil {
-		return result, err
-	}
-
-	// Every hash the requests name: rebuilt directories (to reuse a stored
-	// listing or allocate an id) and kept ones (to find the stored row).
-	rebuiltByHash := map[domain.Hash]*node{}
-	var rebuiltOrder []domain.Hash
-	keptHashes := map[domain.Hash]string{}
-	for _, n := range ordered {
-		if n.rebuilt() {
-			// The first directory of a hash in request order is the one
-			// stored, should two disagree on what the hash does not cover.
-			if _, ok := rebuiltByHash[n.row.Hash]; !ok {
-				rebuiltByHash[n.row.Hash] = n
-				rebuiltOrder = append(rebuiltOrder, n.row.Hash)
+		roots[i] = dirs[0]
+		ordered = append(ordered, dirs...)
+		for _, d := range dirs {
+			for j := range d.row.Files {
+				f := &d.row.Files[j]
+				written = append(written, f)
+				chunkLists = append(chunkLists, f.ChunkHashes)
 			}
-			continue
-		}
-		keptHashes[n.row.Hash] = n.row.Name
-	}
-	all := make([]domain.Hash, 0, len(rebuiltByHash)+len(keptHashes))
-	all = append(all, rebuiltOrder...)
-	for h := range keptHashes {
-		if _, ok := rebuiltByHash[h]; !ok {
-			all = append(all, h)
-		}
-	}
-	refs, err := resolveTrees(ctx, store, all)
-	if err != nil {
-		return result, err
-	}
-	for h, name := range keptHashes {
-		if _, ok := rebuiltByHash[h]; ok {
-			continue
-		}
-		if !refs[h].Stored {
-			return result, domain.NewErrorInternalServer(fmt.Sprintf("kept directory %q (tree %s) is not stored in the project", name, h))
 		}
 	}
 
-	var rows []Tree
-	for _, h := range rebuiltOrder {
-		ref := refs[h]
-		if ref.Stored {
-			continue
+	chunkIDs, err := pushbatch.ResolveChunks(ctx, store, chunkLists)
+	if err != nil {
+		return result, err
+	}
+	contents, err := writeContents(ctx, store, written, chunkIDs, &result)
+	if err != nil {
+		return result, err
+	}
+
+	// The first directory of a hash in request order is the one stored,
+	// should two disagree on what the hash does not cover.
+	byHash := map[domain.Hash]*dir{}
+	hashes := make([]domain.Hash, 0, len(ordered))
+	for _, d := range ordered {
+		if _, ok := byHash[d.row.Hash]; !ok {
+			byHash[d.row.Hash] = d
+			hashes = append(hashes, d.row.Hash)
 		}
-		entries, err := listingOf(rebuiltByHash[h], refs, contents)
+	}
+	refs, err := resolveTrees(ctx, store, hashes)
+	if err != nil {
+		return result, err
+	}
+	var pending []*dir
+	for _, h := range hashes {
+		if !refs[h].Stored {
+			pending = append(pending, byHash[h])
+		}
+	}
+	bases, err := readBases(ctx, store, pending)
+	if err != nil {
+		return result, err
+	}
+	result.Bases = len(bases)
+
+	rows := make([]Tree, 0, len(pending))
+	for _, d := range pending {
+		entries, err := listingOf(d, bases, refs, contents)
 		if err != nil {
 			return result, err
 		}
-		rows = append(rows, Tree{ID: ref.ID, Hash: h, Entries: entries})
+		rows = append(rows, Tree{ID: refs[d.row.Hash].ID, Hash: d.row.Hash, Entries: entries})
 	}
 	inserted, err := insertTrees(ctx, store, rows)
 	if err != nil {
@@ -242,76 +237,73 @@ func WritePushes(ctx context.Context, store Store, reqs []usecase.ApplyPushReque
 	return result, nil
 }
 
-func walk(n *node, fn func(*node)) {
-	stack := []*node{n}
-	for len(stack) > 0 {
-		cur := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		fn(cur)
-		stack = append(stack, cur.children...)
-	}
-}
-
-// buildNodes links the request's nodes and files and checks the shape the
-// usecase produces: the first node is the root, every parent and file tree is
-// a node of the request, names are unique per directory.
-func buildNodes(req *usecase.ApplyPushRequest) ([]*node, error) {
-	if len(req.Nodes) == 0 {
+// buildDirs links the request's directories and checks the shape the
+// usecase produces: the first directory is the root, every parent is a
+// directory of the request listed before its children, names are unique per
+// directory and a removed name is neither written nor rebuilt.
+func buildDirs(req *usecase.ApplyPushRequest) ([]*dir, error) {
+	if len(req.Dirs) == 0 {
 		return nil, domain.NewErrorDatabase("push produced no tree nodes")
 	}
-	byID := make(map[int64]*node, len(req.Nodes))
-	ordered := make([]*node, 0, len(req.Nodes))
-	for i := range req.Nodes {
-		row := &req.Nodes[i]
+	if req.Dirs[0].ParentID != nil {
+		return nil, domain.NewErrorInternalServer("the first push directory is not the root")
+	}
+	byID := make(map[int64]*dir, len(req.Dirs))
+	ordered := make([]*dir, 0, len(req.Dirs))
+	for i := range req.Dirs {
+		row := &req.Dirs[i]
 		if _, dup := byID[row.ID]; dup {
-			return nil, domain.NewErrorInternalServer(fmt.Sprintf("push has two tree nodes with id %d", row.ID))
+			return nil, domain.NewErrorInternalServer(fmt.Sprintf("push has two directories with id %d", row.ID))
 		}
-		n := &node{row: row}
-		byID[row.ID] = n
-		ordered = append(ordered, n)
-	}
-	root := ordered[0]
-	if req.Nodes[0].ParentID != nil {
-		return nil, domain.NewErrorInternalServer("the first push tree node is not the root")
-	}
-	root.root = true
-	for i := 1; i < len(req.Nodes); i++ {
-		row := &req.Nodes[i]
-		if row.ParentID == nil {
-			return nil, domain.NewErrorInternalServer("push has more than one root tree node")
+		d := &dir{row: row}
+		if i > 0 {
+			if row.ParentID == nil {
+				return nil, domain.NewErrorInternalServer("push has more than one root directory")
+			}
+			parent, ok := byID[*row.ParentID]
+			if !ok {
+				return nil, domain.NewErrorInternalServer("push directories reference a parent that is not listed before them")
+			}
+			parent.children = append(parent.children, d)
 		}
-		parent, ok := byID[*row.ParentID]
-		if !ok {
-			return nil, domain.NewErrorInternalServer("push tree nodes reference a parent that is not in the push")
-		}
-		parent.children = append(parent.children, byID[row.ID])
+		byID[row.ID] = d
+		ordered = append(ordered, d)
 	}
-	for i := range req.Files {
-		f := &req.Files[i]
-		parent, ok := byID[f.TreeID]
-		if !ok {
-			return nil, domain.NewErrorInternalServer(fmt.Sprintf("push file %q references a tree node that is not in the push", f.Name))
+	for _, d := range ordered {
+		names := make(map[string]bool, len(d.row.Files)+len(d.children))
+		claim := func(name string) error {
+			if names[name] {
+				return domain.NewErrorInternalServer(fmt.Sprintf("push directory %q names %q twice", d.row.Name, name))
+			}
+			names[name] = true
+			return nil
 		}
-		parent.files = append(parent.files, f)
-	}
-	// A node reachable from the root only: a cycle through ParentID would
-	// have left some node unreachable.
-	reached := 0
-	walk(root, func(*node) { reached++ })
-	if reached != len(req.Nodes) {
-		return nil, domain.NewErrorInternalServer("push tree nodes do not form one tree")
+		for _, f := range d.row.Files {
+			if err := claim(f.Name); err != nil {
+				return nil, err
+			}
+		}
+		for _, c := range d.children {
+			if err := claim(c.row.Name); err != nil {
+				return nil, err
+			}
+		}
+		for _, name := range d.row.Removed {
+			if err := claim(name); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return ordered, nil
 }
 
-// writeContents upserts every distinct file content (sorted by hash, so
+// writeContents upserts every distinct written content (sorted by hash, so
 // concurrent writers lock in the same order) and inserts the chunk lists of
 // the ones this write created.
-func writeContents(ctx context.Context, store Store, files []usecase.PushFileRow, chunkIDs map[domain.Hash]int64, result *WriteResult) (map[domain.Hash]StoredContent, error) {
+func writeContents(ctx context.Context, store Store, files []*usecase.PushFileRow, chunkIDs map[domain.Hash]int64, result *WriteResult) (map[domain.Hash]StoredContent, error) {
 	first := map[domain.Hash]*usecase.PushFileRow{}
 	var distinct []Content
-	for i := range files {
-		f := &files[i]
+	for _, f := range files {
 		if _, ok := first[f.Hash]; ok {
 			continue
 		}
@@ -390,16 +382,51 @@ func resolveTrees(ctx context.Context, store Store, hashes []domain.Hash) (map[d
 	return refs, nil
 }
 
-// listingOf encodes a rebuilt directory and checks that its entries hash to
-// the hash the request carries: a listing is stored under the hash of what it
-// lists.
-func listingOf(n *node, refs map[domain.Hash]TreeRef, contents map[domain.Hash]StoredContent) ([]byte, error) {
-	entries := make([]treelisting.Entry, 0, len(n.files)+len(n.children))
-	fileEntries := make([]treehash.FileEntry, 0, len(n.files))
-	treeEntries := make([]treehash.TreeEntry, 0, len(n.children))
-	for _, f := range n.files {
+// readBases reads the base listings of the directories (one statement per
+// baseBatch distinct ids). A base the project does not store is an internal
+// error: the usecase read it from the project's tree.
+func readBases(ctx context.Context, store Store, dirs []*dir) (map[int64]*treelisting.Listing, error) {
+	var ids []int64
+	seen := map[int64]bool{}
+	for _, d := range dirs {
+		if id := d.row.BaseTreeID; id != 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	bases := make(map[int64]*treelisting.Listing, len(ids))
+	for start := 0; start < len(ids); start += baseBatch {
+		batch := ids[start:min(start+baseBatch, len(ids))]
+		rows, err := store.ReadTrees(ctx, batch)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			l, err := treelisting.Open(row.Entries)
+			if err != nil {
+				return nil, corrupt(row.ID, err)
+			}
+			bases[row.ID] = l
+		}
+	}
+	for _, id := range ids {
+		if bases[id] == nil {
+			return nil, domain.NewErrorInternalServer(fmt.Sprintf("base tree %d of a rebuilt directory is not stored in the project", id))
+		}
+	}
+	return bases, nil
+}
+
+// listingOf builds a rebuilt directory's listing: its base listing merged
+// with the written files (content ids and first-stored sizes from contents),
+// the rebuilt sub-directories (resolved or allocated ids) and the removed
+// names. It checks that the merged entries hash to the hash the request
+// carries, so a listing is stored only under the hash of what it lists.
+func listingOf(d *dir, bases map[int64]*treelisting.Listing, refs map[domain.Hash]TreeRef, contents map[domain.Hash]StoredContent) ([]byte, error) {
+	puts := make([]treelisting.Entry, 0, len(d.row.Files)+len(d.children))
+	for _, f := range d.row.Files {
 		c := contents[f.Hash]
-		entries = append(entries, treelisting.Entry{
+		puts = append(puts, treelisting.Entry{
 			Name:     f.Name,
 			Kind:     treelisting.KindFile,
 			Mode:     f.Mode,
@@ -409,27 +436,52 @@ func listingOf(n *node, refs map[domain.Hash]TreeRef, contents map[domain.Hash]S
 			IsBinary: f.IsBinary,
 			Encoding: f.Encoding,
 		})
-		fileEntries = append(fileEntries, treehash.FileEntry{Name: f.Name, Mode: f.Mode, Hash: f.Hash})
 	}
-	for _, c := range n.children {
-		entries = append(entries, treelisting.Entry{
+	for _, c := range d.children {
+		puts = append(puts, treelisting.Entry{
 			Name: c.row.Name,
 			Kind: treelisting.KindDir,
 			Mode: c.row.Mode,
 			ID:   refs[c.row.Hash].ID,
 			Hash: c.row.Hash,
 		})
-		treeEntries = append(treeEntries, treehash.TreeEntry{Name: c.row.Name, Hash: c.row.Hash})
 	}
-	if got := treehash.TreeHash(fileEntries, treeEntries); got != n.row.Hash {
-		return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q hashes to %s, not %s", n.row.Name, got, n.row.Hash))
+	entries, err := bases[d.row.BaseTreeID].Merge(puts, d.row.Removed)
+	if err != nil {
+		if d.row.BaseTreeID != 0 && errors.Is(err, treelisting.ErrCorrupt) {
+			return nil, corrupt(d.row.BaseTreeID, err)
+		}
+		return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q: %v", d.row.Name, err))
 	}
-	treelisting.SortEntries(entries)
+	if got := HashEntries(entries); got != d.row.Hash {
+		return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q hashes to %s, not %s", d.row.Name, got, d.row.Hash))
+	}
 	encoded, err := treelisting.Encode(entries)
 	if err != nil {
-		return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q: %v", n.row.Name, err))
+		return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q: %v", d.row.Name, err))
 	}
 	return encoded, nil
+}
+
+// HashEntries is the tree hash (treehash.TreeHash) of a listing's entries.
+func HashEntries(entries []treelisting.Entry) domain.Hash {
+	nfiles := 0
+	for i := range entries {
+		if !entries[i].IsDir() {
+			nfiles++
+		}
+	}
+	files := make([]treehash.FileEntry, 0, nfiles)
+	trees := make([]treehash.TreeEntry, 0, len(entries)-nfiles)
+	for i := range entries {
+		e := &entries[i]
+		if e.IsDir() {
+			trees = append(trees, treehash.TreeEntry{Name: e.Name, Hash: e.Hash})
+		} else {
+			files = append(files, treehash.FileEntry{Name: e.Name, Mode: e.Mode, Hash: e.Hash})
+		}
+	}
+	return treehash.TreeHash(files, trees)
 }
 
 // insertTrees inserts the new listings sorted by hash, so concurrent writers

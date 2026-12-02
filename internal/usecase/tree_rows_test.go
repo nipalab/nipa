@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"sort"
 
 	"go.uber.org/mock/gomock"
 
@@ -47,4 +48,18 @@ func expectTreeRows(repo *MockbranchRepository, files map[int64][]*domain.File, 
 		}
 		return out, nil
 	}).AnyTimes()
+}
+
+// entriesOf is the ListTreeEntries answer of a directory holding files and
+// dirs: one entry each, in bytewise name order.
+func entriesOf(files []*domain.File, dirs []*domain.TreeNode) []domain.TreeEntry {
+	out := make([]domain.TreeEntry, 0, len(files)+len(dirs))
+	for _, f := range files {
+		out = append(out, domain.TreeEntry{Name: f.Name, Mode: f.Mode, ID: f.ID, Hash: f.Hash, SizeBytes: f.SizeBytes, IsBinary: f.IsBinary, Encoding: f.Encoding})
+	}
+	for _, d := range dirs {
+		out = append(out, domain.TreeEntry{Name: d.Name, IsDir: true, Mode: d.Mode, ID: d.ID, Hash: d.Hash})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }

@@ -20,9 +20,10 @@ holds a name both as a file and as a subdirectory. `buildNewTree` is the only
 producer of a tree to store (push, the merge/squash/rebase strategies, git
 import; fast-forward, tags, branches and revert-as-push store no tree of their
 own, there is no REST write path and shelves are client-side), so the check
-sits where a rebuilt directory's files (`byName`) meet its subdirectories
-(rebuilt `Children` and untouched `KeepDirs`): one map lookup per subdirectory
-of a directory that is rebuilt anyway, no query, nothing for untouched
+sits where a rebuilt directory's pushed files meet its subdirectories
+(rebuilt `Children` and the base listing's untouched entries, `keptDirs`):
+one map lookup per pushed name and per rebuilt subdirectory while the base
+listing is walked once anyway, no query, nothing for untouched
 directories. Any clash refuses the whole change before `ApplyPush` with a 400
 (`newTreeClashError`, cause `*treeClashError`) that names each path and how it
 clashes (file written over a folder that keeps files, files written below a
@@ -32,11 +33,12 @@ folder would delete files nobody asked to delete. The merge strategies reword
 it as a 409 conflict (`mergeTreeClash`: "merge conflicts in <paths>: one branch
 has the path as a file, the other as a folder"); `merge.ThreeWay` itself still
 has no file/folder conflict, so the mergeability check does not predict it.
-Sorted `Children` with the same name twice are an internal error. A commit
-stored before the check (`files f JOIN tree_nodes t ON t.parent_tree_id =
-f.tree_id AND t.name = f.name` finds them) blocks only pushes that rebuild the
-damaged directory without deleting the file or the folder's content; the
-deletion repairs it. Tests: `usecase/push_tree_clash_test.go`,
+A subdirectory built twice is an internal error. A commit stored before the
+check (`files f JOIN tree_nodes t ON t.parent_tree_id = f.tree_id AND t.name =
+f.name` found them; a listing cannot hold one, so the conversion refused
+them) blocks only pushes that rebuild the damaged directory without deleting
+the file or the folder's content (`noteDamagedBase`); the deletion repairs
+it. Tests: `usecase/push_tree_clash_test.go`,
 `e2e/push_tree_clash_test.go` (raw pushes, merge requests, a stored damaged
 commit), `tests/suite/push_test.go`.
 
@@ -772,10 +774,31 @@ fresh database of one postgres 17 container (4 CPUs, `pg_stat_statements`):
 The hash-resolving reads (`TreeNodeListChildrenByTrees`, `FileListByTrees`,
 `ChunkListByContentTrees`, ~33% of database time with their re-planning) are
 gone; a listing read is a primary-key lookup (0.045 ms, 7 buffers). Full
-`nipa log` (`CommitLog`) is now 63% of the mix's database time. Left as is:
-a push still upserts every file content of each rebuilt directory
+`nipa log` (`CommitLog`) is now 63% of the mix's database time. Then a push
+still upserted every file content of each rebuilt directory
 (`FileContentUpsertMany`, 63 rows and ~0.65 ms for a one-file push into a
-63-file leaf) because the request does not say which files are unchanged.
+63-file leaf) because the request did not say which files were unchanged.
+
+**Pushes send only the change ("Tree storage", "Writes").** Same harness and
+container, `files=100000 history=3000`, the commit before and after, each on
+a fresh database:
+
+| | full rebuilt directories | changed entries only |
+| --- | --- | --- |
+| alone, db ms per op: manifest / switch / push / clone | 0.35 / 0.33 / 2.38 / 1.14 | 0.39 / 0.34 / 1.69 / 1.14 |
+| alone, statements per push op (with its locks and manifest) | 59 | 56 |
+| seed history: 2,999 one-file commits on main | 70.8 s | 40.2 s |
+| 8 clients: loops/s, db time per loop, planning share | 44.4, 22.5 ms, 6.1% | 44.6, 20.9 ms, 6.8% |
+| 32 clients: loops/s, db time per loop | 45.6, 33.0 ms | 49.3, 30.1 ms |
+| 32 clients p50: push / clone / switch / manifest | 156 / 146 / 73 / 11.3 ms | 140 / 141 / 71 / 10.4 ms |
+
+The push transaction's content upsert went from 63 rows (0.40 ms) to 1
+(0.18 ms), its chunk lookup from 63 hashes to 1, its tree resolve from 92
+hashes (rebuilt plus kept directories) to 3, and the usecase no longer reads
+the leaf's 63 chunk lists (`ContentChunkListByContents` 2 -> 1 call per push
+op; the one left is the sparse working copy's manifest after the push). The
+new base listing read (`TreeListingsForProject`) is a primary-key read of
+the rebuilt directories. The other operations are unchanged within noise.
 
 ## Tree storage
 
@@ -823,36 +846,75 @@ provides statements (`ee/repository/postgres/tree_store.go`,
   group decoded). A root is `TreeRootGet` (`id, hash`). Unknown ids have no
   entry; a listing that does not decode is a database error.
 - **Writes** (`treestore.WritePushes` over each dialect's `TreeStore`). Pushes,
-  merges and imports keep sending today's `ApplyPushRequest` (rebuilt
-  directories with every file and chunk list, a reference node per kept
-  sub-directory); inside the push transaction the repository resolves the
-  chunk ids (`ChunkListByHashesForProject`), upserts the distinct file
-  contents in hash order (`FileContentUpsertMany`: `INSERT ... ON CONFLICT
-  (project_id, hash) DO NOTHING` returning the new rows, unioned with the
-  stored ones; a content a concurrent push committed meanwhile is read again
-  by `FileContentsByHashes`), inserts chunk lists only for contents it
-  created (`ContentChunkInsertMany`), resolves every tree hash of the request
-  in one statement that also takes sequence ids for the hashes not stored
-  (`TreeResolveOrAllocate`), builds each new listing (sub-directories carry
-  their resolved or allocated ids, so no level ordering is needed), checks it
-  hashes to the hash the request carries, and inserts the new trees in hash
-  order (`TreeInsertMany ... ON CONFLICT DO NOTHING`). A one-file push is 9
-  statements on postgres whatever the tree's width or depth (with the commit
-  row, its path change rows and the branch head) and writes one content, its
-  chunk list and one tree per rebuilt directory (old layout: 10 statements and
-  a row per rebuilt directory, kept sibling, file of each rebuilt directory and
-  chunk link). Sqlite sends the rows as JSON documents (`json_each`) and has
-  no `INSERT ... RETURNING` inside a CTE, so its `UpsertContents` first reads
-  the stored contents (`FileContentsByHashes`) and then inserts only the new
-  ones (`FileContentUpsertMany`, which there returns the inserted rows only):
-  10 statements, and 7 for a push whose contents and trees are all stored
-  already (`TestApplyPush_OneFilePushCost`). Its `TreeResolveOrAllocate`
-  allocates fresh ids as `MAX(stored id, ids this write allocated) + position`
-  inside the write transaction, which is immediate (`_txlock=immediate`), so
-  no other writer allocates or stores a tree in between. A kept directory or a rebuilt one's
-  hash that the project does not store is an internal error, never a silent
-  re-create. Several requests (a rebase) are written together, so a later
-  commit may keep a tree an earlier one stores.
+  merges (merge, squash, rebase) and imports hand the repository an
+  `ApplyPushRequest` whose `Dirs` are only the directories the commit
+  rebuilds (the touched paths' directories and their ancestors, parents
+  first), each a change against its stored base listing
+  (`usecase.PushDir`): `BaseTreeID` (the tree the directory had in the base
+  commit, zero for a new directory or a root commit's root), `Files` (the
+  files written: new names or replacements of the base entry of that name,
+  with their chunk lists), the rebuilt sub-directories (the `Dirs` whose
+  `ParentID` is this one) and `Removed` (base names dropped: removed files,
+  sub-directories emptied or stored empty). Every other base entry, file or
+  sub-directory, is carried over as stored: the request names nothing per
+  unchanged sibling, and the repository looks up, upserts or resolves
+  nothing for it. The usecase (`buildNewTree`, the one producer of trees for
+  push, merges and import) reads each rebuilt directory's base listing once
+  without chunk lists (`ListTreeEntries`, one `TreeListingGet`) to hash the
+  new directory and to run the clash and name collision checks; the base
+  of every directory of every caller is a stored tree of the project (a
+  rebase builds every replayed commit on the target head).
+  Inside the push transaction the repository resolves the chunk ids of the
+  written files (`ChunkListByHashesForProject`), upserts their distinct
+  contents in hash order (postgres `FileContentUpsertMany`: `INSERT ... ON
+  CONFLICT (project_id, hash) DO NOTHING` returning the new rows, unioned
+  with the stored ones; a content a concurrent push committed meanwhile is
+  read again by `FileContentsByHashes`; sqlite inserts first, the rows
+  `RETURNING` names are the new ones, and reads back only the ones that were
+  stored), inserts chunk lists only for contents it created
+  (`ContentChunkInsertMany`), resolves every rebuilt directory's hash in one
+  statement that also takes sequence ids for the hashes not stored
+  (`TreeResolveOrAllocate`), reads the base listings of the directories
+  that are not stored yet in one statement (`TreeListingsForProject`, scoped
+  to the project; a base it does not find is an internal error), merges each
+  base listing with its change (`treelisting.Listing.Merge`: one decode and
+  one pass; a removed name that is not in the base, or a name put and
+  removed, is an internal error), checks that the merged entries hash to the
+  hash the request carries (`treestore.HashEntries`, so a listing is stored
+  only under the hash of what it lists), and inserts the new trees in hash
+  order (`TreeInsertMany ... ON CONFLICT DO NOTHING`). A directory whose new
+  hash is stored already needs no base read. A wide directory's listing is
+  still read and rewritten as one blob; nothing else costs anything per
+  unchanged entry. A one-file push is 10 statements on both dialects
+  whatever the tree's width or depth (with the commit row, its path change
+  rows, the path index marker and the branch head), writes one content, its
+  chunk list and one tree per rebuilt directory, and carries one hash in its
+  chunk lookup and content upsert (before: 9 statements on postgres and 10 on
+  sqlite, but every content of each rebuilt directory went through the
+  lookup and the upsert, and the usecase read every rebuilt directory's
+  chunk lists; the old layout: 10 statements and a row per rebuilt
+  directory, kept sibling, file of each rebuilt directory and chunk link).
+  `TestApplyPush_OneFilePushCost` and
+  `TestApplyPush_OneFilePushIntoAWideDirectory` (10,000 files in one
+  directory) pin the statements, their arguments and the rows written on
+  both dialects; a push back to stored content is 8 statements on sqlite
+  and 7 on postgres (no tree to insert, no base to read). Sqlite sends the
+  rows as JSON documents (`json_each`). Its `TreeResolveOrAllocate`
+  allocates fresh ids as `MAX(stored id, ids this write allocated) +
+  position` inside the write transaction, which is immediate
+  (`_txlock=immediate`), so no other writer allocates or stores a tree in
+  between. Several requests (a rebase) are written together, and a later
+  commit may store a tree an earlier one stores (stored once).
+  Cost (`BenchmarkPush_OneFile` and `BenchmarkImport_History` in
+  `internal/repository/sqlite`, usecase plus repository on sqlite, the
+  commit before and after): a one-file push into a 63-file leaf 1.80 ->
+  1.21 ms, 2,990 -> 900 allocations; into a flat directory of 10,000 files
+  142 -> 22 ms, 312,000 -> 750 allocations, 68.7 -> 15.2 MB; an imported
+  commit changing 5 files of a 4,000-file tree 6.7 -> 3.1 ms. The tree hash
+  (`internal/treehash`) now sizes its buffer once and skips sorting a copy
+  of input that is already in name order (the listings and the builder's
+  merged entries are), so hashing a 10,000-entry directory takes half the
+  time and one allocation; the hash is unchanged.
 - **First stored wins.** A content keeps the `size_bytes` it was first stored
   with, and the listing of a new tree takes that size; a tree hash keeps the
   listing first stored under it, so what the hash does not cover (sizes,
@@ -886,12 +948,15 @@ provides statements (`ee/repository/postgres/tree_store.go`,
   deletes commits, then the project's trees, then its file contents (which
   cascade to their chunk lists), then its chunk rows, each in batches by
   `project_id`.
-- **Tree hash backfill.** The `TreeHashRepository` of both dialects reports
-  nothing pending without touching any table: the conversion recomputed every hash in
-  the current format and pushes store nothing else. `LegacyTreeHash` returns
-  none, so a client that still sends a pre-backfill base tree hash (without
-  `base_commit_id`) is refused as if the branch had moved and pushes again
-  after `nipa update`.
+- **Tree hash backfill: deleted.** The conversion recomputed every hash in
+  the current format and pushes store nothing else, so the startup backfill
+  (`usecase.BackfillTreeHashes`, `serverapp.BackfillTreeHashes`, the
+  `TreeHashRepository` of both dialects) and the legacy base hash lookup
+  (`Push.WithLegacyTreeHashes`) are gone. A client that still sends a
+  pre-backfill base tree hash (without `base_commit_id`) is refused as if
+  the branch had moved and pushes again after `nipa update`
+  (`TestEndToEnd_ModelessRootHashIsAnOutdatedBase`). Its tables stay frozen
+  (below).
 
 ### Conversion (`internal/treeconvert`)
 
@@ -949,7 +1014,9 @@ On a database without commits the migration itself marks the conversion done
   modes, and that every tree's hash is the hash of what it lists. The tests
   (`ee/treeconvert` on postgres, `internal/treeconvert` on sqlite) build
   old-layout histories through the push usecase on the old write path (kept
-  as test code, with the old statements), convert, verify, re-run, interrupt
+  as test code, with the old statements; `pushbatch.LegacyRows` expands each
+  request, which carries only the change, into the full rows the old layout
+  stored), convert, verify, re-run, interrupt
   and resume, refuse broken old rows, migrate down and up again, and break
   rows on purpose for the verifier to report; postgres also converts from
   three instances at once and runs the chunk GC (loose and packed chunks) and

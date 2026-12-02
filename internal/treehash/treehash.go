@@ -66,11 +66,24 @@ type TreeEntry struct {
 // and 3 for a read-only file. Files come first, then trees. The whole stream
 // is hashed with BLAKE3.
 func TreeHash(files []FileEntry, trees []TreeEntry) domain.Hash {
-	h := newHasher()
+	size := 0
+	for i := range files {
+		size += entryOverhead + len(files[i].Name)
+	}
+	for i := range trees {
+		size += entryOverhead + len(trees[i].Name)
+	}
+	// One buffer of the exact size: a wide directory hashes without
+	// regrowing it.
+	h := &hasher{chunks: make([]byte, 0, size)}
 	hashFiles(h, files)
 	hashTrees(h, trees)
 	return h.finish()
 }
+
+// entryOverhead is the serialized size of a child besides its name: kind,
+// name length and hash.
+const entryOverhead = 1 + 4 + len(domain.Hash{})
 
 // CommitHash returns the hash of a commit:
 //
@@ -124,31 +137,37 @@ func (h *hasher) finish() domain.Hash {
 }
 
 func hashFiles(h *hasher, files []FileEntry) {
-	sorted := make([]FileEntry, len(files))
-	copy(sorted, files)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	sorted := files
+	if !sort.SliceIsSorted(files, func(i, j int) bool { return files[i].Name < files[j].Name }) {
+		sorted = make([]FileEntry, len(files))
+		copy(sorted, files)
+		sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	}
 
 	var buf [4]byte
 	for _, f := range sorted {
-		h.write([]byte{fileKindFor(f.Mode)})
+		h.chunks = append(h.chunks, fileKindFor(f.Mode))
 		binary.BigEndian.PutUint32(buf[:], uint32(len(f.Name)))
 		h.write(buf[:])
-		h.write([]byte(f.Name))
+		h.chunks = append(h.chunks, f.Name...)
 		h.write(f.Hash[:])
 	}
 }
 
 func hashTrees(h *hasher, trees []TreeEntry) {
-	sorted := make([]TreeEntry, len(trees))
-	copy(sorted, trees)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	sorted := trees
+	if !sort.SliceIsSorted(trees, func(i, j int) bool { return trees[i].Name < trees[j].Name }) {
+		sorted = make([]TreeEntry, len(trees))
+		copy(sorted, trees)
+		sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	}
 
 	var buf [4]byte
 	for _, t := range sorted {
-		h.write([]byte{treeKind})
+		h.chunks = append(h.chunks, treeKind)
 		binary.BigEndian.PutUint32(buf[:], uint32(len(t.Name)))
 		h.write(buf[:])
-		h.write([]byte(t.Name))
+		h.chunks = append(h.chunks, t.Name...)
 		h.write(t.Hash[:])
 	}
 }

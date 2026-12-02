@@ -64,44 +64,16 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   whose modes match.
   The tree conversion (`internal/treeconvert`, run by both servers at
   startup; `server.md` "Tree storage") recomputed every stored hash from the
-  converted listings, so the backfill below has nothing to do any more: the
-  repositories of both dialects report an empty range without touching a
-  table and know no legacy root hash (a client sending a pre-backfill base
-  tree hash is told the branch moved and pushes again after `nipa update`).
-  The rest of this item describes the retired backfill (the usecase stays
-  until a later release removes it).
-  Before the conversion, hashes stored before this were recomputed by `usecase.BackfillTreeHashes`,
-  which both servers run after migrating and before serving
-  (`serverapp.BackfillTreeHashes`; migration `tree_hash_modes`): seeds are the
-  nodes owning a file whose stored mode is not 0/0o644, changes propagate to
-  parents and to the reference rows that resolved to a changed content node
-  (a reference takes the new hash of the oldest content node with its old hash,
-  so it keeps serving what it served), reads see the original hashes until the
-  pass writes the changed rows in one transaction, and only changed rows are
-  written. The single `tree_hash_backfill` row holds the highest tree node id
-  covered and the start of the last pass, and, on postgres, is locked
-  `FOR UPDATE` for the pass so pods run it one at a time. Each start scans the
-  ids above the newest node created before the previous pass start minus
-  `usecase.TreeHashBackfillOverlap` (2h; `TreeHashBackfillRescanFrom` walks the
-  primary key back from the watermark): identity ids are taken at insert, not
-  at commit, so a push that was running when the previous pass read MAX(id)
-  can commit below its watermark, and is rescanned (idempotently) as long as
-  it ran for less than the overlap. Rows an older pod writes during a rolling
-  deploy are covered the same way: its old-format content rows are seeds or
-  parents of seeds, and a reference it wrote with the hash a kept directory had
-  before a pass rewrote it (so no content node resolves it and the directory
-  would read empty) is repaired from `tree_hash_rewrites`, which maps the old
-  hash of every rewritten content node that references resolved to (the oldest
-  one with that hash) to its new hash; `TreeHashDanglingReferences` finds
-  such references in the scan window, the pass gives them the new hash and
-  propagates to their parents (recording legacy root hashes as usual). Until
-  the next pass those directories read empty, so restart a new-version pod
-  once the old version is gone. Commit hashes are not recomputed (they are
-  identifiers fixed at creation). `tree_hash_legacy` keeps the pre-backfill hash
-  of every changed root, and `Push.baseTreeMatches` accepts it as the base tree
-  hash, so a client pushing against its stored `tree_hash` without a
-  `base_commit_id` is not told the branch moved; the next `nipa update`/push
-  stores the new hash. `GetBranch` takes
+  converted listings, and pushes store nothing but hashes of what they list,
+  so no stored tree keeps a pre-mode hash. The startup tree hash backfill
+  that rewrote them before the conversion (`usecase.BackfillTreeHashes`,
+  `serverapp.BackfillTreeHashes`, the `TreeHashRepository` of both dialects)
+  is deleted, and with it `Push.WithLegacyTreeHashes`: a client sending the
+  mode-less root hash an older server reported as its base tree hash
+  (without a `base_commit_id`) is told the branch moved and pushes again
+  after `nipa update` (`TestEndToEnd_ModelessRootHashIsAnOutdatedBase`). Its
+  tables (`tree_hash_backfill`, `tree_hash_rewrites`, `tree_hash_legacy`)
+  stay frozen until a later release drops them. `GetBranch` takes
   `branch_id` (base36) and `GetBranchByName` takes `name`; both return the branch
   with its head `commit_id`. `CreateBranch` takes `from_branch` and/or
   `from_commit_id`/`from_commit_hash` (exact fork point, base36/hex).
@@ -815,25 +787,34 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   (Content-Length within the signed limit + `MaxBytesReader` + BLAKE3 of every
   entry) and only writes content (`Chunk.StoreBundle`, no DB writes, avoiding
   SQLite lock contention from concurrent uploads); the project's chunk rows
-  are written at confirm time. `ApplyPush` (both repositories) resolves every chunk a push
-  references in one lookup of the project's own chunk rows before it writes
-  anything (a chunk the project has no row for fails with
-  `missing chunk data for <hash>`). It then writes the immutable tree tables
-  through `internal/repository/treestore`: new file contents with their chunk
-  lists, one statement that resolves every tree hash of the push and
-  allocates ids for the new ones, and one insert of the new listings, so a
-  push costs the same statements at any width or depth and a kept directory
-  costs no row (`server.md` "Tree storage"). Sqlite passes the rows as one
-  JSON document per batch (expanded by `json_each`; postgres binds arrays).
-  `TestApplyPush_StatementCountFollowsDepthNotWidth` pins the push
-  transaction for 4 and for 40 top-level directories at 10 statements on
-  sqlite (it looks the stored contents up before inserting the new ones) and
-  9 on postgres; the sqlite `TestApplyPush_OneFilePushCost` pins a one-file
-  push into a 63-file leaf three levels deep at 10 statements and 4 trees, 1
-  content and 1 chunk-list row (the old layout: 11 statements and 9
-  tree_nodes, 63 files and 63 file_chunks rows). `internal/repository/pushbatch`
-  keeps the old bulk node/file/link inserts only for the old-layout test
-  fixtures of the conversion; both repositories use its chunk lookup.
+  are written at confirm time. `ApplyPush` (both repositories) gets the
+  push as the directories it rebuilds, each a change against its stored base
+  listing (`usecase.PushDir`: the files written, the rebuilt sub-directories,
+  the base names dropped; everything else is carried over from the base
+  listing, `server.md` "Tree storage"). It resolves every chunk of the
+  written files in one lookup of the project's own chunk rows before it
+  writes anything (a chunk the project has no row for fails with
+  `missing chunk data for <hash>`), so an unchanged sibling's chunks are
+  never looked up again. It then writes the immutable tree tables through
+  `internal/repository/treestore`: the written contents with their chunk
+  lists, one statement that resolves every rebuilt directory's hash and
+  allocates ids for the new ones, one read of the base listings of the new
+  directories, and one insert of the new listings, so a push costs the same
+  statements at any width or depth and a kept directory costs no row. Sqlite
+  passes the rows as one JSON document per batch (expanded by `json_each`;
+  postgres binds arrays). `TestApplyPush_StatementCountFollowsDepthNotWidth`
+  pins the push transaction for 4 and for 40 top-level directories at 10
+  statements on both dialects; `TestApplyPush_OneFilePushCost` (both) pins a
+  one-file push into a 63-file leaf three levels deep at 10 statements, 4
+  trees, 1 content and 1 chunk-list row, each statement carrying one hash or
+  the four directories, and `TestApplyPush_OneFilePushIntoAWideDirectory`
+  (both) a one-file push into a flat directory of 10,000 files at 10
+  statements, 2 trees, 1 content and 1 chunk-list row (the old layout: 11
+  statements and 9 tree_nodes, 63 files and 63 file_chunks rows for the
+  63-file leaf). `internal/repository/pushbatch` keeps the old bulk
+  node/file/link inserts (and `LegacyRows`, which expands a request into
+  the rows the old layout stored) only for the old-layout test fixtures of
+  the conversion; both repositories use its chunk lookup.
   `DownloadChunksStream` is `DownloadChunks` plus an optional
   `domain.ChunkStream`: a chunk its `Wants` picks is not buffered, the
   response body (capped at `chunker.MaxChunkSize()`) is handed to `Write`,

@@ -120,6 +120,21 @@ func (s TreeStore) ResolveTrees(ctx context.Context, hashes [][]byte) (map[domai
 	return out, nil
 }
 
+func (s TreeStore) ReadTrees(ctx context.Context, ids []int64) ([]treestore.Row, error) {
+	rows, err := s.q.TreeListingsForProject(ctx, sqlcPostgres.TreeListingsForProjectParams{
+		ProjectID: s.projectID,
+		Ids:       ids,
+	})
+	if err != nil {
+		return nil, handleError(err)
+	}
+	out := make([]treestore.Row, len(rows))
+	for i, row := range rows {
+		out[i] = treestore.Row{ID: row.ID, Hash: row.Hash, Entries: row.Entries}
+	}
+	return out, nil
+}
+
 func (s TreeStore) InsertTrees(ctx context.Context, rows []treestore.Tree) (int, error) {
 	params := sqlcPostgres.TreeInsertManyParams{
 		ProjectID: s.projectID,

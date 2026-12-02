@@ -95,11 +95,10 @@ func storeCollidingCommit(t *testing.T, env *strategyEnv) {
 		CommitHash: treehash.CommitHashWithOrigin(rootHash, nil, "collision", ""),
 		UserID:     admin.ID,
 		Message:    "collision",
-		Nodes:      []serverUsecase.PushNodeRow{{ID: rootID, Hash: rootHash, Name: "root", Mode: 0o444}},
-		Files: []serverUsecase.PushFileRow{
-			{Name: "Foo.txt", Mode: 0o644, Encoding: "raw", Hash: empty, TreeID: rootID},
-			{Name: "foo.txt", Mode: 0o644, Encoding: "raw", Hash: empty, TreeID: rootID},
-		},
+		Dirs: []serverUsecase.PushDir{{ID: rootID, Hash: rootHash, Name: "root", Mode: 0o444, Files: []serverUsecase.PushFileRow{
+			{Name: "Foo.txt", Mode: 0o644, Encoding: "raw", Hash: empty},
+			{Name: "foo.txt", Mode: 0o644, Encoding: "raw", Hash: empty},
+		}}},
 	}
 	require.NoError(t, sqlite.NewPushRepository(env.dbConn).ApplyPush(ctx, req))
 }

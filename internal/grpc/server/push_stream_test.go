@@ -217,8 +217,10 @@ func TestPushStream_Success(t *testing.T) {
 	require.Len(t, stream.resp.GetCommitHash(), 64)
 
 	files := map[string]usecase.PushFileRow{}
-	for _, f := range got.Files {
-		files[f.Name] = f
+	for _, d := range got.Dirs {
+		for _, f := range d.Files {
+			files[f.Name] = f
+		}
 	}
 	require.Equal(t, []domain.Hash{a}, files["a.txt"].ChunkHashes)
 	require.Equal(t, 0o755, files["a.txt"].Mode)

@@ -242,15 +242,13 @@ func storeClashingCommit(t *testing.T, env *strategyEnv) error {
 		CommitHash: treehash.CommitHashWithOrigin(rootHash, nil, "clash", ""),
 		UserID:     admin.ID,
 		Message:    "clash",
-		Nodes: []serverUsecase.PushNodeRow{
-			{ID: rootID, Hash: rootHash, Name: "root", Mode: 0o444},
-			{ID: aID, Hash: aHash, Name: "a", Mode: 0o444, ParentID: &rootID},
-			{ID: 3, Hash: xHash, Name: "x", Mode: 0o444, ParentID: &aID},
-		},
-		Files: []serverUsecase.PushFileRow{
-			{Name: "keep", Mode: 0o644, Encoding: "raw", Hash: empty, TreeID: rootID},
-			{Name: "x", Mode: 0o644, Encoding: "raw", Hash: empty, TreeID: aID},
-			{Name: "one", Mode: 0o644, Encoding: "raw", Hash: empty, TreeID: 3},
+		Dirs: []serverUsecase.PushDir{
+			{ID: rootID, Hash: rootHash, Name: "root", Mode: 0o444,
+				Files: []serverUsecase.PushFileRow{{Name: "keep", Mode: 0o644, Encoding: "raw", Hash: empty}}},
+			{ID: aID, Hash: aHash, Name: "a", Mode: 0o444, ParentID: &rootID,
+				Files: []serverUsecase.PushFileRow{{Name: "x", Mode: 0o644, Encoding: "raw", Hash: empty}}},
+			{ID: 3, Hash: xHash, Name: "x", Mode: 0o444, ParentID: &aID,
+				Files: []serverUsecase.PushFileRow{{Name: "one", Mode: 0o644, Encoding: "raw", Hash: empty}}},
 		},
 	}
 	return sqlite.NewPushRepository(env.dbConn).ApplyPush(ctx, req)

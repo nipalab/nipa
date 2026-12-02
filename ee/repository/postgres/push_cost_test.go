@@ -1,13 +1,19 @@
 package postgres
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
+	"reflect"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/dbtx"
+	"github.com/nipalab/nipa/internal/usecase"
 )
 
 // TestApplyPush_StatementCountFollowsDepthNotWidth pins the statements of a
@@ -52,10 +58,174 @@ func (s *PushRepositorySuite) TestApplyPush_StatementCountFollowsDepthNotWidth()
 	}
 	require.Equal(t, counts[4], counts[40], "statements must not grow with the kept directories: %v", counts)
 	// chunk lookup, content upsert, content chunk lists, tree resolve (and id
-	// allocation), tree insert, commit, path change rows, path index marker,
-	// branch head. The old layout sent 10 (three node levels, files, links)
-	// and wrote a row per kept sibling directory.
-	require.Equal(t, int64(9), counts[40])
+	// allocation), base listings read, tree insert, commit, path change rows,
+	// path index marker, branch head. The old layout sent 10 (three node
+	// levels, files, links) and wrote a row per kept sibling directory; the
+	// previous request shape sent 9 but upserted every content of each
+	// rebuilt directory.
+	require.Equal(t, int64(10), counts[40])
+}
+
+// statementLog records the sqlc query names a connection sends and the
+// arguments of each.
+type statementLog struct {
+	sqlcPostgres.DBTX
+	names []string
+	args  map[string][]any
+}
+
+var queryName = regexp.MustCompile(`-- name: (\w+)`)
+
+func (l *statementLog) record(query string, args []any) {
+	name := "?"
+	if m := queryName.FindStringSubmatch(query); m != nil {
+		name = m[1]
+	}
+	l.names = append(l.names, name)
+	if l.args == nil {
+		l.args = map[string][]any{}
+	}
+	l.args[name] = args
+}
+
+func (l *statementLog) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	l.record(query, args)
+	return l.DBTX.ExecContext(ctx, query, args...)
+}
+
+func (l *statementLog) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	l.record(query, args)
+	return l.DBTX.QueryContext(ctx, query, args...)
+}
+
+func (l *statementLog) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	l.record(query, args)
+	return l.DBTX.QueryRowContext(ctx, query, args...)
+}
+
+// arrayLen is the length of an array argument (pq.Array wraps slices in
+// slice types, or in a GenericArray struct).
+func arrayLen(arg any) int {
+	v := reflect.Indirect(reflect.ValueOf(arg))
+	if v.Kind() == reflect.Struct {
+		v = reflect.Indirect(v.Field(0).Elem())
+	}
+	return v.Len()
+}
+
+// logPush makes the fixture's next pushes record the statements of the push
+// usecase's reads (reads) and of the push transaction (writes).
+func (f *pathHistoryFixture) logPush() (reads *statementLog, writes func() *statementLog) {
+	reads = &statementLog{DBTX: dbtx.New(f.pushes.db)}
+	repo := &BranchRepository{db: f.pushes.db, tx: dbtx.NewTransactor(f.pushes.db), queries: sqlcPostgres.New(reads)}
+	f.push = usecase.NewPush(allowAllPermissions{}, repo, f.pushes, newTestNode(f.t))
+	var last *statementLog
+	f.pushes.wrapTx = func(inner sqlcPostgres.DBTX) sqlcPostgres.DBTX {
+		last = &statementLog{DBTX: inner}
+		return last
+	}
+	return reads, func() *statementLog { return last }
+}
+
+func (f *pathHistoryFixture) rows() [3]int {
+	f.t.Helper()
+	var out [3]int
+	for i, table := range []string{"trees", "file_contents", "content_chunks"} {
+		require.NoError(f.t, f.pushes.db.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&out[i]))
+	}
+	return out
+}
+
+func count(names []string, name string) int {
+	n := 0
+	for _, got := range names {
+		if got == name {
+			n++
+		}
+	}
+	return n
+}
+
+// TestApplyPush_OneFilePushCost pins a one-file push into a 63-file leaf
+// three directories deep (sqlite has the same pin): the push transaction's
+// statements, what they carry and the rows written. The request carries the
+// one written file and the four rebuilt directories as changes against their
+// base listings, so one content and its chunk list are written, one tree per
+// level, and nothing is looked up, upserted or read per sibling.
+func (s *PushRepositorySuite) TestApplyPush_OneFilePushCost() {
+	t := s.T()
+	f := newPathHistoryFixture(t)
+	seed := map[string]string{}
+	for i := 0; i < 63; i++ {
+		seed[fmt.Sprintf("a/b/leaf/f%02d.txt", i)] = fmt.Sprintf("seed %d", i)
+	}
+	for i := 0; i < 5; i++ {
+		seed[fmt.Sprintf("a/side%d/x.txt", i)] = fmt.Sprintf("side %d", i)
+	}
+	f.commit(seed)
+	reads, writes := f.logPush()
+
+	before := f.rows()
+	f.commit(map[string]string{"a/b/leaf/f07.txt": "changed"})
+	after := f.rows()
+	require.Equal(t, [3]int{before[0] + 4, before[1] + 1, before[2] + 1}, after,
+		"root, a, b and leaf; one content and its one chunk link")
+	tx := writes()
+	require.Equal(t, []string{
+		"ChunkListByHashesForProject", "FileContentUpsertMany", "ContentChunkInsertMany",
+		"TreeResolveOrAllocate", "TreeListingsForProject", "TreeInsertMany",
+		"CommitInsert", "CommitPathChangeInsertMany", "CommitPathIndexMark", "BranchUpdateCommit",
+	}, tx.names)
+	require.Equal(t, 1, arrayLen(tx.args["ChunkListByHashesForProject"][1]), "one chunk hash")
+	require.Equal(t, 1, arrayLen(tx.args["FileContentUpsertMany"][0]), "one content")
+	require.Equal(t, 4, arrayLen(tx.args["TreeResolveOrAllocate"][0]), "the four rebuilt directories")
+	require.Equal(t, 4, arrayLen(tx.args["TreeListingsForProject"][1]), "their four base listings")
+	require.Equal(t, 4, arrayLen(tx.args["TreeInsertMany"][1]), "four new listings")
+	require.NotContains(t, reads.names, "ContentChunkListByContents", "the usecase reads no chunk list")
+	require.Equal(t, 4, count(reads.names, "TreeListingGet"), "one listing read per rebuilt directory")
+
+	// Back to stored content: the upsert finds it, every tree is stored, no
+	// base is read.
+	f.commit(map[string]string{"a/b/leaf/f07.txt": "seed 7"})
+	require.Equal(t, []string{
+		"ChunkListByHashesForProject", "FileContentUpsertMany", "TreeResolveOrAllocate",
+		"CommitInsert", "CommitPathChangeInsertMany", "CommitPathIndexMark", "BranchUpdateCommit",
+	}, writes().names)
+	require.Equal(t, after, f.rows())
+}
+
+// TestApplyPush_OneFilePushIntoAWideDirectory pins a one-file push into a
+// flat directory of 10,000 files: the statements and their arguments do not
+// grow with the directory, and the base listing is read and the new one
+// written as one row each.
+func (s *PushRepositorySuite) TestApplyPush_OneFilePushIntoAWideDirectory() {
+	t := s.T()
+	const width = 10_000
+	f := newPathHistoryFixture(t)
+	seed := make(map[string]string, width)
+	for i := 0; i < width; i++ {
+		seed[fmt.Sprintf("flat/f%05d.txt", i)] = fmt.Sprintf("seed %d", i)
+	}
+	f.commit(seed)
+	reads, writes := f.logPush()
+
+	before := f.rows()
+	f.commit(map[string]string{"flat/f04321.txt": "changed"})
+	require.Equal(t, [3]int{before[0] + 2, before[1] + 1, before[2] + 1}, f.rows(), "root and flat; one content and its link")
+	tx := writes()
+	require.Len(t, tx.names, 10)
+	require.Equal(t, 1, arrayLen(tx.args["ChunkListByHashesForProject"][1]))
+	require.Equal(t, 1, arrayLen(tx.args["FileContentUpsertMany"][0]))
+	require.Equal(t, 1, arrayLen(tx.args["ContentChunkInsertMany"][0]))
+	require.Equal(t, 2, arrayLen(tx.args["TreeListingsForProject"][1]))
+	require.NotContains(t, reads.names, "ContentChunkListByContents")
+	require.Equal(t, 2, count(reads.names, "TreeListingGet"), "one listing read per level")
+
+	head := mustCommit(t, f)
+	flat := mustChild(t, f, head.TreeID, "flat")
+	files, err := f.repo.ListFileMetaByTree(f.ctx, flat.ID)
+	require.NoError(t, err)
+	require.Len(t, files, width)
 }
 
 func mustCommit(t *testing.T, f *pathHistoryFixture) *domain.Commit {

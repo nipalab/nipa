@@ -109,22 +109,32 @@ func (p legacyPushRepository) ApplyPush(ctx context.Context, req usecase.ApplyPu
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcSqlite.New(tx)
 	store := legacyStore{q: q, tx: tx, projectID: req.ProjectID.Int64()}
-	chunkIDs, err := pushbatch.ResolveChunks(ctx, store, req.Files)
+	// The request carries only the change; the old layout stored every file
+	// of each rebuilt directory and a node per kept sub-directory.
+	nodes, files, err := pushbatch.LegacyRows(ctx, newLegacyBranchRepository(p.db), req)
 	if err != nil {
 		return err
 	}
-	nodeIDs, err := pushbatch.InsertNodes(ctx, store, req.Nodes)
+	chunkLists := make([][]domain.Hash, len(files))
+	for i, f := range files {
+		chunkLists[i] = f.ChunkHashes
+	}
+	chunkIDs, err := pushbatch.ResolveChunks(ctx, store, chunkLists)
 	if err != nil {
 		return err
 	}
-	if err := pushbatch.InsertFiles(ctx, store, req.Files, nodeIDs, chunkIDs); err != nil {
+	nodeIDs, err := pushbatch.InsertNodes(ctx, store, nodes)
+	if err != nil {
+		return err
+	}
+	if err := pushbatch.InsertFiles(ctx, store, files, nodeIDs, chunkIDs); err != nil {
 		return err
 	}
 	if err := q.CommitInsert(ctx, sqlcSqlite.CommitInsertParams{
 		ID:        req.CommitID.Int64(),
 		Hash:      req.CommitHash.Bytes(),
 		ProjectID: req.ProjectID.Int64(),
-		TreeID:    nodeIDs[req.Nodes[0].ID],
+		TreeID:    nodeIDs[req.Dirs[0].ID],
 		Parent1ID: nullID(req.ParentID),
 		Parent2ID: nullID(req.ParentID2),
 		UserID:    req.UserID.Int64(),
@@ -284,6 +294,12 @@ func (r legacyBranchRepository) ListFileMetaByTree(ctx context.Context, treeID i
 			SizeBytes: f.SizeBytes, IsBinary: f.IsBinary, Encoding: f.Encoding})
 	}
 	return out, nil
+}
+
+// ListTreeEntries reads the old tables too (the embedded repository reads
+// the new ones).
+func (r legacyBranchRepository) ListTreeEntries(ctx context.Context, treeID int64) ([]domain.TreeEntry, error) {
+	return pushbatch.LegacyEntries(ctx, r, treeID)
 }
 
 func (r legacyBranchRepository) ListFilesByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {

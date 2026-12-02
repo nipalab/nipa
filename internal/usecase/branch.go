@@ -49,6 +49,10 @@ type branchRepository interface {
 	ListTreeChildren(ctx context.Context, parentID int64) ([]*domain.TreeNode, error)
 	ListFilesByTree(ctx context.Context, treeID int64) ([]*domain.File, error)
 	ListFileMetaByTree(ctx context.Context, treeID int64) ([]*domain.File, error)
+	// ListTreeEntries returns the entries of one stored directory, files
+	// and sub-directories together in bytewise name order, without chunk
+	// lists: one listing read, what a push rebuilding the directory needs.
+	ListTreeEntries(ctx context.Context, treeID int64) ([]domain.TreeEntry, error)
 	// ListTreeChildrenByTrees and ListFilesByTrees are the batched twins of
 	// ListTreeChildren and ListFilesByTree: results are keyed by the requested
 	// node id and keep the single-directory ordering.

@@ -20,7 +20,7 @@ import (
 // the push usecase and reads it through a branch repository whose statements
 // are counted.
 type pathHistoryFixture struct {
-	t       *testing.T
+	t       testing.TB
 	ctx     context.Context
 	counter *countingDBTX
 	repo    *BranchRepository
@@ -30,7 +30,7 @@ type pathHistoryFixture struct {
 	head    string
 }
 
-func newPathHistoryFixture(t *testing.T) *pathHistoryFixture {
+func newPathHistoryFixture(t testing.TB) *pathHistoryFixture {
 	t.Helper()
 	db, _ := newSQLiteTestDB(t)
 	counter := &countingDBTX{inner: dbtx.New(db)}

@@ -153,9 +153,7 @@ func TestPush_RefusesNameCollisionBeforeWriting(t *testing.T) {
 		Return(&domain.Branch{ID: 5, ProjectID: 1, Name: "main", CommitID: idPtr(snow.ID(9))}, nil)
 	repo.EXPECT().GetCommit(gomock.Any(), snow.ID(9)).Return(&domain.Commit{ID: 9, TreeID: 100, Hash: domain.Hash{5}}, nil)
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).Return(&domain.TreeNode{ID: 100, Name: "root"}, nil)
-	repo.EXPECT().ListFilesByTree(gomock.Any(), int64(100)).
-		Return([]*domain.File{{Name: "Foo.png", Mode: 0o644, Hash: domain.Hash{1}}}, nil)
-	repo.EXPECT().ListTreeChildren(gomock.Any(), int64(100)).Return(nil, nil)
+	repo.EXPECT().ListTreeEntries(gomock.Any(), int64(100)).Return(entriesOf([]*domain.File{{Name: "Foo.png", Mode: 0o644, Hash: domain.Hash{1}}}, nil), nil)
 
 	ch, fh := chunkAndFileHash(t, "hello")
 	file := &domain.PushFile{Path: "foo.png", Mode: 0o644, SizeBytes: 5, FileHash: fh, ChunkHashes: []domain.Hash{ch}}
@@ -172,8 +170,7 @@ func TestImportCommit_RefusesNameCollision(t *testing.T) {
 	f.branches.EXPECT().CommitsByOrigins(gomock.Any(), importProject, []string{gitOrigin(1), gitOrigin(2)}).
 		Return([]*domain.Commit{parent}, nil)
 	f.branches.EXPECT().GetTreeNode(gomock.Any(), int64(50)).Return(&domain.TreeNode{ID: 50, Name: "root"}, nil)
-	f.branches.EXPECT().ListFilesByTree(gomock.Any(), int64(50)).Return([]*domain.File{{Name: "Keep.txt", Mode: 0o644, Hash: domain.Hash{7}}}, nil)
-	f.branches.EXPECT().ListTreeChildren(gomock.Any(), int64(50)).Return(nil, nil)
+	f.branches.EXPECT().ListTreeEntries(gomock.Any(), int64(50)).Return(entriesOf([]*domain.File{{Name: "Keep.txt", Mode: 0o644, Hash: domain.Hash{7}}}, nil), nil)
 	// No ApplyImport expectation: nothing is written.
 	_, err := f.uc.Commit(importCtx(), importProject, ImportCommit{
 		Origin:        gitOrigin(1),

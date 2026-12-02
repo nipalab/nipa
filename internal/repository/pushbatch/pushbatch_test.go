@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nipalab/nipa/internal/domain"
-	"github.com/nipalab/nipa/internal/usecase"
 )
 
 type fakeStore struct {
@@ -100,12 +99,20 @@ func withBatches(t *testing.T, lookup, files, links int) {
 	t.Cleanup(func() { lookupBatch, fileBatch, linkBatch = oldLookup, oldFiles, oldLinks })
 }
 
-func pushFile(name string, treeID int64, chunks ...int) usecase.PushFileRow {
-	row := usecase.PushFileRow{Name: name, Mode: 0o644, SizeBytes: int64(len(name)), Hash: hashOf(9000 + len(name)), TreeID: treeID, Encoding: "raw"}
+func pushFile(name string, treeID int64, chunks ...int) FileRow {
+	row := FileRow{Name: name, Mode: 0o644, SizeBytes: int64(len(name)), Hash: hashOf(9000 + len(name)), TreeID: treeID, Encoding: "raw"}
 	for _, c := range chunks {
 		row.ChunkHashes = append(row.ChunkHashes, hashOf(c))
 	}
 	return row
+}
+
+func chunkListsOf(files []FileRow) [][]domain.Hash {
+	out := make([][]domain.Hash, len(files))
+	for i, f := range files {
+		out[i] = f.ChunkHashes
+	}
+	return out
 }
 
 func TestResolveChunks_BatchesDistinctHashes(t *testing.T) {
@@ -114,13 +121,13 @@ func TestResolveChunks_BatchesDistinctHashes(t *testing.T) {
 	for i := 1; i <= 7; i++ {
 		store.chunks[hashOf(i)] = int64(100 + i)
 	}
-	files := []usecase.PushFileRow{
+	files := []FileRow{
 		pushFile("a", 1, 1, 2, 3),
 		pushFile("b", 1, 3, 4, 1),
 		pushFile("c", 2, 5, 6, 7, 2),
 	}
 
-	ids, err := ResolveChunks(context.Background(), store, files)
+	ids, err := ResolveChunks(context.Background(), store, chunkListsOf(files))
 	require.NoError(t, err)
 	require.Len(t, ids, 7)
 	for i := 1; i <= 7; i++ {
@@ -140,9 +147,9 @@ func TestResolveChunks_ReportsFirstMissingInFileOrder(t *testing.T) {
 	}
 	// 6 is missing from file "b" and 4 from file "c": file order, not hash or
 	// batch order, decides which one is reported.
-	files := []usecase.PushFileRow{pushFile("a", 1, 1, 2), pushFile("b", 1, 3, 6), pushFile("c", 1, 4, 7)}
+	files := []FileRow{pushFile("a", 1, 1, 2), pushFile("b", 1, 3, 6), pushFile("c", 1, 4, 7)}
 
-	_, err := ResolveChunks(context.Background(), store, files)
+	_, err := ResolveChunks(context.Background(), store, chunkListsOf(files))
 	var domErr *domain.Error
 	require.ErrorAs(t, err, &domErr)
 	require.Equal(t, 400, domErr.Code)
@@ -156,7 +163,7 @@ func TestResolveChunks_EmptyAndErrors(t *testing.T) {
 	require.Empty(t, ids)
 	require.Empty(t, store.lookups, "nothing to look up")
 
-	ids, err = ResolveChunks(context.Background(), store, []usecase.PushFileRow{pushFile("empty", 1)})
+	ids, err = ResolveChunks(context.Background(), store, chunkListsOf([]FileRow{pushFile("empty", 1)}))
 	require.NoError(t, err)
 	require.Empty(t, ids, "a file without chunks needs no lookup")
 
@@ -166,7 +173,7 @@ func TestResolveChunks_EmptyAndErrors(t *testing.T) {
 	failing.chunks[hashOf(1)] = 1
 	failing.lookupErr = boom
 	failing.failLookupAt = 2
-	_, err = ResolveChunks(context.Background(), failing, []usecase.PushFileRow{pushFile("a", 1, 1, 2, 3, 4)})
+	_, err = ResolveChunks(context.Background(), failing, chunkListsOf([]FileRow{pushFile("a", 1, 1, 2, 3, 4)}))
 	require.ErrorIs(t, err, boom)
 }
 
@@ -178,7 +185,7 @@ func TestInsertFiles_BatchesAndAssignsIDs(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		chunkIDs[hashOf(i)] = int64(500 + i)
 	}
-	files := []usecase.PushFileRow{
+	files := []FileRow{
 		pushFile("a", 1, 1, 2),
 		pushFile("b", 1),
 		pushFile("c", 2, 3, 4, 5),
@@ -223,7 +230,7 @@ func TestInsertFiles_NoFilesNoStatements(t *testing.T) {
 	require.Empty(t, store.fileBatches)
 	require.Empty(t, store.linkBatches)
 
-	require.NoError(t, InsertFiles(context.Background(), store, []usecase.PushFileRow{pushFile("a", 1)}, map[int64]int64{1: 1}, nil))
+	require.NoError(t, InsertFiles(context.Background(), store, []FileRow{pushFile("a", 1)}, map[int64]int64{1: 1}, nil))
 	require.Len(t, store.fileBatches, 1)
 	require.Empty(t, store.linkBatches, "files without chunks produce no link statement")
 }
@@ -232,7 +239,7 @@ func TestInsertFiles_Errors(t *testing.T) {
 	boom := errors.New("db down")
 	nodeIDs := map[int64]int64{1: 11}
 	chunkIDs := map[domain.Hash]int64{hashOf(1): 1}
-	files := []usecase.PushFileRow{pushFile("a", 1, 1), pushFile("b", 1, 1)}
+	files := []FileRow{pushFile("a", 1, 1), pushFile("b", 1, 1)}
 
 	t.Run("file insert", func(t *testing.T) {
 		store := newFakeStore()

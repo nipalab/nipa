@@ -24,6 +24,9 @@ type pushRepository interface {
 	ApplyImport(ctx context.Context, req ApplyPushRequest) (*domain.Commit, error)
 }
 
+// ApplyPushRequest is one commit for the push repository to write: the
+// commit row and the directories it rebuilds, each as a change against the
+// listing it had in the base tree.
 type ApplyPushRequest struct {
 	ProjectID  snow.ID
 	BranchID   snow.ID
@@ -33,8 +36,10 @@ type ApplyPushRequest struct {
 	ParentID2  *snow.ID
 	UserID     snow.ID
 	Message    string
-	Nodes      []PushNodeRow
-	Files      []PushFileRow
+	// Dirs are the directories the commit rebuilds, every parent before its
+	// children; Dirs[0] is the root. Every other directory of the commit's
+	// tree is an unchanged entry of a rebuilt directory's base listing.
+	Dirs []PushDir
 
 	Origin      string
 	AuthorName  string
@@ -50,17 +55,36 @@ type ApplyPushRequest struct {
 	IndexPaths  bool
 }
 
-// PushNodeRow is a new tree node (directory). IDs are logical and parent-first;
-// the repository translates them to real row IDs.
-type PushNodeRow struct {
+// PushDir is one rebuilt directory, described as a change against its base
+// listing (the stored tree BaseTreeID): the files written into it (Files),
+// the rebuilt sub-directories (the Dirs whose ParentID is ID) and the base
+// entries it drops (Removed). Every other base entry, file or sub-directory,
+// is carried over as stored, so the request and the repository's work follow
+// the size of the change, not the width of the directory.
+type PushDir struct {
+	// ID is logical and unique within the request; ParentID is the logical id
+	// of the parent directory, nil for the root.
 	ID       int64
-	Hash     domain.Hash
+	ParentID *int64
 	Name     string
 	Mode     int
-	ParentID *int64
+	// Hash is the directory's tree hash after the change. The repository
+	// stores the listing it builds only under the hash that listing has, and
+	// refuses the push when the two differ.
+	Hash domain.Hash
+	// BaseTreeID is the project's stored tree the directory changes, zero for
+	// a directory the base tree does not hold (or a root commit's root).
+	BaseTreeID int64
+	// Files are written into the directory: each adds its name or replaces
+	// the base entry of that name, file or directory.
+	Files []PushFileRow
+	// Removed are base entry names the directory drops: removed files and
+	// sub-directories that are empty or emptied. Never a name of Files or of
+	// a rebuilt sub-directory, which replace the base entry instead.
+	Removed []string
 }
 
-// PushFileRow is a new file row attached to the node with the given logical ID.
+// PushFileRow is a file written into a rebuilt directory.
 type PushFileRow struct {
 	Name        string
 	Mode        int
@@ -68,7 +92,6 @@ type PushFileRow struct {
 	IsBinary    bool
 	Encoding    string
 	Hash        domain.Hash
-	TreeID      int64
 	ChunkHashes []domain.Hash
 }
 
@@ -83,25 +106,10 @@ type Push struct {
 	metrics    *obs.Metrics
 	maxFiles   int
 	storage    storageWriteGate
-	legacy     legacyTreeHashLookup
 	// chunkGrants and visible bound the chunks a path-restricted caller may
 	// reference (WithChunkAccess).
 	chunkGrants chunkGrantLookup
 	visible     visibleChunkSource
-}
-
-// legacyTreeHashLookup returns the hash a root tree had before file modes
-// became part of the tree hash, or nil (TreeHashRepository.LegacyTreeHash).
-type legacyTreeHashLookup interface {
-	LegacyTreeHash(ctx context.Context, treeID int64) (*domain.Hash, error)
-}
-
-// WithLegacyTreeHashes accepts a push whose base tree hash is the head tree's
-// pre-backfill hash, so a client that has not updated since the tree hashes
-// were recomputed is not refused as if the branch had moved.
-func (p *Push) WithLegacyTreeHashes(lookup legacyTreeHashLookup) *Push {
-	p.legacy = lookup
-	return p
 }
 
 // WithStorageGate refuses pushes to projects whose store is read-only.
@@ -330,11 +338,7 @@ func (p *Push) Push(ctx context.Context, projectID snow.ID, branchName, baseTree
 		if baseTreeHash == "" {
 			baseTreeHash = treehash.TreeHash(nil, nil).String()
 		}
-		matches, err := p.baseTreeMatches(ctx, headCommit, headTreeHash, baseTreeHash)
-		if err != nil {
-			return nil, err
-		}
-		if !matches {
+		if !strings.EqualFold(baseTreeHash, headTreeHash.String()) {
 			return nil, domain.NewErrorConflict(fmt.Sprintf("branch %q has moved: expected base tree hash %s, current head is %s", branchName, baseTreeHash, headTreeHash))
 		}
 	}
@@ -580,22 +584,6 @@ func (p *Push) headTreeHash(ctx context.Context, headCommit *domain.Commit) (dom
 	return root.Hash, nil
 }
 
-// baseTreeMatches reports whether the client's base tree hash names the head
-// tree: its current hash, or the hash it had before the tree hash backfill.
-func (p *Push) baseTreeMatches(ctx context.Context, headCommit *domain.Commit, headTreeHash domain.Hash, baseTreeHash string) (bool, error) {
-	if strings.EqualFold(baseTreeHash, headTreeHash.String()) {
-		return true, nil
-	}
-	if p.legacy == nil || headCommit == nil {
-		return false, nil
-	}
-	legacy, err := p.legacy.LegacyTreeHash(ctx, headCommit.TreeID)
-	if err != nil {
-		return false, err
-	}
-	return legacy != nil && strings.EqualFold(baseTreeHash, legacy.String()), nil
-}
-
 func (p *Push) toApplyRequest(ctx context.Context, projectID snow.ID, branch *domain.Branch, headCommit, parent2Commit *domain.Commit, message string, root *pushTreeNode) ApplyPushRequest {
 	var parentHashes []domain.Hash
 	var parentID *snow.ID
@@ -613,9 +601,10 @@ func (p *Push) toApplyRequest(ctx context.Context, projectID snow.ID, branch *do
 	return buildApplyRequest(p.snowNode, projectID, branch.ID, parentID, parentID2, parentHashes, message, "", root)
 }
 
-// buildApplyRequest turns a built tree into the row-level request the push
-// repository writes. Parent hashes and the origin feed the commit hash; parent
-// IDs feed the commit rows.
+// buildApplyRequest turns a built tree into the request the push repository
+// writes: one PushDir per rebuilt directory, parents first, carrying only
+// what the change writes and drops. Parent hashes and the origin feed the
+// commit hash; parent IDs feed the commit rows.
 func buildApplyRequest(snowNode snow.Node, projectID, branchID snow.ID, parentID, parent2ID *snow.ID, parentHashes []domain.Hash, message, origin string, root *pushTreeNode) ApplyPushRequest {
 	req := ApplyPushRequest{
 		ProjectID:  projectID,
@@ -640,40 +629,33 @@ func buildApplyRequest(snowNode snow.Node, projectID, branchID snow.ID, parentID
 	for len(queue) > 0 {
 		n := queue[0]
 		queue = queue[1:]
-		var parentLogicalID *int64
+		dir := PushDir{
+			ID:         n.ID,
+			Name:       n.Name,
+			Mode:       n.Mode,
+			Hash:       n.Hash,
+			BaseTreeID: n.BaseTreeID,
+			Removed:    n.Removed,
+		}
 		if n.Parent != nil {
 			id := n.Parent.ID
-			parentLogicalID = &id
+			dir.ParentID = &id
 		}
-		req.Nodes = append(req.Nodes, PushNodeRow{
-			ID:       n.ID,
-			Hash:     n.Hash,
-			Name:     n.Name,
-			Mode:     n.Mode,
-			ParentID: parentLogicalID,
-		})
+		if len(n.Files) > 0 {
+			dir.Files = make([]PushFileRow, 0, len(n.Files))
+		}
 		for _, f := range n.Files {
-			req.Files = append(req.Files, PushFileRow{
+			dir.Files = append(dir.Files, PushFileRow{
 				Name:        f.Name,
 				Mode:        f.Mode,
 				SizeBytes:   f.SizeBytes,
 				IsBinary:    f.IsBinary,
 				Encoding:    f.Encoding,
 				Hash:        f.Hash,
-				TreeID:      n.ID,
 				ChunkHashes: f.ChunkHashes,
 			})
 		}
-		for _, kept := range n.KeepDirs {
-			id := n.ID
-			req.Nodes = append(req.Nodes, PushNodeRow{
-				ID:       kept.ID,
-				Hash:     kept.Hash,
-				Name:     kept.Name,
-				Mode:     kept.Mode,
-				ParentID: &id,
-			})
-		}
+		req.Dirs = append(req.Dirs, dir)
 		queue = append(queue, n.Children...)
 	}
 	return req
@@ -771,18 +753,34 @@ func validateRemovedFiles(removed []string, files []*domain.PushFile) error {
 	return nil
 }
 
+// pushTreeNode is a directory the change rebuilds. Its entries are the base
+// entries it carries over (keptFiles, keptDirs: the hash needs them, the
+// request does not), the files the change writes (Files) and the rebuilt
+// sub-directories that still hold something (Children); Removed are the base
+// entries it drops.
 type pushTreeNode struct {
-	ID       int64
-	Parent   *pushTreeNode
-	Hash     domain.Hash
-	Name     string
-	Mode     int
-	Files    []*pushFile
-	Children []*pushTreeNode
-	KeepDirs []*pushTreeNode
+	ID     int64
+	Parent *pushTreeNode
+	Hash   domain.Hash
+	Name   string
+	Mode   int
+	// BaseTreeID is the stored tree the directory is rebuilt from, zero when
+	// the base tree has no such directory.
+	BaseTreeID int64
+	Files      []*pushFile
+	Children   []*pushTreeNode
+	Removed    []string
+	keptFiles  []treehash.FileEntry
+	keptDirs   []treehash.TreeEntry
 	// changes is what the build changed against its base tree; only the root
 	// carries it.
 	changes *treeChanges
+}
+
+// empty reports whether the directory ends up without entries (a push does
+// not store such a directory below the root).
+func (n *pushTreeNode) empty() bool {
+	return len(n.Files) == 0 && len(n.Children) == 0 && len(n.keptFiles) == 0 && len(n.keptDirs) == 0
 }
 
 type pushFile struct {
@@ -973,25 +971,33 @@ type treeBuilder struct {
 	changes *treeChanges
 }
 
+// build rebuilds one directory from its base listing (one read of the
+// stored listing, no chunk lists): the base entries the change does not touch
+// are carried over without being copied into the request, so the work per
+// directory is one pass over the listing plus the change itself.
 func (b *treeBuilder) build(ctx context.Context, dirPath string, baseNode *domain.TreeNode) (*pushTreeNode, error) {
 	node := b.alloc(nodeName(dirPath))
 
-	var baseFiles []*domain.File
-	var baseChildren []*domain.TreeNode
+	var base []domain.TreeEntry
 	if baseNode != nil {
+		node.BaseTreeID = baseNode.ID
 		var err error
-		if baseFiles, err = b.branchRepo.ListFilesByTree(ctx, baseNode.ID); err != nil {
-			return nil, err
-		}
-		if baseChildren, err = b.branchRepo.ListTreeChildren(ctx, baseNode.ID); err != nil {
+		if base, err = b.branchRepo.ListTreeEntries(ctx, baseNode.ID); err != nil {
 			return nil, err
 		}
 	}
+	find := func(name string) *domain.TreeEntry {
+		i, ok := sort.Find(len(base), func(i int) int { return strings.Compare(name, base[i].Name) })
+		if !ok {
+			return nil
+		}
+		return &base[i]
+	}
 
-	byName := map[string]*pushFile{}
+	pushed := map[string]*pushFile{}
 	for _, pf := range b.changed[dirPath] {
 		name := baseOf(pf.Path)
-		byName[name] = &pushFile{
+		pushed[name] = &pushFile{
 			Name:        name,
 			Mode:        pf.Mode,
 			SizeBytes:   pf.SizeBytes,
@@ -1002,96 +1008,132 @@ func (b *treeBuilder) build(ctx context.Context, dirPath string, baseNode *domai
 		}
 	}
 	removedSet := b.removed[dirPath]
-	b.recordFileChanges(dirPath, baseFiles, byName, removedSet)
-	// replaced are the pushed names the base already holds as files: a
-	// pushed name that is not in it nor a base subdirectory is new.
-	var replaced map[string]bool
-	for _, bf := range baseFiles {
-		if removedSet[bf.Name] {
-			continue
-		}
-		if _, overridden := byName[bf.Name]; overridden {
-			if replaced == nil {
-				replaced = map[string]bool{}
-			}
-			replaced[bf.Name] = true
-			continue
-		}
-		chunks := make([]domain.Hash, 0, len(bf.Chunks))
-		for _, c := range bf.Chunks {
-			chunks = append(chunks, c.Hash)
-		}
-		byName[bf.Name] = &pushFile{
-			Name:        bf.Name,
-			Mode:        bf.Mode,
-			SizeBytes:   bf.SizeBytes,
-			IsBinary:    bf.IsBinary,
-			Encoding:    bf.Encoding,
-			Hash:        bf.Hash,
-			ChunkHashes: chunks,
-		}
-	}
-	for _, f := range byName {
+	b.recordFileChanges(dirPath, find, pushed, removedSet)
+	for _, f := range pushed {
 		node.Files = append(node.Files, f)
 	}
 	sort.Slice(node.Files, func(i, j int) bool { return node.Files[i].Name < node.Files[j].Name })
 
-	baseChildByName := map[string]*domain.TreeNode{}
-	for _, c := range baseChildren {
-		baseChildByName[c.Name] = c
-	}
-
-	for _, sub := range b.subdirs[dirPath] {
-		childBase := baseChildByName[sub]
+	// The rebuilt sub-directories first: whether one still holds something
+	// decides what happens to a base entry of its name.
+	var children map[string]bool
+	for i, sub := range b.subdirs[dirPath] {
+		// The names are sorted. Validated paths never name a directory
+		// twice; a caller that skips validation must not get such a tree
+		// either.
+		if i > 0 && b.subdirs[dirPath][i-1] == sub {
+			return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q is built twice", joinPath(dirPath, sub)))
+		}
+		var childBase *domain.TreeNode
+		if e := find(sub); e != nil && e.IsDir {
+			childBase = &domain.TreeNode{ID: e.ID, Hash: e.Hash, Name: e.Name, Mode: e.Mode}
+		}
 		child, err := b.build(ctx, joinPath(dirPath, sub), childBase)
 		if err != nil {
 			return nil, err
 		}
-		kept := len(child.Files) > 0 || len(child.Children) > 0 || len(child.KeepDirs) > 0
+		kept := !child.empty()
 		if b.changes != nil {
 			b.changes.dirs[joinPath(dirPath, sub)] = [2]bool{childBase != nil && childBase.Hash != emptyTreeHash, kept}
 		}
 		if !kept {
+			// An emptied directory is not stored: the base entry goes, unless
+			// a pushed file takes the name.
+			if childBase != nil && pushed[sub] == nil {
+				node.Removed = append(node.Removed, sub)
+			}
 			continue
 		}
+		// The one place a directory's files and subdirectories meet: a name
+		// in both is refused here, whichever write path asked for the tree.
+		if _, clash := pushed[sub]; clash {
+			b.noteClash(dirPath, sub, childBase != nil)
+		}
+		if children == nil {
+			children = map[string]bool{}
+		}
+		children[sub] = true
 		child.Parent = node
 		node.Children = append(node.Children, child)
 	}
-	sort.Slice(node.Children, func(i, j int) bool { return node.Children[i].Name < node.Children[j].Name })
 
-	for _, c := range baseChildren {
-		sub := joinPath(dirPath, c.Name)
-		if b.rebuildDirs[sub] || c.Hash == emptyTreeHash {
-			continue
-		}
-		kept := b.alloc(c.Name)
-		kept.Hash = c.Hash
-		kept.Parent = node
-		node.KeepDirs = append(node.KeepDirs, kept)
-	}
-
-	// The one place a directory's files and subdirectories meet: a name in
-	// both is refused here, whichever write path asked for the tree. It costs
-	// a map lookup per subdirectory of a directory that is rebuilt anyway.
-	for i, child := range node.Children {
-		// Children are sorted. Validated paths never name a directory twice;
-		// a caller that skips validation must not get such a tree either.
-		if i > 0 && node.Children[i-1].Name == child.Name {
-			return nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q is built twice", joinPath(dirPath, child.Name)))
-		}
-		if _, clash := byName[child.Name]; clash {
-			b.noteClash(dirPath, child.Name, baseChildByName[child.Name] != nil)
-		}
-	}
-	if len(byName) > 0 {
-		for _, kept := range node.KeepDirs {
-			if _, clash := byName[kept.Name]; clash {
-				b.noteClash(dirPath, kept.Name, true)
+	// Then the base entries: carried over unless the change writes, removes
+	// or rebuilds their name. Only these are copied, as hash input.
+	if len(base) > 0 {
+		dirs := 0
+		for i := range base {
+			if base[i].IsDir {
+				dirs++
 			}
 		}
+		node.keptFiles = make([]treehash.FileEntry, 0, len(base)-dirs)
+		node.keptDirs = make([]treehash.TreeEntry, 0, dirs)
 	}
-	b.noteNameCollisions(dirPath, node, byName, replaced, baseChildByName)
+	var replaced map[string]bool
+	for i := range base {
+		e := &base[i]
+		name := e.Name
+		if e.IsDir {
+			if b.rebuildDirs[joinPath(dirPath, name)] {
+				continue // rebuilt above
+			}
+			if _, ok := pushed[name]; ok {
+				// The pushed file replaces the entry; a directory with
+				// content cannot be replaced by a file in passing.
+				if e.Hash != emptyTreeHash {
+					b.noteClash(dirPath, name, true)
+				}
+				continue
+			}
+			if e.Hash == emptyTreeHash {
+				node.Removed = append(node.Removed, name)
+				continue
+			}
+			node.keptDirs = append(node.keptDirs, treehash.TreeEntry{Name: name, Hash: e.Hash})
+			continue
+		}
+		if _, ok := pushed[name]; ok {
+			if replaced == nil {
+				replaced = map[string]bool{}
+			}
+			replaced[name] = true
+			continue
+		}
+		if removedSet[name] {
+			if !children[name] {
+				node.Removed = append(node.Removed, name)
+			}
+			continue
+		}
+		if children[name] {
+			b.noteClash(dirPath, name, false)
+			continue
+		}
+		node.keptFiles = append(node.keptFiles, treehash.FileEntry{Name: name, Hash: e.Hash, Mode: e.Mode})
+	}
+	b.noteDamagedBase(dirPath, node)
+	sort.Strings(node.Removed)
+	b.noteNameCollisions(dirPath, node, find, replaced)
 	return node, nil
+}
+
+// noteDamagedBase records a name the rebuilt directory would carry over both
+// as a file and as a sub-directory: a base tree stored before the clash
+// check. The change is refused until it deletes one of them. Both lists are
+// in name order, so this is one merge pass.
+func (b *treeBuilder) noteDamagedBase(dirPath string, node *pushTreeNode) {
+	files, dirs := node.keptFiles, node.keptDirs
+	for len(files) > 0 && len(dirs) > 0 {
+		switch {
+		case files[0].Name < dirs[0].Name:
+			files = files[1:]
+		case files[0].Name > dirs[0].Name:
+			dirs = dirs[1:]
+		default:
+			b.noteClash(dirPath, dirs[0].Name, true)
+			files, dirs = files[1:], dirs[1:]
+		}
+	}
 }
 
 // noteNameCollisions records the entries of one rebuilt directory whose
@@ -1102,21 +1144,16 @@ func (b *treeBuilder) build(ctx context.Context, dirPath string, baseNode *domai
 // repairs it, but nothing can add a colliding name. A directory that gains
 // no new name costs nothing; one that does costs a key per entry, all of
 // them already in memory.
-func (b *treeBuilder) noteNameCollisions(dirPath string, node *pushTreeNode, files map[string]*pushFile, replaced map[string]bool, baseChildren map[string]*domain.TreeNode) {
+func (b *treeBuilder) noteNameCollisions(dirPath string, node *pushTreeNode, find func(string) *domain.TreeEntry, replaced map[string]bool) {
 	var fresh []string
-	for _, pf := range b.changed[dirPath] {
-		name := baseOf(pf.Path)
-		if _, wasDir := baseChildren[name]; wasDir || replaced[name] {
+	for _, f := range node.Files {
+		if e := find(f.Name); (e != nil && e.IsDir) || replaced[f.Name] {
 			continue
 		}
-		fresh = append(fresh, name)
+		fresh = append(fresh, f.Name)
 	}
 	for _, child := range node.Children {
-		if _, inBase := baseChildren[child.Name]; inBase {
-			continue
-		}
-		if _, wasFile := files[child.Name]; wasFile {
-			// A name that is a file and a folder is the clash above.
+		if e := find(child.Name); e != nil && e.IsDir {
 			continue
 		}
 		fresh = append(fresh, child.Name)
@@ -1124,23 +1161,28 @@ func (b *treeBuilder) noteNameCollisions(dirPath string, node *pushTreeNode, fil
 	if len(fresh) == 0 {
 		return
 	}
-	byKey := make(map[string][]string, len(files)+len(node.Children)+len(node.KeepDirs))
+	byKey := make(map[string][]string, len(node.Files)+len(node.keptFiles)+len(node.Children)+len(node.keptDirs))
+	seen := make(map[string]bool, len(node.Files)+len(node.keptFiles))
 	add := func(name string) {
+		if seen[name] {
+			// A name that is a file and a folder is the clash above.
+			return
+		}
+		seen[name] = true
 		key := domain.NameFoldKey(name)
 		byKey[key] = append(byKey[key], name)
 	}
-	for name := range files {
-		add(name)
+	for _, f := range node.Files {
+		add(f.Name)
+	}
+	for _, f := range node.keptFiles {
+		add(f.Name)
 	}
 	for _, child := range node.Children {
-		if _, dup := files[child.Name]; !dup {
-			add(child.Name)
-		}
+		add(child.Name)
 	}
-	for _, kept := range node.KeepDirs {
-		if _, dup := files[kept.Name]; !dup {
-			add(kept.Name)
-		}
+	for _, kept := range node.keptDirs {
+		add(kept.Name)
 	}
 	reported := map[string]bool{}
 	for _, name := range fresh {
@@ -1192,25 +1234,27 @@ func newNameCollisionError(collisions [][]string) error {
 }
 
 // recordFileChanges records the base and built state of the files of one
-// rebuilt directory that the change pushes or removes. byName holds only the
-// pushed files when it is called.
-func (b *treeBuilder) recordFileChanges(dirPath string, baseFiles []*domain.File, pushed map[string]*pushFile, removed map[string]bool) {
+// rebuilt directory that the change pushes or removes.
+func (b *treeBuilder) recordFileChanges(dirPath string, find func(string) *domain.TreeEntry, pushed map[string]*pushFile, removed map[string]bool) {
 	if b.changes == nil || (len(pushed) == 0 && len(removed) == 0) {
 		return
 	}
-	base := make(map[string]*domain.File, len(baseFiles))
-	for _, bf := range baseFiles {
-		base[bf.Name] = bf
+	baseState := func(name string) fileState {
+		e := find(name)
+		if e == nil || e.IsDir {
+			return fileState{}
+		}
+		return fileState{present: true, hash: e.Hash, class: domain.ClassifyStoredMode(e.Mode)}
 	}
 	for name, pf := range pushed {
 		built := fileState{present: true, hash: pf.Hash, class: domain.ClassifyStoredMode(pf.Mode)}
-		b.changes.files[joinPath(dirPath, name)] = [2]fileState{storedFileState(base[name]), built}
+		b.changes.files[joinPath(dirPath, name)] = [2]fileState{baseState(name), built}
 	}
 	for name := range removed {
 		if _, ok := pushed[name]; ok {
 			continue
 		}
-		b.changes.files[joinPath(dirPath, name)] = [2]fileState{storedFileState(base[name]), {}}
+		b.changes.files[joinPath(dirPath, name)] = [2]fileState{baseState(name), {}}
 	}
 }
 
@@ -1239,16 +1283,35 @@ func (b *treeBuilder) alloc(name string) *pushTreeNode {
 }
 
 func (b *treeBuilder) finalize(ctx context.Context, node *pushTreeNode) domain.Hash {
-	files := make([]treehash.FileEntry, 0, len(node.Files))
-	for _, f := range node.Files {
-		files = append(files, treehash.FileEntry{Name: f.Name, Mode: f.Mode, Hash: f.Hash})
+	// Both halves are in name order (the base listing's, the sorted pushed
+	// files and children), so merging them keeps TreeHash from sorting a
+	// copy of a wide directory.
+	files := node.keptFiles
+	if len(node.Files) > 0 {
+		files = make([]treehash.FileEntry, 0, len(node.keptFiles)+len(node.Files))
+		kept := node.keptFiles
+		for _, f := range node.Files {
+			for len(kept) > 0 && kept[0].Name < f.Name {
+				files = append(files, kept[0])
+				kept = kept[1:]
+			}
+			files = append(files, treehash.FileEntry{Name: f.Name, Mode: f.Mode, Hash: f.Hash})
+		}
+		files = append(files, kept...)
 	}
-	trees := make([]treehash.TreeEntry, 0, len(node.KeepDirs)+len(node.Children))
-	for _, k := range node.KeepDirs {
-		trees = append(trees, treehash.TreeEntry{Name: k.Name, Hash: k.Hash})
-	}
-	for _, c := range node.Children {
-		trees = append(trees, treehash.TreeEntry{Name: c.Name, Hash: b.finalize(ctx, c)})
+	trees := node.keptDirs
+	if len(node.Children) > 0 {
+		trees = make([]treehash.TreeEntry, 0, len(node.keptDirs)+len(node.Children))
+		kept := node.keptDirs
+		for _, c := range node.Children {
+			hash := b.finalize(ctx, c)
+			for len(kept) > 0 && kept[0].Name < c.Name {
+				trees = append(trees, kept[0])
+				kept = kept[1:]
+			}
+			trees = append(trees, treehash.TreeEntry{Name: c.Name, Hash: hash})
+		}
+		trees = append(trees, kept...)
 	}
 	node.Hash = treehash.TreeHash(files, trees)
 	return node.Hash

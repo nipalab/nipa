@@ -13,9 +13,7 @@ import (
 	"github.com/nipalab/nipa/internal/client/localrepo"
 	clientusecase "github.com/nipalab/nipa/internal/client/usecase"
 	"github.com/nipalab/nipa/internal/merge"
-	"github.com/nipalab/nipa/internal/repository/sqlite"
 	"github.com/nipalab/nipa/internal/treehash"
-	serverusecase "github.com/nipalab/nipa/internal/usecase"
 )
 
 // File mode classes as carried on the wire (pb.FileMode).
@@ -255,13 +253,12 @@ func TestEndToEnd_FileModeKeptDirectory(t *testing.T) {
 	check("sibling change after chmod")
 }
 
-// TestEndToEnd_TreeHashBackfillIsRetired: on the immutable tree tables
-// (converted, with every tree hash recomputed in the current format) the
-// startup tree hash backfill has nothing to do, and no root keeps a
-// pre-backfill hash: a client that still pushes against the mode-less root
+// TestEndToEnd_ModelessRootHashIsAnOutdatedBase: every stored tree hash is
+// in the current (mode-aware) format and no server keeps a root's older
+// mode-less hash, so a client that still pushes against the mode-less root
 // hash an older server reported (without a base commit id) is refused like
 // any outdated base, and its push goes through on the current hash.
-func TestEndToEnd_TreeHashBackfillIsRetired(t *testing.T) {
+func TestEndToEnd_ModelessRootHashIsAnOutdatedBase(t *testing.T) {
 	skipWithoutUnixPerms(t)
 	t.Parallel()
 	ctx := context.Background()
@@ -287,10 +284,6 @@ func TestEndToEnd_TreeHashBackfillIsRetired(t *testing.T) {
 	oldBin := treehash.TreeHash([]treehash.FileEntry{plain("tool.sh", "bin/tool.sh")}, nil)
 	oldRoot := treehash.TreeHash([]treehash.FileEntry{plain("a.txt", "a.txt")}, []treehash.TreeEntry{{Name: "bin", Hash: oldBin}})
 	require.NotEqual(t, oldRoot, tree.Hash)
-
-	res, err := serverusecase.BackfillTreeHashes(ctx, sqlite.NewTreeHashRepository(dbConn))
-	require.NoError(t, err)
-	require.Equal(t, serverusecase.TreeHashBackfillResult{}, res, "nothing pending")
 
 	_, err = grpcClient.Push(ctx, e2eOrgSlug, e2eProjectSlug, "main", oldRoot.String(), "remove a.txt", nil, []string{"a.txt"}, "", "")
 	require.ErrorContains(t, err, "has moved")

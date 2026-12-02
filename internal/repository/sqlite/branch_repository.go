@@ -375,6 +375,16 @@ func (b *BranchRepository) ListFileMetaByTree(ctx context.Context, treeID int64)
 	return files, nil
 }
 
+// ListTreeEntries returns the entries of one directory without chunk lists:
+// one listing read.
+func (b *BranchRepository) ListTreeEntries(ctx context.Context, treeID int64) ([]domain.TreeEntry, error) {
+	row, err := b.queries.TreeListingGet(ctx, treeID)
+	if err != nil {
+		return nil, handleError(err)
+	}
+	return treestore.Entries(treestore.Row{ID: row.ID, Hash: row.Hash, Entries: row.Entries})
+}
+
 func (b *BranchRepository) ListFilesByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {
 	byTree, err := b.ListFilesByTrees(ctx, []int64{treeID})
 	if err != nil {
