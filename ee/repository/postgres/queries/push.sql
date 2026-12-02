@@ -1,18 +1,3 @@
--- RETIRED until the sqlite server moves to the new tree tables:
--- TreeNodeInsertMany, FileInsertMany and FileChunkInsertMany write the frozen
--- tree_nodes / files / file_chunks tables. Postgres keeps them only for the
--- dialect parity test and test fixtures of the old layout; pushes write
--- trees / file_contents / content_chunks (tree_listing.sql).
--- TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
--- inserted by an earlier call), in array order. Names are unique per parent,
--- so (parent_tree_id, name) maps the returned ids back; the root has no parent.
--- name: TreeNodeInsertMany :many
-INSERT INTO tree_nodes (hash, name, mode, parent_tree_id)
-SELECT decode(e.r->>'hash', 'hex'), e.r->>'name', (e.r->>'mode')::bigint, (e.r->>'parent_tree_id')::bigint
-FROM jsonb_array_elements(sqlc.arg(node_rows)::jsonb) WITH ORDINALITY AS e(r, ord)
-ORDER BY e.ord
-RETURNING id, parent_tree_id, name;
-
 -- name: CommitInsert :exec
 INSERT INTO commits (id, hash, project_id, tree_id, parent_1_id, parent_2_id, user_id, message, author_name, author_email, origin, created_at)
 VALUES (sqlc.arg(id), sqlc.arg(hash), sqlc.arg(project_id), sqlc.arg(tree_id), sqlc.arg(parent_1_id), sqlc.arg(parent_2_id), sqlc.arg(user_id), sqlc.arg(message),
@@ -32,19 +17,6 @@ WHERE project_id = sqlc.arg(project_id) AND hash = ANY(sqlc.arg(hashes)::bytea[]
 SELECT id, hash
 FROM chunks
 WHERE project_id = sqlc.arg(project_id) AND hash = ANY(sqlc.arg(hashes)::bytea[]);
-
--- name: FileInsertMany :many
-INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary, encoding)
-SELECT r->>'name', (r->>'mode')::bigint, (r->>'tree_id')::bigint, decode(r->>'hash', 'hex'),
-       (r->>'size_bytes')::bigint, (r->>'is_binary')::boolean, r->>'encoding'
-FROM jsonb_array_elements(sqlc.arg(file_rows)::jsonb) AS r
-RETURNING id, tree_id, name;
-
--- name: FileChunkInsertMany :exec
-INSERT INTO file_chunks (file_id, chunk_id, chunk_index)
-SELECT (r->>0)::bigint, (r->>1)::bigint, (r->>2)::bigint
-FROM jsonb_array_elements(sqlc.arg(links)::jsonb) AS r
-ON CONFLICT (file_id, chunk_index) DO UPDATE SET chunk_id = excluded.chunk_id;
 
 -- name: ChunkInsertManyOrIgnore :exec
 INSERT INTO chunks (project_id, hash, size_bytes, pack_id, pack_offset)

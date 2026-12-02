@@ -256,55 +256,6 @@ func (q *Queries) CommitInsert(ctx context.Context, arg CommitInsertParams) erro
 	return err
 }
 
-const fileChunkInsertMany = `-- name: FileChunkInsertMany :exec
-INSERT INTO file_chunks (file_id, chunk_id, chunk_index)
-SELECT (r->>0)::bigint, (r->>1)::bigint, (r->>2)::bigint
-FROM jsonb_array_elements($1::jsonb) AS r
-ON CONFLICT (file_id, chunk_index) DO UPDATE SET chunk_id = excluded.chunk_id
-`
-
-func (q *Queries) FileChunkInsertMany(ctx context.Context, links json.RawMessage) error {
-	_, err := q.db.ExecContext(ctx, fileChunkInsertMany, links)
-	return err
-}
-
-const fileInsertMany = `-- name: FileInsertMany :many
-INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary, encoding)
-SELECT r->>'name', (r->>'mode')::bigint, (r->>'tree_id')::bigint, decode(r->>'hash', 'hex'),
-       (r->>'size_bytes')::bigint, (r->>'is_binary')::boolean, r->>'encoding'
-FROM jsonb_array_elements($1::jsonb) AS r
-RETURNING id, tree_id, name
-`
-
-type FileInsertManyRow struct {
-	ID     int64         `json:"id"`
-	TreeID sql.NullInt64 `json:"tree_id"`
-	Name   string        `json:"name"`
-}
-
-func (q *Queries) FileInsertMany(ctx context.Context, fileRows json.RawMessage) ([]FileInsertManyRow, error) {
-	rows, err := q.db.QueryContext(ctx, fileInsertMany, fileRows)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FileInsertManyRow
-	for rows.Next() {
-		var i FileInsertManyRow
-		if err := rows.Scan(&i.ID, &i.TreeID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const projectChunkRecords = `-- name: ProjectChunkRecords :many
 SELECT c.hash, c.size_bytes, c.pack_id, c.pack_offset, p.state AS pack_state
 FROM chunks c
@@ -408,49 +359,4 @@ type ProjectChunkUploadInsertManyParams struct {
 func (q *Queries) ProjectChunkUploadInsertMany(ctx context.Context, arg ProjectChunkUploadInsertManyParams) error {
 	_, err := q.db.ExecContext(ctx, projectChunkUploadInsertMany, arg.ProjectID, arg.Hashes)
 	return err
-}
-
-const treeNodeInsertMany = `-- name: TreeNodeInsertMany :many
-INSERT INTO tree_nodes (hash, name, mode, parent_tree_id)
-SELECT decode(e.r->>'hash', 'hex'), e.r->>'name', (e.r->>'mode')::bigint, (e.r->>'parent_tree_id')::bigint
-FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(r, ord)
-ORDER BY e.ord
-RETURNING id, parent_tree_id, name
-`
-
-type TreeNodeInsertManyRow struct {
-	ID           int64         `json:"id"`
-	ParentTreeID sql.NullInt64 `json:"parent_tree_id"`
-	Name         string        `json:"name"`
-}
-
-// RETIRED until the sqlite server moves to the new tree tables:
-// TreeNodeInsertMany, FileInsertMany and FileChunkInsertMany write the frozen
-// tree_nodes / files / file_chunks tables. Postgres keeps them only for the
-// dialect parity test and test fixtures of the old layout; pushes write
-// trees / file_contents / content_chunks (tree_listing.sql).
-// TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
-// inserted by an earlier call), in array order. Names are unique per parent,
-// so (parent_tree_id, name) maps the returned ids back; the root has no parent.
-func (q *Queries) TreeNodeInsertMany(ctx context.Context, nodeRows json.RawMessage) ([]TreeNodeInsertManyRow, error) {
-	rows, err := q.db.QueryContext(ctx, treeNodeInsertMany, nodeRows)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []TreeNodeInsertManyRow
-	for rows.Next() {
-		var i TreeNodeInsertManyRow
-		if err := rows.Scan(&i.ID, &i.ParentTreeID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

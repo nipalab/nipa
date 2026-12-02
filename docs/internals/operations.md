@@ -422,20 +422,22 @@ must cover both,
 snowflake node ids are leased from postgres (never pin `SNOWFLAKE_NODE_ID`),
 email deliveries are claimed atomically, but webhooks can double-deliver in the
 overlap window (consumers must be idempotent). Migrations must stay forward
-compatible for one release. Exception: the enterprise tree conversion
-(`000024_tree_listings`, `ee/treeconvert`, `docs/POSTGRES.md`) moves
-`commits.tree_id` onto the new `trees` table, which an older `nipad-ee`
-cannot read, so that upgrade stops the old color first (no production users
-yet). The new color converts at startup before it serves: other new pods
-wait on the conversion's advisory lock, a crash resumes on the next start,
-progress is logged (`tree conversion: ...`), and the chunk collector refuses
-to run until the conversion is done. The startup tree hash backfill
-(`serverapp.BackfillTreeHashes`) covers tree nodes up to the highest id at its
-start; rows the old color writes afterwards (including pushes that took their
-ids before the pass and committed after it, rescanned through a 2h overlap
-window, and kept-directory references carrying a hash the pass rewrote, which
-read empty until repaired from `tree_hash_rewrites`) are fixed by the next
-start of any new-color pod, so restart one once the old color is gone.
+compatible for one release. Exception: the tree conversion
+(`internal/treeconvert`; enterprise migration `000024_tree_listings`,
+`docs/POSTGRES.md`; free sqlite migration `000033_tree_listings`) moves
+`commits.tree_id` onto the new `trees` table, which an older server cannot
+read, so that upgrade stops the old color (or the old `nipad`) first (no
+production users yet). The new version converts at startup before it serves:
+other new `nipad-ee` pods wait on the conversion's advisory lock (the free
+`nipad` is a single instance and takes none), a crash resumes on the next
+start, progress is logged (`tree conversion: ...`), and the enterprise chunk
+collector refuses to run until the conversion is done. `cmd/migrate` (sqlite)
+and `ee/cmd/migrate` (postgres) run the same conversion with `-action up` or
+`convert-trees` and compare the result with the frozen old tables with
+`verify-trees`. The startup tree hash backfill (`serverapp.BackfillTreeHashes`)
+has nothing left to do on converted databases (both repositories report an
+empty range); before the conversion it covered tree nodes up to the highest id
+at its start and repaired rows an old color wrote meanwhile on the next start.
 
 Transport hardening: neither server terminates TLS (one cleartext HTTP/1.1 +
 h2c port), so every deployment, the free `nipad` included, needs a TLS proxy in

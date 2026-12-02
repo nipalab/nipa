@@ -72,124 +72,6 @@ func (q *Queries) ChunkListByContentTrees(ctx context.Context, treeIds []sql.Nul
 	return items, nil
 }
 
-const chunkListByFiles = `-- name: ChunkListByFiles :many
-SELECT chunks.id, chunks.hash, chunks.size_bytes, chunks.created_at, file_chunks.file_id
-FROM file_chunks
-JOIN chunks ON chunks.id = file_chunks.chunk_id
-WHERE file_chunks.file_id IN (/*SLICE:file_ids*/?)
-ORDER BY file_chunks.file_id, file_chunks.chunk_index
-`
-
-type ChunkListByFilesRow struct {
-	ID        int64        `json:"id"`
-	Hash      []byte       `json:"hash"`
-	SizeBytes int64        `json:"size_bytes"`
-	CreatedAt sql.NullTime `json:"created_at"`
-	FileID    int64        `json:"file_id"`
-}
-
-// ChunkListByFiles returns the chunk lists of the given files only, for
-// callers that already hold the file rows (the delta manifest loads chunks
-// just for added and modified files). Callers group the rows per file_id.
-func (q *Queries) ChunkListByFiles(ctx context.Context, fileIds []int64) ([]ChunkListByFilesRow, error) {
-	query := chunkListByFiles
-	var queryParams []interface{}
-	if len(fileIds) > 0 {
-		for _, v := range fileIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:file_ids*/?", strings.Repeat(",?", len(fileIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:file_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ChunkListByFilesRow
-	for rows.Next() {
-		var i ChunkListByFilesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Hash,
-			&i.SizeBytes,
-			&i.CreatedAt,
-			&i.FileID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const chunkListByTree = `-- name: ChunkListByTree :many
-SELECT chunks.id, chunks.hash, chunks.size_bytes, chunks.created_at, file_chunks.file_id
-FROM chunks
-JOIN file_chunks ON file_chunks.chunk_id = chunks.id
-WHERE file_chunks.file_id IN (
-        SELECT f.id
-        FROM files f
-        WHERE f.tree_id = (
-                SELECT content.id
-                FROM tree_nodes content
-                JOIN tree_nodes ref ON ref.hash = content.hash
-                WHERE ref.id = ?1
-                  AND (
-                      EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
-                      OR EXISTS (SELECT 1 FROM tree_nodes cc WHERE cc.parent_tree_id = content.id)
-                  )
-                ORDER BY content.id
-                LIMIT 1
-            )
-    )
-ORDER BY file_chunks.file_id, file_chunks.chunk_index
-`
-
-type ChunkListByTreeRow struct {
-	ID        int64        `json:"id"`
-	Hash      []byte       `json:"hash"`
-	SizeBytes int64        `json:"size_bytes"`
-	CreatedAt sql.NullTime `json:"created_at"`
-	FileID    int64        `json:"file_id"`
-}
-
-func (q *Queries) ChunkListByTree(ctx context.Context, treeID int64) ([]ChunkListByTreeRow, error) {
-	rows, err := q.db.QueryContext(ctx, chunkListByTree, treeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ChunkListByTreeRow
-	for rows.Next() {
-		var i ChunkListByTreeRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Hash,
-			&i.SizeBytes,
-			&i.CreatedAt,
-			&i.FileID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const commitAncestors = `-- name: CommitAncestors :many
 WITH RECURSIVE anc(id) AS (
     SELECT ?3 AS id
@@ -564,57 +446,6 @@ func (q *Queries) CommitLogUntil(ctx context.Context, arg CommitLogUntilParams) 
 	return items, nil
 }
 
-const fileListByTree = `-- name: FileListByTree :many
-SELECT f.id, f.name, f.mode, f.tree_id, f.hash, f.size_bytes, f.is_binary, f.encoding, f.created_at
-FROM files f
-WHERE f.tree_id = (
-        SELECT content.id
-        FROM tree_nodes content
-        JOIN tree_nodes ref ON ref.hash = content.hash
-        WHERE ref.id = ?1
-          AND (
-              EXISTS (SELECT 1 FROM files cf WHERE cf.tree_id = content.id)
-              OR EXISTS (SELECT 1 FROM tree_nodes cc WHERE cc.parent_tree_id = content.id)
-          )
-        ORDER BY content.id
-        LIMIT 1
-    )
-ORDER BY f.name
-`
-
-func (q *Queries) FileListByTree(ctx context.Context, treeID int64) ([]File, error) {
-	rows, err := q.db.QueryContext(ctx, fileListByTree, treeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []File
-	for rows.Next() {
-		var i File
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Mode,
-			&i.TreeID,
-			&i.Hash,
-			&i.SizeBytes,
-			&i.IsBinary,
-			&i.Encoding,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const fileListByTrees = `-- name: FileListByTrees :many
 SELECT ref.id AS ref_id, f.id, f.name, f.mode, f.tree_id, f.hash, f.size_bytes, f.is_binary, f.encoding, f.created_at
 FROM tree_nodes ref
@@ -697,6 +528,13 @@ WHERE id = ?1
 LIMIT 1
 `
 
+// The old tree readers, kept for the tree conversion verifier only
+// (internal/treeconvert Verify): TreeNodeGet, TreeNodeListChildrenByTrees,
+// FileListByTrees and ChunkListByContentTrees read the frozen tree_nodes /
+// files / file_chunks tables exactly as the readers before the conversion
+// did, so the verifier can compare every converted commit with them. No
+// server path runs them; the repositories read trees / content_chunks
+// (tree_listing.sql).
 func (q *Queries) TreeNodeGet(ctx context.Context, id int64) (TreeNode, error) {
 	row := q.db.QueryRowContext(ctx, treeNodeGet, id)
 	var i TreeNode
@@ -709,92 +547,6 @@ func (q *Queries) TreeNodeGet(ctx context.Context, id int64) (TreeNode, error) {
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const treeNodeGetChildByName = `-- name: TreeNodeGetChildByName :one
-SELECT t.id, t.hash, t.name, t.mode, t.parent_tree_id, t.created_at
-FROM tree_nodes t
-WHERE t.parent_tree_id = (
-        SELECT content.id
-        FROM tree_nodes content
-        JOIN tree_nodes ref ON ref.hash = content.hash
-        WHERE ref.id = ?1
-          AND (
-              EXISTS (SELECT 1 FROM files f WHERE f.tree_id = content.id)
-              OR EXISTS (SELECT 1 FROM tree_nodes c WHERE c.parent_tree_id = content.id)
-          )
-        ORDER BY content.id
-        LIMIT 1
-    )
-    AND t.name = ?2
-LIMIT 1
-`
-
-type TreeNodeGetChildByNameParams struct {
-	ParentTreeID int64  `json:"parent_tree_id"`
-	Name         string `json:"name"`
-}
-
-func (q *Queries) TreeNodeGetChildByName(ctx context.Context, arg TreeNodeGetChildByNameParams) (TreeNode, error) {
-	row := q.db.QueryRowContext(ctx, treeNodeGetChildByName, arg.ParentTreeID, arg.Name)
-	var i TreeNode
-	err := row.Scan(
-		&i.ID,
-		&i.Hash,
-		&i.Name,
-		&i.Mode,
-		&i.ParentTreeID,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const treeNodeListChildren = `-- name: TreeNodeListChildren :many
-SELECT t.id, t.hash, t.name, t.mode, t.parent_tree_id, t.created_at
-FROM tree_nodes t
-WHERE t.parent_tree_id = (
-        SELECT content.id
-        FROM tree_nodes content
-        JOIN tree_nodes ref ON ref.hash = content.hash
-        WHERE ref.id = ?1
-          AND (
-              EXISTS (SELECT 1 FROM files f WHERE f.tree_id = content.id)
-              OR EXISTS (SELECT 1 FROM tree_nodes c WHERE c.parent_tree_id = content.id)
-          )
-        ORDER BY content.id
-        LIMIT 1
-    )
-ORDER BY t.name
-`
-
-func (q *Queries) TreeNodeListChildren(ctx context.Context, parentTreeID int64) ([]TreeNode, error) {
-	rows, err := q.db.QueryContext(ctx, treeNodeListChildren, parentTreeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []TreeNode
-	for rows.Next() {
-		var i TreeNode
-		if err := rows.Scan(
-			&i.ID,
-			&i.Hash,
-			&i.Name,
-			&i.Mode,
-			&i.ParentTreeID,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const treeNodeListChildrenByTrees = `-- name: TreeNodeListChildrenByTrees :many
@@ -825,12 +577,10 @@ type TreeNodeListChildrenByTreesRow struct {
 	CreatedAt    sql.NullTime  `json:"created_at"`
 }
 
-// The *ByTrees queries are the batched twins of TreeNodeListChildren,
-// FileListByTree and ChunkListByTree: one statement serves a whole tree level.
-// Each requested id is a "ref" and is resolved to its content node exactly as
-// the single-directory queries do: the lowest id sharing the hash that owns
-// rows (files or children). Rows carry ref_id so the caller can group them per
-// requested node.
+// The *ByTrees queries serve a whole tree level in one statement. Each
+// requested id is a "ref" and is resolved to its content node: the lowest id
+// sharing the hash that owns rows (files or children), in any project. Rows
+// carry ref_id so the caller can group them per requested node.
 //
 // The files queries resolve the content node by files OR children too, not by
 // files alone: nodes that share a hash hold the same files and subdirectories

@@ -3,166 +3,81 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"time"
 
 	"github.com/nipalab/nipa/internal/domain"
-	"github.com/nipalab/nipa/internal/repository/dbtx"
-	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
-// TreeHashRepository implements usecase.TreeHashRepository. Every query goes
-// through dbtx, so the ones a backfill pass runs join its transaction.
-type TreeHashRepository struct {
-	tx      *dbtx.Transactor
-	queries *sqlcSqlite.Queries
-}
+// TreeHashRepository implements usecase.TreeHashRepository for a database on
+// the immutable tree tables, where the tree hash backfill has nothing to do:
+// the tree conversion (internal/treeconvert) recomputed every tree hash from its
+// listing in the current format, and pushes store only current-format hashes.
+// A backfill pass therefore sees an empty id range and stops without touching
+// any table (tree_nodes and the tree_hash_* tables are frozen); the write
+// methods are never reached and refuse.
+//
+// LegacyTreeHash always reports none: the pre-backfill root hashes were keyed
+// by tree_nodes ids, which no commit references any more. A client that
+// still sends such a base tree hash is refused like any outdated base (the
+// branch moved; update and push again).
+type TreeHashRepository struct{}
 
 var _ usecase.TreeHashRepository = (*TreeHashRepository)(nil)
 
-func NewTreeHashRepository(db *sql.DB) *TreeHashRepository {
-	return &TreeHashRepository{tx: dbtx.NewTransactor(db), queries: sqlcSqlite.New(dbtx.New(db))}
+func NewTreeHashRepository(*sql.DB) *TreeHashRepository {
+	return &TreeHashRepository{}
 }
 
-// WithTreeHashBackfillLock runs fn in one transaction. The server opens SQLite
-// with immediate transactions, so the pass holds the write lock throughout and
-// no write can commit below its watermark; the overlap window is still applied
-// so both dialects behave the same. The marker is always written: started_at
-// moves the window forward even when nothing was scanned.
+func retiredTreeHashWrite() error {
+	return domain.NewErrorInternalServer("the tree hash backfill is retired on sqlite (trees are converted)")
+}
+
+// WithTreeHashBackfillLock runs fn without a transaction on an empty state:
+// with MaxTreeNodeID 0 the pass covers nothing. Nothing is stored.
 func (r *TreeHashRepository) WithTreeHashBackfillLock(ctx context.Context, fn func(ctx context.Context, state usecase.TreeHashBackfillState) (int64, error)) error {
-	return r.tx.WithinTx(ctx, func(ctx context.Context) error {
-		watermark, err := r.queries.TreeHashBackfillWatermark(ctx)
-		if err != nil {
-			return handleError(err)
-		}
-		rescanFrom, err := r.queries.TreeHashBackfillRescanFrom(ctx, int64(usecase.TreeHashBackfillOverlap/time.Second))
-		if err != nil {
-			return handleError(err)
-		}
-		next, err := fn(ctx, usecase.TreeHashBackfillState{Watermark: watermark, RescanFrom: rescanFrom})
-		if err != nil {
-			return err
-		}
-		return handleError(r.queries.TreeHashBackfillSetWatermark(ctx, next))
-	})
+	_, err := fn(ctx, usecase.TreeHashBackfillState{})
+	return err
 }
 
-func (r *TreeHashRepository) MaxTreeNodeID(ctx context.Context) (int64, error) {
-	id, err := r.queries.TreeNodeMaxID(ctx)
-	return id, handleError(err)
+func (r *TreeHashRepository) MaxTreeNodeID(context.Context) (int64, error) { return 0, nil }
+
+func (r *TreeHashRepository) TreeHashSeeds(context.Context, int64, int64) ([]int64, error) {
+	return nil, nil
 }
 
-func (r *TreeHashRepository) TreeHashSeeds(ctx context.Context, afterID, upToID int64) ([]int64, error) {
-	ids, err := r.queries.TreeHashSeeds(ctx, sqlcSqlite.TreeHashSeedsParams{
-		AfterID: sql.NullInt64{Int64: afterID, Valid: true},
-		UpToID:  sql.NullInt64{Int64: upToID, Valid: true},
-	})
-	return ids, handleError(err)
+func (r *TreeHashRepository) TreeHashNode(context.Context, int64) (*usecase.TreeHashNode, error) {
+	return nil, domain.NewErrorRecordNotFound()
 }
 
-func (r *TreeHashRepository) TreeHashNode(ctx context.Context, id int64) (*usecase.TreeHashNode, error) {
-	row, err := r.queries.TreeHashNode(ctx, id)
-	if err != nil {
-		return nil, handleError(err)
-	}
-	return &usecase.TreeHashNode{
-		ID:         row.ID,
-		ParentID:   nullInt64Ptr(row.ParentTreeID),
-		Name:       row.Name,
-		Hash:       bytesToHash(row.Hash),
-		HasContent: row.HasContent != 0,
-	}, nil
+func (r *TreeHashRepository) TreeHashFiles(context.Context, int64) ([]treehash.FileEntry, error) {
+	return nil, nil
 }
 
-func (r *TreeHashRepository) TreeHashFiles(ctx context.Context, treeID int64) ([]treehash.FileEntry, error) {
-	rows, err := r.queries.TreeHashFiles(ctx, sql.NullInt64{Int64: treeID, Valid: true})
-	if err != nil {
-		return nil, handleError(err)
-	}
-	files := make([]treehash.FileEntry, 0, len(rows))
-	for _, row := range rows {
-		files = append(files, treehash.FileEntry{Name: row.Name, Hash: bytesToHash(row.Hash), Mode: int(row.Mode)})
-	}
-	return files, nil
+func (r *TreeHashRepository) TreeHashChildren(context.Context, int64) ([]usecase.TreeHashNode, error) {
+	return nil, nil
 }
 
-func (r *TreeHashRepository) TreeHashChildren(ctx context.Context, treeID int64) ([]usecase.TreeHashNode, error) {
-	rows, err := r.queries.TreeHashChildren(ctx, sql.NullInt64{Int64: treeID, Valid: true})
-	if err != nil {
-		return nil, handleError(err)
-	}
-	nodes := make([]usecase.TreeHashNode, 0, len(rows))
-	for _, row := range rows {
-		nodes = append(nodes, usecase.TreeHashNode{
-			ID:       row.ID,
-			ParentID: nullInt64Ptr(row.ParentTreeID),
-			Name:     row.Name,
-			Hash:     bytesToHash(row.Hash),
-		})
-	}
-	return nodes, nil
+func (r *TreeHashRepository) TreeHashNodesByHash(context.Context, domain.Hash) ([]usecase.TreeHashNode, error) {
+	return nil, nil
 }
 
-func (r *TreeHashRepository) TreeHashNodesByHash(ctx context.Context, hash domain.Hash) ([]usecase.TreeHashNode, error) {
-	rows, err := r.queries.TreeHashNodesByHash(ctx, hash.Bytes())
-	if err != nil {
-		return nil, handleError(err)
-	}
-	nodes := make([]usecase.TreeHashNode, 0, len(rows))
-	for _, row := range rows {
-		nodes = append(nodes, usecase.TreeHashNode{
-			ID:         row.ID,
-			ParentID:   nullInt64Ptr(row.ParentTreeID),
-			Name:       row.Name,
-			Hash:       bytesToHash(row.Hash),
-			HasContent: row.HasContent != 0,
-		})
-	}
-	return nodes, nil
+func (r *TreeHashRepository) TreeHashDanglingReferences(context.Context, int64, int64) ([]usecase.TreeHashDanglingReference, error) {
+	return nil, nil
 }
 
-func (r *TreeHashRepository) TreeHashDanglingReferences(ctx context.Context, afterID, upToID int64) ([]usecase.TreeHashDanglingReference, error) {
-	rows, err := r.queries.TreeHashDanglingReferences(ctx, sqlcSqlite.TreeHashDanglingReferencesParams{AfterID: afterID, UpToID: upToID})
-	if err != nil {
-		return nil, handleError(err)
-	}
-	refs := make([]usecase.TreeHashDanglingReference, 0, len(rows))
-	for _, row := range rows {
-		refs = append(refs, usecase.TreeHashDanglingReference{
-			Node: usecase.TreeHashNode{
-				ID:       row.ID,
-				ParentID: nullInt64Ptr(row.ParentTreeID),
-				Name:     row.Name,
-				Hash:     bytesToHash(row.Hash),
-			},
-			NewHash: bytesToHash(row.NewHash),
-		})
-	}
-	return refs, nil
+func (r *TreeHashRepository) SaveTreeHashRewrite(context.Context, domain.Hash, domain.Hash) error {
+	return retiredTreeHashWrite()
 }
 
-func (r *TreeHashRepository) SaveTreeHashRewrite(ctx context.Context, oldHash, newHash domain.Hash) error {
-	return handleError(r.queries.TreeHashRewriteInsert(ctx, sqlcSqlite.TreeHashRewriteInsertParams{OldHash: oldHash.Bytes(), NewHash: newHash.Bytes()}))
+func (r *TreeHashRepository) SetTreeNodeHash(context.Context, int64, domain.Hash) error {
+	return retiredTreeHashWrite()
 }
 
-func (r *TreeHashRepository) SetTreeNodeHash(ctx context.Context, id int64, hash domain.Hash) error {
-	return handleError(r.queries.TreeNodeSetHash(ctx, sqlcSqlite.TreeNodeSetHashParams{Hash: hash.Bytes(), ID: id}))
+func (r *TreeHashRepository) SaveLegacyTreeHash(context.Context, int64, domain.Hash) error {
+	return retiredTreeHashWrite()
 }
 
-func (r *TreeHashRepository) SaveLegacyTreeHash(ctx context.Context, treeID int64, hash domain.Hash) error {
-	return handleError(r.queries.TreeHashLegacyInsert(ctx, sqlcSqlite.TreeHashLegacyInsertParams{TreeID: treeID, Hash: hash.Bytes()}))
-}
-
-func (r *TreeHashRepository) LegacyTreeHash(ctx context.Context, treeID int64) (*domain.Hash, error) {
-	raw, err := r.queries.TreeHashLegacyGet(ctx, treeID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, handleError(err)
-	}
-	hash := bytesToHash(raw)
-	return &hash, nil
+func (r *TreeHashRepository) LegacyTreeHash(context.Context, int64) (*domain.Hash, error) {
+	return nil, nil
 }

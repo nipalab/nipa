@@ -1,15 +1,3 @@
--- TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
--- inserted by an earlier call), in array order. Names are unique per parent,
--- so (parent_tree_id, name) maps the returned ids back; the root has no parent.
--- name: TreeNodeInsertMany :many
-INSERT INTO tree_nodes (hash, name, mode, parent_tree_id)
-SELECT unhex(json_extract(value, '$.hash')), json_extract(value, '$.name'), json_extract(value, '$.mode'),
-       json_extract(value, '$.parent_tree_id')
-FROM json_each(sqlc.arg(node_rows))
-WHERE true
-ORDER BY key
-RETURNING id, parent_tree_id, name;
-
 -- name: CommitInsert :exec
 INSERT INTO commits (id, hash, project_id, tree_id, parent_1_id, parent_2_id, user_id, message, author_name, author_email, origin, created_at)
 VALUES (sqlc.arg(id), sqlc.arg(hash), sqlc.arg(project_id), sqlc.arg(tree_id), sqlc.narg(parent_1_id), sqlc.narg(parent_2_id), sqlc.arg(user_id), sqlc.arg(message),
@@ -28,22 +16,6 @@ WHERE project_id = sqlc.arg(project_id) AND hash IN (sqlc.slice('hashes'));
 SELECT id, hash
 FROM chunks
 WHERE project_id = sqlc.arg(project_id) AND hash IN (sqlc.slice('hashes'));
-
--- name: FileInsertMany :many
-INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary, encoding)
-SELECT json_extract(value, '$.name'), json_extract(value, '$.mode'), json_extract(value, '$.tree_id'),
-       unhex(json_extract(value, '$.hash')), json_extract(value, '$.size_bytes'),
-       json_extract(value, '$.is_binary'), json_extract(value, '$.encoding')
-FROM json_each(sqlc.arg(file_rows))
-WHERE true
-RETURNING id, tree_id, name;
-
--- name: FileChunkInsertMany :exec
-INSERT INTO file_chunks (file_id, chunk_id, chunk_index)
-SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')
-FROM json_each(sqlc.arg(links))
-WHERE true
-ON CONFLICT(file_id, chunk_index) DO UPDATE SET chunk_id = excluded.chunk_id;
 
 -- name: ChunkInsertManyOrIgnore :exec
 INSERT INTO chunks (project_id, hash, size_bytes, pack_id, pack_offset)

@@ -61,14 +61,6 @@ WHERE d.id IN (
     LIMIT sqlc.arg('limit')::bigint
 );
 
--- PurgeTreeRoots is retired until the sqlite server moves to the new tree
--- tables (it deletes frozen tree_nodes rows); postgres keeps it only for the
--- dialect parity test. Nothing calls it.
--- name: PurgeTreeRoots :execrows
-DELETE FROM tree_nodes t
-WHERE t.id = ANY(sqlc.arg(tree_ids)::bigint[])
-  AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.tree_id = t.id);
-
 -- name: PurgeProjectChunkUploads :execrows
 DELETE FROM project_chunk_uploads d
 WHERE d.project_id = sqlc.arg(project_id)

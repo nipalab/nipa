@@ -264,8 +264,10 @@ ORDER BY p.id
 `
 
 // The one-time conversion of tree_nodes / files / file_chunks into trees /
-// file_contents / content_chunks (ee/treeconvert), and its verifier. These
-// are the only statements that still read the frozen tables.
+// file_contents / content_chunks (internal/treeconvert, run on postgres by
+// ee/treeconvert), and its verifier (with TreeNodeGet,
+// TreeNodeListChildrenByTrees, FileListByTrees and ChunkListByContentTrees in
+// tree.sql). These are the only statements that still read the frozen tables.
 func (q *Queries) TreeConversionPendingProjects(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, treeConversionPendingProjects)
 	if err != nil {

@@ -278,58 +278,6 @@ func (q *Queries) CommitInsert(ctx context.Context, arg CommitInsertParams) erro
 	return err
 }
 
-const fileChunkInsertMany = `-- name: FileChunkInsertMany :exec
-INSERT INTO file_chunks (file_id, chunk_id, chunk_index)
-SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')
-FROM json_each(?1)
-WHERE true
-ON CONFLICT(file_id, chunk_index) DO UPDATE SET chunk_id = excluded.chunk_id
-`
-
-func (q *Queries) FileChunkInsertMany(ctx context.Context, links interface{}) error {
-	_, err := q.db.ExecContext(ctx, fileChunkInsertMany, links)
-	return err
-}
-
-const fileInsertMany = `-- name: FileInsertMany :many
-INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary, encoding)
-SELECT json_extract(value, '$.name'), json_extract(value, '$.mode'), json_extract(value, '$.tree_id'),
-       unhex(json_extract(value, '$.hash')), json_extract(value, '$.size_bytes'),
-       json_extract(value, '$.is_binary'), json_extract(value, '$.encoding')
-FROM json_each(?1)
-WHERE true
-RETURNING id, tree_id, name
-`
-
-type FileInsertManyRow struct {
-	ID     int64         `json:"id"`
-	TreeID sql.NullInt64 `json:"tree_id"`
-	Name   string        `json:"name"`
-}
-
-func (q *Queries) FileInsertMany(ctx context.Context, fileRows interface{}) ([]FileInsertManyRow, error) {
-	rows, err := q.db.QueryContext(ctx, fileInsertMany, fileRows)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FileInsertManyRow
-	for rows.Next() {
-		var i FileInsertManyRow
-		if err := rows.Scan(&i.ID, &i.TreeID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const projectChunkRecords = `-- name: ProjectChunkRecords :many
 SELECT c.hash, c.size_bytes, c.pack_id, c.pack_offset, p.state AS pack_state
 FROM chunks c
@@ -456,46 +404,4 @@ type ProjectChunkUploadInsertManyParams struct {
 func (q *Queries) ProjectChunkUploadInsertMany(ctx context.Context, arg ProjectChunkUploadInsertManyParams) error {
 	_, err := q.db.ExecContext(ctx, projectChunkUploadInsertMany, arg.ProjectID, arg.Hashes)
 	return err
-}
-
-const treeNodeInsertMany = `-- name: TreeNodeInsertMany :many
-INSERT INTO tree_nodes (hash, name, mode, parent_tree_id)
-SELECT unhex(json_extract(value, '$.hash')), json_extract(value, '$.name'), json_extract(value, '$.mode'),
-       json_extract(value, '$.parent_tree_id')
-FROM json_each(?1)
-WHERE true
-ORDER BY key
-RETURNING id, parent_tree_id, name
-`
-
-type TreeNodeInsertManyRow struct {
-	ID           int64         `json:"id"`
-	ParentTreeID sql.NullInt64 `json:"parent_tree_id"`
-	Name         string        `json:"name"`
-}
-
-// TreeNodeInsertMany inserts one level of a push's tree nodes (parents are
-// inserted by an earlier call), in array order. Names are unique per parent,
-// so (parent_tree_id, name) maps the returned ids back; the root has no parent.
-func (q *Queries) TreeNodeInsertMany(ctx context.Context, nodeRows interface{}) ([]TreeNodeInsertManyRow, error) {
-	rows, err := q.db.QueryContext(ctx, treeNodeInsertMany, nodeRows)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []TreeNodeInsertManyRow
-	for rows.Next() {
-		var i TreeNodeInsertManyRow
-		if err := rows.Scan(&i.ID, &i.ParentTreeID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/nipalab/nipa/internal/repository/dbtx"
 	"github.com/nipalab/nipa/internal/repository/pushbatch"
 	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/usecase"
 )
@@ -93,23 +94,47 @@ func (p *PushRepository) ApplyPush(ctx context.Context, req usecase.ApplyPushReq
 	return p.ApplyPushAll(ctx, []usecase.ApplyPushRequest{req})
 }
 
+// maxTreeWriteAttempts bounds the retries of a push whose new trees another
+// write stored first (treestore.ErrConcurrentTree). The server's immediate
+// transactions serialize writers, so on sqlite it cannot happen; the retry is
+// kept so the push behaves like the postgres one if it ever does.
+const maxTreeWriteAttempts = 5
+
 // ApplyPushAll applies one or more commits in a single transaction. A rebase
 // replays several commits, and either the whole chain lands or none of it does.
 func (p *PushRepository) ApplyPushAll(ctx context.Context, reqs []usecase.ApplyPushRequest) error {
+	for attempt := 1; ; attempt++ {
+		err := p.applyPushAll(ctx, reqs)
+		if errors.Is(err, treestore.ErrConcurrentTree) && attempt < maxTreeWriteAttempts {
+			continue
+		}
+		if errors.Is(err, treestore.ErrConcurrentTree) {
+			return domain.NewErrorConflict("the push raced other pushes storing the same folders; try again")
+		}
+		return err
+	}
+}
+
+func (p *PushRepository) applyPushAll(ctx context.Context, reqs []usecase.ApplyPushRequest) error {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return handleError(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var conn sqlcSqlite.DBTX = tx
-	if p.wrapTx != nil {
-		conn = p.wrapTx(conn)
+	q := sqlcSqlite.New(p.wrap(tx))
+	if err := insertCommits(ctx, q, reqs); err != nil {
+		return err
 	}
-	q := sqlcSqlite.New(conn)
 	for _, req := range reqs {
-		if err := applyPush(ctx, q, req); err != nil {
-			return err
+		if req.BranchID == 0 {
+			continue
+		}
+		if err := q.BranchUpdateCommit(ctx, sqlcSqlite.BranchUpdateCommitParams{
+			CommitID: sql.NullInt64{Int64: req.CommitID.Int64(), Valid: true},
+			ID:       req.BranchID.Int64(),
+		}); err != nil {
+			return handleError(err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -118,24 +143,29 @@ func (p *PushRepository) ApplyPushAll(ctx context.Context, reqs []usecase.ApplyP
 	return nil
 }
 
-func applyPush(ctx context.Context, q *sqlcSqlite.Queries, req usecase.ApplyPushRequest) error {
-	if err := insertCommit(ctx, q, req); err != nil {
-		return err
+// wrap applies the test hook to the push transaction.
+func (p *PushRepository) wrap(conn sqlcSqlite.DBTX) sqlcSqlite.DBTX {
+	if p.wrapTx != nil {
+		return p.wrapTx(conn)
 	}
-	if req.BranchID == 0 {
-		return nil
-	}
-	return handleError(q.BranchUpdateCommit(ctx, sqlcSqlite.BranchUpdateCommitParams{
-		CommitID: sql.NullInt64{Int64: req.CommitID.Int64(), Valid: true},
-		ID:       req.BranchID.Int64(),
-	}))
+	return conn
 }
 
 func (p *PushRepository) ApplyImport(ctx context.Context, req usecase.ApplyPushRequest) (*domain.Commit, error) {
 	if req.Origin == "" {
 		return nil, domain.NewErrorInternalServer("import commit has no origin")
 	}
-	commit, err := p.applyImport(ctx, req)
+	var commit *domain.Commit
+	var err error
+	for attempt := 1; attempt <= maxTreeWriteAttempts; attempt++ {
+		commit, err = p.applyImport(ctx, req)
+		if !errors.Is(err, treestore.ErrConcurrentTree) {
+			break
+		}
+	}
+	if errors.Is(err, treestore.ErrConcurrentTree) {
+		return nil, domain.NewErrorConflict("the import raced other pushes storing the same folders; try again")
+	}
 	if err != nil && domain.IsErrorConflict(err) {
 		if existing, lookupErr := commitByOrigin(ctx, sqlcSqlite.New(p.db), req); lookupErr == nil && existing != nil {
 			return existing, nil
@@ -151,12 +181,12 @@ func (p *PushRepository) applyImport(ctx context.Context, req usecase.ApplyPushR
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	q := sqlcSqlite.New(tx)
+	q := sqlcSqlite.New(p.wrap(tx))
 	existing, err := commitByOrigin(ctx, q, req)
 	if err != nil || existing != nil {
 		return existing, err
 	}
-	if err := insertCommit(ctx, q, req); err != nil {
+	if err := insertCommits(ctx, q, []usecase.ApplyPushRequest{req}); err != nil {
 		return nil, err
 	}
 	row, err := q.CommitGet(ctx, req.CommitID.Int64())
@@ -183,46 +213,50 @@ func commitByOrigin(ctx context.Context, q *sqlcSqlite.Queries, req usecase.Appl
 	return commitToDomain(row), nil
 }
 
-func insertCommit(ctx context.Context, q *sqlcSqlite.Queries, req usecase.ApplyPushRequest) error {
-	batch := pushBatchStore{q: q, projectID: req.ProjectID.Int64()}
-	chunkIDs, err := pushbatch.ResolveChunks(ctx, batch, req.Files)
-	if err != nil {
-		return err
-	}
-
-	if len(req.Nodes) == 0 {
-		return domain.NewErrorDatabase("push produced no tree nodes")
-	}
-	nodeIDs, err := pushbatch.InsertNodes(ctx, batch, req.Nodes)
-	if err != nil {
-		return err
-	}
-	if err := pushbatch.InsertFiles(ctx, batch, req.Files, nodeIDs, chunkIDs); err != nil {
-		return err
-	}
-
-	rootID := nodeIDs[req.Nodes[0].ID]
-	if err := q.CommitInsert(ctx, sqlcSqlite.CommitInsertParams{
-		ID:        req.CommitID.Int64(),
-		Hash:      req.CommitHash.Bytes(),
-		ProjectID: req.ProjectID.Int64(),
-		TreeID:    rootID,
-		Parent1ID: nullID(req.ParentID),
-		Parent2ID: nullID(req.ParentID2),
-		UserID:    req.UserID.Int64(),
-		Message:   req.Message,
-
-		AuthorName:  optionalString(req.AuthorName),
-		AuthorEmail: optionalString(req.AuthorEmail),
-		CreatedAt:   commitCreatedAt(req.CreatedAt),
-		Origin:      optionalString(req.Origin),
-	}); err != nil {
-		return handleError(err)
-	}
-	if !req.IndexPaths {
+// insertCommits stores the trees of the requests (treestore: one write for
+// all of them, so a later commit of a rebase can keep a directory an earlier
+// one stored) and then their commit rows and path change rows. Every request
+// is for one project.
+func insertCommits(ctx context.Context, q *sqlcSqlite.Queries, reqs []usecase.ApplyPushRequest) error {
+	if len(reqs) == 0 {
 		return nil
 	}
-	return writePathIndex(ctx, q, req.CommitID, req.PathChanges)
+	projectID := reqs[0].ProjectID
+	for _, req := range reqs[1:] {
+		if req.ProjectID != projectID {
+			return domain.NewErrorInternalServer("one push writes commits of several projects")
+		}
+	}
+	written, err := treestore.WritePushes(ctx, NewTreeStore(q, projectID.Int64()), reqs)
+	if err != nil {
+		return err
+	}
+	for i, req := range reqs {
+		if err := q.CommitInsert(ctx, sqlcSqlite.CommitInsertParams{
+			ID:        req.CommitID.Int64(),
+			Hash:      req.CommitHash.Bytes(),
+			ProjectID: req.ProjectID.Int64(),
+			TreeID:    written.RootIDs[i],
+			Parent1ID: nullID(req.ParentID),
+			Parent2ID: nullID(req.ParentID2),
+			UserID:    req.UserID.Int64(),
+			Message:   req.Message,
+
+			AuthorName:  optionalString(req.AuthorName),
+			AuthorEmail: optionalString(req.AuthorEmail),
+			CreatedAt:   commitCreatedAt(req.CreatedAt),
+			Origin:      optionalString(req.Origin),
+		}); err != nil {
+			return handleError(err)
+		}
+		if !req.IndexPaths {
+			continue
+		}
+		if err := writePathIndex(ctx, q, req.CommitID, req.PathChanges); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func nullID(id *snow.ID) sql.NullInt64 {
@@ -232,7 +266,7 @@ func nullID(id *snow.ID) sql.NullInt64 {
 	return sql.NullInt64{Int64: id.Int64(), Valid: true}
 }
 
-// pushBatchStore runs the bulk statements of pushbatch against sqlite.
+// pushBatchStore runs the chunk lookup of pushbatch against sqlite.
 type pushBatchStore struct {
 	q         *sqlcSqlite.Queries
 	projectID int64
@@ -255,34 +289,6 @@ func (s pushBatchStore) ChunkIDs(ctx context.Context, hashes [][]byte) (map[doma
 		ids[hash] = row.ID
 	}
 	return ids, nil
-}
-
-func (s pushBatchStore) InsertFiles(ctx context.Context, payload []byte) (map[pushbatch.FileKey]int64, error) {
-	rows, err := s.q.FileInsertMany(ctx, string(payload))
-	if err != nil {
-		return nil, handleError(err)
-	}
-	ids := make(map[pushbatch.FileKey]int64, len(rows))
-	for _, row := range rows {
-		ids[pushbatch.FileKey{TreeID: row.TreeID.Int64, Name: row.Name}] = row.ID
-	}
-	return ids, nil
-}
-
-func (s pushBatchStore) InsertNodes(ctx context.Context, payload []byte) (map[pushbatch.NodeKey]int64, error) {
-	rows, err := s.q.TreeNodeInsertMany(ctx, string(payload))
-	if err != nil {
-		return nil, handleError(err)
-	}
-	ids := make(map[pushbatch.NodeKey]int64, len(rows))
-	for _, row := range rows {
-		ids[pushbatch.NodeKey{ParentID: row.ParentTreeID.Int64, Name: row.Name}] = row.ID
-	}
-	return ids, nil
-}
-
-func (s pushBatchStore) InsertLinks(ctx context.Context, payload []byte) error {
-	return handleError(s.q.FileChunkInsertMany(ctx, string(payload)))
 }
 
 func commitCreatedAt(t *time.Time) any {

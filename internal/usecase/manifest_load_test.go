@@ -11,13 +11,16 @@ import (
 	"github.com/nipalab/nipa/db/dbtest"
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/domain"
+	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
 	"github.com/nipalab/nipa/internal/repository/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treelisting"
+	"github.com/nipalab/nipa/internal/repository/treestore"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
-// manifestDir describes a directory to seed into tree_nodes/files/chunks.
+// manifestDir describes a directory to seed into trees/file_contents/chunks.
 type manifestDir struct {
 	name  string
 	files []manifestFile
@@ -62,94 +65,111 @@ func (d *manifestDir) computeHash() domain.Hash {
 	return d.hash
 }
 
-// treeSeeder writes trees straight into the server tables inside one
-// transaction, the way ApplyPush leaves them: content rows own files and
-// children, refs are bare rows that only share a hash.
+// treeSeeder writes trees straight into the server's tree tables (trees,
+// file_contents, content_chunks) of project 1 inside one transaction, through
+// the sqlite tree store the way a push leaves them: one row per distinct
+// directory or file content, shared by every path that holds it.
 type treeSeeder struct {
 	tb       testing.TB
 	tx       *sql.Tx
-	node     *sql.Stmt
-	file     *sql.Stmt
+	store    *sqlite.TreeStore
 	chunk    *sql.Stmt
-	link     *sql.Stmt
 	chunkIDs map[domain.Hash]int64
+	trees    map[domain.Hash]int64
 }
 
 func seedTrees(tb testing.TB, db *sql.DB, fn func(s *treeSeeder)) {
 	tb.Helper()
 	tx, err := db.Begin()
 	require.NoError(tb, err)
-	prepare := func(query string) *sql.Stmt {
-		stmt, err := tx.Prepare(query)
-		require.NoError(tb, err)
-		return stmt
-	}
+	chunk, err := tx.Prepare(`INSERT INTO chunks (project_id, hash, size_bytes) VALUES (1, ?, ?) ON CONFLICT (project_id, hash) DO NOTHING`)
+	require.NoError(tb, err)
 	s := &treeSeeder{
 		tb:       tb,
 		tx:       tx,
-		node:     prepare(`INSERT INTO tree_nodes (hash, name, mode, parent_tree_id) VALUES (?, ?, ?, ?)`),
-		file:     prepare(`INSERT INTO files (name, mode, tree_id, hash, size_bytes, is_binary) VALUES (?, ?, ?, ?, ?, ?)`),
-		chunk:    prepare(`INSERT INTO chunks (project_id, hash, size_bytes) VALUES (1, ?, ?)`),
-		link:     prepare(`INSERT INTO file_chunks (file_id, chunk_id, chunk_index) VALUES (?, ?, ?)`),
+		store:    sqlite.NewTreeStore(sqlcSqlite.New(tx), 1),
+		chunk:    chunk,
 		chunkIDs: map[domain.Hash]int64{},
+		trees:    map[domain.Hash]int64{},
 	}
 	fn(s)
 	require.NoError(tb, tx.Commit())
 }
 
-func (s *treeSeeder) insert(stmt *sql.Stmt, args ...any) int64 {
-	res, err := stmt.Exec(args...)
-	require.NoError(s.tb, err)
-	id, err := res.LastInsertId()
-	require.NoError(s.tb, err)
-	return id
-}
-
-// ref inserts a bare node row: same hash, no files, no children.
+// ref stores dir (a reference to a directory resolves to the one stored
+// tree of its content, so it is the same as content).
 func (s *treeSeeder) ref(dir *manifestDir, parent sql.NullInt64) int64 {
-	return s.insert(s.node, dir.hash[:], dir.name, 0o755, parent)
+	return s.content(dir, parent)
 }
 
-// content inserts dir with its files, chunk links and whole subtree.
-func (s *treeSeeder) content(dir *manifestDir, parent sql.NullInt64) int64 {
-	id := s.ref(dir, parent)
-	if dir.empty {
+// shallow stores dir, reusing every stored sub-directory, like the root a
+// push writes when only a root file changed.
+func (s *treeSeeder) shallow(dir *manifestDir) int64 {
+	return s.content(dir, sql.NullInt64{})
+}
+
+// content stores dir with its files, chunk lists and whole subtree, each
+// distinct directory and content once, and returns its tree id.
+func (s *treeSeeder) content(dir *manifestDir, _ sql.NullInt64) int64 {
+	ctx := context.Background()
+	if id, ok := s.trees[dir.hash]; ok {
 		return id
 	}
-	s.files(dir, id)
-	for _, sub := range dir.dirs {
-		s.content(sub, sql.NullInt64{Int64: id, Valid: true})
+	var entries []treelisting.Entry
+	if !dir.empty {
+		for _, f := range dir.files {
+			entries = append(entries, s.file(f))
+		}
+		for _, sub := range dir.dirs {
+			entries = append(entries, treelisting.Entry{Name: sub.name, Kind: treelisting.KindDir, Mode: 0o755,
+				ID: s.content(sub, sql.NullInt64{}), Hash: sub.hash})
+		}
 	}
-	return id
+	treelisting.SortEntries(entries)
+	encoded, err := treelisting.Encode(entries)
+	require.NoError(s.tb, err)
+	refs, err := s.store.ResolveTrees(ctx, [][]byte{dir.hash.Bytes()})
+	require.NoError(s.tb, err)
+	ref := refs[dir.hash]
+	if !ref.Stored {
+		n, err := s.store.InsertTrees(ctx, []treestore.Tree{{ID: ref.ID, Hash: dir.hash, Entries: encoded}})
+		require.NoError(s.tb, err)
+		require.Equal(s.tb, 1, n)
+	}
+	s.trees[dir.hash] = ref.ID
+	return ref.ID
 }
 
-// shallow inserts dir with its own files and one ref per subdirectory, like
-// the root a push writes when only a root file changed.
-func (s *treeSeeder) shallow(dir *manifestDir) int64 {
-	id := s.ref(dir, sql.NullInt64{})
-	s.files(dir, id)
-	for _, sub := range dir.dirs {
-		s.ref(sub, sql.NullInt64{Int64: id, Valid: true})
-	}
-	return id
-}
-
-func (s *treeSeeder) files(dir *manifestDir, treeID int64) {
-	for _, f := range dir.files {
-		hashes := f.chunkHashes()
-		fileHash := treehash.FileHash(hashes)
-		fileID := s.insert(s.file, f.name, 0o644, treeID, fileHash[:], int64(100*f.chunks), false)
+// file stores a file's content and chunk list and returns its listing entry.
+func (s *treeSeeder) file(f manifestFile) treelisting.Entry {
+	ctx := context.Background()
+	hashes := f.chunkHashes()
+	fileHash := treehash.FileHash(hashes)
+	size := int64(100 * f.chunks)
+	stored, err := s.store.UpsertContents(ctx, []treestore.Content{{Hash: fileHash, Size: size}})
+	require.NoError(s.tb, err)
+	content := stored[fileHash]
+	if content.Created {
 		// Link in reverse so chunk order has to come from chunk_index.
+		var links []treestore.ContentChunk
 		for i := len(hashes) - 1; i >= 0; i-- {
 			chunkID, ok := s.chunkIDs[hashes[i]]
 			if !ok {
-				chunkID = s.insert(s.chunk, hashes[i][:], 100)
+				_, err := s.chunk.Exec(hashes[i][:], 100)
+				require.NoError(s.tb, err)
+				ids, err := s.store.ChunkIDs(ctx, [][]byte{hashes[i].Bytes()})
+				require.NoError(s.tb, err)
+				chunkID = ids[hashes[i]]
 				s.chunkIDs[hashes[i]] = chunkID
 			}
-			_, err := s.link.Exec(fileID, chunkID, i)
-			require.NoError(s.tb, err)
+			links = append(links, treestore.ContentChunk{ContentID: content.ID, Index: int64(i), ChunkID: chunkID})
+		}
+		if len(links) > 0 {
+			require.NoError(s.tb, s.store.InsertContentChunks(ctx, links))
 		}
 	}
+	return treelisting.Entry{Name: f.name, Kind: treelisting.KindFile, Mode: 0o644, ID: content.ID, Hash: fileHash,
+		Size: content.Size, Encoding: "raw"}
 }
 
 func file(name string, chunks int) manifestFile { return manifestFile{name: name, chunks: chunks} }
@@ -496,15 +516,13 @@ func TestLoadTreeManifest_RepositoryErrors(t *testing.T) {
 	root, err := repo.GetTreeNode(ctx, rootID)
 	require.NoError(t, err)
 
-	_, err = db.ExecContext(ctx, `DROP TABLE file_chunks`)
+	_, err = db.ExecContext(ctx, `DROP TABLE content_chunks`)
 	require.NoError(t, err)
-	require.Error(t, uc.LoadTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil), "files batch")
+	require.Error(t, uc.LoadTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil), "chunk lists")
 
-	_, err = db.ExecContext(ctx, `DELETE FROM files WHERE tree_id = ?`, rootID)
+	_, err = db.ExecContext(ctx, `ALTER TABLE trees RENAME COLUMN entries TO label`)
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `ALTER TABLE tree_nodes RENAME COLUMN name TO label`)
-	require.NoError(t, err)
-	require.Error(t, uc.LoadTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil), "children batch")
+	require.Error(t, uc.LoadTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil), "listings")
 }
 
 // BenchmarkLoadTreeManifest compares the per-directory loader with the
