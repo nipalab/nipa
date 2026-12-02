@@ -1,5 +1,6 @@
 // Command migrate applies or reverts the Nipa Enterprise Edition postgres
-// schema, and runs or verifies the one-time tree storage conversion.
+// schema, and runs or verifies the one-time tree storage conversion of a
+// database upgrading from before the tree redesign.
 //
 // Enterprise Edition: see ee/LICENSE.
 package main
@@ -19,7 +20,7 @@ import (
 
 func main() {
 	dsn := flag.String("dsn", "", "postgres connection string")
-	action := flag.String("action", "up", "up (schema and tree conversion), down, convert-trees or verify-trees")
+	action := flag.String("action", "up", "up (schema, with the tree conversion and its verifier before the old tree tables are dropped), down, convert-trees or verify-trees")
 	flag.Parse()
 
 	if *dsn == "" {
@@ -43,20 +44,43 @@ func main() {
 }
 
 // run performs one action.
-//   - up: pending migrations, then the tree conversion (eedb.MigrateUp);
-//   - down: reverts every migration;
-//   - convert-trees: the tree conversion alone (a no-op once done);
-//   - verify-trees: compares every converted commit's tree with the frozen
-//     old tables and fails on any difference.
+//   - up: the newest schema, with the tree conversion and its verifier
+//     before the migration that drops the old tree tables (eedb.MigrateUp,
+//     under the conversion lock);
+//   - down: reverts every migration (refused past the drop on a database
+//     with commits: the old tree rows cannot come back);
+//   - convert-trees: migrates up to the tree listings version, never
+//     further, and converts (a no-op once converted or dropped);
+//   - verify-trees: compares every converted commit's tree with the old
+//     tables and fails on any difference (nothing to compare once they are
+//     dropped).
 func run(ctx context.Context, db *sql.DB, action string, out io.Writer) error {
 	switch action {
 	case "up":
-		return eedb.MigrateUp(db)
+		return eedb.MigrateUpContext(ctx, db, treeconvert.Options{})
 	case "down":
 		return eedb.MigrateDown(db)
 	case "convert-trees":
-		return treeconvert.Convert(ctx, db, treeconvert.Options{})
+		state, err := eedb.ConvertTrees(ctx, db, treeconvert.Options{})
+		if err != nil {
+			return err
+		}
+		if state.Dropped {
+			_, _ = fmt.Fprintf(out, "the old tree tables are dropped (schema version %d): nothing to convert\n", state.Version)
+		}
+		return nil
 	case "verify-trees":
+		version, _, err := eedb.SchemaVersion(db)
+		if err != nil {
+			return err
+		}
+		switch {
+		case version >= eedb.DropOldTreeTablesVersion:
+			_, _ = fmt.Fprintf(out, "the old tree tables are dropped (schema version %d): nothing to verify\n", version)
+			return nil
+		case version < eedb.TreeListingsVersion:
+			return fmt.Errorf("schema version %d has no tree tables yet: run -action convert-trees first", version)
+		}
 		report, err := treeconvert.Verify(ctx, db)
 		if err != nil {
 			return err
@@ -66,10 +90,7 @@ func run(ctx context.Context, db *sql.DB, action string, out io.Writer) error {
 		for _, d := range report.Details {
 			_, _ = fmt.Fprintln(out, "  "+d)
 		}
-		if !report.OK() {
-			return fmt.Errorf("%d mismatches", report.Mismatches)
-		}
-		return nil
+		return report.Err()
 	default:
 		return fmt.Errorf("unknown action %q (expected up, down, convert-trees or verify-trees)", action)
 	}

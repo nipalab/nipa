@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	database "github.com/nipalab/nipa/db"
 )
 
 func resetTemplate(t *testing.T, build func() ([]byte, error)) {
@@ -67,4 +69,52 @@ func TestWriteMigratedWriteError(t *testing.T) {
 	require.Error(t, err)
 	_, statErr := os.Stat(dir)
 	require.True(t, os.IsNotExist(statErr))
+}
+
+// TestSQLite_FinalSchemaHasNoOldTreeTables: every test database (and so every
+// suite built on dbtest) runs on the schema without the old tree tables.
+func TestSQLite_FinalSchemaHasNoOldTreeTables(t *testing.T) {
+	conn := SQLite(t)
+	for _, name := range database.DroppedTreeTables {
+		var n int
+		require.NoError(t, conn.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = ?`, name).Scan(&n))
+		require.Zero(t, n, name)
+	}
+	version, dirty, err := database.SchemaVersion(conn)
+	require.NoError(t, err)
+	require.False(t, dirty)
+	require.GreaterOrEqual(t, version, database.DropOldTreeTablesVersion)
+}
+
+func TestSQLiteAtVersion(t *testing.T) {
+	conn, path := SQLiteAtVersion(t, database.TreeListingsVersion)
+	require.FileExists(t, path)
+	version, dirty, err := database.SchemaVersion(conn)
+	require.NoError(t, err)
+	require.False(t, dirty)
+	require.Equal(t, database.TreeListingsVersion, version)
+	var n int
+	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM tree_nodes`).Scan(&n), "the old tables are still there")
+
+	// A second database comes from the same template and is independent.
+	_, err = conn.Exec(`INSERT INTO tree_nodes (hash, name) VALUES (x'01', 'root')`)
+	require.NoError(t, err)
+	other, _ := SQLiteAtVersion(t, database.TreeListingsVersion)
+	require.NoError(t, other.QueryRow(`SELECT count(*) FROM tree_nodes`).Scan(&n))
+	require.Zero(t, n)
+
+	older, _ := SQLiteAtVersion(t, database.TreeListingsVersion-1)
+	version, _, err = database.SchemaVersion(older)
+	require.NoError(t, err)
+	require.Equal(t, database.TreeListingsVersion-1, version)
+}
+
+func TestVersionTemplateErrors(t *testing.T) {
+	_, err := versionTemplate(99999)
+	require.Error(t, err, "no such migration")
+
+	conn, err := database.OpenSQLite(filepath.Join(t.TempDir(), "missing", "x.db"))
+	require.NoError(t, err)
+	_, err = migrateTo(conn, filepath.Join(t.TempDir(), "missing", "x.db"), 1)
+	require.Error(t, err)
 }

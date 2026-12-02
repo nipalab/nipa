@@ -81,3 +81,9 @@ WHERE p.gc_marked_at IS NOT NULL AND p.gc_marked_at < sqlc.arg(cutoff)::timestam
 
 -- name: DeleteChunkPacksByIDs :execrows
 DELETE FROM chunk_packs WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- OldTreeTablesDropped reports whether the migration that drops the old tree
+-- tables has run (file_chunks is gone): only then are content_chunks rows
+-- every chunk reference, so the collector may mark.
+-- name: OldTreeTablesDropped :one
+SELECT (to_regclass('file_chunks') IS NULL)::boolean AS dropped;

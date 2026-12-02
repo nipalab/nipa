@@ -3,6 +3,9 @@ package treeconvert
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"strings"
+	"time"
 
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/treehash"
@@ -80,15 +83,16 @@ type OldLevel struct {
 	Chunks   map[int64][]OldChunk
 }
 
-// OldTrees reads the frozen tables the way the readers before the conversion
+// OldTrees reads the old tables the way the readers before the conversion
 // did, plus the conversion's record of converted commits.
 type OldTrees interface {
 	// ConvertedProjects lists the converted projects by id.
 	ConvertedProjects(ctx context.Context) ([]int64, error)
 	// ConvertedCommits lists a project's converted commits by id.
 	ConvertedCommits(ctx context.Context, projectID int64) ([]ConvertedCommit, error)
-	// OldRootHash reads a tree_nodes row's stored hash.
-	OldRootHash(ctx context.Context, id int64) ([]byte, error)
+	// OldRootHashes reads the stored hashes of tree_nodes rows; an id
+	// without a row has no entry.
+	OldRootHashes(ctx context.Context, ids []int64) (map[int64][]byte, error)
 	// ReadOld runs the old batched readers for the ids.
 	ReadOld(ctx context.Context, ids []int64) (OldLevel, error)
 }
@@ -153,17 +157,40 @@ func (v *verifier) project(ctx context.Context, projectID int64) error {
 	if err != nil {
 		return err
 	}
+	// The roots are read once per distinct root, in batches, not once per
+	// commit: commits outnumber distinct roots by far.
+	oldHashes := map[int64][]byte{}
+	var pendingOld []int64
+	for _, c := range commits {
+		if _, ok := oldHashes[c.OldTreeID]; !ok {
+			oldHashes[c.OldTreeID] = nil
+			pendingOld = append(pendingOld, c.OldTreeID)
+		}
+	}
+	for start := 0; start < len(pendingOld); start += IDBatch {
+		got, err := v.old.OldRootHashes(ctx, pendingOld[start:min(start+IDBatch, len(pendingOld))])
+		if err != nil {
+			return err
+		}
+		for id, h := range got {
+			oldHashes[id] = h
+		}
+	}
+	newRoots := map[int64]*domain.TreeNode{}
 	seen := map[pairKey]bool{}
 	var level []pair
 	for _, c := range commits {
 		v.report.Commits++
-		oldHash, err := v.old.OldRootHash(ctx, c.OldTreeID)
-		if err != nil {
-			return fmt.Errorf("commit %d: old root %d: %w", c.ID, c.OldTreeID, err)
+		oldHash := oldHashes[c.OldTreeID]
+		if oldHash == nil {
+			return fmt.Errorf("commit %d: old root %d does not exist", c.ID, c.OldTreeID)
 		}
-		root, err := v.repo.GetTreeNode(ctx, c.TreeID)
-		if err != nil {
-			return fmt.Errorf("commit %d: tree %d: %w", c.ID, c.TreeID, err)
+		root, ok := newRoots[c.TreeID]
+		if !ok {
+			if root, err = v.repo.GetTreeNode(ctx, c.TreeID); err != nil {
+				return fmt.Errorf("commit %d: tree %d: %w", c.ID, c.TreeID, err)
+			}
+			newRoots[c.TreeID] = root
 		}
 		p := pair{oldRef: c.OldTreeID, oldHash: hashOf(oldHash), newID: root.ID, newHash: root.Hash, path: fmt.Sprintf("commit %d:/", c.ID)}
 		key := pairKey{p.oldHash, p.newID}
@@ -312,4 +339,43 @@ func hashOf(b []byte) domain.Hash {
 	var h domain.Hash
 	copy(h[:], b)
 	return h
+}
+
+// Err is nil when nothing differed, else an error naming the count and the
+// first differences.
+func (r VerifyReport) Err() error {
+	if r.OK() {
+		return nil
+	}
+	const shown = 5
+	details := r.Details
+	if len(details) > shown {
+		details = details[:shown]
+	}
+	return fmt.Errorf("tree verification found %d mismatches (first: %s)", r.Mismatches, strings.Join(details, "; "))
+}
+
+// Gate is the step between the tree listings migration and the one that
+// drops the old tables (internal/treeupgrade): it converts, then verifies
+// every converted commit, and fails unless the verifier found nothing. The
+// drop is irreversible, so a clean verifier pass is what allows it.
+func Gate(ctx context.Context, log *slog.Logger, convert func(context.Context) error, verify func(context.Context) (VerifyReport, error)) error {
+	if log == nil {
+		log = slog.Default()
+	}
+	if err := convert(ctx); err != nil {
+		return err
+	}
+	started := time.Now()
+	report, err := verify(ctx)
+	if err != nil {
+		return fmt.Errorf("treeconvert: verify: %w", err)
+	}
+	log.Info("tree conversion: verified", "projects", report.Projects, "commits", report.Commits,
+		"directories", report.Pairs, "files", report.Files, "rehashed", report.Rehashed,
+		"mismatches", report.Mismatches, "duration", time.Since(started).Round(time.Millisecond))
+	for _, d := range report.Details {
+		log.Error("tree conversion: mismatch", "detail", d)
+	}
+	return report.Err()
 }

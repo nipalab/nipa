@@ -128,8 +128,9 @@ func main() {
 	metrics.RegisterDB("sqlite", dbConn)
 
 	slog.Info("migrating database...")
-	// Schema migrations, then the one-time tree storage conversion
-	// (internal/treeconvert), so the server only ever serves converted trees.
+	// Schema migrations; a database from before the tree redesign stops at the
+	// tree listings migration for the one-time conversion and its verifier
+	// before the old tree tables are dropped (internal/treeupgrade).
 	if err := sqlite.MigrateUp(context.Background(), dbConn, treeconvert.Options{}); err != nil {
 		panic(err)
 	}

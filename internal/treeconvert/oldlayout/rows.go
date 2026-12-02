@@ -1,4 +1,4 @@
-package pushbatch
+package oldlayout
 
 import (
 	"context"
@@ -10,22 +10,21 @@ import (
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
-// LegacyReader reads a directory of the old tree layout (tree_nodes, files,
+// Reader reads a directory of the old tree layout (tree_nodes, files,
 // file_chunks) by node id: its files with their chunk lists and its
 // sub-directories.
-type LegacyReader interface {
+type Reader interface {
 	ListFilesByTree(ctx context.Context, treeID int64) ([]*domain.File, error)
 	ListTreeChildren(ctx context.Context, parentID int64) ([]*domain.TreeNode, error)
 }
 
-// LegacyRows expands a push request, whose directories carry only what the
+// Rows expands a push request, whose directories carry only what the
 // change writes and drops, into the rows the old layout stored for it: every
 // rebuilt directory with all its files (and their chunk lists) and a
 // reference node, mode 0o444, per sub-directory it keeps. The base trees of
 // the request must be old-layout nodes (a request built by the push usecase
-// over a reader of the old tables). Only the conversion tests write the old
-// layout.
-func LegacyRows(ctx context.Context, reader LegacyReader, req usecase.ApplyPushRequest) ([]NodeRow, []FileRow, error) {
+// over a reader of the old tables).
+func Rows(ctx context.Context, reader Reader, req usecase.ApplyPushRequest) ([]NodeRow, []FileRow, error) {
 	nextID := int64(0)
 	rebuilt := map[int64][]string{}
 	for _, d := range req.Dirs {
@@ -91,9 +90,9 @@ func LegacyRows(ctx context.Context, reader LegacyReader, req usecase.ApplyPushR
 	return nodes, files, nil
 }
 
-// LegacyEntries is ListTreeEntries over the old layout: the files and
+// Entries is ListTreeEntries over the old layout: the files and
 // sub-directories of one old node, in bytewise name order.
-func LegacyEntries(ctx context.Context, reader LegacyReader, treeID int64) ([]domain.TreeEntry, error) {
+func Entries(ctx context.Context, reader Reader, treeID int64) ([]domain.TreeEntry, error) {
 	files, err := reader.ListFilesByTree(ctx, treeID)
 	if err != nil {
 		return nil, err

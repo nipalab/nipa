@@ -231,7 +231,7 @@ Caddy proxy); it is not part of the Netlify deployment.
    outbound transfer; bring-your-own storage projects still upload directly.
    Each instance also keeps up to `TREE_CACHE_BYTES` (default 256 MiB) of
    decoded tree listings and chunk lists in memory (a 100,000-file project's
-   whole tree is ~60 MiB); size the container for both. The cache needs no
+   whole tree is ~62 MiB); size the container for both. The cache needs no
    coordination between colors or instances (see
    `docs/internals/server.md` "Tree cache").
    The SaaS default is provisional until the push-throughput loadtest rerun
@@ -351,6 +351,35 @@ JWT `iss`/`aud` claims. While both colors run, the `v26.11.1` color fails
 logins and token refreshes, every user signs in again once, and the code
 cannot be rolled back to `v26.11.1` without `migrate-down`. Keep that flip
 short.
+
+### Tree redesign release (stop, back up, upgrade)
+
+The release that drops the old tree tables (sqlite `000034`, postgres
+`000025_drop_old_tree_tables`) is not a blue/green upgrade for a database
+still on the old tree layout (anything before sqlite `000033` / postgres
+`000024_tree_listings`, or at that version and not yet converted): an older
+color writes the old tables while the new one converts and then drops them.
+Deploy it with a short outage:
+
+1. Stop both colors (`systemctl stop nipad-ee@blue nipad-ee@green`, or the
+   free `nipad`).
+2. Take a backup (managed-postgres snapshot, or a copy of the sqlite file
+   with its `-wal`/`-shm` files). The drop is irreversible: its down
+   migration refuses on a database with commits.
+3. Install the new binary and start one color. At startup it migrates up to
+   the tree listings version, converts every project (logged as `tree
+   conversion: ...`; resumable, a crash or restart continues where it
+   stopped), verifies every converted commit against the old tables, and
+   only then drops them and applies the rest; `/readyz` stays down until
+   then. A verifier mismatch or a conversion error keeps the old tables and
+   the server exits with the reason. Several `nipad-ee` instances starting
+   together wait on one another and upgrade once.
+4. Start the other color as usual.
+
+To convert and check by hand first, run `ee/cmd/migrate` (or `cmd/migrate`
+for sqlite) with `-action convert-trees` (stops before the drop), then
+`-action verify-trees`, then `-action up`. A database already past the drop
+upgrades as usual.
 
 ### Per-project chunks release (wipe, not a rolling upgrade)
 

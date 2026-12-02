@@ -563,26 +563,27 @@ func TestNew_Validates(t *testing.T) {
 	require.Equal(t, DefaultGrace, collector.cfg.Grace)
 }
 
-// TestRun_RefusesBeforeTheTreeConversion: until every project's references
-// are content_chunks rows, a mark would condemn chunks in use.
-func TestRun_RefusesBeforeTheTreeConversion(t *testing.T) {
+// TestRun_RefusesWhileTheOldTreeTablesExist: below the migration that drops
+// the old tree tables, references may still live in file_chunks alone, and a
+// mark would condemn chunks in use.
+func TestRun_RefusesWhileTheOldTreeTablesExist(t *testing.T) {
 	db := newTestDB(t)
 	collector, err := New(db, newMemStore(), Config{Mode: ModeOn})
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO chunks (project_id, hash, size_bytes) VALUES (1, '\x01', 1)`)
 	require.NoError(t, err)
-	_, err = db.Exec(`UPDATE tree_conversion SET done_at = NULL`)
+	_, err = db.Exec(`CREATE TABLE file_chunks (file_id BIGINT, chunk_id BIGINT, chunk_index BIGINT)`)
 	require.NoError(t, err)
 	_, err = collector.Run(context.Background())
-	require.ErrorContains(t, err, "tree conversion has not finished")
+	require.ErrorContains(t, err, "old tree tables are still there")
 	var marked int
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM chunks WHERE gc_marked_at IS NOT NULL`).Scan(&marked))
 	require.Zero(t, marked)
 
-	_, err = db.Exec(`DROP TABLE tree_conversion`)
+	_, err = db.Exec(`DROP TABLE file_chunks`)
 	require.NoError(t, err)
 	_, err = collector.Run(context.Background())
-	require.ErrorContains(t, err, "tree conversion state")
+	require.NoError(t, err, "the final schema collects")
 }
 
 func TestRun_DatabaseErrors(t *testing.T) {

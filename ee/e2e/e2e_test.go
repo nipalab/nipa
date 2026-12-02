@@ -36,6 +36,7 @@ import (
 	"github.com/nipalab/nipa/ee/repository/postgres"
 	s3store "github.com/nipalab/nipa/ee/storage/s3"
 	"github.com/nipalab/nipa/ee/storageusage"
+	"github.com/nipalab/nipa/ee/treeconvert"
 	clientdomain "github.com/nipalab/nipa/internal/client/domain"
 	clientgrpc "github.com/nipalab/nipa/internal/client/grpc"
 	"github.com/nipalab/nipa/internal/client/localrepo"
@@ -120,27 +121,14 @@ func TestMain(m *testing.M) {
 		testS3Endpoint = endpoint
 	}
 
-	// With a database of its own, the suite also proves that no flow touches
-	// the frozen tree tables after the tree conversion (a shared service
-	// database may see other packages' migrations meanwhile).
-	var frozenBaseline map[string]tableActivity
-	if pgContainer != nil {
-		baseline, err := frozenTreeTablesBaseline(ctx, testPGDSN)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "frozen tree tables baseline:", err)
-			os.Exit(1)
-		}
-		frozenBaseline = baseline
-	}
-
-	code := m.Run()
-	if frozenBaseline != nil && code == 0 {
-		if err := checkFrozenTreeTables(ctx, testPGDSN, frozenBaseline); err != nil {
-			fmt.Fprintln(os.Stderr, "FAIL:", err)
-			code = 1
-		} else {
-			fmt.Fprintln(os.Stderr, "frozen tree tables untouched by the e2e flows")
-		}
+	// Every test migrates the database (eedb.MigrateUp) and runs on the final
+	// schema: check once that it has none of the tables the tree redesign
+	// dropped.
+	code := 1
+	if err := checkFinalSchema(ctx, testPGDSN); err != nil {
+		fmt.Fprintln(os.Stderr, "FAIL:", err)
+	} else {
+		code = m.Run()
 	}
 	if pgContainer != nil {
 		_ = testcontainers.TerminateContainer(pgContainer)
@@ -622,4 +610,25 @@ func TestEnterpriseS3Probe(t *testing.T) {
 	store, ok := newS3ChunkStore(t).(*s3store.Store)
 	require.True(t, ok)
 	require.NoError(t, store.Probe(context.Background()))
+}
+
+// checkFinalSchema migrates the database and fails when any table the tree
+// redesign dropped is still there.
+func checkFinalSchema(ctx context.Context, dsn string) error {
+	db, err := eedb.Open(dsn, eedb.AdminPoolConfig())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	if err := eedb.MigrateUp(db); err != nil {
+		return err
+	}
+	n, err := treeconvert.CountTables(ctx, db, treeconvert.DroppedTreeTables)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%d of the tables the tree redesign dropped are still there", n)
+	}
+	return nil
 }

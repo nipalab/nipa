@@ -2,11 +2,15 @@
 // files / file_chunks, where a push rewrote every file row of each changed
 // directory and resolved unchanged ones by hash) onto the immutable
 // per-project tree tables (trees / file_contents / content_chunks,
-// internal/repository/treestore). It runs once, after the schema migration
-// and before the server serves, and Verify checks the result against the old
-// tables. The algorithm is the same on both dialects; a Dialect only runs the
-// statements (the sqlite one lives in internal/repository/sqlite, the
-// postgres one in ee/treeconvert, which also holds the conversion lock).
+// internal/repository/treestore), for a database upgrading from before the
+// tree redesign. It runs once, at the tree listings migration (sqlite 000033,
+// postgres 000024), and Verify checks the result against the old tables;
+// Gate runs both, and only when the verifier passes does the next migration
+// drop the old tables (internal/treeupgrade orders the three). The algorithm
+// is the same on both dialects; a Dialect only runs the statements (the
+// sqlite one lives in internal/repository/sqlite, the postgres one in
+// ee/treeconvert, which also holds the conversion lock), written by hand
+// because the sqlc schema no longer has the old tables.
 //
 // What every project gets is exactly what the old readers returned for it:
 // every tree_nodes row is resolved the way they resolved it, to the lowest
@@ -148,7 +152,7 @@ type CommitTree struct {
 }
 
 // Dialect runs the conversion's statements on one database. Reads of the
-// frozen tables run outside the write transactions.
+// old tables run outside the write transactions.
 type Dialect interface {
 	// Done reports whether the conversion is finished.
 	Done(ctx context.Context) (bool, error)

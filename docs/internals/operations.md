@@ -430,22 +430,32 @@ must cover both,
 snowflake node ids are leased from postgres (never pin `SNOWFLAKE_NODE_ID`),
 email deliveries are claimed atomically, but webhooks can double-deliver in the
 overlap window (consumers must be idempotent). Migrations must stay forward
-compatible for one release. Exception: the tree conversion
-(`internal/treeconvert`; enterprise migration `000024_tree_listings`,
-`docs/POSTGRES.md`; free sqlite migration `000033_tree_listings`) moves
-`commits.tree_id` onto the new `trees` table, which an older server cannot
-read, so that upgrade stops the old color (or the old `nipad`) first (no
-production users yet). The new version converts at startup before it serves:
-other new `nipad-ee` pods wait on the conversion's advisory lock (the free
-`nipad` is a single instance and takes none), a crash resumes on the next
-start, progress is logged (`tree conversion: ...`), and the enterprise chunk
-collector refuses to run until the conversion is done. `cmd/migrate` (sqlite)
-and `ee/cmd/migrate` (postgres) run the same conversion with `-action up` or
-`convert-trees` and compare the result with the frozen old tables with
-`verify-trees`. The startup tree hash backfill (`serverapp.BackfillTreeHashes`)
-is deleted: the conversion recomputed every tree hash, so neither server runs a
-pass at startup any more, and its frozen tables stay until a later release
-drops them.
+compatible for one release. Exception: upgrading a database from before the
+tree redesign (older than sqlite `000034` / postgres
+`000025_drop_old_tree_tables`; `docs/DEPLOY.md` "Tree redesign release",
+`docs/POSTGRES.md`, `docs/internals/server.md` "Upgrading from before the
+tree redesign"). Its old color (or old `nipad`) still writes the old tree
+tables, so that upgrade stops every old instance first, takes a backup (the
+drop is irreversible) and starts the new version, whose migration
+(`sqlite.MigrateUp` / `ee/db.MigrateUp`, ordered by `internal/treeupgrade`)
+stops at the tree listings migration, converts, verifies every converted
+commit against the old tables and only then drops them and applies the rest;
+`/readyz` stays down meanwhile. A conversion error or verifier mismatch keeps
+the old tables and stops the start with the reason; a crash resumes on the
+next start (conversion batches and projects are idempotent, a dirty drop
+version is settled by looking at the tables, each migration being one
+transaction). New `nipad-ee` instances starting together wait on the
+conversion's advisory lock, held for the whole upgrade (the free `nipad` is a
+single instance and takes none); progress is logged (`tree conversion:
+...`, `tree conversion: verified ...`). By hand: `cmd/migrate` (sqlite) and
+`ee/cmd/migrate` (postgres) `-action convert-trees` migrates to the tree
+listings version at most and converts, `-action verify-trees` compares,
+`-action up` verifies again and drops; once the old tables are gone both
+report that there is nothing to do. The enterprise chunk collector refuses
+to mark while `file_chunks` exists (`OldTreeTablesDropped`): only the final
+schema has `content_chunks` as the one chunk reference. Verifying the
+100,000-file history of `TestUpgradeScale` (sqlite, 1,736 distinct
+directories, 21 commits) takes 1.2 s, converting it 2.4 s.
 
 Transport hardening: neither server terminates TLS (one cleartext HTTP/1.1 +
 h2c port), so every deployment, the free `nipad` included, needs a TLS proxy in

@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/suite"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	"github.com/nipalab/nipa/ee/treeconvert"
 )
 
 var testDSN string
@@ -100,7 +103,6 @@ func (s *MigrateSuite) TestQueryPerformanceIndexes() {
 	s.Require().NoError(rows.Err())
 
 	for _, name := range []string{
-		"idx_tree_nodes_hash_id",
 		"idx_organizations_created_by",
 		"idx_pbac_rules_org_wide",
 		"idx_pbac_rules_org_users",
@@ -115,6 +117,7 @@ func (s *MigrateSuite) TestQueryPerformanceIndexes() {
 		s.Contains(indexes, name)
 	}
 	for _, name := range []string{
+		"idx_tree_nodes_hash_id",
 		"idx_tree_nodes_hash",
 		"idx_tree_nodes_parent",
 		"idx_files_tree_id",
@@ -126,7 +129,6 @@ func (s *MigrateSuite) TestQueryPerformanceIndexes() {
 		s.NotContains(indexes, name)
 	}
 	s.Contains(indexes["idx_audit_log_action"], `COLLATE "C"`)
-	s.Contains(indexes["idx_tree_nodes_hash_id"], "(hash, id)")
 	s.Contains(indexes["idx_organizations_created_by"], "WHERE (deleted = false)")
 	s.Contains(indexes["idx_pbac_rules_org_wide"], "WHERE (project_id IS NULL)")
 	s.Contains(indexes["idx_pbac_rules_org_users"], "WHERE (user_id IS NOT NULL)")
@@ -216,4 +218,109 @@ func (s *MigrateSuite) TestCommitOrigin() {
 	}
 
 	s.Require().NoError(MigrateUp(s.conn))
+}
+
+// catalog describes the current schema: every column, constraint and index,
+// and the storage of every column whose storage differs from its type's.
+func (s *MigrateSuite) catalog() map[string]string {
+	out := map[string]string{}
+	for _, q := range []string{
+		`SELECT 'column ' || table_name || '.' || column_name, concat_ws(' ', ordinal_position, data_type, column_default, is_nullable, is_identity, identity_generation)
+		 FROM information_schema.columns WHERE table_schema = current_schema()`,
+		`SELECT 'constraint ' || conrelid::regclass || ' ' || conname, pg_get_constraintdef(oid)
+		 FROM pg_constraint WHERE connamespace = current_schema()::regnamespace`,
+		`SELECT 'index ' || indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema()`,
+		`SELECT 'storage ' || c.relname || '.' || a.attname, a.attstorage::text
+		 FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_type t ON t.oid = a.atttypid
+		 WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r' AND a.attnum > 0 AND a.attstorage <> t.typstorage`,
+	} {
+		rows, err := s.conn.Query(q)
+		s.Require().NoError(err)
+		for rows.Next() {
+			var key, value string
+			s.Require().NoError(rows.Scan(&key, &value))
+			out[key] = value
+		}
+		s.Require().NoError(rows.Err())
+		s.Require().NoError(rows.Close())
+	}
+	return out
+}
+
+// TestDropOldTreeTables: the drop migration removes the old tree tables and
+// the conversion state and nothing else; its down migration (on a database
+// without commits) brings back exactly the schema 000024 left, and refuses
+// once commits exist.
+func (s *MigrateSuite) TestDropOldTreeTables() {
+	s.Require().NoError(MigrateDown(s.conn))
+	m, err := newMigrator(s.conn)
+	s.Require().NoError(err)
+	s.Require().NoError(m.Migrate(TreeListingsVersion))
+	listings := s.catalog()
+
+	s.Require().NoError(m.Migrate(DropOldTreeTablesVersion))
+	dropped := s.catalog()
+	for key := range listings {
+		gone := false
+		for _, table := range treeconvert.DroppedTreeTables {
+			if strings.Contains(key, " "+table+".") || strings.Contains(key, " "+table+" ") || strings.HasPrefix(key, "index idx_"+table) ||
+				strings.HasPrefix(key, "index "+table+"_") {
+				gone = true
+			}
+		}
+		if gone {
+			s.NotContains(dropped, key)
+		} else {
+			s.Equal(listings[key], dropped[key], key)
+		}
+	}
+	s.Len(dropped, len(listings)-s.countDropped(listings), "nothing was added")
+	n, err := treeconvert.CountTables(context.Background(), s.conn, treeconvert.DroppedTreeTables)
+	s.Require().NoError(err)
+	s.Zero(n)
+
+	s.Require().NoError(m.Migrate(TreeListingsVersion))
+	s.Equal(listings, s.catalog(), "down restores the tree listings schema")
+
+	s.Require().NoError(MigrateUp(s.conn))
+	_, err = s.conn.Exec(`INSERT INTO trees (id, project_id, hash, entries) VALUES (1, 1, '\x01', '\x0100')`)
+	s.Require().NoError(err)
+	_, err = s.conn.Exec(`INSERT INTO commits (id, hash, project_id, tree_id, user_id, message) VALUES (1, '\x01', 1, 1, 1, 'm')`)
+	s.Require().NoError(err)
+	err = m.Migrate(TreeListingsVersion)
+	s.Require().ErrorContains(err, "restore the backup taken before the upgrade")
+	s.Require().NoError(m.Force(int(DropOldTreeTablesVersion)))
+	n, err = treeconvert.CountTables(context.Background(), s.conn, treeconvert.DroppedTreeTables)
+	s.Require().NoError(err)
+	s.Zero(n, "the refusal changed nothing")
+	_, err = s.conn.Exec(`DELETE FROM commits`)
+	s.Require().NoError(err)
+	s.Require().NoError(MigrateDown(s.conn))
+	s.Require().NoError(MigrateUp(s.conn))
+}
+
+func (s *MigrateSuite) countDropped(listings map[string]string) int {
+	n := 0
+	for key := range listings {
+		for _, table := range treeconvert.DroppedTreeTables {
+			if strings.Contains(key, " "+table+".") || strings.Contains(key, " "+table+" ") || strings.HasPrefix(key, "index idx_"+table) ||
+				strings.HasPrefix(key, "index "+table+"_") {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// TestSchemaVersion reads the version without migrating.
+func (s *MigrateSuite) TestSchemaVersion() {
+	s.Require().NoError(MigrateUp(s.conn))
+	version, dirty, err := SchemaVersion(s.conn)
+	s.Require().NoError(err)
+	s.False(dirty)
+	s.GreaterOrEqual(version, DropOldTreeTablesVersion)
+	state, err := ConvertTrees(context.Background(), s.conn, treeconvert.Options{})
+	s.Require().NoError(err)
+	s.True(state.Dropped)
 }
