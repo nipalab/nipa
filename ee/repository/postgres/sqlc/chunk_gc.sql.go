@@ -324,6 +324,20 @@ func (q *Queries) MaxChunkID(ctx context.Context) (int64, error) {
 	return max_id, err
 }
 
+const oldTreeTablesDropped = `-- name: OldTreeTablesDropped :one
+SELECT (to_regclass('file_chunks') IS NULL)::boolean AS dropped
+`
+
+// OldTreeTablesDropped reports whether the migration that drops the old tree
+// tables has run (file_chunks is gone): only then are content_chunks rows
+// every chunk reference, so the collector may mark.
+func (q *Queries) OldTreeTablesDropped(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, oldTreeTablesDropped)
+	var dropped bool
+	err := row.Scan(&dropped)
+	return dropped, err
+}
+
 const unmarkChunks = `-- name: UnmarkChunks :execrows
 UPDATE chunks SET gc_marked_at = NULL
 WHERE project_id = $1

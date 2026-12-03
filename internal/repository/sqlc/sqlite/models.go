@@ -129,24 +129,6 @@ type EmailDelivery struct {
 	UpdatedAt     time.Time    `json:"updated_at"`
 }
 
-type File struct {
-	ID        int64         `json:"id"`
-	Name      string        `json:"name"`
-	Mode      int64         `json:"mode"`
-	TreeID    sql.NullInt64 `json:"tree_id"`
-	Hash      []byte        `json:"hash"`
-	SizeBytes int64         `json:"size_bytes"`
-	IsBinary  bool          `json:"is_binary"`
-	Encoding  string        `json:"encoding"`
-	CreatedAt sql.NullTime  `json:"created_at"`
-}
-
-type FileChunk struct {
-	FileID     int64 `json:"file_id"`
-	ChunkID    int64 `json:"chunk_id"`
-	ChunkIndex int64 `json:"chunk_index"`
-}
-
 type FileContent struct {
 	ID        int64  `json:"id"`
 	ProjectID int64  `json:"project_id"`
@@ -502,51 +484,6 @@ type Tree struct {
 	ProjectID int64  `json:"project_id"`
 	Hash      []byte `json:"hash"`
 	Entries   []byte `json:"entries"`
-}
-
-type TreeConversion struct {
-	ID     int64        `json:"id"`
-	DoneAt sql.NullTime `json:"done_at"`
-}
-
-type TreeConversionCommit struct {
-	CommitID  int64 `json:"commit_id"`
-	OldTreeID int64 `json:"old_tree_id"`
-	NewTreeID int64 `json:"new_tree_id"`
-}
-
-type TreeConversionProject struct {
-	ProjectID   int64     `json:"project_id"`
-	Commits     int64     `json:"commits"`
-	Trees       int64     `json:"trees"`
-	Contents    int64     `json:"contents"`
-	Rehashed    int64     `json:"rehashed"`
-	ConvertedAt time.Time `json:"converted_at"`
-}
-
-type TreeHashBackfill struct {
-	ID        int64        `json:"id"`
-	Watermark int64        `json:"watermark"`
-	StartedAt sql.NullTime `json:"started_at"`
-}
-
-type TreeHashLegacy struct {
-	TreeID int64  `json:"tree_id"`
-	Hash   []byte `json:"hash"`
-}
-
-type TreeHashRewrite struct {
-	OldHash []byte `json:"old_hash"`
-	NewHash []byte `json:"new_hash"`
-}
-
-type TreeNode struct {
-	ID           int64         `json:"id"`
-	Hash         []byte        `json:"hash"`
-	Name         string        `json:"name"`
-	Mode         int64         `json:"mode"`
-	ParentTreeID sql.NullInt64 `json:"parent_tree_id"`
-	CreatedAt    sql.NullTime  `json:"created_at"`
 }
 
 type User struct {

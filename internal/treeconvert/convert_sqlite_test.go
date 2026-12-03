@@ -217,7 +217,7 @@ func TestConvert_ReproducesTheOldReads(t *testing.T) {
 	// The raw root (a made-up hash), its legacy-format tools/ and its
 	// dangling ghost/ (now the empty tree).
 	require.Equal(t, 3, report.Rehashed)
-	require.Equal(t, oldNodes, d.count(t, `SELECT count(*) FROM tree_nodes`), "the old tables are frozen, not emptied")
+	require.Equal(t, oldNodes, d.count(t, `SELECT count(*) FROM tree_nodes`), "the conversion leaves the old tables as they were")
 	require.Equal(t, oldFiles, d.count(t, `SELECT count(*) FROM files`))
 	require.Equal(t, oldLinks, d.count(t, `SELECT count(*) FROM file_chunks`))
 
@@ -379,16 +379,6 @@ func TestConvert_NewDatabaseNeedsNothing(t *testing.T) {
 	require.True(t, done(t, d))
 	require.NoError(t, convert(t, d, treeconvert.Options{}))
 	require.Zero(t, d.count(t, `SELECT count(*) FROM tree_conversion_projects`))
-}
-
-// TestMigrateUp_ConvertsAfterTheSchema: sqlite.MigrateUp (nipad startup and
-// cmd/migrate up) migrates an old-layout database and converts it.
-func TestMigrateUp_ConvertsAfterTheSchema(t *testing.T) {
-	d := newOldLayoutDB(t)
-	seedOldHistory(t, d)
-	require.NoError(t, sqlite.MigrateUp(context.Background(), d.db, treeconvert.Options{}))
-	require.True(t, done(t, d))
-	requireVerified(t, d)
 }
 
 // TestMigrateDown_RestoresTheOldRoots: the down migration moves converted

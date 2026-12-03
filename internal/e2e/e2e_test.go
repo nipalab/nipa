@@ -246,19 +246,11 @@ func startTestServerWithRepos(t *testing.T, dbConn *sql.DB, wrap func(*serveruse
 	return lis.Addr().String(), uc
 }
 
-// openTestDB returns a migrated database of the test's own. Under TestMain
-// its statements are traced (suiteTracer), so the suite can prove which
-// tables its flows touched.
+// openTestDB returns a migrated database of the test's own (the final
+// schema, checked by TestMain).
 func openTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	if suiteTracer == nil {
-		return dbtest.SQLite(t)
-	}
-	path := filepath.Join(t.TempDir(), "nipa.db")
-	require.NoError(t, dbtest.WriteMigrated(path))
-	conn := suiteTracer.Open(path)
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	return dbtest.SQLite(t)
 }
 
 func snapshotOf(t *testing.T, target string) *domain.Snapshot {

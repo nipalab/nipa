@@ -96,8 +96,3 @@ INSERT INTO content_chunks (content_id, chunk_index, chunk_id)
 SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')
 FROM json_each(sqlc.arg(links))
 WHERE true;
-
--- name: TreeConversionDone :one
-SELECT CAST(done_at IS NOT NULL AS BOOLEAN) AS done
-FROM tree_conversion
-WHERE id = 1;

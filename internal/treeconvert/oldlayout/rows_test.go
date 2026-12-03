@@ -1,4 +1,4 @@
-package pushbatch
+package oldlayout
 
 import (
 	"context"
@@ -34,7 +34,7 @@ func (l legacyTree) ListTreeChildren(_ context.Context, id int64) ([]*domain.Tre
 	return l.children[id], nil
 }
 
-func TestLegacyRows_ExpandsTheChange(t *testing.T) {
+func TestRows_ExpandsTheChange(t *testing.T) {
 	tree := legacyTree{
 		files: map[int64][]*domain.File{
 			10: {{Name: "keep.txt", Mode: 0o755, SizeBytes: 3, IsBinary: true, Encoding: "zstd", Hash: domain.Hash{1}, Chunks: []domain.Chunk{{Hash: domain.Hash{11}}, {Hash: domain.Hash{12}}}},
@@ -54,7 +54,7 @@ func TestLegacyRows_ExpandsTheChange(t *testing.T) {
 		{ID: 3, ParentID: &root, Name: "new", Mode: 0o444, Hash: domain.Hash{16},
 			Files: []usecase.PushFileRow{{Name: "n", Mode: 0o644, Hash: domain.Hash{17}}}},
 	}}
-	nodes, files, err := LegacyRows(context.Background(), tree, req)
+	nodes, files, err := Rows(context.Background(), tree, req)
 	require.NoError(t, err)
 	require.Equal(t, []NodeRow{
 		{ID: 1, Hash: domain.Hash{8}, Name: "root", Mode: 0o444},
@@ -75,21 +75,21 @@ func TestLegacyRows_ExpandsTheChange(t *testing.T) {
 
 	for _, fail := range []string{"files", "children"} {
 		tree.failOn = fail
-		_, _, err := LegacyRows(context.Background(), tree, req)
+		_, _, err := Rows(context.Background(), tree, req)
 		require.ErrorIs(t, err, errLegacy, fail)
-		_, err = LegacyEntries(context.Background(), tree, 10)
+		_, err = Entries(context.Background(), tree, 10)
 		require.ErrorIs(t, err, errLegacy, fail)
 	}
-	_, _, err = LegacyRows(context.Background(), tree, usecase.ApplyPushRequest{})
+	_, _, err = Rows(context.Background(), tree, usecase.ApplyPushRequest{})
 	require.Error(t, err)
 }
 
-func TestLegacyEntries(t *testing.T) {
+func TestEntries(t *testing.T) {
 	tree := legacyTree{
 		files:    map[int64][]*domain.File{1: {{ID: 5, Name: "b", Mode: 0o644, Hash: domain.Hash{1}, SizeBytes: 2, IsBinary: true, Encoding: "raw"}}},
 		children: map[int64][]*domain.TreeNode{1: {{ID: 6, Name: "a", Mode: 0o444, Hash: domain.Hash{2}}, {ID: 7, Name: "c", Hash: domain.Hash{3}}}},
 	}
-	got, err := LegacyEntries(context.Background(), tree, 1)
+	got, err := Entries(context.Background(), tree, 1)
 	require.NoError(t, err)
 	require.Equal(t, []domain.TreeEntry{
 		{Name: "a", IsDir: true, Mode: 0o444, ID: 6, Hash: domain.Hash{2}},

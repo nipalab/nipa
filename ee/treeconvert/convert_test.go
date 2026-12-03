@@ -33,7 +33,7 @@ import (
 )
 
 // oldLayoutVersion is the last migration before the tree tables.
-const oldLayoutVersion = 23
+const oldLayoutVersion = TreeListingsVersion - 1
 
 var (
 	testDSN     string
@@ -115,7 +115,7 @@ func newOldLayoutDB(t *testing.T) *testDB {
 // upgrade applies the tree listings migration (schema only).
 func (d *testDB) upgrade(t *testing.T) {
 	t.Helper()
-	require.NoError(t, d.migrate.Migrate(oldLayoutVersion+1))
+	require.NoError(t, d.migrate.Migrate(TreeListingsVersion))
 }
 
 func (d *testDB) count(t *testing.T, query string, args ...any) int {
@@ -316,7 +316,7 @@ func TestConvert_ReproducesTheOldReads(t *testing.T) {
 	// The raw root (a made-up hash), its legacy-format tools/ and its
 	// dangling ghost/ (now the empty tree).
 	require.Equal(t, 3, report.Rehashed)
-	require.Equal(t, oldNodes, d.count(t, `SELECT count(*) FROM tree_nodes`), "the old tables are frozen, not emptied")
+	require.Equal(t, oldNodes, d.count(t, `SELECT count(*) FROM tree_nodes`), "the conversion leaves the old tables as they were")
 
 	// Every commit points at a tree of its own project, under the foreign key.
 	require.Zero(t, d.count(t, `SELECT count(*) FROM commits c JOIN trees t ON t.id = c.tree_id WHERE t.project_id <> c.project_id`))

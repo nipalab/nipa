@@ -107,8 +107,3 @@ FROM (
            unnest(sqlc.arg(chunk_indexes)::bigint[]) AS chunk_index,
            unnest(sqlc.arg(chunk_ids)::bigint[]) AS chunk_id
 ) AS i;
-
--- name: TreeConversionDone :one
-SELECT (done_at IS NOT NULL)::boolean AS done
-FROM tree_conversion
-WHERE id = 1;

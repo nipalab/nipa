@@ -9,15 +9,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/nipalab/nipa/db"
+	"github.com/nipalab/nipa/db/dbtest"
 )
 
 func TestRun_UnknownAction(t *testing.T) {
 	require.ErrorContains(t, run(context.Background(), nil, "sideways", &bytes.Buffer{}), "unknown action")
 }
 
-// TestRun_Actions runs every action against a real database: up migrates and
-// converts (nothing to convert on a new database), convert-trees and
-// verify-trees are no-ops on it, down reverts.
+// TestRun_Actions runs every action against a real database: up migrates to
+// the final schema (nothing to convert on a new database), convert-trees and
+// verify-trees have nothing left to do once the old tables are dropped, down
+// reverts.
 func TestRun_Actions(t *testing.T) {
 	ctx := context.Background()
 	db, err := database.OpenSQLite(filepath.Join(t.TempDir(), "nipa.db"))
@@ -26,26 +28,45 @@ func TestRun_Actions(t *testing.T) {
 
 	var out bytes.Buffer
 	require.NoError(t, run(ctx, db, "up", &out))
-	var done bool
-	require.NoError(t, db.QueryRow(`SELECT done_at IS NOT NULL FROM tree_conversion WHERE id = 1`).Scan(&done))
-	require.True(t, done)
+	version, dirty, err := database.SchemaVersion(db)
+	require.NoError(t, err)
+	require.False(t, dirty)
+	require.GreaterOrEqual(t, version, database.DropOldTreeTablesVersion)
 	require.NoError(t, run(ctx, db, "convert-trees", &out))
+	require.Contains(t, out.String(), "nothing to convert")
 	require.NoError(t, run(ctx, db, "verify-trees", &out))
-	require.Contains(t, out.String(), "verified 0 projects")
+	require.Contains(t, out.String(), "nothing to verify")
 	require.NoError(t, run(ctx, db, "down", &out))
 	var tables int
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'trees'`).Scan(&tables))
 	require.Zero(t, tables)
 }
 
+// TestRun_ConvertTreesStopsAtTheListingsVersion: convert-trees migrates an
+// old database up to the tree listings version, converts and keeps the old
+// tables; verify-trees then compares, and up drops them.
+func TestRun_ConvertTreesStopsAtTheListingsVersion(t *testing.T) {
+	ctx := context.Background()
+	db, _ := dbtest.SQLiteAtVersion(t, database.TreeListingsVersion-1)
+	var out bytes.Buffer
+	require.ErrorContains(t, run(ctx, db, "verify-trees", &out), "run -action convert-trees first")
+	require.NoError(t, run(ctx, db, "convert-trees", &out))
+	version, _, err := database.SchemaVersion(db)
+	require.NoError(t, err)
+	require.Equal(t, database.TreeListingsVersion, version)
+	require.NoError(t, run(ctx, db, "verify-trees", &out))
+	require.Contains(t, out.String(), "verified 0 projects")
+	require.NoError(t, run(ctx, db, "up", &out))
+	version, _, err = database.SchemaVersion(db)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, version, database.DropOldTreeTablesVersion)
+}
+
 // TestRun_VerifyFailsOnMismatch: verify-trees reports a converted commit
 // whose tree no longer matches its old rows and fails.
 func TestRun_VerifyFailsOnMismatch(t *testing.T) {
 	ctx := context.Background()
-	db, err := database.OpenSQLite(filepath.Join(t.TempDir(), "nipa.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	require.NoError(t, run(ctx, db, "up", &bytes.Buffer{}))
+	db, _ := dbtest.SQLiteAtVersion(t, database.TreeListingsVersion)
 
 	// The migrations seed user, organization and project 1. A converted
 	// commit whose old root lists a file its new (empty) tree does not.
@@ -61,9 +82,15 @@ func TestRun_VerifyFailsOnMismatch(t *testing.T) {
 		require.NoError(t, err, stmt)
 	}
 	var out bytes.Buffer
-	err = run(ctx, db, "verify-trees", &out)
+	err := run(ctx, db, "verify-trees", &out)
 	require.ErrorContains(t, err, "mismatches")
 	require.Contains(t, out.String(), "1 files before, 0 now")
+
+	// up refuses to drop the old tables under a mismatch.
+	require.ErrorContains(t, run(ctx, db, "up", &out), "the old tree tables are kept")
+	var n int
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM tree_nodes`).Scan(&n))
+	require.Equal(t, 1, n)
 }
 
 // TestExecute parses the command line, opens the file and runs the action.
@@ -73,7 +100,7 @@ func TestExecute(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, execute(ctx, []string{"-dsn", path, "-action", "up"}, &out))
 	require.NoError(t, execute(ctx, []string{"-dsn", path, "-action", "verify-trees"}, &out))
-	require.Contains(t, out.String(), "verified 0 projects")
+	require.Contains(t, out.String(), "nothing to verify")
 	require.ErrorContains(t, execute(ctx, []string{"-dsn", path, "-action", "sideways"}, &out), "migrate sideways")
 	require.ErrorContains(t, execute(ctx, []string{"-dialect", "postgres"}, &out), "unsupported dialect")
 	require.Error(t, execute(ctx, []string{"-no-such-flag"}, &out))

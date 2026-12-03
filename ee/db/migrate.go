@@ -18,6 +18,7 @@ import (
 	postgresmigrations "github.com/nipalab/nipa/ee/db/migrations/postgres"
 	"github.com/nipalab/nipa/ee/treeconvert"
 	"github.com/nipalab/nipa/internal/config"
+	"github.com/nipalab/nipa/internal/treeupgrade"
 )
 
 // DefaultMaxOpenConns is the pool size used when PoolConfig.MaxOpenConns is
@@ -100,32 +101,61 @@ func newMigrator(db *sql.DB) (*migrate.Migrate, error) {
 	return migrate.NewWithInstance("iofs", sourceDriver, "postgres", dbDriver)
 }
 
-// MigrateUp applies every pending postgres migration and then converts the
-// tree storage onto the immutable tree tables (ee/treeconvert), so a database
-// it returns from is ready to serve. The conversion runs once; on a converted
-// database it returns at once, and instances starting together wait for the
-// one converting.
+const (
+	// TreeListingsVersion is the migration that created the immutable tree
+	// tables (000024_tree_listings) and still keeps the old ones.
+	TreeListingsVersion = treeconvert.TreeListingsVersion
+	// DropOldTreeTablesVersion is the migration that drops the old tree
+	// tables (000025_drop_old_tree_tables), irreversibly.
+	DropOldTreeTablesVersion = treeconvert.DropOldTreeTablesVersion
+)
+
+// MigrateUp migrates the database to the newest schema with the tree
+// conversion in between (ee/treeconvert.Upgrade, internal/treeupgrade): up to
+// the tree listings migration, then the conversion, then the verifier, and
+// only when it passes the migration that drops the old tree tables and
+// anything after it; on a database past that migration it is a plain migrate
+// up. The whole sequence holds the conversion's advisory lock, so instances
+// starting together run it once: the others wait, then find the schema
+// current. A database it returns from is ready to serve.
 func MigrateUp(db *sql.DB) error {
-	if err := MigrateSchemaUp(db); err != nil {
-		return err
-	}
-	return treeconvert.Convert(context.Background(), db, treeconvert.Options{})
+	return MigrateUpContext(context.Background(), db, treeconvert.Options{})
 }
 
-// MigrateSchemaUp applies every pending postgres migration without the tree
-// conversion.
-func MigrateSchemaUp(db *sql.DB) error {
+// MigrateUpContext is MigrateUp with a context and conversion options.
+func MigrateUpContext(ctx context.Context, db *sql.DB, opts treeconvert.Options) error {
+	return treeconvert.Upgrade(ctx, db, migratorOf(db), opts)
+}
+
+// ConvertTrees migrates a database below the tree listings version up to it
+// (never further) and runs the conversion there, under the conversion lock,
+// without dropping anything. Its state says whether the old tables are
+// already dropped (then there is nothing to convert).
+func ConvertTrees(ctx context.Context, db *sql.DB, opts treeconvert.Options) (treeupgrade.State, error) {
+	return treeconvert.ConvertTrees(ctx, db, migratorOf(db), opts)
+}
+
+func migratorOf(db *sql.DB) func() (treeupgrade.Migrator, error) {
+	return func() (treeupgrade.Migrator, error) { return newMigrator(db) }
+}
+
+// SchemaVersion reads the applied schema version without migrating; 0 when
+// nothing is applied.
+func SchemaVersion(db *sql.DB) (version uint, dirty bool, err error) {
 	m, err := newMigrator(db)
 	if err != nil {
-		return err
+		return 0, false, err
 	}
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		return err
+	version, dirty, err = m.Version()
+	if errors.Is(err, migrate.ErrNilVersion) {
+		return 0, false, nil
 	}
-	return nil
+	return version, dirty, err
 }
 
-// MigrateDown reverts every applied postgres migration.
+// MigrateDown reverts every applied postgres migration. Past the drop of the
+// old tree tables it refuses on a database holding commits (see
+// 000025_drop_old_tree_tables.down.sql).
 func MigrateDown(db *sql.DB) error {
 	m, err := newMigrator(db)
 	if err != nil {

@@ -191,16 +191,17 @@ func (c *Collector) Run(ctx context.Context) (Report, error) {
 		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, advisoryLockID)
 	}()
 
-	// Chunk references are content_chunks rows; before the tree conversion
-	// (ee/treeconvert) has moved every project onto them, most references
-	// still live in the frozen file_chunks table and a mark would condemn
-	// chunks in use.
-	converted, err := c.queries.TreeConversionDone(ctx)
+	// Chunk references are content_chunks rows. A database still holding
+	// file_chunks is below the migration that drops the old tree tables,
+	// which runs only after the tree conversion and its verifier
+	// (ee/db.MigrateUp): there, references may still live in file_chunks
+	// alone and a mark would condemn chunks in use.
+	dropped, err := c.queries.OldTreeTablesDropped(ctx)
 	if err != nil {
-		return report, fmt.Errorf("chunkgc: tree conversion state: %w", err)
+		return report, fmt.Errorf("chunkgc: schema check: %w", err)
 	}
-	if !converted {
-		return report, errors.New("chunkgc: the tree conversion has not finished; nothing is collected until it has")
+	if !dropped {
+		return report, errors.New("chunkgc: the old tree tables are still there (the tree conversion has not finished); nothing is collected until they are dropped")
 	}
 
 	now := c.now()

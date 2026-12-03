@@ -59,21 +59,15 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   read-write, anything else by `ClassifyPerm`), the same rule
   `domainFileModeToPB` uses. A mode-only push therefore gets a new tree hash
   and a real commit, and trees shared by hash (one `trees` row per distinct
-  directory content; before the tree conversion, the old readers resolved a
-  node to the oldest content node with its hash) only ever share listings
-  whose modes match.
-  The tree conversion (`internal/treeconvert`, run by both servers at
-  startup; `server.md` "Tree storage") recomputed every stored hash from the
-  converted listings, and pushes store nothing but hashes of what they list,
-  so no stored tree keeps a pre-mode hash. The startup tree hash backfill
-  that rewrote them before the conversion (`usecase.BackfillTreeHashes`,
-  `serverapp.BackfillTreeHashes`, the `TreeHashRepository` of both dialects)
-  is deleted, and with it `Push.WithLegacyTreeHashes`: a client sending the
-  mode-less root hash an older server reported as its base tree hash
-  (without a `base_commit_id`) is told the branch moved and pushes again
-  after `nipa update` (`TestEndToEnd_ModelessRootHashIsAnOutdatedBase`). Its
-  tables (`tree_hash_backfill`, `tree_hash_rewrites`, `tree_hash_legacy`)
-  stay frozen until a later release drops them. `GetBranch` takes
+  directory content) only ever share listings whose modes match. Every
+  stored tree hash is in this format: pushes store nothing but hashes of
+  what they list, and the tree conversion of a database upgrading from
+  before the tree redesign (`server.md` "Upgrading from before the tree
+  redesign") recomputed the old ones, so the server runs no hash backfill. A
+  client sending the mode-less root hash an older server reported as its
+  base tree hash (without a `base_commit_id`) is told the branch moved and
+  pushes again after `nipa update`
+  (`TestEndToEnd_ModelessRootHashIsAnOutdatedBase`). `GetBranch` takes
   `branch_id` (base36) and `GetBranchByName` takes `name`; both return the branch
   with its head `commit_id`. `CreateBranch` takes `from_branch` and/or
   `from_commit_id`/`from_commit_hash` (exact fork point, base36/hex).
@@ -738,10 +732,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   (`ContentChunkListByContents`, 50,000 content ids per statement, one JSON
   array on sqlite); a tree id is shared by every
   path holding that content, and files come in name order, chunks in
-  chunk-index order per content. (Before the tree conversion they ran
-  `TreeNodeListChildrenByTrees`, `FileListByTrees` and
-  `ChunkListByContentTrees`, which resolved every requested ref id to its
-  content node by hash; only the conversion verifier runs them now.)
+  chunk-index order per content. (The 3,298-call figure is the
+  per-directory walk this replaced, measured on the old tree layout.)
   file. Permission (`filter.Allow`/`CanDescend`) and sparse filtering happen
   before a directory joins the next level, so pruned subtrees are never
   queried; directories left without files and subdirectories are dropped in a
@@ -813,12 +805,12 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   trees, 1 content and 1 chunk-list row, each statement carrying one hash or
   the four directories, and `TestApplyPush_OneFilePushIntoAWideDirectory`
   (both) a one-file push into a flat directory of 10,000 files at 10
-  statements, 2 trees, 1 content and 1 chunk-list row (the old layout: 11
-  statements and 9 tree_nodes, 63 files and 63 file_chunks rows for the
-  63-file leaf). `internal/repository/pushbatch` keeps the old bulk
-  node/file/link inserts (and `LegacyRows`, which expands a request into
-  the rows the old layout stored) only for the old-layout test fixtures of
-  the conversion; both repositories use its chunk lookup.
+  statements, 2 trees, 1 content and 1 chunk-list row (the old tree layout,
+  dropped since: 11 statements and 9 tree_nodes, 63 files and 63
+  file_chunks rows for the 63-file leaf). Both repositories resolve chunks
+  through `internal/repository/pushbatch` (`ResolveChunks`); the old
+  layout's bulk node/file/link inserts live on only as test support of the
+  conversion tests (`internal/treeconvert/oldlayout`).
   `DownloadChunksStream` is `DownloadChunks` plus an optional
   `domain.ChunkStream`: a chunk its `Wants` picks is not buffered, the
   response body (capped at `chunker.MaxChunkSize()`) is handed to `Write`,
@@ -938,8 +930,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   (`ee/chunkgc.Collector`, every 6 h, one instance via
   `pg_try_advisory_lock`): mark chunk rows nothing in their own project
   references (no `content_chunks` row and no `project_chunk_uploads` marker
-  of the row's project; the collector refuses to run until the tree
-  conversion is done) in id ranges; adopt bucket objects older than the grace
+  of the row's project; the collector refuses to mark while the old
+  `file_chunks` table exists, i.e. below the drop of the old tree tables) in
+  id ranges; adopt bucket objects older than the grace
   that have no row for their `(project, hash)` (`s3.Store.ListChunks` parses
   `p/<project>/...` keys, `CHUNK_GC_ORPHAN_SCAN`; objects of a project that
   no longer exists are left alone) as marked rows; sweep rows marked longer

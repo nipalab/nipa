@@ -8,13 +8,16 @@ import (
 	sqlcPostgres "github.com/nipalab/nipa/ee/repository/postgres/sqlc"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/pushbatch"
+	"github.com/nipalab/nipa/internal/treeconvert/oldlayout"
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
 // The old postgres tree layout (tree_nodes / files / file_chunks), kept as
 // test-only code: the write path of the push repository before the
-// conversion and the single-directory readers the push usecase builds on, so
-// tests can build an old-layout history through the real push usecase.
+// conversion (oldlayout with its old statements) and the readers the push
+// usecase builds on (oldlayout.Dirs over the verifier's old readers), so tests
+// can build an old-layout history through the real push usecase on a
+// database stopped before the migration that drops the old tables.
 
 // legacyPushRepository is the pre-conversion PushRepository.ApplyPush.
 type legacyPushRepository struct {
@@ -31,7 +34,7 @@ func (p legacyPushRepository) ApplyPush(ctx context.Context, req usecase.ApplyPu
 	store := legacyStore{q: q, tx: tx, projectID: req.ProjectID.Int64()}
 	// The request carries only the change; the old layout stored every file
 	// of each rebuilt directory and a node per kept sub-directory.
-	nodes, files, err := pushbatch.LegacyRows(ctx, newLegacyBranchRepository(p.db), req)
+	nodes, files, err := oldlayout.Rows(ctx, newLegacyBranchRepository(p.db), req)
 	if err != nil {
 		return err
 	}
@@ -43,11 +46,11 @@ func (p legacyPushRepository) ApplyPush(ctx context.Context, req usecase.ApplyPu
 	if err != nil {
 		return err
 	}
-	nodeIDs, err := pushbatch.InsertNodes(ctx, store, nodes)
+	nodeIDs, err := oldlayout.InsertNodes(ctx, store, nodes)
 	if err != nil {
 		return err
 	}
-	if err := pushbatch.InsertFiles(ctx, store, files, nodeIDs, chunkIDs); err != nil {
+	if err := oldlayout.InsertFiles(ctx, store, files, nodeIDs, chunkIDs); err != nil {
 		return err
 	}
 	if err := q.CommitInsert(ctx, sqlcPostgres.CommitInsertParams{
@@ -122,13 +125,13 @@ FROM jsonb_array_elements($1::jsonb) AS r
 ON CONFLICT (file_id, chunk_index) DO UPDATE SET chunk_id = excluded.chunk_id`
 )
 
-func (s legacyStore) InsertNodes(ctx context.Context, payload []byte) (map[pushbatch.NodeKey]int64, error) {
+func (s legacyStore) InsertNodes(ctx context.Context, payload []byte) (map[oldlayout.NodeKey]int64, error) {
 	rows, err := s.tx.QueryContext(ctx, legacyInsertNodes, payload)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[pushbatch.NodeKey]int64{}
+	out := map[oldlayout.NodeKey]int64{}
 	for rows.Next() {
 		var id int64
 		var parent sql.NullInt64
@@ -136,18 +139,18 @@ func (s legacyStore) InsertNodes(ctx context.Context, payload []byte) (map[pushb
 		if err := rows.Scan(&id, &parent, &name); err != nil {
 			return nil, err
 		}
-		out[pushbatch.NodeKey{ParentID: parent.Int64, Name: name}] = id
+		out[oldlayout.NodeKey{ParentID: parent.Int64, Name: name}] = id
 	}
 	return out, rows.Err()
 }
 
-func (s legacyStore) InsertFiles(ctx context.Context, payload []byte) (map[pushbatch.FileKey]int64, error) {
+func (s legacyStore) InsertFiles(ctx context.Context, payload []byte) (map[oldlayout.FileKey]int64, error) {
 	rows, err := s.tx.QueryContext(ctx, legacyInsertFiles, payload)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[pushbatch.FileKey]int64{}
+	out := map[oldlayout.FileKey]int64{}
 	for rows.Next() {
 		var id int64
 		var tree sql.NullInt64
@@ -155,7 +158,7 @@ func (s legacyStore) InsertFiles(ctx context.Context, payload []byte) (map[pushb
 		if err := rows.Scan(&id, &tree, &name); err != nil {
 			return nil, err
 		}
-		out[pushbatch.FileKey{TreeID: tree.Int64, Name: name}] = id
+		out[oldlayout.FileKey{TreeID: tree.Int64, Name: name}] = id
 	}
 	return out, rows.Err()
 }
@@ -166,104 +169,37 @@ func (s legacyStore) InsertLinks(ctx context.Context, payload []byte) error {
 }
 
 // legacyBranchRepository reads trees from the old tables the way the
-// pre-conversion repository did (its single-directory reads resolve exactly
-// like the batched old readers the verifier keeps); everything else is the
-// current repository.
+// pre-conversion repository did (oldlayout.Dirs over the verifier's old
+// readers); everything else is the current repository.
 type legacyBranchRepository struct {
 	*postgres.BranchRepository
-	q *sqlcPostgres.Queries
+	old oldlayout.Dirs
 }
 
 func newLegacyBranchRepository(db *sql.DB) legacyBranchRepository {
-	return legacyBranchRepository{BranchRepository: postgres.NewBranchRepository(db), q: sqlcPostgres.New(db)}
-}
-
-func notFound(err error) error {
-	if err == sql.ErrNoRows {
-		return domain.NewErrorRecordNotFound()
-	}
-	return err
+	return legacyBranchRepository{BranchRepository: postgres.NewBranchRepository(db), old: oldlayout.Dirs{Old: NewOldTreeReader(db)}}
 }
 
 func (r legacyBranchRepository) GetTreeNode(ctx context.Context, id int64) (*domain.TreeNode, error) {
-	row, err := r.q.TreeNodeGet(ctx, id)
-	if err != nil {
-		return nil, notFound(err)
-	}
-	n := &domain.TreeNode{ID: row.ID, Hash: hashOf(row.Hash), Name: row.Name, Mode: int(row.Mode)}
-	if row.ParentTreeID.Valid {
-		parent := row.ParentTreeID.Int64
-		n.ParentID = &parent
-	}
-	return n, nil
+	return r.old.GetTreeNode(ctx, id)
 }
 
 func (r legacyBranchRepository) GetTreeChildByName(ctx context.Context, parentID int64, name string) (*domain.TreeNode, error) {
-	children, err := r.ListTreeChildren(ctx, parentID)
-	if err != nil {
-		return nil, err
-	}
-	for _, c := range children {
-		if c.Name == name {
-			return c, nil
-		}
-	}
-	return nil, domain.NewErrorRecordNotFound()
+	return r.old.GetTreeChildByName(ctx, parentID, name)
 }
 
 func (r legacyBranchRepository) ListTreeChildren(ctx context.Context, parentID int64) ([]*domain.TreeNode, error) {
-	rows, err := r.q.TreeNodeListChildrenByTrees(ctx, []int64{parentID})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*domain.TreeNode, 0, len(rows))
-	for _, row := range rows {
-		n := &domain.TreeNode{ID: row.ID, Hash: hashOf(row.Hash), Name: row.Name, Mode: int(row.Mode)}
-		if row.ParentTreeID.Valid {
-			parent := row.ParentTreeID.Int64
-			n.ParentID = &parent
-		}
-		out = append(out, n)
-	}
-	return out, nil
+	return r.old.ListTreeChildren(ctx, parentID)
 }
 
 func (r legacyBranchRepository) ListFileMetaByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {
-	rows, err := r.q.FileListByTrees(ctx, []int64{treeID})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*domain.File, 0, len(rows))
-	for _, f := range rows {
-		out = append(out, &domain.File{ID: f.ID, Hash: hashOf(f.Hash), Name: f.Name, Mode: int(f.Mode), TreeID: f.TreeID.Int64,
-			SizeBytes: f.SizeBytes, IsBinary: f.IsBinary, Encoding: f.Encoding})
-	}
-	return out, nil
+	return r.old.ListFileMetaByTree(ctx, treeID)
 }
 
-// ListTreeEntries reads the old tables too (the embedded repository reads
-// the new ones).
 func (r legacyBranchRepository) ListTreeEntries(ctx context.Context, treeID int64) ([]domain.TreeEntry, error) {
-	return pushbatch.LegacyEntries(ctx, r, treeID)
+	return r.old.ListTreeEntries(ctx, treeID)
 }
 
 func (r legacyBranchRepository) ListFilesByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {
-	files, err := r.ListFileMetaByTree(ctx, treeID)
-	if err != nil || len(files) == 0 {
-		return files, err
-	}
-	chunks, err := r.q.ChunkListByContentTrees(ctx, []int64{files[0].TreeID})
-	if err != nil {
-		return nil, err
-	}
-	byID := map[int64]*domain.File{}
-	for _, f := range files {
-		byID[f.ID] = f
-	}
-	for _, c := range chunks {
-		if f := byID[c.FileID]; f != nil {
-			f.Chunks = append(f.Chunks, domain.Chunk{ID: c.ID, Hash: hashOf(c.Hash), SizeBytes: c.SizeBytes})
-		}
-	}
-	return files, nil
+	return r.old.ListFilesByTree(ctx, treeID)
 }

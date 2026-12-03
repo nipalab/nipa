@@ -44,11 +44,6 @@ type Querier interface {
 	ChunkGrantInsertMany(ctx context.Context, arg ChunkGrantInsertManyParams) error
 	ChunkGrantedHashes(ctx context.Context, arg ChunkGrantedHashesParams) ([][]byte, error)
 	ChunkInsertManyOrIgnore(ctx context.Context, arg ChunkInsertManyOrIgnoreParams) error
-	// ChunkListByContentTrees takes the content node ids FileListByTrees returned
-	// as files.tree_id, so the refs are not resolved a second time. Callers group
-	// the rows per file_id; only the chunk_index order within a file matters, and
-	// ordering by the (tree_id, name) index order first spares SQLite a sort.
-	ChunkListByContentTrees(ctx context.Context, treeIds []sql.NullInt64) ([]ChunkListByContentTreesRow, error)
 	ChunkListByHashesForProject(ctx context.Context, arg ChunkListByHashesForProjectParams) ([]ChunkListByHashesForProjectRow, error)
 	ChunkPackInsert(ctx context.Context, arg ChunkPackInsertParams) error
 	ChunkPackSetState(ctx context.Context, arg ChunkPackSetStateParams) (int64, error)
@@ -105,7 +100,6 @@ type Querier interface {
 	// FileContentsByHashes reads the project's stored contents of the JSON array
 	// of hex hashes.
 	FileContentsByHashes(ctx context.Context, arg FileContentsByHashesParams) ([]FileContentsByHashesRow, error)
-	FileListByTrees(ctx context.Context, treeIds []int64) ([]FileListByTreesRow, error)
 	FileLockCreate(ctx context.Context, arg FileLockCreateParams) (FileLock, error)
 	FileLockDelete(ctx context.Context, id int64) (int64, error)
 	FileLockDeleteByBranch(ctx context.Context, arg FileLockDeleteByBranchParams) (int64, error)
@@ -312,36 +306,6 @@ type Querier interface {
 	TagDelete(ctx context.Context, arg TagDeleteParams) (int64, error)
 	TagGetByName(ctx context.Context, arg TagGetByNameParams) (Tag, error)
 	TagList(ctx context.Context, arg TagListParams) ([]Tag, error)
-	TreeConversionChildren(ctx context.Context, parentIds []sql.NullInt64) ([]TreeConversionChildrenRow, error)
-	TreeConversionCommits(ctx context.Context, projectID int64) ([]TreeConversionCommitsRow, error)
-	TreeConversionDone(ctx context.Context) (bool, error)
-	// TreeConversionFileChunks lists the chunks of the files of the given nodes.
-	// The chunk row is left joined: a link to a row that is gone comes back with
-	// a NULL hash and fails the conversion instead of shortening a file.
-	TreeConversionFileChunks(ctx context.Context, treeIds []sql.NullInt64) ([]TreeConversionFileChunksRow, error)
-	TreeConversionFiles(ctx context.Context, treeIds []sql.NullInt64) ([]TreeConversionFilesRow, error)
-	TreeConversionFinish(ctx context.Context) error
-	TreeConversionMarkProject(ctx context.Context, arg TreeConversionMarkProjectParams) error
-	TreeConversionNodeHashes(ctx context.Context, ids []int64) ([]TreeConversionNodeHashesRow, error)
-	// The one-time conversion of tree_nodes / files / file_chunks into trees /
-	// file_contents / content_chunks (internal/treeconvert), and its verifier
-	// (with TreeNodeGet, TreeNodeListChildrenByTrees, FileListByTrees and
-	// ChunkListByContentTrees in tree.sql). These are the only statements that
-	// still read the frozen tables.
-	TreeConversionPendingProjects(ctx context.Context) ([]int64, error)
-	TreeConversionProjectCommits(ctx context.Context, projectID int64) ([]TreeConversionProjectCommitsRow, error)
-	// TreeConversionResolveHashes resolves the hashes of the JSON array of hex
-	// strings the way the old readers did: the lowest tree_nodes id with the hash
-	// that owns files or child rows, in any project. A hash without such a node
-	// read as an empty directory and has no row here.
-	TreeConversionResolveHashes(ctx context.Context, hashes interface{}) ([]TreeConversionResolveHashesRow, error)
-	// TreeConversionRewriteCommits points the commits of the JSON array of ids at
-	// the new_tree_id TreeConversionSaveCommits saved for them.
-	TreeConversionRewriteCommits(ctx context.Context, arg TreeConversionRewriteCommitsParams) (int64, error)
-	// TreeConversionSaveCommits takes a JSON array of
-	// [commit_id, old_tree_id, new_tree_id].
-	TreeConversionSaveCommits(ctx context.Context, commitRows interface{}) error
-	TreeConversionUnconvertedCommits(ctx context.Context) (int64, error)
 	// TreeInsertMany inserts the JSON array of [id, hex hash, hex entries] in
 	// array (hash) order and returns the ids it inserted; a stored hash is
 	// skipped.
@@ -355,28 +319,6 @@ type Querier interface {
 	// TreeListingsForProject reads the project's stored trees among the JSON
 	// array of ids: the base listings a push merges its changes into.
 	TreeListingsForProject(ctx context.Context, arg TreeListingsForProjectParams) ([]TreeListingsForProjectRow, error)
-	// The old tree readers, kept for the tree conversion verifier only
-	// (internal/treeconvert Verify): TreeNodeGet, TreeNodeListChildrenByTrees,
-	// FileListByTrees and ChunkListByContentTrees read the frozen tree_nodes /
-	// files / file_chunks tables exactly as the readers before the conversion
-	// did, so the verifier can compare every converted commit with them. No
-	// server path runs them; the repositories read trees / content_chunks
-	// (tree_listing.sql).
-	TreeNodeGet(ctx context.Context, id int64) (TreeNode, error)
-	// The *ByTrees queries serve a whole tree level in one statement. Each
-	// requested id is a "ref" and is resolved to its content node: the lowest id
-	// sharing the hash that owns rows (files or children), in any project. Rows
-	// carry ref_id so the caller can group them per requested node.
-	//
-	// The files queries resolve the content node by files OR children too, not by
-	// files alone: nodes that share a hash hold the same files and subdirectories
-	// (the hash covers both), so the oldest node with any rows holds the files if
-	// any node of the hash does. Resolving by files alone scanned every node of
-	// the hash for a directory without files (a root or a folder of folders),
-	// and every push writes one more such node for each directory it keeps, so
-	// the read grew with the number of pushes (~10,000 nodes and ~32 ms for one
-	// top-level folder after 40,000 pushes).
-	TreeNodeListChildrenByTrees(ctx context.Context, treeIds []int64) ([]TreeNodeListChildrenByTreesRow, error)
 	// TreeResolveOrAllocate returns, for every hash of the JSON array of hex
 	// strings, the id of the project's stored tree (already_stored = 1) or a fresh id for
 	// a tree the write is about to insert (already_stored = 0), so every listing of a

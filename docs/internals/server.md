@@ -708,7 +708,11 @@ commit for folder history); it now reads `commit_path_changes`
 `operations.md`) drives the load test's everyday mix through the real client
 usecases and attributes postgres time to statements and operations with
 `pg_stat_statements`. Findings at 100,000 files on 1,676 directories (25 top
-folders of 66 leaves), postgres capped at 4 CPUs:
+folders of 66 leaves), postgres capped at 4 CPUs. The findings up to "Tree
+storage on postgres" were measured on the old tree layout (`tree_nodes` /
+`files` / `file_chunks`, dropped since; "Upgrading from before the tree
+redesign" below) and are kept as the record of why the layout changed; the
+tables after them measure the current one:
 
 - **File reads of a folder of folders grew with every push.** A push writes a
   `tree_nodes` row for every directory it rebuilds and for every sibling
@@ -836,11 +840,12 @@ about 5%. What is left of a commit lookup is `CommitGet`, 0.7% (2.9% with
 ## Tree storage
 
 Both servers store trees as immutable per-project rows (postgres migration
-`000024_tree_listings`, sqlite `000033_tree_listings`). The writes, the reads'
-decoding and the conversion are dialect-neutral
-(`internal/repository/treestore`, `internal/treeconvert`); each dialect only
-provides statements (`ee/repository/postgres/tree_store.go`,
-`internal/repository/sqlite/tree_store.go` and `tree_conversion.go`).
+`000024_tree_listings`, sqlite `000033_tree_listings`; the old tree tables
+are dropped by postgres `000025` / sqlite `000034`, see "Upgrading from
+before the tree redesign" below). The writes and the reads' decoding are
+dialect-neutral (`internal/repository/treestore`); each dialect only provides
+statements (`ee/repository/postgres/tree_store.go`,
+`internal/repository/sqlite/tree_store.go`).
 
 - **Tables.** `trees(id, project_id, hash, entries)`: one row per distinct
   directory content of a project, `UNIQUE (project_id, hash)`, `entries` a
@@ -853,12 +858,10 @@ provides statements (`ee/repository/postgres/tree_store.go`,
   `chunk_id` references `chunks` without cascade, so a listed chunk row can
   never be deleted; sqlite has the table `WITHOUT ROWID`). Rows are never
   updated. `commits.tree_id` is the root's `trees.id`: on postgres under the
-  foreign key `commits_tree_id_fkey` to `trees`. On sqlite the server opens
-  the database without `PRAGMA foreign_keys` (`db.OpenSQLite`), so no
-  `REFERENCES` clause is enforced there; `commits` keeps its old declaration
-  (`REFERENCES tree_nodes(id)`, which SQLite cannot drop in place, and which
-  blocks nothing) and its `tree_id` values are rewritten in place. The release
-  that drops `tree_nodes` rebuilds `commits` with `REFERENCES trees(id)`.
+  foreign key `commits_tree_id_fkey` to `trees`; on sqlite declared
+  `REFERENCES trees(id)` but, like every `REFERENCES` clause there, not
+  enforced (the server opens the database without `PRAGMA foreign_keys`,
+  `db.OpenSQLite`).
 - **Ids.** A tree id names one directory content wherever it appears (several
   paths, parents and commits), so `TreeNode.ParentID` is nil on every read
   and `GetTreeNode` (only ever called with a commit root) reports the name
@@ -945,7 +948,7 @@ provides statements (`ee/repository/postgres/tree_store.go`,
   Cost (`BenchmarkPush_OneFile` and `BenchmarkImport_History` in
   `internal/repository/sqlite`, usecase plus repository on sqlite, the
   commit before and after): a one-file push into a 63-file leaf 1.80 ->
-  1.21 ms, 2,990 -> 900 allocations; into a flat directory of 10,000 files
+  1.21 ms, 2,990 -> 907 allocations; into a flat directory of 10,000 files
   142 -> 22 ms, 312,000 -> 750 allocations, 68.7 -> 15.2 MB; an imported
   commit changing 5 files of a 4,000-file tree 6.7 -> 3.1 ms. The tree hash
   (`internal/treehash`) now sizes its buffer once and skips sorting a copy
@@ -978,22 +981,20 @@ provides statements (`ee/repository/postgres/tree_store.go`,
   first time a commit removes everything or a listing names an empty
   directory.
 - **Chunk GC and purge** (enterprise; the free server collects no chunks
-  and purges no projects, and none of its queries reads `file_chunks` any
-  more). A chunk is referenced when a `content_chunks` row lists it (`MarkUnreferencedChunks`, `LockSweepableChunks`,
-  `CountSweepableChunks`, `PurgeProjectChunkRows`), and the collector refuses
-  to run before the conversion is done (`TreeConversionDone`). The purge
-  deletes commits, then the project's trees, then its file contents (which
-  cascade to their chunk lists), then its chunk rows, each in batches by
-  `project_id`.
-- **Tree hash backfill: deleted.** The conversion recomputed every hash in
-  the current format and pushes store nothing else, so the startup backfill
-  (`usecase.BackfillTreeHashes`, `serverapp.BackfillTreeHashes`, the
-  `TreeHashRepository` of both dialects) and the legacy base hash lookup
-  (`Push.WithLegacyTreeHashes`) are gone. A client that still sends a
-  pre-backfill base tree hash (without `base_commit_id`) is refused as if
-  the branch had moved and pushes again after `nipa update`
-  (`TestEndToEnd_ModelessRootHashIsAnOutdatedBase`). Its tables stay frozen
-  (below).
+  and purges no projects). A chunk is referenced when a `content_chunks` row
+  lists it (`MarkUnreferencedChunks`, `LockSweepableChunks`,
+  `CountSweepableChunks`, `PurgeProjectChunkRows`). The collector refuses to
+  mark while `file_chunks` exists (`OldTreeTablesDropped`, `to_regclass`):
+  on a schema below the drop of the old tables, references may still live
+  there alone; it needs no conversion state. The purge deletes commits, then
+  the project's trees, then its file contents (which cascade to their chunk
+  lists), then its chunk rows, each in batches by `project_id`.
+- **No tree hash backfill.** Every stored tree hash is in the current
+  (mode-aware) format: pushes store nothing else, and the conversion
+  recomputed the old ones. A client that still sends a pre-mode base tree
+  hash (without `base_commit_id`) is refused as if the branch had moved and
+  pushes again after `nipa update`
+  (`TestEndToEnd_ModelessRootHashIsAnOutdatedBase`).
 
 ### Tree cache
 
@@ -1030,8 +1031,9 @@ tables only.
   (`TestTreeCache_RolledBackPushLeavesNoEntry` shows the reuse); rows are
   never deleted there (the free server purges nothing), so only uncommitted
   ids repeat. Hence the one rule the cache depends on: **it only ever holds
-  committed rows.** Down-migrating `000024`/`000033` and migrating up again
-  restarts the ids, which needs every server stopped, and so an empty cache.
+  committed rows.** Migrating down past `000024`/`000033` (possible only
+  without commits) and up again restarts the ids, which needs every server
+  stopped, and so an empty cache.
 - **Filling.** Reads fill on a miss, but only when the context carries no
   transaction (`dbtx.InTx`): a read inside one may see that transaction's
   uncommitted rows (no transaction writes trees through the context today:
@@ -1106,105 +1108,117 @@ tables only.
   out by LRU.
 - **Commit -> root tree: not cached.** With the listing cache, a cached
   root answers `GetTreeNode` (`TreeRootGet` is gone from the mix); what is
-  left of a commit lookup is `CommitGet`, 0.6% of the everyday mix's
-  database time, and callers need the whole commit row anyway.
+  left of a commit lookup is `CommitGet`, 0.7% of the everyday mix's
+  database time (2.9% with `nipa log -n 50`), and callers need the whole
+  commit row anyway.
 - **Metrics**: `nipa_tree_cache_*` (`docs/OBSERVABILITY.md`).
 
-### Conversion (`internal/treeconvert`)
+### Upgrading from before the tree redesign
 
-`ee/db.MigrateUp` (nipad-ee startup, `ee/cmd/migrate -action up`) and
-`sqlite.MigrateUp` (nipad startup, `cmd/migrate -action up`) run the schema
-migrations and then the conversion, so a server serves only converted data.
-The algorithm (`internal/treeconvert.Convert`, `Verify`) is shared: a
-`Dialect` runs its statements (postgres: `ee/treeconvert`, which adds the
-advisory lock and the foreign key; sqlite: `internal/repository/sqlite`
-`tree_conversion.go`, queries in `db/queries/sqlite/tree_conversion.sql`).
-On a database without commits the migration itself marks the conversion done
-(postgres also adds the foreign key).
+Until sqlite `000033_tree_listings` / postgres `000024_tree_listings` trees
+lived in `tree_nodes` / `files` / `file_chunks` (a push rewrote every file
+row of each changed directory and resolved unchanged ones by hash). sqlite
+`000034_drop_old_tree_tables` / postgres `000025_drop_old_tree_tables` drop
+them, the retired tree hash backfill tables (`tree_hash_backfill`,
+`tree_hash_legacy`, `tree_hash_rewrites`) and the conversion state
+(`tree_conversion`, `tree_conversion_projects`, `tree_conversion_commits`:
+the last only maps commits to dropped roots, the others only drive the
+conversion, and "done" is implied by the drop being applied). On sqlite the
+drop also rebuilds `commits` with `tree_id REFERENCES trees(id)` the
+documented way (create, copy, drop, rename the new table into place,
+recreate its two indexes; never rename the old table away, which would
+rewrite the ten `REFERENCES commits` clauses); it refuses unless
+`foreign_keys` is off, since with enforcement the `DROP TABLE commits` would
+delete every commit and cascade. `TestDropMigration_RebuildsCommitsIdentically`
+(`db`) compares `sqlite_master`, `table_xinfo`, `foreign_key_list`,
+`index_list`/`index_xinfo` and every row before and after: only the
+reference differs (and the quoting `ALTER TABLE ... RENAME` puts on the
+table name, `CREATE TABLE "commits"`).
 
-- **What it stores.** Every tree_nodes row is resolved the way the old
-  readers resolved it: the lowest tree_nodes id with the same hash that owns
-  files or child rows, in any project (the old resolution had no project
-  filter, so a kept row of one project could read another project's rows);
-  a hash without such a node read as an empty directory and becomes the
-  project's empty tree. The resolved node's file rows give names, raw modes,
-  sizes, binary flags and encodings; their chunk lists are mapped by hash onto
-  the chunk rows of the project being converted, under that project (a chunk
-  the project holds no row for fails the conversion naming project and
-  hash). Tree hashes are recomputed from the converted listings (children
-  first); a stored hash that differs (a legacy, mode-less hash the backfill
-  never rewrote, or a row whose hash did not match its content) is counted
-  as `rehashed` and logged, and the recomputed hash is stored. Commit hashes
-  are identities and are kept. A directory the old layout held as both a file
-  and a folder of one name (a commit stored before the push check) has no
-  listing (names are unique) and fails the conversion naming the tree node;
-  the data has to be repaired first.
-- **Cost.** Per project: the commits' roots, then the directory graph level by
-  level (children rows, hash resolution memoised per hash), then every
-  distinct content node once, in batches of 500 by height (children first):
-  its files and chunk links, the content upserts, the listings. Linear in
-  distinct directories + their file rows; nothing is repeated per commit.
-  Memory: the project's directory graph plus one batch of file rows.
-- **Resumable and idempotent.** Every batch is its own transaction (a content
-  row always with its chunk list) and re-running finds rows by
-  `(project_id, hash)`. A project's commits are rewritten to their trees ids,
-  their old roots saved in `tree_conversion_commits`, and the project marked
-  in `tree_conversion_projects`, in one final transaction, so a project is
-  converted entirely or not at all. When none is left, `commits_tree_id_fkey`
-  is added and `tree_conversion.done_at` set; later calls return after one
-  read.
-- **Several instances.** On postgres a session advisory lock
-  (`pg_advisory_lock`, key "NIPTREE") makes instances starting together wait
-  for the one converting; they find it done and continue. The free server is
-  one instance and takes no lock; a second converter running anyway fails a
-  batch on the trees the first stored instead of storing them twice.
-- **Checking.** `treeconvert.Verify` (`ee/cmd/migrate` and `cmd/migrate`
-  `-action verify-trees`)
-  walks every converted commit's old and new trees together, each distinct
-  (old directory, new tree) pair once, and compares paths, file modes, sizes,
-  binary flags, encodings, hashes, chunk lists (hash and size) and directory
-  modes, and that every tree's hash is the hash of what it lists. The tests
-  (`ee/treeconvert` on postgres, `internal/treeconvert` on sqlite) build
-  old-layout histories through the push usecase on the old write path (kept
-  as test code, with the old statements; `pushbatch.LegacyRows` expands each
-  request, which carries only the change, into the full rows the old layout
-  stored), convert, verify, re-run, interrupt
-  and resume, refuse broken old rows, migrate down and up again, and break
-  rows on purpose for the verifier to report; postgres also converts from
-  three instances at once and runs the chunk GC (loose and packed chunks) and
-  the purge on the result. That pushes and reads afterwards never touch the
-  old tables is checked on postgres with `pg_stat_user_tables`
-  (`ee/treeconvert`, and `ee/e2e`'s `TestMain` over the whole e2e suite).
-  SQLite keeps no table statistics, so its tests trace every statement sent
-  (`dbtest.Tracer`, a wrapping driver connection) and compile each one with
-  `EXPLAIN` on the same schema: no program may open a b-tree (table or index)
-  of `tree_nodes`, `files` or `file_chunks` (`dbtest.TablesTouched`). The
-  check fails unless `trees`, `file_contents` and `content_chunks` show up,
-  and the old readers traced the same way do open the frozen tables, so it
-  cannot pass vacuously; `internal/treeconvert` runs it after converting a
-  legacy history and `internal/e2e`'s `TestMain` over every database the e2e
-  suite opens.
-- **Down.** `000024_tree_listings.down.sql` (postgres) and
-  `000033_tree_listings.down.sql` (sqlite) move converted commits back to
-  their saved roots (postgres also restores the old foreign keys) and drop the
-  new tables; they refuse once a commit exists only on the new tables (sqlite
-  has no `RAISE` outside triggers: a guard row fails a named `CHECK`).
-
-### Frozen until they are dropped
-
-`tree_nodes`, `files`, `file_chunks`, `tree_hash_backfill`,
-`tree_hash_legacy` and `tree_hash_rewrites` stay on both dialects, unread and
-unwritten, until a later release drops them (nothing but the conversion and
-its verifier reads them). The postgres migration drops `commits_tree_id_fkey`
-(to `tree_nodes`) and `file_chunks_chunk_id_fkey`, so frozen rows never block
-a chunk row delete; on sqlite the foreign keys are not enforced (above). The
-only queries over them left are the conversion's (`tree_conversion.sql`) and
-the four old readers the verifier compares with (`TreeNodeGet`,
-`TreeNodeListChildrenByTrees`, `FileListByTrees`, `ChunkListByContentTrees`
-in `tree.sql`), in both dialects. The rest (the single-directory old readers,
-`ChunkListByFiles`, the old push inserts, every `tree_hash.sql` query and
-`PurgeTreeRoots`) was deleted from both; the old-layout test fixtures carry
-the old insert statements themselves.
+- **Order** (`internal/treeupgrade`, shared; `sqlite.MigrateUp` with
+  `db.MigrateUpGated`, `ee/db.MigrateUp` with `ee/treeconvert.Upgrade`):
+  migrate up to the tree listings version (never further), run the gate
+  (`treeconvert.Gate`: convert, then verify; any mismatch is an error), and
+  only then `Up` the rest. Past the drop version it is a plain migrate up
+  and the gate never runs. Each migration runs in one transaction on both
+  dialects; golang-migrate marks a version dirty before running it, so a
+  crash or a refusal can leave the drop version dirty: `Prepare` counts the
+  dropped tables, all present means it did not apply (forced back to the
+  listings version), none means it did (forced clean), anything else or any
+  other dirty version is refused as before. The drop migration itself
+  refuses unless `tree_conversion.done_at` is set (postgres also checks
+  `commits_tree_id_fkey` points at `trees`), for anyone applying the files
+  by hand. Postgres holds the conversion's session advisory lock (key
+  "NIPTREE", `ee/treeconvert.Lock`) for the whole sequence, migrator opened
+  under it, so instances starting together upgrade once and a waiting one
+  never verifies tables another is dropping. `db.MigrateUp` (no conversion:
+  tests, `dbtest`) refuses with `ErrUnconvertedCommits` at the listings
+  version when the database has commits. `TestMigrateUp_*` /
+  `TestDropMigration_*` (`internal/treeconvert`) and `TestUpgrade_*`
+  (`ee/treeconvert`, including three concurrent instances) cover an
+  old-layout history, no commits, a new database, a converted database, a
+  crash mid-conversion, a crash between conversion and drop, a dirty drop
+  before and after it applied, a verifier mismatch, the drop's own refusal
+  and the sqlite foreign key guard; each ends in the same final schema
+  (`requireFinalSchema`) and reads exactly what the converted tables held
+  before the drop.
+- **By hand.** `cmd/migrate` / `ee/cmd/migrate`: `-action convert-trees`
+  (`db.MigrateToTreeListings` / `ee/db.ConvertTrees`: up to the listings
+  version at most, then convert), `-action verify-trees`, `-action up`;
+  once the tables are dropped, convert and verify report nothing to do.
+- **Down.** The drop's down migration cannot bring the rows back: with
+  commits it refuses (restore the backup taken before the upgrade); without
+  commits it recreates the empty old tables and the conversion state marked
+  done, exactly as the listings migration left them (`db`
+  `TestDropMigration_DownOnAnEmptyDatabase`, `ee/db` `TestDropOldTreeTables`
+  compare the schemas), so down/up round trips of the test helpers work.
+  `000024`/`000033`'s own down migration (moving converted commits back to
+  their old roots) only matters below the drop.
+- **What the conversion stores** (`internal/treeconvert.Convert`, dialect
+  statements by hand in `internal/repository/sqlite/tree_conversion.go` and
+  `ee/treeconvert`, kept in step: the sqlc schema no longer has the old
+  tables). Every `tree_nodes` row is resolved the way the old readers
+  resolved it: the lowest id with the same hash that owns files or child
+  rows, in any project; a hash without such a node read as an empty
+  directory and becomes the project's empty tree. The resolved node's file
+  rows give names, raw modes, sizes, binary flags and encodings; their chunk
+  lists are mapped by hash onto the chunk rows of the project being
+  converted (a chunk the project holds no row for fails the conversion
+  naming project and hash). Tree hashes are recomputed from the converted
+  listings (children first); a stored hash that differs is counted as
+  `rehashed`. Commit hashes are kept. A directory held as both a file and a
+  folder of one name fails the conversion naming the node.
+- **Cost.** Per project: the commits' roots, the directory graph level by
+  level (hash resolution memoised), then every distinct content node once in
+  batches of 500 by height. The verifier walks each distinct (old directory,
+  new tree) pair once and reads commit roots in batches, so it is linear in
+  distinct directories plus file rows, not in commits. `TestUpgradeScale`
+  (`NIPA_BENCH_FILES=100000`, sqlite, 25 x 66 leaf directories, 21 commits:
+  3,516 `tree_nodes`, 101,216 `files` rows): convert 2.4 s, verify 1.2 s
+  (1,736 directory pairs), the gated migrate up (verify again, drop) 1.2 s.
+- **Resumable and idempotent.** Every batch is its own transaction and
+  re-running finds rows by `(project_id, hash)`; a project's commits are
+  rewritten, their old roots saved and the project marked in one final
+  transaction; when none is left, postgres adds `commits_tree_id_fkey` and
+  `tree_conversion.done_at` is set. A second sqlite converter running anyway
+  fails a batch on the trees the first stored.
+- **Tests.** The conversion tests build old-layout histories through the push
+  usecase on a database stopped before the tree tables
+  (`dbtest.SQLiteAtVersion`, one template per version; postgres migrates its
+  test schema to `000023`) with the old write path kept as test support
+  (`internal/treeconvert/oldlayout`: `Rows` expands each request into the
+  rows the old layout stored, `InsertNodes`/`InsertFiles` run the old bulk
+  statements, `Dirs` reads single old directories through the verifier's
+  readers). They convert, verify, re-run, interrupt and resume, refuse
+  broken old rows, break rows for the verifier to report, run the chunk GC
+  and the purge on the upgraded result, and upgrade to the final schema.
+  That no server path touches the old tables needs no tracing any more: they
+  do not exist. `dbtest`'s template, the `internal/e2e` and `ee/e2e`
+  `TestMain`s check the final schema has none of the dropped tables before
+  their suites run.
+- `ee/repository/postgres/treeproto` (behind the `treeproto` build tag) is
+  the prototype that chose the listing layout; it reads the old tables and
+  no longer runs against the final schema.
 
 ## Directory listing format
 

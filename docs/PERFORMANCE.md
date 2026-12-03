@@ -64,9 +64,11 @@ material numbers to compare across releases are MiB/s and peak heap in
 ### Wide-tree scale (10 directories, 10k single-chunk text files)
 
 Baselines recorded 2026-11-02 on a Ryzen 7 6800H laptop, loopback, postgres 17
-and MinIO in local containers. Use them to judge changes to the push write
-path, manifest loading, diffs and `SaveTree`; the scenarios push all files,
-then change one file inside a 1000-file directory.
+and MinIO in local containers, on the old tree layout (`tree_nodes` / `files`
+/ `file_chunks`, replaced by immutable per-project listings since: see "Push
+write path" and "Tree cache" below for the current push and manifest
+numbers). Use them to judge changes to the client and transfer side; the
+scenarios push all files, then change one file inside a 1000-file directory.
 
 | Step | SQLite (`nipad`) | Postgres + MinIO (`nipad-ee`) |
 |---|---|---|
@@ -81,8 +83,11 @@ then change one file inside a 1000-file directory.
 Reading the numbers: the postgres push is dominated by chunk transfer to MinIO
 on loopback. `ApplyPush` used to cost one statement per chunk, file and link, so
 it was cheap on loopback but grew with every millisecond between the server and
-postgres. It now resolves all chunks in one lookup and inserts files and links
-in bulk (`internal/repository/pushbatch`), so it no longer depends on latency:
+postgres. It then resolved all chunks in one lookup and inserted files and links
+in bulk, so it no longer depended on latency (today a push resolves its chunks
+in one lookup, `internal/repository/pushbatch`, and writes contents, chunk
+lists and trees in one statement each, `docs/internals/server.md` "Tree
+storage"):
 
 | `ApplyPush`, postgres, 2000 files | Before | After |
 |---|---|---|
@@ -91,7 +96,7 @@ in bulk (`internal/repository/pushbatch`), so it no longer depends on latency:
 | 1 ms round trip | 7.0 s | 0.10 s |
 
 `NIPA_BENCH_LATENCY` puts a precise one-way delay in front of postgres. At 10k
-files and a 1 ms round trip `ApplyPush` now takes 0.34 s; the old code issued
+files and a 1 ms round trip `ApplyPush` took 0.34 s; the code before issued
 about 30k statements, which extrapolates from the runs above to roughly 35 s of
 apply time inside one transaction.
 
@@ -145,7 +150,7 @@ with one:
 |---|---|---|---|
 | `BenchmarkPush_OneFile/leaf63` (63-file leaf, 3 levels) | 1.38 ms, 150 KB, 913 allocs | 1.39 ms, 150 KB, 930 allocs | 0.92 ms, 115 KB, 681 allocs |
 | `BenchmarkPush_OneFile/flat10000` (flat, 10,000 files) | 22.9 ms, 15.2 MB, 737 allocs | 22.1 ms, 15.1 MB, 746 allocs | 17.2 ms, 11.1 MB, 581 allocs |
-| `BenchmarkLoadTreeManifest` per-directory (1,641 dirs, 97.6k files) | 450 ms, 206 MB, 1.79 M allocs | 455 ms, 200 MB, 1.79 M allocs | 67 ms, 75 MB, 0.41 M allocs |
+| `BenchmarkLoadTreeManifest` per-directory (1,649 dirs, 97.6k files) | 450 ms, 206 MB, 1.79 M allocs | 455 ms, 200 MB, 1.79 M allocs | 67 ms, 75 MB, 0.41 M allocs |
 | `BenchmarkLoadTreeManifest` level-batched | 356 ms, 222 MB, 1.55 M allocs | 357 ms, 218 MB, 1.55 M allocs | 79 ms, 70 MB, 0.33 M allocs |
 
 Before and no-cache are within run-to-run noise (+-5% when interleaved).
@@ -239,7 +244,10 @@ statements per directory (files, chunks, children). It now loads a whole tree
 level per batch (`docs/internals/protocol.md`, "Manifest loading is level by
 level"). Recorded 2026-11-25 on the same Ryzen 7 6800H laptop, loopback,
 postgres 17 in a local container, tree shape 8 x 5 x 40 leaf directories with
-61 files each:
+61 files each, on the old tree layout (three statements per level: files,
+chunks, children; the current listings read files and children in one, and
+the "Tree cache" table above has the current SQLite numbers of the same
+benchmark):
 
 | Full recursive manifest | Per-directory (before) | Level-batched (after) |
 |---|---|---|
@@ -327,39 +335,13 @@ commit, and `FileEntry` walks only the file's ancestors. `GetBlob` checks the
 declared size (413) before reading chunks, serves `ETag` = file hash with
 `If-None-Match` 304s, and `diff.LoadContent` preallocates from the file size.
 
-### Deferred: simplify the `tree_nodes` content lookup
+### Deferred ideas
 
-Superseded: both servers now store immutable per-project trees (one `trees`
-row per distinct directory content, read by primary key; see
-`docs/internals/server.md` "Tree storage"), and the queries below survive
-only for the one-time conversion's verifier. Kept for the record:
-
-Tree nodes are deduplicated by hash: identical subtrees share a hash, but only
-one `tree_nodes` row holds the files and children. `TreeNodeGetChildByName`,
-`TreeNodeListChildren`, `FileListByTree` and `ChunkListByTree`, and the
-batched `TreeNodeListChildrenByTrees` / `FileListByTrees` the manifest loader
-uses (`db/queries/sqlite/tree.sql` and the postgres twins) therefore resolve the
-"content" row on every call with a `tree_nodes` self-join on `hash`, two
-`EXISTS` probes and `ORDER BY id LIMIT 1`; `ChunkListByTree` nests it twice.
-
-Not done because the shallow loads left only a handful of these queries per
-request and the hash lookup is indexed; revisit if profiling shows it on large
-directories or deep history walks. Plan:
-
-1. Add `tree_nodes.content_id` (the row that holds the files/children, itself
-   for the holder), set where push creates nodes in
-   `internal/repository/sqlite` and `ee/repository/postgres`. Pre-release, so
-   fold it into the initial migrations and recreate dev databases.
-2. Rewrite the four queries to use `content_id` instead of the self-join and
-   `EXISTS` probes; run `make sqlc`.
-3. Cheap, independent step: fold `ChunkListByTree` into one
-   `files JOIN file_chunks` query.
-4. Cover with push and e2e tests on both editions; the write path is where a
-   bug would corrupt trees.
-
-Other deferred ideas: LRU cache of decoded chunks, cache of last-commit
-results keyed by (project, commit, path, filter signature), TTL cache for
-`resolveProject`.
+LRU cache of decoded chunks, cache of last-commit results keyed by (project,
+commit, path, filter signature), TTL cache for `resolveProject`. (The old
+`tree_nodes` content-lookup simplification planned here is moot: trees are
+immutable per-project listings read by primary key, `docs/internals/server.md`
+"Tree storage", and the old tables are dropped.)
 
 ## Free-edition envelope
 

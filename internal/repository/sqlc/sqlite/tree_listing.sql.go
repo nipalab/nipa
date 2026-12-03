@@ -170,19 +170,6 @@ func (q *Queries) FileContentsByHashes(ctx context.Context, arg FileContentsByHa
 	return items, nil
 }
 
-const treeConversionDone = `-- name: TreeConversionDone :one
-SELECT CAST(done_at IS NOT NULL AS BOOLEAN) AS done
-FROM tree_conversion
-WHERE id = 1
-`
-
-func (q *Queries) TreeConversionDone(ctx context.Context) (bool, error) {
-	row := q.db.QueryRowContext(ctx, treeConversionDone)
-	var done bool
-	err := row.Scan(&done)
-	return done, err
-}
-
 const treeInsertMany = `-- name: TreeInsertMany :many
 INSERT INTO trees (id, project_id, hash, entries)
 SELECT json_extract(value, '$[0]'), ?1, unhex(json_extract(value, '$[1]')), unhex(json_extract(value, '$[2]'))

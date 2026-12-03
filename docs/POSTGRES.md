@@ -134,37 +134,47 @@ serving pool of `nipad-ee` comes from config (`databasePool` in
 
 ## Migrations
 
-- `nipad-ee` applies pending migrations at startup (`ee/db.MigrateUp`), which
-  then runs the one-time tree conversion (below) before the server serves.
-- **Tree conversion** (`000024_tree_listings`, `ee/treeconvert`). Trees move
-  from `tree_nodes` / `files` / `file_chunks` to the immutable per-project
-  `trees` / `file_contents` / `content_chunks`
-  (`docs/internals/server.md` "Tree storage"). The conversion is Go code (a
-  listing is binary): after the schema migration it converts each project
-  that is not converted yet and finally adds the `commits.tree_id` foreign
-  key to `trees`. It is idempotent and resumable (a crash keeps the batches
-  written; a project's commits switch to the new trees in one final
-  transaction), instances starting together wait on a session advisory lock
-  for the one converting, and it logs `tree conversion: ...` per project
-  (commits, directories, trees, contents, chunk links, rehashed) and every
-  10 s inside a large project. A database without commits needs nothing (the
-  migration finishes it). There are no production users yet: stop every
-  older `nipad-ee` before upgrading (this release is not forward compatible
-  with the previous one, see `docs/internals/operations.md`). A file whose
-  chunk its project holds no row for stops the conversion with the project
-  and hash named; fix the data and restart. `ee/cmd/migrate -action
-  verify-trees` compares every converted commit with the frozen old tables.
-- The startup tree hash backfill (`serverapp.BackfillTreeHashes`) is
-  deleted: the conversion recomputed every hash (see
-  `docs/internals/protocol.md`). Its tables stay frozen until a later release
-  drops them.
-- `ee/cmd/migrate` is the standalone CLI (`-action up` migrates and converts,
-  `down` reverts, `convert-trees` runs the conversion alone, `verify-trees`
-  checks it); `make migrate-up-postgres DSN=...` / `make
-  migrate-down-postgres DSN=...` wrap it. The down migration of
-  `000024_tree_listings` moves converted commits back to their old roots and
-  refuses once a commit exists only on the new tables. The free
-  `make migrate-up`/`migrate-down` remain sqlite-only.
+- `nipad-ee` applies pending migrations at startup (`ee/db.MigrateUp`) under
+  the tree conversion's session advisory lock, so instances starting together
+  migrate once (the others wait, then find the schema current).
+- Trees live in the immutable per-project `trees` / `file_contents` /
+  `content_chunks` (`docs/internals/server.md` "Tree storage");
+  `commits.tree_id` references `trees` (`commits_tree_id_fkey`).
+- `ee/cmd/migrate` is the standalone CLI (`-action up` migrates, `down`
+  reverts, `convert-trees` / `verify-trees` only matter when upgrading from
+  before the tree redesign, below); `make migrate-up-postgres DSN=...` / `make
+  migrate-down-postgres DSN=...` wrap it. The free `make
+  migrate-up`/`migrate-down` remain sqlite-only.
+
+### Upgrading from before the tree redesign
+
+A database older than `000025_drop_old_tree_tables` still holds the old tree
+layout (`tree_nodes` / `files` / `file_chunks`). `ee/db.MigrateUp` upgrades it
+in one go, never past a step that has not succeeded
+(`internal/treeupgrade`, `docs/internals/server.md` "Upgrading from before the
+tree redesign"):
+
+1. migrate up to `000024_tree_listings` (creates the new tables, keeps the
+   old ones);
+2. convert (`ee/treeconvert`, Go code: a listing is binary): each project not
+   converted yet, resumable after a crash, logged as `tree conversion: ...`
+   per project and every 10 s inside a large one; then `commits.tree_id` gets
+   its foreign key to `trees`;
+3. verify every converted commit against the old tables; any mismatch stops
+   here with the old tables kept;
+4. apply `000025_drop_old_tree_tables` and the rest: the old tables, the
+   retired tree hash backfill tables and the conversion state are dropped.
+   **This is irreversible: take a backup first.** The migration also refuses
+   on its own unless the conversion is marked done.
+
+Stop every older `nipad-ee` first (an older instance writes the old tables).
+A file whose chunk its project holds no row for stops the conversion with
+the project and hash named; fix the data and restart. To convert and check
+by hand before dropping anything: `ee/cmd/migrate -action convert-trees`
+(migrates to `000024` at most and converts), then `-action verify-trees`,
+then `-action up`. The down migration of `000025` cannot bring the old rows
+back: it refuses on a database with commits (restore the backup instead) and
+recreates the empty old tables on one without.
 
 ## Moving the database
 
@@ -182,9 +192,12 @@ read-only at T0, promotion, a color switch to the new `DATABASE_DSN` and
   testcontainers: one `postgres:17` container per package (`TestMain`), a fresh
   schema per test (search_path + `pgxmigrate`), dropped on cleanup. They assert
   against real FKs, so fixtures seed real trees/commits.
-- `ee/treeconvert` builds old-layout histories (the pre-conversion write
-  path is kept there as test code), converts and verifies them, and covers
-  resume, concurrent converters, GC, purge and the down migration.
+- `ee/treeconvert` builds old-layout histories on a schema stopped at
+  `000023` (the pre-conversion write path is kept as test code,
+  `internal/treeconvert/oldlayout`), converts, verifies and upgrades them to
+  the final schema, and covers resume, crash points, concurrent instances,
+  the verifier gate, the drop's own refusal, GC, purge and the down
+  migrations.
 - `ee/db` has an env-agnostic `MigrateSuite`; `ee/e2e` boots postgres + minio
   and runs the real client through login → clone → push (S3 presigned direct
   upload) → clone → tag. A second e2e test leases node ids for two in-process
