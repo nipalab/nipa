@@ -49,7 +49,7 @@ func (o oldTrees) ConvertedCommits(ctx context.Context, projectID int64) ([]shar
 }
 
 func (o oldTrees) OldRootHashes(ctx context.Context, ids []int64) (map[int64][]byte, error) {
-	rows, err := dialect{db: o.db}.NodeHashes(ctx, ids)
+	rows, err := dialect(o).NodeHashes(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
