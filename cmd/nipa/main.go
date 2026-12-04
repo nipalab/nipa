@@ -152,6 +152,13 @@ func transferOptions() ([]grpc.ClientOption, error) {
 	if pinned {
 		opts = append(opts, grpc.WithDownloadWorkers(workers))
 	}
+	stallSeconds, set, err := config.ResolveDownloadStallSeconds()
+	if err != nil {
+		return nil, err
+	}
+	if set {
+		opts = append(opts, grpc.WithDownloadStallSeconds(stallSeconds))
+	}
 	windowMiB, set, err := config.ResolveUploadWindowMiB()
 	if err != nil {
 		return nil, err

@@ -100,7 +100,7 @@ func canMerge(first, last, next rangePart) bool {
 func (c *Client) downloadRange(ctx context.Context, stream *domain.ChunkStream, sink *chunkSink, job chunkTransfer) (int64, error) {
 	next := 0
 	var total int64
-	err := c.retryTransfer(ctx, c.downloads, func() (retryHint, error) {
+	err := c.retryTransfer(ctx, c.downloads, func(ctx context.Context) (retryHint, error) {
 		n, hint, err := c.fetchRangeOnce(ctx, stream, sink, job.url, job.ranges, &next)
 		total += n
 		return hint, err
