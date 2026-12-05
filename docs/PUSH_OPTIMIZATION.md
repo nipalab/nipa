@@ -1,5 +1,7 @@
 # Push Delta-Path Optimization Plan
 
+> Superseded in its tree storage details by the tree redesign (`trees` / `file_contents` / `content_chunks`); see `docs/internals/server.md` "Tree storage".
+
 Status: Phase 0 and Phase 1 implemented; Phase 2 deferred.
 
 - Phase 0: `TestEndToEnd_DeltaPush` (`make bench-delta mb=<MiB>`) re-pushes a

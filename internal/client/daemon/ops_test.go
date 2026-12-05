@@ -663,8 +663,8 @@ func TestServer_CancelKeepsSlotUntilOpStops(t *testing.T) {
 
 	cancel()
 	select {
-	case <-done:
-		t.Fatal("the handler released the slot while the operation was still running")
+	case err := <-done:
+		t.Fatalf("the handler released the slot while the operation was still running (err: %v)", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	busy, _ := rp.coord.pending()

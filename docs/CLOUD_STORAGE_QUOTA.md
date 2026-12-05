@@ -70,7 +70,7 @@ type StorageLedger interface {
 ee/storageusage/
   ledger.go              # implements usecase.StorageLedger over postgres
   owner.go               # owner resolution / lazy seeding
-  recount.go             # rebuild links and counters for one org
+  recount.go             # rebuild the counters for one org from its chunk rows
   api.go                 # REST routes on the shared /api/v1 WebService
 ```
 
@@ -192,11 +192,11 @@ project_usage := 0; org_usage -= used
   committed before the release took the lock is released with the rest.
 - Recount bills only live projects: `ListProjectIDsByOrg` and
   `SetOrgUsageFromProjects` filter `deleted = false`, and
-  `ListUnbilledProjectIDsByOrg` (deleted or BYO) drops links and zeroes usage.
+  `ListUnbilledProjectIDsByOrg` (deleted or BYO) zeroes their usage.
   `OrgStorage` lists a deleted project with `deleted: true` and 0 bytes.
 - Restore (`Project.Restore`) calls `RestoreProject` in the same transaction:
-  under the owner lock it rebuilds the project's links from its history
-  (`RebuildProjectChunks`), adds the difference to the counters and fails
+  under the owner lock it recomputes the project's counter from its chunk
+  rows, adds the difference to the org counter and fails
   with 402, changing nothing, when the bytes no longer fit. Own-storage
   projects are never charged. After the retention
   (`STORAGE_PURGE_RETENTION_DAYS`) `nipad-ee` purges the project for good; see
@@ -288,11 +288,13 @@ feature-detect the capability.
 ## Recount / backfill
 
 Required once when enabling the ledger on an existing deployment and useful for
-repair. `RecountOrg` rebuilds one organization's links and counters in a single
-transaction: for each project it deletes the links and recomputes them from the
-actual history (recursive commit-tree walk over `commits`, `tree_nodes`,
-`files`, `file_chunks`, `chunks`), then derives the project and org counters.
-It is exposed as the super-admin REST route.
+repair. `RecountOrg` rebuilds one organization's counters in a single
+transaction under the owner's advisory lock: every billed project's counter
+becomes the sum of its own `chunks` rows (`SetProjectUsage`; the chunk row is
+the project's link since per-project chunks), deleted and own-storage projects
+are zeroed (`ListUnbilledProjectIDsByOrg`, `ResetProjectUsage`), and the org
+counter is derived from the projects (`SetOrgUsageFromProjects`). It walks no
+history or tree rows. It is exposed as the super-admin REST route.
 
 ## Testing
 

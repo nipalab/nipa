@@ -1,5 +1,7 @@
 # Storage reclaim plan (enterprise)
 
+> Superseded in its tree storage details by the tree redesign (`trees` / `file_contents` / `content_chunks`); see `docs/internals/server.md` "Tree storage".
+
 Plan for letting a billing owner get storage back. Written 2026-11-21.
 All three phases are implemented.
 

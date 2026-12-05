@@ -48,7 +48,7 @@ type everydayWorker struct {
 	bin    string
 	txt    string
 	step   int
-	// logLimit is `nipa log -n`; 0 is the CLI default, the full history.
+	// logLimit is `nipa log -n`; 0 is the full history (`nipa log --all`).
 	logLimit int
 }
 
@@ -243,6 +243,23 @@ func shortQuery(q string, n int) string {
 	return q[:n] + "..."
 }
 
+// benchCLILogLimit mirrors `nipa log`'s default (defaultLogLimit in
+// internal/client/cli/log.go): the latest 100 commits.
+const benchCLILogLimit = 100
+
+// benchLogLimit parses NIPA_BENCH_LOG_LIMIT: empty is the CLI default, "all"
+// (or 0) the full history, a positive number that many commits.
+func benchLogLimit(v string) int {
+	v = strings.TrimSpace(v)
+	if strings.EqualFold(v, "all") {
+		return 0
+	}
+	if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+		return n
+	}
+	return benchCLILogLimit
+}
+
 // TestEnterpriseEverydayMixScale drives the load test's everyday mix
 // (branches, log, manifest, update-noop, switch, lock, push, unlock, sparse
 // clone) against one project of NIPA_BENCH_FILES files on postgres + S3:
@@ -258,8 +275,9 @@ func shortQuery(q string, n int) string {
 //     for NIPA_BENCH_SECONDS (default 30) each: throughput, latency, CPU per
 //     operation and the top statements by total time.
 //
-// NIPA_BENCH_LOG_LIMIT is the log's -n (default 0: the CLI default, the full
-// history). NIPA_BENCH_PROFILE=<dir> writes a CPU profile of each concurrent
+// NIPA_BENCH_LOG_LIMIT is the log's -n (default 100, the CLI's default of the
+// latest 100 commits; "all" or 0 reads the full history like `nipa log --all`).
+// NIPA_BENCH_PROFILE=<dir> writes a CPU profile of each concurrent
 // run; NIPA_BENCH_PG_CPUSTAT=<cgroup cpu.stat> reports postgres CPU.
 func TestEnterpriseEverydayMixScale(t *testing.T) {
 	if testing.Short() {
@@ -272,7 +290,8 @@ func TestEnterpriseEverydayMixScale(t *testing.T) {
 	history := eeEnvInt("NIPA_BENCH_HISTORY", 3000)
 	isoRuns := eeEnvInt("NIPA_BENCH_ISO_RUNS", 10)
 	seconds := eeEnvInt("NIPA_BENCH_SECONDS", 30)
-	logLimit := eeEnvInt("NIPA_BENCH_LOG_LIMIT", 0)
+	logLimit := benchLogLimit(os.Getenv("NIPA_BENCH_LOG_LIMIT"))
+	t.Logf("log op: -n %d (0 = full history)", logLimit)
 	var workerCounts []int
 	for _, f := range strings.Split(envOr("NIPA_BENCH_WORKERS", "8,32"), ",") {
 		if n, err := strconv.Atoi(strings.TrimSpace(f)); err == nil && n > 0 {

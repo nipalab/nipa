@@ -11,10 +11,13 @@ authors bring their branch up to date (merge or rebase) before an MR lands.
 - `domain.Commit` has `Parent1ID`/`Parent2ID *snow.ID`.
 - `treehash.CommitHash(rootHash, parentHashes, message)` takes a **slice** of
   parent hashes — a 2-parent commit hash is already computable.
-- Trees are content-addressed copy-on-write: `tree_nodes` unique on
-  `(parent_tree_id, name)`, `files` unique on `(tree_id, name)`, chunks global +
-  immutable. Unchanged subtrees are reused **by hash** across commits, so a
-  merged tree costs only the rows that actually changed.
+- Trees are content-addressed and immutable per project: `trees` (one
+  listing per distinct directory content) and `file_contents` (one row per
+  distinct file content, its chunk list in `content_chunks`) are both unique on
+  `(project_id, hash)`, and `chunks` on `(project_id, hash)`. Unchanged
+  subtrees are reused **by hash** across commits, so a merged tree costs only
+  the rows that actually changed (see `docs/internals/server.md` "Tree
+  storage").
 - `Push` (internal/usecase/push.go) validates `baseTreeHash` equals the current
   branch head tree (optimistic concurrency), then builds the new tree via
   `buildNewTree` (treeBuilder) and writes a commit whose parent is the old head.

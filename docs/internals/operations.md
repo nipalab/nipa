@@ -337,8 +337,9 @@ database has `pg_stat_statements` loaded (point `NIPA_TEST_POSTGRES_DSN` at a
 server started with `shared_preload_libraries=pg_stat_statements` and
 `pg_stat_statements.track_planning=on`; the default testcontainer has
 neither), statements, database time and planning time per operation and the
-top statements by total time. `NIPA_BENCH_LOG_LIMIT` is the log's `-n` (0, the
-CLI default, reads the full history), `NIPA_BENCH_PROFILE=<dir>` writes a CPU
+top statements by total time. `NIPA_BENCH_LOG_LIMIT` is the log's `-n`
+(default 100, the CLI's default; `all` or 0 reads the full history like
+`nipa log --all`), `NIPA_BENCH_PROFILE=<dir>` writes a CPU
 profile per concurrency. The server reads through the tree cache like
 `nipad-ee` (`server.md` "Tree cache"); `NIPA_TEST_TREE_CACHE_BYTES` sets its
 budget for every e2e server of `ee/e2e` and `internal/e2e` (0 runs them

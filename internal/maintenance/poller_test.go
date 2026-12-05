@@ -228,8 +228,8 @@ func TestPollerDoesNotPublishOverALaterReload(t *testing.T) {
 		})
 	}()
 	select {
-	case <-reloaded:
-		t.Fatal("a reload must wait for the poll in flight")
+	case err := <-reloaded:
+		t.Fatalf("a reload must wait for the poll in flight (err: %v)", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)

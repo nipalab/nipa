@@ -9,8 +9,8 @@ COMPOSE_FILE="$TESTS_DIR/docker-compose.ee.yml"
 
 FREE_PORT="${NIPA_TEST_PORT:-6745}"
 EE_PORT="${NIPA_TEST_EE_PORT:-6747}"
-PG_PORT="${NIPA_TEST_PG_PORT:-55432}"
-S3_PORT="${NIPA_TEST_S3_PORT:-55900}"
+PG_PORT="${NIPA_TEST_PG_PORT:-25432}"
+S3_PORT="${NIPA_TEST_S3_PORT:-25900}"
 RATELIMIT_PORT="${NIPA_TEST_RATELIMIT_PORT:-6749}"
 MFAOFF_PORT="${NIPA_TEST_MFAOFF_PORT:-6751}"
 INVITEONLY_PORT="${NIPA_TEST_INVITEONLY_PORT:-6753}"
@@ -69,8 +69,8 @@ Environment:
                             Inert on the free server: no enterprise package is
                             wired, which the spec asserts as 404s
   NIPA_TEST_GINKGO_ARGS     Extra Ginkgo flags (e.g. "--ginkgo.v")
-  NIPA_TEST_PG_PORT=55432   Postgres host port
-  NIPA_TEST_S3_PORT=55900   MinIO host port
+  NIPA_TEST_PG_PORT=25432   Postgres host port
+  NIPA_TEST_S3_PORT=25900   MinIO host port
   NIPA_TEST_POSTGRES_DSN    External postgres DSN (with NIPA_TEST_S3_ENDPOINT)
   NIPA_TEST_S3_ENDPOINT     External S3 endpoint (with NIPA_TEST_POSTGRES_DSN)
   NIPA_TEST_USER/PASS       Seeded super admin credentials

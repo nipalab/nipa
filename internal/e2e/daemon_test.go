@@ -64,7 +64,10 @@ func startDaemon(t *testing.T, auth *clientusecase.Auth, client *clientgrpc.Clie
 		srv.Stop()
 		cancel()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Errorf("serve returned %v after a clean stop", err)
+			}
 		case <-time.After(5 * time.Second):
 			t.Error("daemon did not stop")
 		}

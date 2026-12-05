@@ -298,7 +298,7 @@ few minutes between T0 and the color switch; reads keep working throughout.
    ```
 
    (today `pbac_rules`, `project_paths_permissions`, `refresh_tokens`,
-   `tree_nodes`, `chunks`, `files`), then drop the subscription instead of
+   `chunks`, `trees`, `file_contents`), then drop the subscription instead of
    promoting.
 3. Schedule the window so the announcement goes out before the freeze:
 

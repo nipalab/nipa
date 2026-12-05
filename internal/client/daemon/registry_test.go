@@ -97,8 +97,8 @@ func TestRegistry_UnwatchWaitsForRefs(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- reg.unwatch(root) }()
 	select {
-	case <-done:
-		t.Fatal("unwatch returned while a ref was held")
+	case err := <-done:
+		t.Fatalf("unwatch returned while a ref was held (err: %v)", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 
