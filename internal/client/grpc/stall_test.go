@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -628,4 +629,47 @@ func TestDefaultHTTPClient_OneRequestPerConnection(t *testing.T) {
 	require.NotNil(t, transport.Protocols)
 	require.True(t, transport.Protocols.HTTP1())
 	require.False(t, transport.Protocols.HTTP2(), "a multiplexed connection would carry the retry of a hung request")
+}
+
+// TestStallGuard_OwnProgressDuringCheckIsNotPeerProgress races check against
+// the guard's own progress: bytes landing between check's reads of the
+// guard's and the pool's stamps must not look like other downloads
+// receiving. A guard alone in its pool may restart as stallLone, or not at
+// all, but never as stallPeers.
+func TestStallGuard_OwnProgressDuringCheckIsNotPeerProgress(t *testing.T) {
+	const peer = time.Hour
+	for i := 0; i < 2000; i++ {
+		pool := newTransferPool(4, 1, 8)
+		g := newPeerStallGuard(0, peer, pool, func() {})
+		// Silent past the threshold, and so is the pool: it last moved when
+		// this wait began.
+		waitStart := monoNow() - int64(2*peer)
+		g.since.Store(waitStart)
+		pool.progress.Store(waitStart)
+		// Spin rather than block so both sides start within nanoseconds,
+		// then sweep a short delay so the progress lands at varying points
+		// of check.
+		var ready, start atomic.Bool
+		done := make(chan struct{})
+		go func(delay int) {
+			defer close(done)
+			ready.Store(true)
+			for !start.Load() {
+			}
+			var spin atomic.Int64
+			for spin.Add(1) < int64(delay) {
+			}
+			g.progress()
+		}(i % 64)
+		for !ready.Load() {
+			runtime.Gosched()
+		}
+		start.Store(true)
+		g.check()
+		<-done
+		if stall := g.fired.Load(); stall != nil {
+			require.NotEqual(t, stallPeers, stall.kind, "iteration %d: the guard's own bytes counted as peers receiving", i)
+		}
+		g.stop()
+	}
 }

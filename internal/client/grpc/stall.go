@@ -194,6 +194,15 @@ func (g *stallGuard) check() {
 	}
 	next := g.firstCheck()
 	if g.waiting.Load() {
+		// Load the pool stamp before the guard's own: progress stores them
+		// in the reverse order (since, then pool), so a pool stamp that
+		// already holds this guard's latest bytes implies since holds them
+		// too. Loading since first would let bytes landing in between pass
+		// the guard's own progress off as other downloads receiving.
+		var poolProgress int64
+		if g.peer > 0 {
+			poolProgress = g.pool.progress.Load()
+		}
 		since := g.since.Load()
 		silent := time.Duration(monoNow() - since)
 		if g.timeout > 0 && silent >= g.timeout {
@@ -204,7 +213,7 @@ func (g *stallGuard) check() {
 		if g.peer > 0 {
 			if silent >= g.peer {
 				switch {
-				case g.peersProgressed(since):
+				case g.peersProgressed(since, poolProgress):
 					g.fire(&stallError{silent: g.peer, kind: stallPeers})
 					return
 				case !g.pool.othersSilent(g, int64(g.peer/2)):
@@ -228,9 +237,10 @@ func (g *stallGuard) check() {
 // peersProgressed reports whether other transfers of the pool received bytes
 // at least peer/2 after this wait began: the link is alive, this transfer is
 // not. A pause of the whole link stops every transfer within moments, so it
-// never satisfies this.
-func (g *stallGuard) peersProgressed(since int64) bool {
-	return g.pool.progress.Load()-since >= int64(g.peer/2)
+// never satisfies this. poolProgress is the pool's stamp, loaded before since
+// (see check).
+func (g *stallGuard) peersProgressed(since, poolProgress int64) bool {
+	return poolProgress-since >= int64(g.peer/2)
 }
 
 // fire cancels the transfer; the caller holds mu.
@@ -255,7 +265,9 @@ func (g *stallGuard) startWait() {
 	g.waiting.Store(true)
 }
 
-// progress records bytes moved, for this transfer and its pool.
+// progress records bytes moved, for this transfer and its pool. It stores
+// since before the pool stamp; check loads them in the reverse order to get
+// a consistent pair without a lock, so keep this order.
 func (g *stallGuard) progress() {
 	now := monoNow()
 	g.since.Store(now)
