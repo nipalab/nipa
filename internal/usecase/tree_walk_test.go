@@ -19,8 +19,8 @@ import (
 )
 
 // memTreeRepo is an in-memory branchRepository that stores real, hashed trees.
-// Every added tree gets fresh node ids, like separate tree_nodes rows that
-// share a hash, and the repository counts directory loads.
+// Every added tree gets fresh node ids, so two trees of the same hash can sit
+// under different ids, and the repository counts directory loads.
 type memTreeRepo struct {
 	branchRepository
 	nodes     map[int64]*domain.TreeNode

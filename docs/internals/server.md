@@ -712,7 +712,10 @@ folders of 66 leaves), postgres capped at 4 CPUs. The findings up to "Tree
 storage on postgres" were measured on the old tree layout (`tree_nodes` /
 `files` / `file_chunks`, dropped since; "Upgrading from before the tree
 redesign" below) and are kept as the record of why the layout changed; the
-tables after them measure the current one:
+tables after them measure the current one. Every figure up to and including
+"Tree cache" was measured while the harness's `nipa log` read the full
+history (then the CLI default) unless it says `log -n 50`; "Default `nipa
+log`" at the end measures the CLI's 100-commit default:
 
 - **File reads of a folder of folders grew with every push.** A push writes a
   `tree_nodes` row for every directory it rebuilds and for every sibling
@@ -742,8 +745,8 @@ tables after them measure the current one:
   67 ms postgres CPU per loop; the file read growth had not set in yet.
 - **What grows with what.** Table size alone (10x tree nodes and files at the
   same branch depth) left per-operation database time flat. History depth on
-  the branch only matters to `nipa log` without `-n`, which pages through the
-  whole first-parent chain (500 commits, ~2.2 ms of database time and ~1 ms
+  the branch only matters to a full-history `nipa log` (then the CLI
+  default, now `--all`), which pages through the whole first-parent chain (500 commits, ~2.2 ms of database time and ~1 ms
   of server CPU per page): 25 ms at 3,000 commits, 220 ms at 29,000, and then
   50-80% of all database time of the mix. The number of pushes made the
   folder file reads above grow until they were fixed. Concurrency raised
@@ -753,8 +756,9 @@ tables after them measure the current one:
   (the generic plan's estimate of 10 array elements loses to the custom plan
   for 1-3 ids); `plan_cache_mode=force_generic_plan` on the pool removed it
   (32 clients: 35 -> 22 ms database time and 45 -> 32 ms postgres CPU per
-  loop) but applies to every statement. `nipa log` reading the full history
-  by default. Every RPC reads the user, the organisation and the project
+  loop) but applies to every statement. (`nipa log` reading the full history
+  by default was one of them; the CLI now shows the latest 100 commits
+  unless `-n`/`--all` asks otherwise.) Every RPC reads the user, the organisation and the project
   (3 of ~6 statements of a small RPC). A push rewrites every file row and
   chunk link of each directory it rebuilds (63 files and links for a
   one-file push into a 63-file leaf, ~2.2 ms) and a node row per kept
@@ -829,13 +833,43 @@ content (~5,000 misses against 560,000 hits). `TreeListingsByIDs`,
 `TreeListingGet`, `TreeRootGet` and `TreeListingsForProject` are gone from
 the statements, `ContentChunkListByContents` drops to the one new content a
 loop reads, and planning falls from 7.5% to 3.3-4.4% of database time. The
-full `nipa log` (`CommitLog`, 77% of the database time with the cache) and
+full-history `nipa log` (`CommitLog`, 77% of the database time with the
+cache; the harness's log setting then) and
 the clients' own CPU (7.2 of the 16 cores at 32 clients, the harness runs
 them in process) bound the throughput, so database time per loop falls by
 15-45% while loops/s rise by 4-16%; runs of one configuration differ by
 about 5%. What is left of a commit lookup is `CommitGet`, 0.7% (2.9% with
 `-n 50`) of database time, so commit -> root tree is not cached. The whole
 100,000-file tree is ~62 MiB of cache.
+
+**Default `nipa log` (latest 100 commits).** `nipa log` shows the latest 100
+commits unless `-n`/`--all` asks otherwise, and the harness now uses the
+same default (`NIPA_BENCH_LOG_LIMIT`, `all` for the full history). Same
+harness, `files=100000 history=3000`, one postgres 17 container (4 CPUs,
+`pg_stat_statements`), tree cache on (default), a fresh database per run,
+back to back: the CLI default and the full history:
+
+| | `log` = latest 100 (CLI default) | `log` = full history (`--all`) |
+| --- | --- | --- |
+| alone, `log`: db ms, statements, postgres CPU per op | 0.62, 5, 0.88 ms | 9.77, 35, 11.4 ms |
+| alone, `log -n 50`: db ms per op | 0.38 | 0.45 |
+| 8 clients: loops/s, db ms per loop, postgres CPU per loop | 57.4, 4.0, 9.9 ms | 46.2, 17.5, 25.6 ms |
+| 32 clients: loops/s, db ms per loop, postgres CPU per loop | 63.6, 5.3, 12.5 ms | 51.9, 25.4, 33.9 ms |
+| statements per loop (32 clients) | 110 | 140 |
+| `CommitLog` share of database time (8 / 32 clients) | 21.7% / 17.7% | 78.6% / 75.2% |
+| planning share of database time (8 / 32 clients) | 11.8% / 13.5% | 2.9% / 4.9% |
+| 32 clients p50: log / push / clone / switch | 2.8 / 126 / 111 / 60 ms | 61.5 / 132 / 122 / 63 ms |
+
+The full-history column reproduces the "cache" column above within run
+noise. With the CLI default, `CommitLog` is one 100-row page per loop
+(0.9 ms) instead of ~7 pages of ~440 rows, database time per loop falls by
+~4-5x, postgres stays under 0.8 of its 4 cores at 32 clients, and the mix is
+bound by the clients' own CPU (6.9 of the 16 cores at 32 clients, run in
+process with the server). The largest statements left are `CommitLog`
+(18-22%) and `ProjectChunkRecords` (16-18%, alone almost all of it in the
+sparse clone: 0.45 of its 0.61 ms); `CommitGet` is 2.8-3.0% of database time, so commit -> root
+tree is still not cached. Planning is a larger share (12-14%) only because
+the rest shrank.
 
 ## Tree storage
 
@@ -1216,9 +1250,6 @@ table name, `CREATE TABLE "commits"`).
   do not exist. `dbtest`'s template, the `internal/e2e` and `ee/e2e`
   `TestMain`s check the final schema has none of the dropped tables before
   their suites run.
-- `ee/repository/postgres/treeproto` (behind the `treeproto` build tag) is
-  the prototype that chose the listing layout; it reads the old tables and
-  no longer runs against the final schema.
 
 ## Directory listing format
 
@@ -1250,7 +1281,8 @@ dialects share it.
 - **Compatibility.** Version 1 is frozen and pinned by
   `testdata/v1.hex`; a new layout (e.g. paged listings for huge directories)
   is a new version byte.
-- **Cost** (prototype mix, `go test -bench . ./internal/repository/treelisting`):
+- **Cost** (`go test -bench . ./internal/repository/treelisting`, on the entry
+  mix measured with a prototype before the redesign):
   ~51 bytes per entry, of which ~0.6 is the restart index; encode ~3 us /
   0.4 ms / 3.9 ms and decode ~6 us / 0.85 ms / 6.3 ms for 70 / 10,000 /
   100,000 entries; `Find` 0.5 / 1.0 / 1.4 us against 6 us / 0.8 ms / 7 ms for

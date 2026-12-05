@@ -242,7 +242,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		if err != nil {
 			s.bridge.close()
 			s.grpc.GracefulStop()
-			<-serveErr
+			<-serveErr //nolint:errcheck // waits for Serve to return; the bridge error is the one reported
 			s.repos.closeAll()
 			_ = RemoveEndpoint(s.endpointPath, s.token)
 			return fmt.Errorf("json bridge: %w", err)
@@ -252,7 +252,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	s.Stop()
 	s.bridge.close()
 	s.grpc.GracefulStop()
-	<-serveErr
+	<-serveErr //nolint:errcheck // waits for Serve to return, which is nil after GracefulStop
 	s.repos.closeAll()
 	return RemoveEndpoint(s.endpointPath, s.token)
 }

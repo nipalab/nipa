@@ -91,12 +91,21 @@ NIPA_TEST_EMAIL_TRANSPORT=http tests/run.sh free  # email transport: sendgrid, s
 NIPA_TEST_SAAS= tests/run.sh ee           # disable the SaaS onboarding config + spec
 NIPA_TEST_POSTGRES_DSN=... NIPA_TEST_S3_ENDPOINT=... tests/run.sh ee   # external services
 NIPA_TEST_REDIS_PORT=6380 tests/run.sh ee # redis port for the ee rate limit store (default 6379)
+NIPA_TEST_PG_PORT=26432 tests/run.sh ee   # postgres host port (default 25432)
+NIPA_TEST_S3_PORT=26900 tests/run.sh ee   # minio host port (default 25900)
 NIPA_TEST_REDIS_ADDR=host:6379 tests/run.sh ee # external redis; with external postgres/s3 and no address the ee run uses the memory store
 NIPA_TEST_RATELIMIT=1 tests/run.sh free   # rate-limit profile (see below)
 NIPA_TEST_RATELIMIT=1 tests/run.sh ee     # the same profile against nipad-ee (redis store)
 NIPA_TEST_GINKGO_ARGS="--ginkgo.v" tests/run.sh free --filter "nipa ignore"  # extra Ginkgo flags
 NIPA_TEST_PURGE_RETENTION_DAYS=3 tests/run.sh ee  # nipad-ee restore window (default 1)
 ```
+
+Every default port sits below the kernel's ephemeral range (Linux
+`net.ipv4.ip_local_port_range`, 32768-60999 by default): a host port inside
+it can still be held by the previous run's TIME-WAIT client sockets, and
+podman then fails `make test-client-ee` right after `make test-client` with
+`rootlessport listen tcp 0.0.0.0:<port>: bind: address already in use`. Keep
+overrides below 32768 too.
 
 Rate-limit profile (both editions): `NIPA_TEST_RATELIMIT=1` also starts a
 second server of the edition under test with low per-scope limits

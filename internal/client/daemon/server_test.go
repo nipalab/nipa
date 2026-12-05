@@ -54,7 +54,10 @@ func startTestServer(t *testing.T, opts Options) *testServer {
 		srv.Stop()
 		cancel()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Errorf("serve returned %v after a clean stop", err)
+			}
 		case <-time.After(5 * time.Second):
 			t.Error("server did not stop")
 		}

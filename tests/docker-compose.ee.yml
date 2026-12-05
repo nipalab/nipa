@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: nipa
       POSTGRES_PASSWORD: nipa
     ports:
-      - "${NIPA_TEST_PG_PORT:-55432}:5432"
+      - "${NIPA_TEST_PG_PORT:-25432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nipa -d nipa"]
       interval: 2s
@@ -30,4 +30,4 @@ services:
       MINIO_ROOT_PASSWORD: minioadmin
     command: server /data --console-address ":9001"
     ports:
-      - "${NIPA_TEST_S3_PORT:-55900}:9000"
+      - "${NIPA_TEST_S3_PORT:-25900}:9000"

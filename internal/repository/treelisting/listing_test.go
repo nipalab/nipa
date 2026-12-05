@@ -27,8 +27,8 @@ func testHash(i int) domain.Hash {
 	return h
 }
 
-// testEntries is the prototype's measurement listing (treeproto): n files
-// named f000000.txt... and one sub-directory, sorted.
+// testEntries is the listing measured with a prototype before the tree
+// redesign: n files named f000000.txt... and one sub-directory, sorted.
 func testEntries(n int) []Entry {
 	entries := make([]Entry, 0, n+1)
 	for i := 0; i < n; i++ {
