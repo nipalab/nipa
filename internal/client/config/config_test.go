@@ -373,3 +373,30 @@ func TestResolveUploadWindowMiB_BrokenConfig(t *testing.T) {
 	_, _, err := ResolveUploadWindowMiB()
 	require.Error(t, err)
 }
+
+func TestResolveDownloadStallSeconds(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv(EnvDownloadStallSeconds, "")
+	seconds, set, err := ResolveDownloadStallSeconds()
+	require.NoError(t, err)
+	require.False(t, set, "unset keeps the client default")
+	require.Zero(t, seconds)
+
+	writeUserConfig(t, `{"downloadStallSeconds":20}`)
+	seconds, set, err = ResolveDownloadStallSeconds()
+	require.NoError(t, err)
+	require.True(t, set)
+	require.Equal(t, 20, seconds)
+
+	t.Setenv(EnvDownloadStallSeconds, " 60 ")
+	seconds, set, err = ResolveDownloadStallSeconds()
+	require.NoError(t, err)
+	require.True(t, set)
+	require.Equal(t, 60, seconds, "the environment wins")
+
+	for _, bad := range []string{"0", "-1", "soon"} {
+		t.Setenv(EnvDownloadStallSeconds, bad)
+		_, _, err = ResolveDownloadStallSeconds()
+		require.ErrorContains(t, err, EnvDownloadStallSeconds)
+	}
+}

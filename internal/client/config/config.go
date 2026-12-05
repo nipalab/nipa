@@ -27,6 +27,13 @@ const EnvUploadWorkers = "NIPA_UPLOAD_WORKERS"
 // automatically within the client's bounds, independently of uploads.
 const EnvDownloadWorkers = "NIPA_DOWNLOAD_WORKERS"
 
+// EnvDownloadStallSeconds names the environment variable setting how many
+// seconds a chunk download may receive nothing while other downloads are
+// receiving before it is restarted on a fresh connection. When unset the
+// client default (8 s) applies; 60 or more leaves only the absolute 60 s
+// stall timeout.
+const EnvDownloadStallSeconds = "NIPA_DOWNLOAD_STALL_SECONDS"
+
 // EnvUploadWindowMiB names the environment variable overriding the size of a
 // push upload window in MiB: the chunk data buffered before it is handed to
 // the uploaders. When unset the client default applies.
@@ -59,12 +66,15 @@ const (
 
 // Config is the user configuration stored in ~/.config/nipa/config.json.
 type Config struct {
-	DiffExternal    string     `json:"diffExternal,omitempty"`
-	UploadWorkers   int        `json:"uploadWorkers,omitempty"`
-	DownloadWorkers int        `json:"downloadWorkers,omitempty"`
-	UploadWindowMiB int        `json:"uploadWindowMiB,omitempty"`
-	SSHKeyPath      string     `json:"sshKeyPath,omitempty"`
-	LLM             *LLMConfig `json:"llm,omitempty"`
+	DiffExternal    string `json:"diffExternal,omitempty"`
+	UploadWorkers   int    `json:"uploadWorkers,omitempty"`
+	DownloadWorkers int    `json:"downloadWorkers,omitempty"`
+	UploadWindowMiB int    `json:"uploadWindowMiB,omitempty"`
+	// DownloadStallSeconds is the config file form of
+	// NIPA_DOWNLOAD_STALL_SECONDS.
+	DownloadStallSeconds int        `json:"downloadStallSeconds,omitempty"`
+	SSHKeyPath           string     `json:"sshKeyPath,omitempty"`
+	LLM                  *LLMConfig `json:"llm,omitempty"`
 }
 
 // LLMConfig points --generate at an OpenAI-compatible endpoint. APIKeyEnv
@@ -194,8 +204,16 @@ func ResolveDownloadWorkers() (int, bool, error) {
 	return resolveWorkers(EnvDownloadWorkers, func(cfg Config) int { return cfg.DownloadWorkers })
 }
 
-// resolveWorkers reads a positive worker count from env, else from the user
-// config; the client clamps it to its own bounds.
+// ResolveDownloadStallSeconds returns the configured early-restart threshold
+// for stalled downloads in seconds, from NIPA_DOWNLOAD_STALL_SECONDS or else
+// downloadStallSeconds. The boolean is false when neither sets one, in which
+// case the client default applies.
+func ResolveDownloadStallSeconds() (int, bool, error) {
+	return resolveWorkers(EnvDownloadStallSeconds, func(cfg Config) int { return cfg.DownloadStallSeconds })
+}
+
+// resolveWorkers reads a positive integer (a worker count, or seconds) from
+// env, else from the user config; the client clamps it to its own bounds.
 func resolveWorkers(env string, fromConfig func(Config) int) (int, bool, error) {
 	if value := strings.TrimSpace(os.Getenv(env)); value != "" {
 		workers, err := strconv.Atoi(value)

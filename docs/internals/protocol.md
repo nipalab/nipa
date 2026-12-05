@@ -146,7 +146,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   adds an eighth of the limit; a flat window holds it (every 8 flat windows
   it probes one step up and undoes the step if nothing improves); a window
   below 70% of the best cuts a quarter; every retryable failed attempt
-  (network error, stall, 5xx, 408, 429, reported from `retryTransfer`)
+  (network error, stall including an early stall restart, 5xx, 408, 429,
+  reported from `retryTransfer`)
   halves it, at most once per 2 s. A cut clears the reference so the next
   window is the new baseline, followed by a probe up; the best decays by 10%
   per flat window so an old burst cannot hold the limit down. Completed jobs
@@ -824,19 +825,61 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   address is `https://` refuses an `http://` chunk URL (upload and download)
   unless `NIPA_ALLOW_INSECURE_CHUNK_URLS=1`, and the default HTTP client
   follows at most 3 redirects and none from https to http
-  (`checkTransferRedirect`). A download is cancelled and retried when nothing
-  arrives for `Client.stallTimeout` (60 s, `stallGuard`, covering the wait
-  for the response and every gap in the body); the transport also bounds the
-  wait for response headers to 2 minutes. An upload has the same guard on
-  its request body (`putChunkOnce`, `stallGuard.wrapUpload`): the transport
+  (`checkTransferRedirect`). The stall guard (`stall.go`, `stallGuard`) only
+  counts time a transfer waits for the network: from the request until the
+  response arrives, and while a read of the body is blocked (time the
+  consumer spends writing to disk is not silence). A download is cancelled
+  and retried when one such wait lasts `Client.stallTimeout` (60 s) or,
+  earlier, `Client.peerStallTimeout` (8 s, `NIPA_DOWNLOAD_STALL_SECONDS` /
+  `downloadStallSeconds`) unless the pool shows a pause of the whole link.
+  After the 8 s the download restarts when (a) other downloads of the pool
+  received bytes at least 4 s after its wait began (`transferPool.progress`,
+  stamped by every body read; `stallPeers`), or else (b) no other in-flight
+  download of the pool (`transferPool.inFlight`, the guards with the early
+  restart) has itself been waiting for at least 4 s (`stallLone`: a single
+  download, or the tail of a batch whose other transfers finished). Only
+  "other in-flight downloads silent too, nobody receiving" keeps the 60 s
+  limit: that is a VPN pause or a dropped Wi-Fi, which a restart does not
+  fix. The rule is re-evaluated every 2 s (a quarter of the threshold) after
+  the 8 s, so a wait that began among receiving peers and became the last
+  one in flight (the R2 load test: one GET hung among the last of 29,679
+  objects and the clone idled 80 s) is restarted at the next check. These
+  early restarts (`earlyStall`) have their own budget in `retryTransfer` (2
+  per transfer, the threshold doubling: 8 s, 16 s, then only the 60 s limit)
+  and do not spend the 3-attempt failure budget, so a lone restart on a
+  really paused link costs one fresh request and at most a partial body, and
+  an unevenly starved slow link cannot fail a transfer through them. A
+  `stallPeers` restart reaches the tuner like every stall (its halving gives
+  starved connections a larger share); a `stallLone` one does not, as there
+  is no contention to relieve. 8 s also holds for a lone first byte: R2/S3
+  and the server's `/api/chunks` route answer within a second or two
+  normally, and a restart before headers loses nothing, the second attempt
+  waiting 16 s. Expected cost of one hung download: about 8 s plus a 0.3 s
+  backoff and the refetch of its partial body, whether peers are receiving,
+  it is alone, or it is the tail of a batch; 60 s only while another
+  in-flight download is silent too; a request that always hangs fails after
+  about 8 + 16 + 3 x 60 s with `chunk transfer stalled: no data for 1m0s`. The
+  cancelled attempt's partial body is dropped (a range keeps the chunks it
+  delivered and resumes at the next one) and its connection closed: the
+  default transport is pinned to HTTP/1.1 (`Protocols`), so a retry never
+  rides the hung connection as it would on HTTP/2. The transport also bounds
+  the wait for response headers to 2 minutes. Hedging (a second request
+  racing a slow one) is deliberately absent: the guard already bounds a
+  hang to seconds, and hedging would need deduplicated delivery for streams
+  and ranges plus separate tuner accounting. An upload has only the absolute
+  guard on its request body (`putChunkOnce`, `stallGuard.setUploadBody`):
+  the transport
   asks the body for more only after it wrote what it had, so no body read
   for `stallTimeout` means the connection stopped taking bytes, and the PUT
   is cancelled with `errTransferStalled` and retried like any transient
   failure. The guard is disarmed by the `httptrace` `WroteRequest` hook, once
   the whole request is written and flushed, so a slow answer is left to the
   response-header timeout; `Content-Length` is unchanged and `GetBody`
-  returns a fresh guarded reader (re-arming the timer) for redirects and
-  retried connections.
+  returns a fresh guarded reader (starting a new wait) for redirects and
+  retried connections. Uploads get no early restart: body reads only show
+  the socket buffer taking bytes, which is bursty (a full send buffer drains
+  for seconds on a slow link while other PUTs proceed), and a bundle PUT's
+  answer legitimately waits for the server to store and verify it.
   `internal/client/grpc/chunks.go`'s `UploadChunks`/`DownloadChunks` take the
   `ChunkScope{Org, Project, CommitIDs, Paths}` that scopes download visibility;
   download callbacks are

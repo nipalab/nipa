@@ -257,6 +257,18 @@ func (c *Client) UploadWindowBytes() int {
 	return c.uploadWindowBytes
 }
 
+// WithDownloadStallSeconds sets how many seconds a chunk download may receive
+// nothing while other downloads are receiving before it is cancelled and
+// restarted on a fresh connection. Values at or above the absolute stall
+// timeout (60 s) turn the early restart off; zero or less keeps the default.
+func WithDownloadStallSeconds(seconds int) ClientOption {
+	return func(c *Client) {
+		if seconds > 0 {
+			c.peerStallTimeout = time.Duration(seconds) * time.Second
+		}
+	}
+}
+
 // WithHTTPClient replaces the HTTP client used for signed chunk transfers.
 func WithHTTPClient(httpClient *http.Client) ClientOption {
 	return func(c *Client) {
@@ -281,20 +293,24 @@ type Client struct {
 	confirmSlots chan struct{}
 	// stallTimeout is how long a chunk transfer may make no progress.
 	stallTimeout time.Duration
+	// peerStallTimeout is how long a download may make no progress while
+	// other downloads receive before it is restarted (0 turns that off).
+	peerStallTimeout time.Duration
 	// corrupt remembers the corrupt chunks this client reported.
 	corrupt corruptReports
 }
 
 func NewClient(transport *Transport, session tokenSession, opts ...ClientOption) *Client {
 	c := &Client{
-		transport:    transport,
-		session:      session,
-		http:         defaultHTTPClient(),
-		uploads:      newTransferPool(defaultUploadWorkers, minUploadWorkers, maxUploadWorkers),
-		downloads:    newTransferPool(defaultDownloadWorkers, minDownloadWorkers, maxDownloadWorkers),
-		retry:        defaultRetryPolicy,
-		stallTimeout: defaultStallTimeout,
-		confirmSlots: make(chan struct{}, maxConcurrentConfirms),
+		transport:        transport,
+		session:          session,
+		http:             defaultHTTPClient(),
+		uploads:          newTransferPool(defaultUploadWorkers, minUploadWorkers, maxUploadWorkers),
+		downloads:        newTransferPool(defaultDownloadWorkers, minDownloadWorkers, maxDownloadWorkers),
+		retry:            defaultRetryPolicy,
+		stallTimeout:     defaultStallTimeout,
+		peerStallTimeout: defaultPeerStallTimeout,
+		confirmSlots:     make(chan struct{}, maxConcurrentConfirms),
 	}
 	for _, opt := range opts {
 		opt(c)

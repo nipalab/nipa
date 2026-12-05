@@ -63,7 +63,10 @@ const (
 
 const (
 	// defaultStallTimeout is how long a chunk download may receive nothing,
-	// or an upload may send nothing, before it is cancelled and retried.
+	// or an upload may send nothing, before it is cancelled and retried,
+	// whatever other transfers do. A download silent while the others
+	// receive is restarted much earlier (defaultPeerStallTimeout); this
+	// limit is for a link that stopped for everyone.
 	defaultStallTimeout = 60 * time.Second
 	// responseHeaderTimeout bounds the wait for a storage endpoint to answer
 	// once a request, upload body included, was sent.
@@ -77,6 +80,15 @@ type transferPool struct {
 	tuner    atomic.Pointer[concurrencyTuner]
 	start    int
 	min, max int
+	// progress is the monoNow stamp of the latest bytes any transfer of
+	// this pool received; the stall guard compares a silent transfer
+	// against it.
+	progress atomic.Int64
+	// inFlight holds the stall guards of the pool's downloads in flight
+	// with the early restart enabled, so a silent one can tell a pause of
+	// the whole link (others silent too) from being alone.
+	inFlightMu sync.Mutex
+	inFlight   map[*stallGuard]struct{}
 }
 
 func newTransferPool(start, minLimit, maxLimit int) *transferPool {
@@ -98,6 +110,45 @@ func (p *transferPool) clamp(n int) int {
 func (p *transferPool) pin(workers int) {
 	p.tuner.Store(nil)
 	p.limiter.setLimit(p.clamp(workers))
+}
+
+// noteProgress stamps the pool's latest progress, at most once per
+// progressResolution.
+func (p *transferPool) noteProgress(now int64) {
+	if now-p.progress.Load() >= int64(progressResolution) {
+		p.progress.Store(now)
+	}
+}
+
+func (p *transferPool) track(g *stallGuard) {
+	p.inFlightMu.Lock()
+	defer p.inFlightMu.Unlock()
+	if p.inFlight == nil {
+		p.inFlight = make(map[*stallGuard]struct{})
+	}
+	p.inFlight[g] = struct{}{}
+}
+
+func (p *transferPool) untrack(g *stallGuard) {
+	p.inFlightMu.Lock()
+	defer p.inFlightMu.Unlock()
+	delete(p.inFlight, g)
+}
+
+// othersSilent reports whether a download in flight other than self has
+// been waiting for the network for at least d. A download that is
+// receiving returns from every read quickly, so a wait that long means it
+// is silent as well.
+func (p *transferPool) othersSilent(self *stallGuard, d int64) bool {
+	now := monoNow()
+	p.inFlightMu.Lock()
+	defer p.inFlightMu.Unlock()
+	for g := range p.inFlight {
+		if g != self && g.silentFor(now, d) {
+			return true
+		}
+	}
+	return false
 }
 
 // record feeds one completed transfer (bytes, nil) or one failed attempt
@@ -314,5 +365,11 @@ func defaultHTTPClient() *http.Client {
 		ResponseHeaderTimeout: responseHeaderTimeout,
 		ExpectContinueTimeout: time.Second,
 	}
+	// One request per connection (HTTP/1.1, which a custom DialContext
+	// already implies): a cancelled transfer closes its connection, so the
+	// retry of a hung request never lands on the same dead connection, as it
+	// would on a multiplexed HTTP/2 one.
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
 	return &http.Client{Transport: transport, CheckRedirect: checkTransferRedirect}
 }

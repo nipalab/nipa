@@ -7,13 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptrace"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -420,7 +417,7 @@ func (c *Client) putChunks(ctx context.Context, jobs []chunkTransfer) error {
 // answers 412 when the content was stored in the meantime; that is not a
 // failure, the confirmation that follows decides whether the bytes match.
 func (c *Client) putChunk(ctx context.Context, job chunkTransfer) (int64, error) {
-	err := c.retryTransfer(ctx, c.uploads, func() (retryHint, error) {
+	err := c.retryTransfer(ctx, c.uploads, func(ctx context.Context) (retryHint, error) {
 		return c.putChunkOnce(ctx, job)
 	})
 	return int64(len(job.data)), err
@@ -500,7 +497,7 @@ func (c *Client) getChunks(ctx context.Context, jobs []chunkTransfer, onChunk fu
 // deliver one twice.
 func (c *Client) downloadChunk(ctx context.Context, sink *chunkSink, job chunkTransfer) (int64, error) {
 	var data []byte
-	err := c.retryTransfer(ctx, c.downloads, func() (retryHint, error) {
+	err := c.retryTransfer(ctx, c.downloads, func(ctx context.Context) (retryHint, error) {
 		var (
 			hint retryHint
 			err  error
@@ -520,7 +517,7 @@ func (c *Client) downloadChunk(ctx context.Context, sink *chunkSink, job chunkTr
 // final.
 func (c *Client) streamChunk(ctx context.Context, stream *domain.ChunkStream, job chunkTransfer) (int64, error) {
 	var n int64
-	err := c.retryTransfer(ctx, c.downloads, func() (retryHint, error) {
+	err := c.retryTransfer(ctx, c.downloads, func(ctx context.Context) (retryHint, error) {
 		var (
 			hint retryHint
 			err  error
@@ -608,7 +605,7 @@ func (c *Client) openGET(ctx context.Context, span trace.Span, url string, setHe
 		return nil, retryHint{}, err
 	}
 	reqCtx, cancel := context.WithCancel(ctx)
-	guard := newStallGuard(c.stallTimeout, cancel)
+	guard := newPeerStallGuard(c.stallTimeout, c.peerStallFor(ctx), c.downloads, cancel)
 	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, target, nil)
 	if err != nil {
 		guard.stop()
@@ -624,6 +621,7 @@ func (c *Client) openGET(ctx context.Context, span trace.Span, url string, setHe
 		guard.stop()
 		return nil, retryHint{retryable: ctx.Err() == nil}, err
 	}
+	guard.idle()
 	guard.body = res.Body
 	res.Body = guard
 	span.SetAttributes(attribute.Int("http.response.status_code", res.StatusCode))
@@ -841,117 +839,6 @@ func checkTransferRedirect(req *http.Request, via []*http.Request) error {
 	}
 	return nil
 }
-
-var errTransferStalled = errors.New("chunk transfer stalled")
-
-// stallGuard cancels a transfer that makes no progress for timeout: nothing
-// arrives before the response, or between two reads of its body (download),
-// or the transport takes no request body bytes (upload).
-type stallGuard struct {
-	body    io.ReadCloser
-	timer   *time.Timer
-	timeout time.Duration
-	cancel  context.CancelFunc
-	stalled atomic.Bool
-}
-
-func newStallGuard(timeout time.Duration, cancel context.CancelFunc) *stallGuard {
-	g := &stallGuard{timeout: timeout, cancel: cancel}
-	if timeout > 0 {
-		g.timer = time.AfterFunc(timeout, func() {
-			g.stalled.Store(true)
-			cancel()
-		})
-	}
-	return g
-}
-
-func (g *stallGuard) explain(err error) error {
-	if err != nil && g.stalled.Load() {
-		return fmt.Errorf("%w: no data for %s", errTransferStalled, g.timeout)
-	}
-	return err
-}
-
-func (g *stallGuard) stop() {
-	if g.timer != nil {
-		g.timer.Stop()
-	}
-	g.cancel()
-}
-
-func (g *stallGuard) Read(p []byte) (int, error) {
-	n, err := g.body.Read(p)
-	if n > 0 && g.timer != nil {
-		g.timer.Reset(g.timeout)
-	}
-	if err != nil && !errors.Is(err, io.EOF) {
-		err = g.explain(err)
-	}
-	return n, err
-}
-
-func (g *stallGuard) Close() error {
-	g.stop()
-	return g.body.Close()
-}
-
-// traceUpload disarms the guard once the transport wrote the whole request,
-// body included and flushed: from then on the response-header timeout bounds
-// the wait for the answer.
-func (g *stallGuard) traceUpload(ctx context.Context) context.Context {
-	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteRequest: func(info httptrace.WroteRequestInfo) {
-			if info.Err == nil && g.timer != nil {
-				g.timer.Stop()
-			}
-		},
-	})
-}
-
-// setUploadBody gives the request a body of exactly size bytes from open,
-// which must return a fresh reader each time (a redirect or retried
-// connection replays the body). When the guard has a timeout it also watches
-// the transport read the body: the transport asks for more only after it
-// wrote what it had, so no read for timeout means the connection stopped
-// taking bytes, and a replayed body arms the guard again.
-func (g *stallGuard) setUploadBody(request *http.Request, size int64, open func() io.Reader) {
-	request.ContentLength = size
-	if size == 0 {
-		request.Body = http.NoBody
-		request.GetBody = func() (io.ReadCloser, error) { return http.NoBody, nil }
-		return
-	}
-	body := func() io.ReadCloser {
-		if g.timer == nil {
-			return io.NopCloser(open())
-		}
-		return &uploadBody{guard: g, r: open()}
-	}
-	request.Body = body()
-	request.GetBody = func() (io.ReadCloser, error) {
-		if g.timer != nil {
-			g.timer.Reset(g.timeout)
-		}
-		return body(), nil
-	}
-}
-
-// uploadBody is a request body whose reads count as upload progress.
-type uploadBody struct {
-	guard *stallGuard
-	r     io.Reader
-}
-
-func (b *uploadBody) Read(p []byte) (int, error) {
-	n, err := b.r.Read(p)
-	if n > 0 && !b.guard.stalled.Load() {
-		b.guard.timer.Reset(b.guard.timeout)
-	}
-	return n, err
-}
-
-func (b *uploadBody) Close() error { return nil }
 
 func chunkHTTPError(res *http.Response) error {
 	if res.StatusCode == http.StatusNotFound {

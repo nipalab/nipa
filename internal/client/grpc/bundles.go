@@ -87,7 +87,7 @@ func (c *Client) putBundles(ctx context.Context, bundles []*chunkBundle) error {
 
 func (c *Client) putBundle(ctx context.Context, bundle *chunkBundle) (int64, error) {
 	var last retryHint
-	err := c.retryTransfer(ctx, c.uploads, func() (retryHint, error) {
+	err := c.retryTransfer(ctx, c.uploads, func(ctx context.Context) (retryHint, error) {
 		hint, err := c.putBundleOnce(ctx, bundle)
 		last = hint
 		return hint, err
