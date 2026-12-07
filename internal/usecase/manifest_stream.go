@@ -55,12 +55,20 @@ type ManifestSink interface {
 // lists of at most manifestSendFiles files (one directory wider than that is
 // sent in slices of it).
 //
+// Tree cache: a full manifest (recursive, no sparse prefix) reads every
+// listing and chunk list of the commit once, so its reads carry a
+// domain.BulkRead: they use what the cache holds but add only a bounded share
+// of the listings they miss (the top levels) and none of the chunk lists,
+// instead of evicting what everyday requests reuse. A folder or sparse
+// manifest fills the cache as any read does.
+//
 // A stream is sent once.
 type ManifestStream struct {
 	b        *Branch
 	root     *streamDir
 	filter   *PathFilter
 	sparse   domain.PrefixSet
+	bulk     *domain.BulkRead
 	kept     int
 	planSeen int
 	planDirs int
@@ -186,6 +194,10 @@ func (b *Branch) streamForCommit(ctx context.Context, projectID snow.ID, commit 
 // one ListFileMetaByTrees and, when recursive, one ListTreeChildrenByTrees.
 func (b *Branch) planManifest(ctx context.Context, node *domain.TreeNode, path string, recursive bool, filter *PathFilter, sparse domain.PrefixSet) (*ManifestStream, error) {
 	s := &ManifestStream{b: b, filter: filter, sparse: sparse}
+	if recursive && sparse.Empty() {
+		s.bulk = &domain.BulkRead{}
+		ctx = domain.ContextWithBulkRead(ctx, s.bulk)
+	}
 	s.root = &streamDir{id: node.ID, name: node.Name, path: path, stored: node.Hash}
 	if node.Hash == emptyTreeHash {
 		s.root.local, s.root.clean, s.root.hash = true, true, emptyTreeHash
@@ -404,6 +416,7 @@ type streamItem struct {
 // ListFileMetaByTrees (only for directories past manifestKeepFiles) and one
 // ListChunksByFiles, and its files are released once sent.
 func (s *ManifestStream) Send(ctx context.Context, sink ManifestSink) error {
+	ctx = domain.ContextWithBulkRead(ctx, s.bulk)
 	order := s.order()
 	for start := 0; start < len(order); {
 		end, files := start, 0

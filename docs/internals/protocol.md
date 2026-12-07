@@ -628,8 +628,12 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
     file or chunk count: `TestServerMemory_FullManifestAndFirstPush`
     (`operations.md`) measures the peak above the starting heap, without the
     tree cache, at 86 MiB for 200,000 files and 75 MiB for 500,000 (423 and
-    1,085 MiB before). The tree cache still fills with the listings and chunk
-    lists read, as before, within its budget.
+    1,085 MiB before). A full manifest (recursive, no sparse prefix) reads
+    through the tree cache as a bulk read (`server.md` "Tree cache"): it
+    uses every cached listing and chunk list but adds no chunk list and at
+    most 1/16 of the budget of listings, so a clone neither grows the
+    server's heap by the cache budget nor evicts what everyday requests
+    reuse. Folder and sparse manifests fill the cache as any read does.
   - *Tests*: `TestManifestStream_MatchesLoadedManifest` compares the stream
     with `loadTreeManifest` + `rehashTree` over the matrix of the load test
     (three roots, one with unsound stored hashes, five starts, eight filters,
@@ -637,7 +641,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
     batches of one or two; `TestManifestStream_SendsWhileReading` is the
     regression guard (the first file reaches the sink after the first of
     seven chunk reads, every read within its batch, and the default batches
-    cost the reads above); `TestManifestStream_WideDirectoryIsSentInSlices`.
+    cost the reads above); `TestManifestStream_WideDirectoryIsSentInSlices`;
+    `TestManifestStream_FullManifestLeavesTheTreeCacheAlone` (a full
+    manifest hits the cache but adds no chunk list, folder manifests and
+    chunk reads after it still fill).
   Pushes never store an empty directory: a rebuilt directory left without
   files or subdirectories is dropped (cascading to its parents) and a kept
   child with the empty-tree hash is not carried over, and

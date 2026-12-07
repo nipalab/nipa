@@ -468,3 +468,87 @@ func TestDistinct(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []int64{5, 6}, src.ids[0])
 }
+
+// TestReader_BulkReadUsesTheCacheButFillsItSparingly: a read carrying a
+// domain.BulkRead (a full manifest) is served from what the cache holds, adds
+// listings only up to budget/BulkListingShare bytes for the whole bulk read
+// and never adds a chunk list; reads without it keep filling.
+func TestReader_BulkReadUsesTheCacheButFillsItSparingly(t *testing.T) {
+	ctx := context.Background()
+	var rows []Row
+	var ids []int64
+	for id := int64(1); id <= 200; id++ {
+		rows = append(rows, Row{ID: id, ProjectID: 3, Entries: testListing(t)})
+		ids = append(ids, id)
+	}
+	src := newFakeSource(rows...)
+	src.chunks[7] = fakeChunks{project: 3, chunks: []domain.Chunk{{ID: 11, Hash: sum("c1"), SizeBytes: 2}}}
+	src.chunks[8] = fakeChunks{project: 3, chunks: []domain.Chunk{{ID: 12, Hash: sum("c2"), SizeBytes: 1}}}
+	cache := treecache.NewSharded(256<<10, 1)
+	r := NewReader(src, cache)
+	limit := cache.Budget() / BulkListingShare
+
+	// An everyday read caches listing 1 and the chunk list of 7.
+	_, err := r.Files(ctx, []int64{1})
+	require.NoError(t, err)
+	_, err = r.Chunks(ctx, []int64{7})
+	require.NoError(t, err)
+	tree, ok := cache.Tree(1)
+	require.True(t, ok)
+	size := tree.Size()
+	require.Greater(t, int64(len(ids))*size, limit, "the walk is bigger than its share")
+	before := cache.Stats()
+	listings, chunkLists := src.count("Listings"), src.count("ChunkLists")
+
+	bulk := &domain.BulkRead{}
+	bctx := domain.ContextWithBulkRead(ctx, bulk)
+	require.Same(t, bulk, domain.BulkReadFromContext(bctx))
+	files, err := r.Files(bctx, ids)
+	require.NoError(t, err)
+	require.Len(t, files, len(ids))
+	chunks, err := r.Chunks(bctx, []int64{7, 8})
+	require.NoError(t, err)
+	require.Len(t, chunks, 2)
+	after := cache.Stats()
+
+	// Listing 1 and chunk list 7 were hits, the rest one read each.
+	require.Equal(t, listings+1, src.count("Listings"))
+	require.Equal(t, chunkLists+1, src.count("ChunkLists"), "every file lists 7, a hit; 8 is read")
+	require.Equal(t, before.Kinds[1].Hits+2, after.Kinds[1].Hits, "7 served from the cache twice")
+	_, ok = cache.ChunkList(8)
+	require.False(t, ok, "a bulk read caches no chunk list")
+	// The listings it admitted: the first ones, within its share.
+	admitted := int(after.Entries - before.Entries)
+	require.Positive(t, admitted)
+	require.Less(t, admitted, len(ids)-1)
+	require.LessOrEqual(t, int64(admitted)*size, limit)
+	_, ok = cache.Tree(2)
+	require.True(t, ok, "the first listings a walk reads are its top levels")
+	_, ok = cache.Tree(ids[len(ids)-1])
+	require.False(t, ok)
+
+	// Past its share, the single-listing paths do not fill for it either.
+	last := ids[len(ids)-1]
+	_, err = r.Entries(bctx, last)
+	require.NoError(t, err)
+	_, err = r.ChildDir(bctx, last-1, "sub")
+	require.NoError(t, err)
+	require.Equal(t, after.Entries, cache.Stats().Entries)
+
+	// Another request without a bulk read fills as before.
+	_, err = r.Entries(ctx, last)
+	require.NoError(t, err)
+	_, err = r.Chunks(ctx, []int64{8})
+	require.NoError(t, err)
+	_, ok = cache.Tree(last)
+	require.True(t, ok)
+	_, ok = cache.ChunkList(8)
+	require.True(t, ok)
+
+	// A fresh bulk read gets a share of its own; ChildDir fills for it.
+	fresh := domain.ContextWithBulkRead(ctx, &domain.BulkRead{})
+	_, err = r.ChildDir(fresh, last-1, "sub")
+	require.NoError(t, err)
+	_, ok = cache.Tree(last - 1)
+	require.True(t, ok)
+}
