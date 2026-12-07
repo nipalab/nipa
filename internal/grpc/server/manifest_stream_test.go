@@ -186,8 +186,9 @@ func TestManifestWriter_SendErrorStops(t *testing.T) {
 
 func expectSmallTree(repo *MockbranchRepository, treeID int64) {
 	repo.EXPECT().GetTreeNode(gomock.Any(), treeID).Return(&domain.TreeNode{ID: treeID, Name: "root"}, nil)
-	repo.EXPECT().ListFilesByTrees(gomock.Any(), []int64{treeID}).Return(map[int64][]*domain.File{treeID: {{ID: 1, Name: "a.txt", Mode: 0o644}}}, nil)
+	repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{treeID}).Return(map[int64][]*domain.File{treeID: {{ID: 1, Name: "a.txt", Mode: 0o644}}}, nil)
 	repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{treeID}).Return(nil, nil)
+	repo.EXPECT().ListChunksByFiles(gomock.Any(), []int64{1}).Return(nil, nil)
 }
 
 func TestStreamTreeManifest_Branch(t *testing.T) {
@@ -240,7 +241,8 @@ func TestStreamTreeManifest_CommitSubdirHasNoDetail(t *testing.T) {
 	perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(42), domain.PermissionRead).Return(true)
 	repo.EXPECT().GetCommit(gomock.Any(), commitID).Return(&domain.Commit{ID: commitID, ProjectID: 42, TreeID: 100}, nil)
 	repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).Return(&domain.TreeNode{ID: 100, Name: "root"}, nil)
-	repo.EXPECT().ListFilesByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {{ID: 1, Name: "a.txt", Mode: 0o644}}}, nil)
+	repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {{ID: 1, Name: "a.txt", Mode: 0o644}}}, nil)
+	repo.EXPECT().ListChunksByFiles(gomock.Any(), []int64{1}).Return(nil, nil)
 
 	id := commitID.Base36()
 	stream := &fakeManifestStream{}
@@ -293,4 +295,39 @@ func TestStreamTreeManifest_Errors(t *testing.T) {
 			require.Empty(t, stream.parts)
 		})
 	}
+}
+
+// TestStreamTreeManifest_FailuresWhileSending covers the two ways a streamed
+// manifest can fail after it started: a read of the next batch (a server
+// error, mapped like any usecase error) and a send to the client (returned
+// as it is).
+func TestStreamTreeManifest_FailuresWhileSending(t *testing.T) {
+	req := func() *pb.GetTreeManifestRequest {
+		return &pb.GetTreeManifestRequest{Context: &pb.ProjectContext{Org: "org", Project: "proj"}, Branch: "main", Recursive: true}
+	}
+	setup := func(t *testing.T) (*nipaServer, *MockbranchRepository) {
+		branch, perm, repo := newTestBranchUc(t)
+		commitID := snow.ID(9)
+		perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(42), domain.PermissionRead).Return(true)
+		repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(42), "main").
+			Return(&domain.Branch{ID: 1, ProjectID: 42, Name: "main", CommitID: &commitID}, nil)
+		repo.EXPECT().GetCommit(gomock.Any(), commitID).Return(&domain.Commit{ID: commitID, TreeID: 100}, nil)
+		repo.EXPECT().GetTreeNode(gomock.Any(), int64(100)).Return(&domain.TreeNode{ID: 100, Name: "root"}, nil)
+		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {{ID: 1, Name: "a.txt", Mode: 0o644}}}, nil)
+		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{100}).Return(nil, nil)
+		return New(newMockUsecaseContainer(t, branch)), repo
+	}
+
+	srv, repo := setup(t)
+	repo.EXPECT().ListChunksByFiles(gomock.Any(), []int64{1}).Return(nil, domain.NewErrorDatabase("chunk lists unavailable"))
+	err := srv.StreamTreeManifest(req(), &fakeManifestStream{})
+	require.Equal(t, codes.Internal, status.Code(err))
+
+	srv, repo = setup(t)
+	repo.EXPECT().ListChunksByFiles(gomock.Any(), []int64{1}).DoAndReturn(func(context.Context, []int64) (map[int64][]domain.Chunk, error) {
+		return map[int64][]domain.Chunk{1: make([]domain.Chunk, 2*maxManifestChunksEntry)}, nil
+	})
+	gone := status.Error(codes.Canceled, "client went away")
+	err = srv.StreamTreeManifest(req(), &fakeManifestStream{sendErr: gone})
+	require.ErrorIs(t, err, gone, "a part too big for one message is sent while the file is written")
 }

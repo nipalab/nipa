@@ -393,6 +393,25 @@ depths. Findings and numbers: `server.md` "Everyday mix cost".
   TestEndToEnd_ManifestsOverGRPCDefault -v` runs the streamed push/clone/update
   e2e with 25000 files (manifests over the 4 MiB gRPC default); CI runs it with
   1000.
+- Server memory of a big first push and clone:
+  `NIPA_BENCH_MEMORY_FILES=200000 go test ./internal/e2e -run
+  TestServerMemory_FullManifestAndFirstPush -count=1 -v -timeout 60m` seeds
+  the chunk rows of a synthetic tree (60 files per leaf directory, 1-13
+  chunks a file, 7 on average), sends its first `PushStream` from a raw gRPC
+  client that generates the parts on the fly, then reads the recursive
+  `StreamTreeManifest` of the commit dropping every part, and logs the
+  server process's peak `HeapInuse` (sampled every 5 ms, garbage included,
+  like RSS) above the heap before each request. `NIPA_TEST_TREE_CACHE_BYTES=0`
+  leaves the tree cache (whose budget is heap too) out;
+  `NIPA_BENCH_MEMORY_PROFILE=<dir>` writes a heap profile near each peak and
+  allocation profiles (`*.allocs` against `*.allocs.base`). Peak above the
+  starting heap, before the streamed manifest and the push reductions
+  (`protocol.md` "Manifests are streamed", `server.md` "Writes") and after,
+  without the cache: 200,000 files (1.4 M chunks) push 610 -> 277 MiB,
+  manifest 423 -> 86 MiB; 500,000 files (3.5 M chunks) push 1,433 -> 643 MiB,
+  manifest 1,085 -> 75 MiB. With the default 256 MiB cache at 500,000 files:
+  push 1,391 -> 685 MiB, manifest 1,306 -> 530 MiB (the cache filling with
+  chunk lists up to its budget, plus the collector's headroom over it).
 
 Docker image of the free server (`docs/DOCKER.md`): the root `Dockerfile`
 builds the SPA and `cmd/nipad` on `$BUILDPLATFORM` (cross-compiled, no

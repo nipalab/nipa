@@ -79,3 +79,21 @@ func (b *Branch) LoadTreeManifestRecursive(ctx context.Context, node *domain.Tre
 	}
 	return nil
 }
+
+// PlanTreeManifest plans the streamed manifest of node like
+// LoadTreeManifest loads it.
+func (b *Branch) PlanTreeManifest(ctx context.Context, node *domain.TreeNode, path string, recursive bool, filter *PathFilter, sparse domain.PrefixSet) (*ManifestStream, error) {
+	return b.planManifest(ctx, node, path, recursive, filter, sparse)
+}
+
+// SetManifestStreamBudgets shrinks the batches of the streamed manifest for
+// one test; the sizes are restored at cleanup. Tests that call it must not
+// run in parallel.
+func SetManifestStreamBudgets(t testing.TB, batchDirs, planFiles, sendFiles, keepFiles int) {
+	t.Helper()
+	old := [4]int{manifestBatchDirs, manifestPlanFiles, manifestSendFiles, manifestKeepFiles}
+	manifestBatchDirs, manifestPlanFiles, manifestSendFiles, manifestKeepFiles = batchDirs, planFiles, sendFiles, keepFiles
+	t.Cleanup(func() {
+		manifestBatchDirs, manifestPlanFiles, manifestSendFiles, manifestKeepFiles = old[0], old[1], old[2], old[3]
+	})
+}

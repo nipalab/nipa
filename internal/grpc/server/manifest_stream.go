@@ -41,19 +41,20 @@ func (n *nipaServer) StreamTreeManifest(req *pb.GetTreeManifestRequest, stream g
 	if delta != nil {
 		return sendManifestDelta(req, first, delta, stream.Send)
 	}
-	var root *domain.TreeNode
+	var tree *usecase.ManifestStream
 	if wholeCommit(req) {
 		id, perr := snow.ParseBase36(req.GetCommitId())
 		if perr != nil {
 			return handleError(domain.NewErrorUser("invalid commit id"))
 		}
 		var commit *domain.Commit
-		commit, root, err = n.uc.Branch().GetCommit(ctx, project.ID, id)
+		commit, tree, err = n.uc.Branch().GetCommitStream(ctx, project.ID, id)
 		if err == nil {
-			first.Commit = domainCommitToDetailPB(commit, root)
+			first.Commit = domainCommitToDetailPB(commit, nil)
+			first.Commit.TreeHash = tree.RootHash().String()
 		}
 	} else {
-		root, err = n.manifestRoot(ctx, project.ID, req)
+		tree, err = n.manifestStream(ctx, project.ID, req)
 	}
 	if err != nil {
 		return handleError(err)
@@ -63,11 +64,31 @@ func (n *nipaServer) StreamTreeManifest(req *pb.GetTreeManifestRequest, stream g
 	if view, verr := n.uc.Branch().ManifestView(ctx, project.ID, manifestPaths(req), req.GetRecursive()); verr == nil {
 		first.View = view
 	}
+	// The tree is read and sent batch by batch (usecase.ManifestStream), so
+	// the server never holds the whole manifest.
 	w := &manifestWriter{send: stream.Send, part: first}
-	if err := w.dir(root, 0); err != nil {
-		return err
+	if tree != nil {
+		if err := tree.Send(ctx, w); err != nil {
+			if w.sendErr != nil {
+				return w.sendErr
+			}
+			return handleError(err)
+		}
 	}
 	return w.flush(true)
+}
+
+// manifestStream is manifestRoot planned for streaming.
+func (n *nipaServer) manifestStream(ctx context.Context, projectID snow.ID, req *pb.GetTreeManifestRequest) (*usecase.ManifestStream, error) {
+	paths := manifestPaths(req)
+	if commitID := req.GetCommitId(); commitID != "" {
+		id, err := snow.ParseBase36(commitID)
+		if err != nil {
+			return nil, domain.NewErrorUser("invalid commit id")
+		}
+		return n.uc.Branch().GetCommitTreeManifestStream(ctx, projectID, id, paths, req.GetRecursive())
+	}
+	return n.uc.Branch().GetTreeManifestStream(ctx, projectID, req.GetBranch(), paths, req.GetTreeHash(), req.GetRecursive())
 }
 
 func wholeCommit(req *pb.GetTreeManifestRequest) bool {
@@ -128,11 +149,15 @@ func sendManifestDelta(req *pb.GetTreeManifestRequest, first *pb.TreeManifestPar
 	return w.flush(true)
 }
 
+// manifestWriter packs manifest entries into parts of about
+// manifestPartBudget bytes. It is the usecase.ManifestSink of a streamed
+// manifest; sendErr keeps a failed send apart from a failed read.
 type manifestWriter struct {
-	send func(*pb.TreeManifestPart) error
-	part *pb.TreeManifestPart
-	size int
-	sent bool
+	send    func(*pb.TreeManifestPart) error
+	part    *pb.TreeManifestPart
+	size    int
+	sent    bool
+	sendErr error
 }
 
 func (w *manifestWriter) add(entry *pb.TreeManifestEntry) error {
@@ -152,20 +177,30 @@ func (w *manifestWriter) flush(final bool) error {
 		return nil
 	}
 	if err := w.send(w.part); err != nil {
+		w.sendErr = err
 		return err
 	}
 	w.part, w.size, w.sent = &pb.TreeManifestPart{}, 0, true
 	return nil
 }
 
+// Dir adds a directory entry (usecase.ManifestSink).
+func (w *manifestWriter) Dir(depth int32, name string, hash domain.Hash) error {
+	return w.add(&pb.TreeManifestEntry{Entry: &pb.TreeManifestEntry_Dir{Dir: &pb.TreeManifestDir{
+		Depth: depth, Name: name, TreeHash: append([]byte(nil), hash[:]...),
+	}}})
+}
+
+// File adds a file entry and its chunk continuations
+// (usecase.ManifestSink).
+func (w *manifestWriter) File(file *domain.File) error { return w.file(file) }
+
+// dir writes a whole in-memory tree, depth first.
 func (w *manifestWriter) dir(node *domain.TreeNode, depth int32) error {
 	if node == nil {
 		return nil
 	}
-	err := w.add(&pb.TreeManifestEntry{Entry: &pb.TreeManifestEntry_Dir{Dir: &pb.TreeManifestDir{
-		Depth: depth, Name: node.Name, TreeHash: append([]byte(nil), node.Hash[:]...),
-	}}})
-	if err != nil {
+	if err := w.Dir(depth, node.Name, node.Hash); err != nil {
 		return err
 	}
 	for _, file := range node.FileChildren {

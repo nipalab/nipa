@@ -607,3 +607,83 @@ func TestWritePushesCached_ReadsCachedBasesOfItsProjectOnly(t *testing.T) {
 	require.Equal(t, 1, m.calls["ReadTrees"])
 	require.Equal(t, 2, res.Bases)
 }
+
+// TestWritePushes_ResolvesChunksPerContentBatch: the chunks are resolved
+// for one batch of contents at a time, right before the batch is upserted,
+// so a write never holds the chunk ids of the whole push.
+func TestWritePushes_ResolvesChunksPerContentBatch(t *testing.T) {
+	ctx := context.Background()
+	defer func(c int) { contentBatch = c }(contentBatch)
+	contentBatch = 2
+	m := newMemStore()
+	var files []usecase.PushFileRow
+	var entries []treehash.FileEntry
+	for _, n := range []string{"a1", "b2", "c3", "d4", "e5"} {
+		f := m.file(n)
+		files = append(files, f)
+		entries = append(entries, fileEntry(f))
+	}
+	a := treehash.TreeHash(entries, nil)
+	res, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{{Dirs: []usecase.PushDir{
+		{ID: 1, Name: "root", Hash: treehash.TreeHash(nil, []treehash.TreeEntry{{Name: "a", Hash: a}})},
+		{ID: 2, ParentID: ptr(1), Name: "a", Hash: a, Files: files},
+	}}})
+	require.NoError(t, err)
+	require.Equal(t, 5, res.Contents)
+	require.Equal(t, 5, res.Links)
+	require.Equal(t, 3, m.calls["ChunkIDs"], "one lookup per batch of two contents")
+	require.Equal(t, 3, m.calls["UpsertContents"])
+	for _, l := range m.links {
+		require.NotZero(t, l.ChunkID)
+	}
+}
+
+// TestWritePushes_MissingChunkIsTheFirstInFileOrder: contents are written in
+// hash order, batch by batch, yet a push with several missing chunks is
+// refused naming the first one in file order, as a lookup of the whole push
+// would.
+func TestWritePushes_MissingChunkIsTheFirstInFileOrder(t *testing.T) {
+	ctx := context.Background()
+	defer func(c int) { contentBatch = c }(contentBatch)
+	contentBatch = 1
+	m := newMemStore()
+	missing := func(b byte) usecase.PushFileRow {
+		c := domain.Hash{0xee, b}
+		return usecase.PushFileRow{Name: fmt.Sprintf("m%d", b), Mode: 0o644, SizeBytes: 1, Hash: treehash.FileHash([]domain.Hash{c}), ChunkHashes: []domain.Hash{c}}
+	}
+	first, second := missing(1), missing(2)
+	if bytes.Compare(first.Hash[:], second.Hash[:]) < 0 {
+		// The second file's content must come first in hash order.
+		first, second = second, first
+		first.Name, second.Name = "m1", "m2"
+	}
+	files := []usecase.PushFileRow{m.file("ok"), first, second}
+	var entries []treehash.FileEntry
+	for _, f := range files {
+		entries = append(entries, fileEntry(f))
+	}
+	root := treehash.TreeHash(entries, nil)
+	_, err := WritePushes(ctx, m, []usecase.ApplyPushRequest{{Dirs: []usecase.PushDir{{ID: 1, Name: "root", Hash: root, Files: files}}}})
+	require.EqualError(t, err, "missing chunk data for "+first.ChunkHashes[0].String())
+
+	m.failOn = "ChunkIDs"
+	_, err = WritePushes(ctx, m, []usecase.ApplyPushRequest{{Dirs: []usecase.PushDir{{ID: 1, Name: "root", Hash: root, Files: files}}}})
+	require.ErrorIs(t, err, errBoom)
+}
+
+// TestWritePushesCached_BoundsTheListingsToCache: a write collects new
+// listings for the cache only up to a quarter of its budget (roots always),
+// so a first push of a big tree does not hold every listing until it
+// commits.
+func TestWritePushesCached_BoundsTheListingsToCache(t *testing.T) {
+	ctx := context.Background()
+	m := newMemStore()
+	rootHash, aHash, kHash := seed(t, m)
+	req := change(t, m, rootHash, aHash, kHash)
+	req.ProjectID = 4
+	res, err := WritePushesCached(ctx, m, treecache.New(cacheableShare), []usecase.ApplyPushRequest{req})
+	require.NoError(t, err)
+	require.Equal(t, 2, res.Bases, "the bases read are always listed")
+	require.Len(t, res.Cacheable, 3, "two bases and the new root, not the new a")
+	require.Equal(t, m.stored(t, req.Dirs[0].Hash).ID, res.Cacheable[2].ID())
+}

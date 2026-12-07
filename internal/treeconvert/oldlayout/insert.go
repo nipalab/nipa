@@ -17,6 +17,7 @@ import (
 	"fmt"
 
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/pushbatch"
 )
 
 var (
@@ -163,7 +164,7 @@ func InsertNodes(ctx context.Context, store Store, nodes []NodeRow) (map[int64]i
 // InsertFiles inserts the files and then their chunk links. nodeIDs maps the
 // logical tree ids of the request to real node ids and chunkIDs comes from
 // ResolveChunks.
-func InsertFiles(ctx context.Context, store Store, files []FileRow, nodeIDs map[int64]int64, chunkIDs map[domain.Hash]int64) error {
+func InsertFiles(ctx context.Context, store Store, files []FileRow, nodeIDs map[int64]int64, chunkIDs pushbatch.ChunkIDs) error {
 	fileIDs := make([]int64, len(files))
 	for start := 0; start < len(files); start += fileBatch {
 		end := min(start+fileBatch, len(files))
@@ -210,7 +211,8 @@ func InsertFiles(ctx context.Context, store Store, files []FileRow, nodeIDs map[
 	}
 	for i, f := range files {
 		for index, hash := range f.ChunkHashes {
-			links = append(links, [3]int64{fileIDs[i], chunkIDs[hash], int64(index)})
+			id, _ := chunkIDs.Get(hash)
+			links = append(links, [3]int64{fileIDs[i], id, int64(index)})
 			if len(links) >= linkBatch {
 				if err := flush(); err != nil {
 					return err

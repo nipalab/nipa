@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/repository/pushbatch"
 )
 
 // fakeStore records the file and link batches.
@@ -110,7 +111,7 @@ func TestInsertFiles_BatchesAndAssignsIDs(t *testing.T) {
 	}
 	files[2].IsBinary = true
 
-	require.NoError(t, InsertFiles(context.Background(), store, files, nodeIDs, chunkIDs))
+	require.NoError(t, InsertFiles(context.Background(), store, files, nodeIDs, pushbatch.NewChunkIDs(chunkIDs)))
 
 	require.Len(t, store.fileBatches, 3, "five files in batches of two")
 	require.Len(t, store.fileBatches[0], 2)
@@ -142,11 +143,11 @@ func TestInsertFiles_BatchesAndAssignsIDs(t *testing.T) {
 
 func TestInsertFiles_NoFilesNoStatements(t *testing.T) {
 	store := newFakeStore()
-	require.NoError(t, InsertFiles(context.Background(), store, nil, nil, nil))
+	require.NoError(t, InsertFiles(context.Background(), store, nil, nil, pushbatch.ChunkIDs{}))
 	require.Empty(t, store.fileBatches)
 	require.Empty(t, store.linkBatches)
 
-	require.NoError(t, InsertFiles(context.Background(), store, []FileRow{pushFile("a", 1)}, map[int64]int64{1: 1}, nil))
+	require.NoError(t, InsertFiles(context.Background(), store, []FileRow{pushFile("a", 1)}, map[int64]int64{1: 1}, pushbatch.ChunkIDs{}))
 	require.Len(t, store.fileBatches, 1)
 	require.Empty(t, store.linkBatches, "files without chunks produce no link statement")
 }
@@ -160,20 +161,20 @@ func TestInsertFiles_Errors(t *testing.T) {
 	t.Run("file insert", func(t *testing.T) {
 		store := newFakeStore()
 		store.insertErr = boom
-		require.ErrorIs(t, InsertFiles(context.Background(), store, files, nodeIDs, chunkIDs), boom)
+		require.ErrorIs(t, InsertFiles(context.Background(), store, files, nodeIDs, pushbatch.NewChunkIDs(chunkIDs)), boom)
 		require.Empty(t, store.linkBatches)
 	})
 
 	t.Run("link insert", func(t *testing.T) {
 		store := newFakeStore()
 		store.linkErr = boom
-		require.ErrorIs(t, InsertFiles(context.Background(), store, files, nodeIDs, chunkIDs), boom)
+		require.ErrorIs(t, InsertFiles(context.Background(), store, files, nodeIDs, pushbatch.NewChunkIDs(chunkIDs)), boom)
 	})
 
 	t.Run("a file the database did not return", func(t *testing.T) {
 		store := newFakeStore()
 		store.dropFile = "b"
-		err := InsertFiles(context.Background(), store, files, nodeIDs, chunkIDs)
+		err := InsertFiles(context.Background(), store, files, nodeIDs, pushbatch.NewChunkIDs(chunkIDs))
 		var domErr *domain.Error
 		require.ErrorAs(t, err, &domErr)
 		require.Equal(t, 500, domErr.Code)

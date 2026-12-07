@@ -64,3 +64,21 @@ func TestBuildApplyRequest_CarriesOnlyTheChange(t *testing.T) {
 		})
 	}
 }
+
+// TestBuildApplyRequest_SharesTheBuiltRows: the request's file rows are the
+// built tree's (one copy per pushed file), and a name pushed twice by a
+// caller that skips validation keeps the last file, as before.
+func TestBuildApplyRequest_SharesTheBuiltRows(t *testing.T) {
+	node, err := snow.NewNode(1)
+	require.NoError(t, err)
+	files := pushFilesAt("n/a", "n/b", "n/a")
+	files[0].SizeBytes, files[2].SizeBytes = 1, 3
+	root, err := buildNewTree(context.Background(), nil, nil, files, nil)
+	require.NoError(t, err)
+	req := buildApplyRequest(node, 1, 2, nil, nil, nil, "m", "", root)
+	require.Len(t, req.Dirs, 2)
+	dir := req.Dirs[1]
+	require.Equal(t, []string{"a", "b"}, []string{dir.Files[0].Name, dir.Files[1].Name})
+	require.Equal(t, int64(3), dir.Files[0].SizeBytes, "the last file of a name wins")
+	require.Same(t, &root.Children[0].Files[0], &dir.Files[0], "the request holds the built rows, not a copy")
+}

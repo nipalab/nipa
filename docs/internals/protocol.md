@@ -583,8 +583,61 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `Branch.GetCommit`, so the client's `GetCommit` is one streamed call. The
   daemon's `ProxyTreeManifest`/`ProxyCommitGet` stream through the optional
   `manifestStreamer` method of the `ProxyConn` (`withProxyConn`). The unary
-  `GetTreeManifest`/`GetCommit` stay for older clients; the maintenance
-  stream interceptor checks a server stream's request like a unary one.
+  `GetTreeManifest`/`GetCommit` stay for older clients (and keep building the
+  whole tree in memory); the maintenance stream interceptor checks a server
+  stream's request like a unary one.
+- **Manifests are streamed from the tables** (`StreamTreeManifest` full
+  manifests, `usecase.ManifestStream` in `internal/usecase/manifest_stream.go`,
+  through `Branch.GetTreeManifestStream` / `GetCommitTreeManifestStream` /
+  `GetCommitStream`; the delta path is unchanged). The server never holds the
+  whole manifest: before, a clone of 1,000,000 files took `nipad-ee` from
+  0.9 to 3.6 GB for the seconds it built the tree with every chunk list. Two
+  passes, both over immutable rows, so no transaction is held:
+  - *Plan*: the level-by-level walk of `loadTreeManifest` (same filtering,
+    sparse prefixes, root team files, empty-tree skip, empty directories
+    dropped bottom up), but each level is read in batches of up to 500
+    directories (fewer once directories average more than 200 files: about
+    100,000 files a read), each one `ListFileMetaByTrees` (no chunk lists)
+    and one `ListTreeChildrenByTrees`. It keeps a skeleton of the kept
+    directories (about 200 bytes each) and the file metadata of at most
+    100,000 files (`manifestKeepFiles`; a small manifest is read once). The
+    directory hashes come out here, so the first part can carry the root
+    hash and the `CommitDetail`: a directory is *clean* when its listing
+    hashes to its stored hash and the view hides or skips none of its
+    entries, and a subtree of clean directories has its stored hash, the one
+    `rehashTree` would compute. Only the others (on the boundary of a read
+    rule or sparse prefix, above an empty-tree child or an unsound stored
+    hash) are rehashed, from the visible files they keep (those always keep
+    their files; a directory that is clean itself but has such a descendant
+    reads its files again if they were dropped).
+  - *Send*: the kept directories depth first, in windows of up to 500
+    directories and 20,000 files (`manifestSendFiles`): per window at most one
+    `ListFileMetaByTrees` (directories whose files were dropped, normally
+    tree cache hits) and one `ListChunksByFiles`, then the window's entries
+    go to the `manifestWriter` (the `ManifestSink`), and its files and chunk
+    lists are released. One directory wider than a window is a window alone,
+    its chunk lists read 20,000 files at a time.
+  - *Wire*: unchanged (same entries, order, parts and first-part fields). A
+    read failing after the first part was sent ends the stream with the
+    mapped status, as any failure did before; the client fails the call.
+  - *Cost*: a manifest within the batches costs one `ListFileMetaByTrees`
+    and one `ListTreeChildrenByTrees` per level and one `ListChunksByFiles`
+    (the in-memory load: one `ListFilesByTrees`, chunks included, and one
+    children read per level), so sparse and small manifests send no more
+    statements. Memory follows the batches and the directory count, not the
+    file or chunk count: `TestServerMemory_FullManifestAndFirstPush`
+    (`operations.md`) measures the peak above the starting heap, without the
+    tree cache, at 86 MiB for 200,000 files and 75 MiB for 500,000 (423 and
+    1,085 MiB before). The tree cache still fills with the listings and chunk
+    lists read, as before, within its budget.
+  - *Tests*: `TestManifestStream_MatchesLoadedManifest` compares the stream
+    with `loadTreeManifest` + `rehashTree` over the matrix of the load test
+    (three roots, one with unsound stored hashes, five starts, eight filters,
+    eight sparse sets, recursive or not) with the default batches and with
+    batches of one or two; `TestManifestStream_SendsWhileReading` is the
+    regression guard (the first file reaches the sink after the first of
+    seven chunk reads, every read within its batch, and the default batches
+    cost the reads above); `TestManifestStream_WideDirectoryIsSentInSlices`.
   Pushes never store an empty directory: a rebuilt directory left without
   files or subdirectories is dropped (cascading to its parents) and a kept
   child with the empty-tree hash is not carried over, and
@@ -721,9 +774,11 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
     `internal/usecase/manifest_delta_test.go` covers hand-built shapes,
     unsound stored hashes and the query cost.
 - **Manifest loading is level by level** (`Branch.loadTreeManifest` /
-  `loadManifestLevel`, used by every manifest caller: `manifestForCommit`,
-  `GetCommit`, merge base trees (`GetMergeBase` RPC), the restricted web browse
-  paths). Each tree level costs one `ListFilesByTrees` and, when recursive,
+  `loadManifestLevel`, used by every in-memory manifest caller:
+  `manifestForCommit` (the unary `GetTreeManifest`), `GetCommit`, merge base
+  trees (`GetMergeBase` RPC), the restricted web browse paths;
+  `StreamTreeManifest` plans the same walk without chunk lists, see
+  "Manifests are streamed from the tables" above). Each tree level costs one `ListFilesByTrees` and, when recursive,
   one `ListTreeChildrenByTrees` call for all its directories, so repository
   calls follow the tree depth, not the directory count (a 1,649-directory
   tree: 8 calls / 19 statements instead of 3,298 calls / 4,899 statements).
@@ -788,11 +843,13 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   push as the directories it rebuilds, each a change against its stored base
   listing (`usecase.PushDir`: the files written, the rebuilt sub-directories,
   the base names dropped; everything else is carried over from the base
-  listing, `server.md` "Tree storage"). It resolves every chunk of the
-  written files in one lookup of the project's own chunk rows before it
-  writes anything (a chunk the project has no row for fails with
-  `missing chunk data for <hash>`), so an unchanged sibling's chunks are
-  never looked up again. It then writes the immutable tree tables through
+  listing, `server.md` "Tree storage"). It resolves the chunks of the
+  written files against the project's own chunk rows, one batch of 10,000
+  distinct contents at a time right before that batch is upserted (a chunk
+  the project has no row for fails the push, its transaction rolled back,
+  with `missing chunk data for <hash>`, the first such hash in file order),
+  so an unchanged sibling's chunks are never looked up again. It then
+  writes the immutable tree tables through
   `internal/repository/treestore`: the written contents with their chunk
   lists, one statement that resolves every rebuilt directory's hash and
   allocates ids for the new ones, one read of the base listings of the new
