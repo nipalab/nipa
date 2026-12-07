@@ -769,6 +769,19 @@ func TestPruneAfterPush_FullSweepWheneverTheEffectIsNotKnown(t *testing.T) {
 		require.Equal(t, 1, counting.sweeps)
 		require.False(t, fx.cached(t, orphan))
 	})
+	t.Run("push of more chunks than a targeted prune takes", func(t *testing.T) {
+		fx, counting := setup(t)
+		old := maxTargetedPruneChunks
+		maxTargetedPruneChunks = len(orphan) - 1
+		t.Cleanup(func() { maxTargetedPruneChunks = old })
+		effect := newPushCacheEffect(true, nil, []*serverDomain.PushFile{{Path: "a.txt", ChunkHashes: orphan}}, nil)
+		require.True(t, effect.sweep)
+		require.Empty(t, effect.chunks, "no candidate set is built")
+		pruneAfterPush(counting, effect, nil)
+		require.Equal(t, 1, counting.sweeps)
+		require.False(t, fx.cached(t, orphan))
+		require.False(t, fx.cached(t, []serverDomain.Hash{{0xcc}}), "the full sweep ran")
+	})
 	t.Run("repository without by-path reads", func(t *testing.T) {
 		fx, _ := setup(t)
 		pruneAfterPush(fullLoadRepo{fx.lr}, &pushCacheEffect{applied: true, chunks: orphan}, nil)

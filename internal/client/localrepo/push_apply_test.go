@@ -652,7 +652,7 @@ func TestApplyPush_CostFollowsPathDepth(t *testing.T) {
 		require.True(t, onPath[arg], "read outside the pushed path: %q", arg)
 	}
 	require.Len(t, counter.queries, 3*len(onPath), "node, files and children of each directory on the path")
-	require.Len(t, plan.fileUpserts, 1)
+	require.Len(t, plan.pushed, 1)
 	require.Len(t, plan.nodeUpserts, len(onPath))
 	require.Empty(t, plan.fileDeletes)
 	require.Empty(t, plan.nodeDeletes)

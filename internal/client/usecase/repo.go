@@ -65,7 +65,14 @@ func (r *Repo) Clone(ctx context.Context, url, host, org, project, branch string
 		attribute.String(obs.AttrProject, project),
 		attribute.String(obs.AttrBranch, branch))
 	defer func() { obs.FinishSpan(span, err) }()
-	defer func() { pruneAfterSuccess(r.localRepo, err) }()
+	// A streamed clone fills a new object cache with only what its tree
+	// keeps, so there is nothing to prune after it.
+	prune := true
+	defer func() {
+		if prune {
+			pruneAfterSuccess(r.localRepo, err)
+		}
+	}()
 
 	if err := ensureEmptyTarget(target); err != nil {
 		return err
@@ -93,6 +100,13 @@ func (r *Repo) Clone(ctx context.Context, url, host, org, project, branch string
 	paths, err := normalizeSparsePaths(sparse)
 	if err != nil {
 		return err
+	}
+	if streamer, ok := r.repoInterface.(manifestStreamer); ok {
+		if saver, ok := r.localRepo.(streamedTreeSaver); ok {
+			prune = false
+			span.SetAttributes(attribute.Bool("nipa.clone.streamed", true))
+			return r.cloneStreamed(ctx, streamer, saver, url, org, project, branch, headCommitID, paths, target, progress...)
+		}
 	}
 	// Asked by commit when the head is known, so the tree saved under that
 	// commit id is its tree even when the branch moves meanwhile; the view

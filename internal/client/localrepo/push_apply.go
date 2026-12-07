@@ -168,8 +168,17 @@ type pushApplyPlan struct {
 	root        domain.Hash
 	nodeUpserts []sqlcLocalrepo.TreeNodeUpsertParams
 	fileUpserts []sqlcLocalrepo.FileUpsertParams
+	// pushed are the pushed files' rows, built one at a time when written:
+	// a push of a whole tree would hold every row and chunk list twice.
+	pushed      []pushedRow
 	fileDeletes []string
 	nodeDeletes []string
+}
+
+// pushedRow is a pushed file and the stored path of its directory.
+type pushedRow struct {
+	file *domain.PushFile
+	tree string
 }
 
 func (p *pushApplyPlan) write(ctx context.Context, q *sqlcLocalrepo.Queries) error {
@@ -184,6 +193,11 @@ func (p *pushApplyPlan) write(ctx context.Context, q *sqlcLocalrepo.Queries) err
 	}
 	for _, file := range p.fileUpserts {
 		if err := q.FileUpsert(ctx, file); err != nil {
+			return err
+		}
+	}
+	for _, row := range p.pushed {
+		if err := q.FileUpsert(ctx, pushedFileRow(row.file, row.tree)); err != nil {
 			return err
 		}
 	}
@@ -319,13 +333,13 @@ func (p *pushApplyPlan) rebuild(ctx context.Context, q *sqlcLocalrepo.Queries, d
 		}
 	}
 	for _, file := range dir.pushed {
-		row := pushedFileRow(file, dir.path)
-		fileEntries[row.Path] = treehash.FileEntry{
-			Name: storedName(row.Path),
+		path := storedDir(file.Path)
+		fileEntries[path] = treehash.FileEntry{
+			Name: storedName(path),
 			Hash: file.FileHash,
-			Mode: hashModeOfClass(row.Mode),
+			Mode: hashModeOfClass(pushedModeClass(file)),
 		}
-		p.fileUpserts = append(p.fileUpserts, row)
+		p.pushed = append(p.pushed, pushedRow{file: file, tree: dir.path})
 	}
 	for _, sub := range dir.subdirs {
 		if !sub.dropped {
@@ -387,11 +401,16 @@ func pushedFileRow(file *domain.PushFile, treePath string) sqlcLocalrepo.FileUps
 		TreePath:  treePath,
 		Hash:      file.FileHash.Bytes(),
 		SizeBytes: file.SizeBytes,
-		Mode:      int64(domain.ClassifyPerm(fs.FileMode(uint32(file.Mode)))),
+		Mode:      pushedModeClass(file),
 		IsBinary:  file.IsBinary || chunker.IsLockablePath(file.Path),
 		Encoding:  encoding,
 		Chunks:    encodeChunkHashes(file.ChunkHashes),
 	}
+}
+
+// pushedModeClass is the mode class a pushed file's row records.
+func pushedModeClass(file *domain.PushFile) int64 {
+	return int64(domain.ClassifyPerm(fs.FileMode(uint32(file.Mode))))
 }
 
 // hashModeOfClass turns the mode class the snapshot tracks (pb.FileMode) into

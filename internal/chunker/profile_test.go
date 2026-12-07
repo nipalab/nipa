@@ -165,3 +165,29 @@ func TestIsLockablePath(t *testing.T) {
 		})
 	}
 }
+
+func TestSetHarnessConfig_ReplacesBinaryProfilesUntilRestored(t *testing.T) {
+	tiny := Config{Min: 32, Avg: 64, Max: 256}
+	restore := SetHarnessConfig(tiny)
+	if got := ConfigForFile("a.png", true); got != tiny {
+		t.Fatalf("binary profile = %+v, want %+v", got, tiny)
+	}
+	if got := ConfigForFile("a.txt", false); got != DefaultConfig {
+		t.Fatalf("text profile = %+v, want the default", got)
+	}
+	data := make([]byte, 4096)
+	for i := range data {
+		data[i] = byte(i * 7919 >> 3)
+	}
+	_, chunks, err := EncodeBytes(data, "a.bin", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chunks) < 4096/int(tiny.Max) {
+		t.Fatalf("got %d chunks, want at least %d", len(chunks), 4096/int(tiny.Max))
+	}
+	restore()
+	if got := ConfigForFile("a.png", true); got != PackedAssetConfig {
+		t.Fatalf("restored profile = %+v, want the packed asset profile", got)
+	}
+}

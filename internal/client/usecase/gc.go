@@ -16,6 +16,12 @@ type cacheLocalRepo interface {
 	ListPins() ([]string, error)
 }
 
+// snapshotWalker is a repository that reads the tracked files with their
+// chunk lists a page at a time (localrepo.WalkSnapshot).
+type snapshotWalker interface {
+	WalkSnapshot(fn func(clientDomain.SnapshotFile) error) error
+}
+
 type gcLocalRepo interface {
 	Init(target string) error
 	cacheLocalRepo
@@ -133,22 +139,33 @@ func pruneCache(lr cacheLocalRepo) (PruneResult, error) {
 		return *skipped, nil
 	}
 	defer release()
-	snapshot, err := lr.Snapshot()
-	if err != nil {
-		return PruneResult{}, err
-	}
 	pins, err := lr.ListPins()
 	if err != nil {
 		return PruneResult{}, err
 	}
+	// Only the chunks of files the cache keeps are kept, so only those are
+	// held; a repository that walks its rows is read a page at a time.
 	keep := make(map[domain.Hash]struct{})
-	if snapshot != nil {
-		for _, f := range snapshot.Files {
-			if !cachedInPristine(f, pins) {
-				continue
-			}
+	visit := func(f clientDomain.SnapshotFile) error {
+		if cachedInPristine(f, pins) {
 			for _, h := range f.Chunks {
 				keep[h] = struct{}{}
+			}
+		}
+		return nil
+	}
+	if walker, ok := lr.(snapshotWalker); ok {
+		if err := walker.WalkSnapshot(visit); err != nil {
+			return PruneResult{}, err
+		}
+	} else {
+		snapshot, err := lr.Snapshot()
+		if err != nil {
+			return PruneResult{}, err
+		}
+		if snapshot != nil {
+			for _, f := range snapshot.Files {
+				_ = visit(f)
 			}
 		}
 	}

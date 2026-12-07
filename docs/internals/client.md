@@ -141,8 +141,52 @@ from the working copy (younger ones re-arm the marker; nothing is walked on a
 clone that was never interrupted; `nipa gc` also removes ones older than an
 hour). Modes set by `Chmod` go through `fsperm.Mask`, which drops the group
 and other bits the process umask clears. Everything else (zstd text, pinned raw, unknown chunk sizes)
-goes through the object cache and `materializeAll`) → `SaveTree` → `SaveCommit` (branch head commit id). Every
-server-supplied directory and file name is a single path segment
+goes through the object cache and `materializeAll`) → `SaveTree` → `SaveCommit` (branch head commit id).
+
+Streamed clone (`usecase/clone_stream.go`, what the gRPC client and
+`localrepo` take; test stubs without `StreamTreeManifestTo` /
+`SaveSyncedTreeRows` keep the flow above): the clone never holds the
+manifest. (1) `localRepo.Init` + shared lock, then the full manifest (by head
+commit id, recursive, no base) is read with `grpc.StreamTreeManifestTo`,
+whose `streamAssembler` applies `treeAssembler`'s checks (safe names, whole
+hashes, depth) holding only the open file and the directory stack, into a
+`manifestSpool`: a temp file in `.nipa` (`clone-manifest-*.tmp`, unlinked
+right after it is created except on Windows, removed when the clone
+returns), one varint record per directory and file in stream order (path,
+hash; mode, size, binary/sized flags, encoding, file hash, chunk hashes and
+sizes). The spool checks the file/folder clash `checkWriteLayout` checks
+(`writeLayoutError`, same message) with only the names of the open
+directories, since a directory's files come before its subdirectories. A
+manifest that fails (stream error, unsafe name, clash) removes `.nipa` again
+(and the target when the clone created it), as when the manifest was read
+before `Init`. A retried stream (`Restart`) truncates the spool. (2)
+`SaveConfig`. (3) `writeSpooledWorkingCopy`: under one `beginWorkingWrite`,
+the spool is read back in batches of at most `cloneBatchFiles` (16,384)
+files or `cloneBatchChunks` (131,072) chunk references (a bigger file goes
+alone), each run through the same `syncPlan` as every sync (empty base,
+nothing removed): guards, `MissingChunks`, direct and cached writes,
+downloads, `materializeAll`, `directPlan.finish`, `stat_cache` rows per
+batch. `runProgress` turns the batches into one download run (one
+`DownloadStart` with the spool's totals, counts carried over, one
+`DownloadEnd`); its object total counts chunk references, so shared chunks
+can leave the count below it. (4) `localrepo.SaveSyncedTreeRows` replaces the
+rows with the spool's in one transaction (rows, `tree_hash`, stat cache
+sweep, synced-tree record with the view token). (5) `SaveCommit`. No prune
+follows: the cache of a fresh clone holds only what its rows keep. What it
+holds is a batch (plans, download sets, direct targets) and the open
+directories, not the tree: the clone's peak heap is ~130 MiB at 50,000 and
+at 200,000 files (it was 320 MiB and 1,140 MiB; table below); `TestRepo_CloneStreamed_HeapDoesNotGrowWithTheManifest`
+fails when a 500,000-chunk clone needs more than 24 MiB. Order and crash
+behaviour are the tree clone's: config, working files, then rows + record,
+then the commit; an interrupted or failed clone leaves config, no rows, no
+record and no commit, so `nipa update` runs the full sync (which accepts the
+already written files, their hash being the target's). The one difference:
+the files of the batches done before a failure are in place, where the tree
+clone wrote nothing before its whole download succeeded. A chunk shared by
+raw files of two batches is downloaded once per batch (the object cache only
+keeps text and pinned content); within a batch it is downloaded once.
+
+Every server-supplied directory and file name is a single path segment
 (`domain.ValidateLocalPathSegment`: no empty/`.`/`..`, `/`, `\`, NUL, and no
 `.nipa` in any case, trailing-dot/space or `NIPA~1` spelling; on Windows also no
 `:`, trailing dot/space or device names like `CON`/`aux.c`, which stay valid on
@@ -510,6 +554,38 @@ read the tracked rows of the staged paths (`SnapshotFiles`) and the tree hash
 gets the whole snapshot, with the same error precedence (snapshot, staged
 list, "nothing staged").
 
+Push memory: a first push of a whole tree holds one entry per staged file
+until the commit lands (the push stream and `ApplyPush` need every file's
+chunk list), so what each entry costs is kept small: `stagedFile` keeps the
+root and three stat values (`fileStat`: size, mtime, mode) instead of the
+absolute path and the `FileInfo`; `scanPushFile` trims a chunk list that
+doubling left more than an eighth too long; `chunkUploader.seen`, the one
+per-chunk set, is keyed by the first 128 bits of the hash (`chunkSeenKey`;
+a false "already sent" needs two of the push's chunks to share 128 bits, and
+would make the server refuse the push, not store anything wrong); the
+fingerprints are saved `pushStatFlush` (4,096) at a time
+(`savePushStatEntries`) instead of a map of every file; `ApplyPush` builds
+each row when it writes it; and the prune of such a push is the streamed
+sweep below. What is left grows with the files and chunks (table below).
+
+Memory of clone, first push and status (`TestClientMemory`,
+`docs/internals/operations.md`; peak `HeapInuse` above the heap before the
+operation, garbage included, and wall time; one run each at 200,000 files,
+two each at 50,000 alternating old and new binaries on a desktop that was
+also in use, so wall times within ~10% are noise):
+
+| | 50,000 files, 0.35 M chunks | 200,000 files, 1.41 M chunks |
+| --- | --- | --- |
+| first push (`add .` excluded) | 259 / 253 -> 191 / 190 MiB, 53 / 43 -> 34 / 34 s | 679 -> 409 MiB, 3m01 -> 2m47 |
+| fresh full clone | 321 / 320 -> 129 / 129 MiB, 99 / 91 -> 96 / 91 s | 1,140 -> 131 MiB, 7m10 -> 9m05 (6m46 in an earlier run of the same clone code) |
+| status right after the clone | 89 -> 44 MiB, 0.49 -> 0.43 s | 342 -> 94 MiB, 2.0 -> 1.8 s |
+| status, warm | 89 -> 44 MiB, 0.50 -> 0.42 s | 333 -> 96 MiB, 2.0 -> 1.6 s |
+| status `--no-cache` | 159 -> 51 MiB, 1.49 -> 1.51 s | 543 -> 109 MiB, 7.6 -> 7.3 s |
+
+The clone no longer grows with the repository; status and push still do
+(status by its compact per-file entry, push by every file's chunk list,
+which the push stream and `ApplyPush` need after the upload).
+
 Post-push prune (`pruneAfterPush`, `push_prune.go`): a push that was applied
 to the stored tree locally (`saveLandedTree` returned `applied`) and did not
 conclude a merge or revert changed only the rows of the paths it sent, so the
@@ -531,10 +607,16 @@ push or a switch 20 files apart therefore no longer falls back to the full
 sweep, which at 100,000 files (the whole snapshot plus a listing of the
 object cache) cost ~430 ms and ~90 MiB of heap; the index lookup follows
 the candidates and their matches, not the clone, and holds only the matching
-rows (`make bench-small-commands`). There is no cap on the number of
-candidates any more (the former `maxTargetedPruneChunks` /
-`maxSingleChunkLookups` existed because every lookup was a table scan). The
-full sweep still runs after a push that concluded a merge or revert (their
+rows (`make bench-small-commands`). A push that touches more than
+`maxTargetedPruneChunks` (131,072) chunk references (a first push of a whole
+tree) builds no candidate set (`pushCacheEffect.sweep`) and gets the full
+sweep instead: the candidates, their lookups and the rewritten rows would all
+be O(chunks), while the sweep holds only the chunks the cache keeps (the
+former cap of that name existed because every lookup was a table scan; this
+one bounds memory). The full sweep (`pruneCache`) reads the rows a page at a
+time through `localrepo.WalkSnapshot` and keeps only the chunk lists of the
+files `cachedInPristine` accepts; a repository without it loads `Snapshot()`.
+The full sweep also runs after a push that concluded a merge or revert (their
 materialized content has no row), that saved a fetched manifest (sparse
 checkout, `base`/`mismatch`/`error` fallback), and for a repository without
 the by-path and by-chunk reads (`targetedPruneRepo`: test stubs).
@@ -636,10 +718,32 @@ Flow for ignore rules (`.nipaignore` at the repo root, versioned; `.nipa/ignore`
 per clone, never tracked): `internal/client/ignore.New` compiles both files
 (local rules last, so they win) with a pragmatic gitignore subset (`#` comments,
 `!` negation, `*`/`?`, `**`, leading/mid `/` root anchoring, trailing `/` =
-directory-only; last match wins). `WorkingCopy.Status` and an unfiltered
-`Diff.scanWorking` walk the working tree through `walkWorkingFiles`, which drops ignored paths
-unless they are tracked or staged (tracking always wins over ignores) and prunes
-ignored directories that contain no protected paths. `nipa add` errors on an
+directory-only; last match wins). An unfiltered `Diff.scanWorking` walks
+the working tree through `walkWorkingFiles` and `WorkingCopy.Status` through
+`statusWalk` (the same filter, no list), which drop ignored paths
+unless they are tracked or staged (tracking always wins over ignores) and prune
+ignored directories that contain no protected paths.
+
+Status memory (`usecase/status_index.go`): `Status` keeps one `statusFile`
+per tracked file (path, hash, mode, shared encoding label and the
+fingerprint's size/mtime/cached-at plus whether its hash is the tracked one)
+in path order with a `map[string]int32` lookup, never a chunk list: a
+repository with the paged reads (`localrepo.WalkSnapshotHeads`, no `chunks`
+column, and `WalkStatCache`, 4,096 rows a page) is read a page at a time;
+any other loads `Snapshot()`/`LoadStatCache()` as before. The ignore
+exemption is asked lazily (`newLookupIgnoreState`: a tracked or staged path,
+or a folder holding one, found by binary search over the sorted paths)
+instead of a set of every path and its folders. The walk is not listed: each
+file is looked up as it comes (`Untracked` is sorted afterwards), and a
+tracked file no fresh fingerprint vouches for becomes a 24-byte
+`statusRehash` instead of a `FileInfo`. `rehashStatus` hashes those on the
+status pool (`maxStatusHashWorkers`) and takes the results as they come,
+saving fingerprints `statusFlushEntries` (4,096) at a time; a file gone
+since the walk is missing, any other error stops the pool and is returned
+(`hash "<path>": ...`). Fingerprints of a status that fails part way may be
+saved; each is valid on its own. `Missing` is the tracked files the walk did
+not find (or found gone). What is left grows with the tracked files, at
+about a quarter of what it was (table below). `nipa add` errors on an
 explicitly ignored target with a `use -f` hint (`AddOptions{Force}` / `nipa add
 -f` stages it anyway); directory and whole-repo adds skip ignored files
 silently. Add stages only tracked paths that are new, modified or missing:

@@ -527,6 +527,9 @@ type syncPlan struct {
 	replaced         []overwriteCandidate
 	cached           map[domain.Hash]struct{}
 	removals         []clientDomain.SnapshotFile
+	// missing answers which wanted chunks the object cache lacks; nil asks
+	// the repository (MissingChunks).
+	missing func(want []domain.Hash) ([]domain.Hash, error)
 }
 
 func newSyncPlan(pins []string, opts syncOptions) *syncPlan {
@@ -586,7 +589,11 @@ func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCo
 	}
 	removals = swaps.left(removals)
 
-	missing, err := lr.MissingChunks(p.want)
+	missingChunks := lr.MissingChunks
+	if p.missing != nil {
+		missingChunks = p.missing
+	}
+	missing, err := missingChunks(p.want)
 	if err != nil {
 		return err
 	}
@@ -704,6 +711,12 @@ func checkWriteLayout(paths []string) error {
 			}
 		}
 	}
+	return writeLayoutError(clashes)
+}
+
+// writeLayoutError is checkWriteLayout's refusal for the paths a commit holds
+// as both a file and a folder; nil when there are none.
+func writeLayoutError(clashes []string) error {
 	if len(clashes) == 0 {
 		return nil
 	}

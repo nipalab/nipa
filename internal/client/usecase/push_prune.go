@@ -27,11 +27,31 @@ type pushCacheEffect struct {
 	// files, and of the rows the push wrote (the push caches some of those
 	// for rows that end up not keeping them).
 	chunks []domain.Hash
+	// sweep is set when the push touched too many chunks for a targeted
+	// prune to be the cheaper one: the full sweep runs instead, which holds
+	// only the chunks the cache keeps.
+	sweep bool
 }
+
+// maxTargetedPruneChunks is the most chunk references a push may touch for
+// its prune to look them up one by one; a bigger push (a first push of a
+// whole tree) is followed by the full sweep instead of a set of every chunk.
+var maxTargetedPruneChunks = 1 << 17
 
 func newPushCacheEffect(applied bool, base map[string]clientDomain.SnapshotFile, files []*domain.PushFile, removed []string) *pushCacheEffect {
 	effect := &pushCacheEffect{applied: applied}
 	if !applied {
+		return effect
+	}
+	refs := 0
+	for _, f := range files {
+		refs += len(base[f.Path].Chunks) + len(f.ChunkHashes)
+	}
+	for _, path := range removed {
+		refs += len(base[path].Chunks)
+	}
+	if refs > maxTargetedPruneChunks {
+		effect.sweep = true
 		return effect
 	}
 	seen := map[domain.Hash]bool{}
@@ -74,7 +94,7 @@ func pruneAfterPush(lr any, effect *pushCacheEffect, err error) {
 	if err != nil {
 		return
 	}
-	if repo, ok := lr.(targetedPruneRepo); ok && effect != nil && effect.applied {
+	if repo, ok := lr.(targetedPruneRepo); ok && effect != nil && effect.applied && !effect.sweep {
 		if _, pruneErr := pruneChunks(repo, effect.chunks, effect.paths); pruneErr != nil {
 			slog.Warn("local cache prune failed", "error", pruneErr)
 		}

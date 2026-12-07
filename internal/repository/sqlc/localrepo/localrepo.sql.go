@@ -615,6 +615,114 @@ func (q *Queries) SnapshotFileList(ctx context.Context) ([]SnapshotFileListRow, 
 	return items, nil
 }
 
+const snapshotFilePage = `-- name: SnapshotFilePage :many
+SELECT path, hash, size_bytes, mode, is_binary, encoding, chunks
+FROM files
+WHERE path > ?1
+ORDER BY path
+LIMIT ?2
+`
+
+type SnapshotFilePageParams struct {
+	After    string `json:"after"`
+	PageSize int64  `json:"page_size"`
+}
+
+type SnapshotFilePageRow struct {
+	Path      string `json:"path"`
+	Hash      []byte `json:"hash"`
+	SizeBytes int64  `json:"size_bytes"`
+	Mode      int64  `json:"mode"`
+	IsBinary  bool   `json:"is_binary"`
+	Encoding  string `json:"encoding"`
+	Chunks    []byte `json:"chunks"`
+}
+
+func (q *Queries) SnapshotFilePage(ctx context.Context, arg SnapshotFilePageParams) ([]SnapshotFilePageRow, error) {
+	rows, err := q.db.QueryContext(ctx, snapshotFilePage, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SnapshotFilePageRow
+	for rows.Next() {
+		var i SnapshotFilePageRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Hash,
+			&i.SizeBytes,
+			&i.Mode,
+			&i.IsBinary,
+			&i.Encoding,
+			&i.Chunks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const snapshotHeadPage = `-- name: SnapshotHeadPage :many
+SELECT path, hash, size_bytes, mode, is_binary, encoding
+FROM files
+WHERE path > ?1
+ORDER BY path
+LIMIT ?2
+`
+
+type SnapshotHeadPageParams struct {
+	After    string `json:"after"`
+	PageSize int64  `json:"page_size"`
+}
+
+type SnapshotHeadPageRow struct {
+	Path      string `json:"path"`
+	Hash      []byte `json:"hash"`
+	SizeBytes int64  `json:"size_bytes"`
+	Mode      int64  `json:"mode"`
+	IsBinary  bool   `json:"is_binary"`
+	Encoding  string `json:"encoding"`
+}
+
+// One page of the tracked files without their chunk lists, in path order
+// after the given path: what status needs, read without holding every row.
+func (q *Queries) SnapshotHeadPage(ctx context.Context, arg SnapshotHeadPageParams) ([]SnapshotHeadPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, snapshotHeadPage, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SnapshotHeadPageRow
+	for rows.Next() {
+		var i SnapshotHeadPageRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Hash,
+			&i.SizeBytes,
+			&i.Mode,
+			&i.IsBinary,
+			&i.Encoding,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const snapshotUsage = `-- name: SnapshotUsage :one
 SELECT CAST(COUNT(*) AS INTEGER) AS files, CAST(COALESCE(SUM(size_bytes), 0) AS INTEGER) AS size_bytes
 FROM files
@@ -776,6 +884,49 @@ func (q *Queries) StatCacheListByPaths(ctx context.Context, paths []string) ([]S
 		query = strings.Replace(query, "/*SLICE:paths*/?", "NULL", 1)
 	}
 	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StatCache
+	for rows.Next() {
+		var i StatCache
+		if err := rows.Scan(
+			&i.Path,
+			&i.SizeBytes,
+			&i.MtimeNs,
+			&i.Mode,
+			&i.Hash,
+			&i.CachedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const statCachePage = `-- name: StatCachePage :many
+SELECT path, size_bytes, mtime_ns, mode, hash, cached_at
+FROM stat_cache
+WHERE path > ?1
+ORDER BY path
+LIMIT ?2
+`
+
+type StatCachePageParams struct {
+	After    string `json:"after"`
+	PageSize int64  `json:"page_size"`
+}
+
+func (q *Queries) StatCachePage(ctx context.Context, arg StatCachePageParams) ([]StatCache, error) {
+	rows, err := q.db.QueryContext(ctx, statCachePage, arg.After, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
