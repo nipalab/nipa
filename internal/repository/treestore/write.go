@@ -138,11 +138,13 @@ type WriteResult struct {
 	Links    int
 	Bases    int
 	// Cacheable holds, when the write was given a cache, the decoded
-	// listings of the trees it inserted and of the base listings it read
-	// from the table. They are committed rows only once the transaction
-	// commits: the caller puts them in the cache after the commit
+	// listings of the trees it inserted (up to a quarter of the cache's
+	// budget, the roots always) and of the base listings it read from the
+	// table. They are committed rows only once the transaction commits: the
+	// caller puts them in the cache after the commit
 	// (treecache.Cache.PutTrees) and drops them when it rolls back.
-	Cacheable []*treecache.Tree
+	Cacheable      []*treecache.Tree
+	cacheableBytes int64
 }
 
 // dir is one rebuilt directory of a request with its rebuilt sub-directories.
@@ -182,7 +184,6 @@ func WritePushesCached(ctx context.Context, store Store, cache *treecache.Cache,
 	var result WriteResult
 	roots := make([]*dir, len(reqs))
 	var ordered []*dir
-	var chunkLists [][]domain.Hash
 	var written []*usecase.PushFileRow
 	for i := range reqs {
 		dirs, err := buildDirs(&reqs[i])
@@ -193,18 +194,12 @@ func WritePushesCached(ctx context.Context, store Store, cache *treecache.Cache,
 		ordered = append(ordered, dirs...)
 		for _, d := range dirs {
 			for j := range d.row.Files {
-				f := &d.row.Files[j]
-				written = append(written, f)
-				chunkLists = append(chunkLists, f.ChunkHashes)
+				written = append(written, &d.row.Files[j])
 			}
 		}
 	}
 
-	chunkIDs, err := pushbatch.ResolveChunks(ctx, store, chunkLists)
-	if err != nil {
-		return result, err
-	}
-	contents, err := writeContents(ctx, store, written, chunkIDs, &result)
+	contents, err := writeContents(ctx, store, written, &result)
 	if err != nil {
 		return result, err
 	}
@@ -239,32 +234,47 @@ func WritePushesCached(ctx context.Context, store Store, cache *treecache.Cache,
 		result.Cacheable = append(result.Cacheable, read...)
 	}
 
-	rows := make([]Tree, 0, len(pending))
-	for _, d := range pending {
+	isRoot := make(map[*dir]bool, len(roots))
+	for _, root := range roots {
+		isRoot[root] = true
+	}
+	inserted, err := insertListings(ctx, store, pending, func(d *dir) (Tree, []treelisting.Entry, error) {
 		entries, err := listingOf(d, bases, refs, contents)
 		if err != nil {
-			return result, err
+			return Tree{}, nil, err
 		}
 		encoded, err := treelisting.Encode(entries)
 		if err != nil {
-			return result, domain.NewErrorInternalServer(fmt.Sprintf("directory %q: %v", d.row.Name, err))
+			return Tree{}, nil, domain.NewErrorInternalServer(fmt.Sprintf("directory %q: %v", d.row.Name, err))
 		}
-		id := refs[d.row.Hash].ID
-		rows = append(rows, Tree{ID: id, Hash: d.row.Hash, Entries: encoded})
-		if cache != nil {
-			result.Cacheable = append(result.Cacheable, treecache.NewTree(id, projectID, d.row.Hash, treecache.Compact(entries)))
+		return Tree{ID: refs[d.row.Hash].ID, Hash: d.row.Hash, Entries: encoded}, entries, nil
+	}, func(d *dir, row Tree, entries []treelisting.Entry) {
+		if cache == nil {
+			return
 		}
-	}
-	inserted, err := insertTrees(ctx, store, rows)
+		// A first push of a big tree writes more listings than the cache
+		// keeps: past a quarter of its budget only the roots are kept for
+		// it, instead of holding every listing until the commit.
+		t := treecache.NewTree(row.ID, projectID, row.Hash, treecache.Compact(entries))
+		if !isRoot[d] && result.cacheableBytes+t.Size() > cache.Budget()/cacheableShare {
+			return
+		}
+		result.cacheableBytes += t.Size()
+		result.Cacheable = append(result.Cacheable, t)
+	})
+	result.Trees = inserted
 	if err != nil {
 		return result, err
 	}
-	result.Trees = inserted
 	for _, root := range roots {
 		result.RootIDs = append(result.RootIDs, refs[root.row.Hash].ID)
 	}
 	return result, nil
 }
+
+// cacheableShare is the share of the cache budget (1/cacheableShare) a
+// write collects new listings for (WriteResult.Cacheable).
+const cacheableShare = 4
 
 // buildDirs links the request's directories and checks the shape the
 // usecase produces: the first directory is the root, every parent is a
@@ -326,38 +336,48 @@ func buildDirs(req *usecase.ApplyPushRequest) ([]*dir, error) {
 	return ordered, nil
 }
 
+// contentRow is a distinct written content: the first file (in request
+// order) that writes it and the row the upsert returned.
+type contentRow struct {
+	hash   domain.Hash
+	file   *usecase.PushFileRow
+	stored StoredContent
+}
+
+// contentSet holds the written contents sorted by hash: two arrays' worth of
+// memory per content instead of maps, which a first push of a million files
+// would hold twice.
+type contentSet []contentRow
+
+// get returns the stored row of a written content.
+func (c contentSet) get(hash domain.Hash) StoredContent {
+	i, ok := slices.BinarySearchFunc(c, hash, func(r contentRow, h domain.Hash) int { return bytes.Compare(r.hash[:], h[:]) })
+	if !ok {
+		return StoredContent{}
+	}
+	return c[i].stored
+}
+
 // writeContents upserts every distinct written content (sorted by hash, so
 // concurrent writers lock in the same order) and inserts the chunk lists of
-// the ones this write created.
-func writeContents(ctx context.Context, store Store, files []*usecase.PushFileRow, chunkIDs map[domain.Hash]int64, result *WriteResult) (map[domain.Hash]StoredContent, error) {
-	first := map[domain.Hash]*usecase.PushFileRow{}
-	var distinct []Content
+// the ones this write created. It works through the contents in batches of
+// contentBatch: the batch's chunks are resolved (pushbatch.ResolveChunks over
+// the chunk lists of its contents), then its contents upserted and the chunk
+// lists of the new ones inserted, so no more than one batch's chunk ids are
+// held. A chunk the project has no row for fails the write with the first
+// such hash in file order, as a lookup of the whole push would (only that
+// failure resolves every chunk of the push at once); the caller's transaction
+// then rolls back what earlier batches wrote.
+func writeContents(ctx context.Context, store Store, files []*usecase.PushFileRow, result *WriteResult) (contentSet, error) {
+	rows := make(contentSet, 0, len(files))
 	for _, f := range files {
-		if _, ok := first[f.Hash]; ok {
-			continue
-		}
-		first[f.Hash] = f
-		distinct = append(distinct, Content{Hash: f.Hash, Size: f.SizeBytes})
+		rows = append(rows, contentRow{hash: f.Hash, file: f})
 	}
-	slices.SortFunc(distinct, func(a, b Content) int { return bytes.Compare(a.Hash[:], b.Hash[:]) })
+	// Stable, so the first file of a hash (whose size is stored) stays first.
+	slices.SortStableFunc(rows, func(a, b contentRow) int { return bytes.Compare(a.hash[:], b.hash[:]) })
+	rows = slices.Clip(slices.CompactFunc(rows, func(a, b contentRow) bool { return a.hash == b.hash }))
 
-	stored := make(map[domain.Hash]StoredContent, len(distinct))
-	for start := 0; start < len(distinct); start += contentBatch {
-		batch := distinct[start:min(start+contentBatch, len(distinct))]
-		got, err := store.UpsertContents(ctx, batch)
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range batch {
-			row, ok := got[c.Hash]
-			if !ok {
-				return nil, domain.NewErrorDatabase(fmt.Sprintf("file content %s was not stored", c.Hash))
-			}
-			stored[c.Hash] = row
-		}
-	}
-
-	links := make([]ContentChunk, 0, min(linkBatch, len(distinct)))
+	links := make([]ContentChunk, 0, min(linkBatch, len(rows)))
 	flush := func() error {
 		if len(links) == 0 {
 			return nil
@@ -367,17 +387,50 @@ func writeContents(ctx context.Context, store Store, files []*usecase.PushFileRo
 		links = links[:0]
 		return err
 	}
-	for _, c := range distinct {
-		row := stored[c.Hash]
-		if !row.Created {
-			continue
+	for start := 0; start < len(rows); start += contentBatch {
+		batch := rows[start:min(start+contentBatch, len(rows))]
+		// Files of one hash list the same chunks (the usecase checks every
+		// file hash against its chunk list), so the first file's list
+		// stands for all of them.
+		lists := make([][]domain.Hash, len(batch))
+		for i := range batch {
+			lists[i] = batch[i].file.ChunkHashes
 		}
-		result.Contents++
-		for index, hash := range first[c.Hash].ChunkHashes {
-			links = append(links, ContentChunk{ContentID: row.ID, Index: int64(index), ChunkID: chunkIDs[hash]})
-			if len(links) >= linkBatch {
-				if err := flush(); err != nil {
-					return nil, err
+		chunkIDs, err := pushbatch.ResolveChunks(ctx, store, lists)
+		if err != nil {
+			if !domain.IsServerError(err) { // a missing chunk
+				return nil, firstMissingChunk(ctx, store, files, err)
+			}
+			return nil, err
+		}
+		contents := make([]Content, 0, len(batch))
+		for _, r := range batch {
+			contents = append(contents, Content{Hash: r.hash, Size: r.file.SizeBytes})
+		}
+		got, err := store.UpsertContents(ctx, contents)
+		if err != nil {
+			return nil, err
+		}
+		for i := range batch {
+			row, ok := got[batch[i].hash]
+			if !ok {
+				return nil, domain.NewErrorDatabase(fmt.Sprintf("file content %s was not stored", batch[i].hash))
+			}
+			batch[i].stored = row
+		}
+		for i := range batch {
+			row := &batch[i]
+			if !row.stored.Created {
+				continue
+			}
+			result.Contents++
+			for index, hash := range row.file.ChunkHashes {
+				id, _ := chunkIDs.Get(hash)
+				links = append(links, ContentChunk{ContentID: row.stored.ID, Index: int64(index), ChunkID: id})
+				if len(links) >= linkBatch {
+					if err := flush(); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}
@@ -385,7 +438,20 @@ func writeContents(ctx context.Context, store Store, files []*usecase.PushFileRo
 	if err := flush(); err != nil {
 		return nil, err
 	}
-	return stored, nil
+	return rows, nil
+}
+
+// firstMissingChunk turns a batch's missing chunk into the error a lookup of
+// the whole push gives: the first missing hash in file order.
+func firstMissingChunk(ctx context.Context, store Store, files []*usecase.PushFileRow, batchErr error) error {
+	lists := make([][]domain.Hash, len(files))
+	for i, f := range files {
+		lists[i] = f.ChunkHashes
+	}
+	if _, err := pushbatch.ResolveChunks(ctx, store, lists); err != nil {
+		return err
+	}
+	return batchErr
 }
 
 func resolveTrees(ctx context.Context, store Store, hashes []domain.Hash) (map[domain.Hash]TreeRef, error) {
@@ -461,10 +527,10 @@ func readBases(ctx context.Context, store Store, cache *treecache.Cache, project
 // the rebuilt sub-directories (resolved or allocated ids) and the removed
 // names. It checks that the merged entries hash to the hash the request
 // carries, so a listing is stored only under the hash of what it lists.
-func listingOf(d *dir, bases map[int64]*treecache.Tree, refs map[domain.Hash]TreeRef, contents map[domain.Hash]StoredContent) ([]treelisting.Entry, error) {
+func listingOf(d *dir, bases map[int64]*treecache.Tree, refs map[domain.Hash]TreeRef, contents contentSet) ([]treelisting.Entry, error) {
 	puts := make([]treelisting.Entry, 0, len(d.row.Files)+len(d.children))
 	for _, f := range d.row.Files {
-		c := contents[f.Hash]
+		c := contents.get(f.Hash)
 		puts = append(puts, treelisting.Entry{
 			Name:     f.Name,
 			Kind:     treelisting.KindFile,
@@ -516,22 +582,33 @@ func HashEntries(entries []treelisting.Entry) domain.Hash {
 	return treehash.TreeHash(files, trees)
 }
 
-// insertTrees inserts the new listings sorted by hash, so concurrent writers
-// take the unique-index locks in the same order, and fails with
+// insertListings builds and inserts the listings of the directories sorted
+// by hash, so concurrent writers take the unique-index locks in the same
+// order, one batch of treeBatch at a time (only one batch of encoded
+// listings is held), and hands every built row to keep. It fails with
 // ErrConcurrentTree when a row was skipped: another transaction stored that
 // hash after the resolve, and the ids this write allocated (and listed in
 // parents) are not the stored ones.
-func insertTrees(ctx context.Context, store Store, rows []Tree) (int, error) {
-	slices.SortFunc(rows, func(a, b Tree) int { return bytes.Compare(a.Hash[:], b.Hash[:]) })
+func insertListings(ctx context.Context, store Store, dirs []*dir, build func(*dir) (Tree, []treelisting.Entry, error), keep func(*dir, Tree, []treelisting.Entry)) (int, error) {
+	slices.SortFunc(dirs, func(a, b *dir) int { return bytes.Compare(a.row.Hash[:], b.row.Hash[:]) })
 	inserted := 0
-	for start := 0; start < len(rows); start += treeBatch {
-		batch := rows[start:min(start+treeBatch, len(rows))]
-		n, err := store.InsertTrees(ctx, batch)
+	for start := 0; start < len(dirs); start += treeBatch {
+		batch := dirs[start:min(start+treeBatch, len(dirs))]
+		rows := make([]Tree, 0, len(batch))
+		for _, d := range batch {
+			row, entries, err := build(d)
+			if err != nil {
+				return inserted, err
+			}
+			keep(d, row, entries)
+			rows = append(rows, row)
+		}
+		n, err := store.InsertTrees(ctx, rows)
 		if err != nil {
 			return inserted, err
 		}
 		inserted += n
-		if n != len(batch) {
+		if n != len(rows) {
 			return inserted, ErrConcurrentTree
 		}
 	}

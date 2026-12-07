@@ -938,15 +938,19 @@ statements (`ee/repository/postgres/tree_store.go`,
   rebase builds every replayed commit on the target head). With a tree
   cache both base reads, the usecase's and the transaction's, are usually
   hits (the listing the previous push wrote; "Tree cache" below).
-  Inside the push transaction the repository resolves the chunk ids of the
-  written files (`ChunkListByHashesForProject`), upserts their distinct
-  contents in hash order (postgres `FileContentUpsertMany`: `INSERT ... ON
+  Inside the push transaction the repository works through the distinct
+  written contents in hash order, 10,000 at a time (`contentBatch`): it
+  resolves the chunk ids of the batch's chunk lists
+  (`ChunkListByHashesForProject`, 500 hashes a statement), upserts the batch's
+  contents (postgres `FileContentUpsertMany`: `INSERT ... ON
   CONFLICT (project_id, hash) DO NOTHING` returning the new rows, unioned
   with the stored ones; a content a concurrent push committed meanwhile is
   read again by `FileContentsByHashes`; sqlite inserts first, the rows
   `RETURNING` names are the new ones, and reads back only the ones that were
-  stored), inserts chunk lists only for contents it created
-  (`ContentChunkInsertMany`), resolves every rebuilt directory's hash in one
+  stored) and inserts chunk lists only for contents it created
+  (`ContentChunkInsertMany`, 20,000 rows a statement). A missing chunk fails
+  the push with the first missing hash in file order (only then is every
+  chunk of the push looked up at once). It then resolves every rebuilt directory's hash in one
   statement that also takes sequence ids for the hashes not stored
   (`TreeResolveOrAllocate`), reads the base listings of the directories
   that are not stored yet in one statement (`TreeListingsForProject`, scoped
@@ -956,7 +960,29 @@ statements (`ee/repository/postgres/tree_store.go`,
   removed, is an internal error), checks that the merged entries hash to the
   hash the request carries (`treestore.HashEntries`, so a listing is stored
   only under the hash of what it lists), and inserts the new trees in hash
-  order (`TreeInsertMany ... ON CONFLICT DO NOTHING`). A directory whose new
+  order (`TreeInsertMany ... ON CONFLICT DO NOTHING`), building and encoding
+  the listings one insert batch (1,000) at a time.
+
+  *Memory of a big push.* The first push of a big tree writes every file, so
+  its request is as big as the tree; what the write adds on top is bounded
+  or compact: chunk ids are held one content batch at a time (sorted arrays,
+  `pushbatch.ChunkIDs`, 40 bytes a chunk, indexed by the first two hash
+  bytes from 16,384 chunks), the distinct contents are one sorted array
+  (`contentSet`, 64 bytes each, no maps), encoded listings exist one insert
+  batch at a time, and the listings collected for the cache stop at a
+  quarter of its budget (below). The usecase hands its built rows
+  (`pushTreeNode.Files`, `usecase.PushFileRow`) to the request instead of
+  copying them, and `validateRemovedFiles` builds no path set for a push
+  that removes nothing. Before, a lookup of the whole push held a map of
+  every chunk hash, a slice of copies of them and a map of their ids (about
+  160 bytes a chunk), plus maps of every content and every encoded listing:
+  the 1,000,000-file load test peaked at 3.1 GB at the commit. Measured with
+  `TestServerMemory_FullManifestAndFirstPush` (`operations.md`), without
+  the tree cache: 200,000 files 610 -> 277 MiB above the starting heap,
+  500,000 files 1,433 -> 643 MiB. What stays proportional is the received
+  file list (`domain.PushFile`, about 140 bytes plus 32 per chunk hash, the
+  bulk of what is left), the request rows built from it (about 110 bytes a
+  file, sharing the chunk hash slices) and the content array. A directory whose new
   hash is stored already needs no base read. A wide directory's listing is
   still read and rewritten as one blob; nothing else costs anything per
   unchanged entry. A one-file push is 10 statements on both dialects
@@ -1075,8 +1101,10 @@ tables only.
   rule does not depend on it). Reads inside a transaction still use the
   cache. The push writes nothing into the cache itself: `WritePushesCached`
   returns the listings it inserted (merged entries, names compacted into
-  one string) and the base listings it read from the table
-  (`WriteResult.Cacheable`), and `applyPushAll` / `applyImport` put them in
+  one string; at most a quarter of the cache's budget of them, in hash
+  order, the commits' roots always, so a first push of a big tree does not
+  hold every listing until its commit) and the base listings it read from
+  the table (`WriteResult.Cacheable`), and `applyPushAll` / `applyImport` put them in
   the cache only after `tx.Commit()` returned nil. A rolled-back attempt
   (an error, or `ErrConcurrentTree` before its retry) never reaches that
   line; a commit error caches nothing (a missing entry is only a miss).

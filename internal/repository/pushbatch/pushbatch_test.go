@@ -2,6 +2,7 @@ package pushbatch
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"testing"
@@ -74,9 +75,11 @@ func TestResolveChunks_BatchesDistinctHashes(t *testing.T) {
 
 	ids, err := ResolveChunks(context.Background(), store, lists)
 	require.NoError(t, err)
-	require.Len(t, ids, 7)
+	require.Equal(t, 7, ids.Len())
 	for i := 1; i <= 7; i++ {
-		require.Equal(t, int64(100+i), ids[hashOf(i)])
+		id, ok := ids.Get(hashOf(i))
+		require.True(t, ok)
+		require.Equal(t, int64(100+i), id)
 	}
 	require.Len(t, store.lookups, 3, "seven distinct hashes in batches of three")
 	require.Len(t, store.lookups[0], 3)
@@ -105,12 +108,12 @@ func TestResolveChunks_EmptyAndErrors(t *testing.T) {
 	store := newFakeLookup()
 	ids, err := ResolveChunks(context.Background(), store, nil)
 	require.NoError(t, err)
-	require.Empty(t, ids)
+	require.Zero(t, ids.Len())
 	require.Empty(t, store.lookups, "nothing to look up")
 
 	ids, err = ResolveChunks(context.Background(), store, [][]domain.Hash{nil})
 	require.NoError(t, err)
-	require.Empty(t, ids, "a file without chunks needs no lookup")
+	require.Zero(t, ids.Len(), "a file without chunks needs no lookup")
 
 	boom := errors.New("db down")
 	withLookupBatch(t, 2)
@@ -120,4 +123,40 @@ func TestResolveChunks_EmptyAndErrors(t *testing.T) {
 	failing.failLookupAt = 2
 	_, err = ResolveChunks(context.Background(), failing, [][]domain.Hash{chunkList(1, 2, 3, 4)})
 	require.ErrorIs(t, err, boom)
+}
+
+// TestChunkIDs_LargeSetsAreIndexed resolves more hashes than bucketMin, so
+// lookups go through the two-byte index, and checks every hit and some
+// misses against the map the store answered from.
+func TestChunkIDs_LargeSetsAreIndexed(t *testing.T) {
+	store := newFakeLookup()
+	const n = bucketMin + 1000
+	var list []domain.Hash
+	for i := 0; i < n; i++ {
+		h := domain.Hash(sha256.Sum256([]byte{byte(i), byte(i >> 8), byte(i >> 16)}))
+		store.chunks[h] = int64(i + 1)
+		list = append(list, h)
+	}
+	ids, err := ResolveChunks(context.Background(), store, [][]domain.Hash{list[:n/2], list[n/3:], list[:10]})
+	require.NoError(t, err)
+	require.Equal(t, n, ids.Len())
+	require.NotNil(t, ids.buckets)
+	for h, want := range store.chunks {
+		got, ok := ids.Get(h)
+		require.True(t, ok)
+		require.Equal(t, want, got)
+	}
+	for _, miss := range []domain.Hash{{}, {0xff, 0xff, 0xff}, {0x80}} {
+		_, ok := ids.Get(miss)
+		require.False(t, ok)
+	}
+	require.Equal(t, ids, NewChunkIDs(store.chunks), "the same set built from a map")
+
+	small := NewChunkIDs(map[domain.Hash]int64{hashOf(1): 5})
+	require.Nil(t, small.buckets)
+	got, ok := small.Get(hashOf(1))
+	require.True(t, ok)
+	require.Equal(t, int64(5), got)
+	_, ok = small.Get(hashOf(2))
+	require.False(t, ok)
 }

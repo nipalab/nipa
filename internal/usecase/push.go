@@ -641,20 +641,9 @@ func buildApplyRequest(snowNode snow.Node, projectID, branchID snow.ID, parentID
 			id := n.Parent.ID
 			dir.ParentID = &id
 		}
-		if len(n.Files) > 0 {
-			dir.Files = make([]PushFileRow, 0, len(n.Files))
-		}
-		for _, f := range n.Files {
-			dir.Files = append(dir.Files, PushFileRow{
-				Name:        f.Name,
-				Mode:        f.Mode,
-				SizeBytes:   f.SizeBytes,
-				IsBinary:    f.IsBinary,
-				Encoding:    f.Encoding,
-				Hash:        f.Hash,
-				ChunkHashes: f.ChunkHashes,
-			})
-		}
+		// The built tree's rows are the request's: a push of a million files
+		// holds them once.
+		dir.Files = n.Files
 		req.Dirs = append(req.Dirs, dir)
 		queue = append(queue, n.Children...)
 	}
@@ -733,7 +722,10 @@ func validatePushFiles(files []*domain.PushFile) error {
 }
 
 func validateRemovedFiles(removed []string, files []*domain.PushFile) error {
-	changed := map[string]struct{}{}
+	if len(removed) == 0 {
+		return nil
+	}
+	changed := make(map[string]struct{}, len(files))
 	for _, f := range files {
 		changed[f.Path] = struct{}{}
 	}
@@ -767,11 +759,13 @@ type pushTreeNode struct {
 	// BaseTreeID is the stored tree the directory is rebuilt from, zero when
 	// the base tree has no such directory.
 	BaseTreeID int64
-	Files      []*pushFile
-	Children   []*pushTreeNode
-	Removed    []string
-	keptFiles  []treehash.FileEntry
-	keptDirs   []treehash.TreeEntry
+	// Files are in name order; buildApplyRequest hands the slice on as the
+	// request's PushDir.Files.
+	Files     []PushFileRow
+	Children  []*pushTreeNode
+	Removed   []string
+	keptFiles []treehash.FileEntry
+	keptDirs  []treehash.TreeEntry
 	// changes is what the build changed against its base tree; only the root
 	// carries it.
 	changes *treeChanges
@@ -781,16 +775,6 @@ type pushTreeNode struct {
 // not store such a directory below the root).
 func (n *pushTreeNode) empty() bool {
 	return len(n.Files) == 0 && len(n.Children) == 0 && len(n.keptFiles) == 0 && len(n.keptDirs) == 0
-}
-
-type pushFile struct {
-	Name        string
-	Mode        int
-	SizeBytes   int64
-	IsBinary    bool
-	Encoding    string
-	Hash        domain.Hash
-	ChunkHashes []domain.Hash
 }
 
 func buildNewTree(ctx context.Context, branchRepo branchRepository, headCommit *domain.Commit, files []*domain.PushFile, removed []string) (*pushTreeNode, error) {
@@ -994,10 +978,12 @@ func (b *treeBuilder) build(ctx context.Context, dirPath string, baseNode *domai
 		return &base[i]
 	}
 
-	pushed := map[string]*pushFile{}
-	for _, pf := range b.changed[dirPath] {
+	// A name pushed twice (validated pushes never do) keeps the last file.
+	changed := b.changed[dirPath]
+	index := make(map[string]int, len(changed))
+	for _, pf := range changed {
 		name := baseOf(pf.Path)
-		pushed[name] = &pushFile{
+		row := PushFileRow{
 			Name:        name,
 			Mode:        pf.Mode,
 			SizeBytes:   pf.SizeBytes,
@@ -1006,13 +992,20 @@ func (b *treeBuilder) build(ctx context.Context, dirPath string, baseNode *domai
 			Hash:        pf.FileHash,
 			ChunkHashes: pf.ChunkHashes,
 		}
+		if i, ok := index[name]; ok {
+			node.Files[i] = row
+			continue
+		}
+		index[name] = len(node.Files)
+		node.Files = append(node.Files, row)
+	}
+	sort.Slice(node.Files, func(i, j int) bool { return node.Files[i].Name < node.Files[j].Name })
+	pushed := make(map[string]*PushFileRow, len(node.Files))
+	for i := range node.Files {
+		pushed[node.Files[i].Name] = &node.Files[i]
 	}
 	removedSet := b.removed[dirPath]
 	b.recordFileChanges(dirPath, find, pushed, removedSet)
-	for _, f := range pushed {
-		node.Files = append(node.Files, f)
-	}
-	sort.Slice(node.Files, func(i, j int) bool { return node.Files[i].Name < node.Files[j].Name })
 
 	// The rebuilt sub-directories first: whether one still holds something
 	// decides what happens to a base entry of its name.
@@ -1235,7 +1228,7 @@ func newNameCollisionError(collisions [][]string) error {
 
 // recordFileChanges records the base and built state of the files of one
 // rebuilt directory that the change pushes or removes.
-func (b *treeBuilder) recordFileChanges(dirPath string, find func(string) *domain.TreeEntry, pushed map[string]*pushFile, removed map[string]bool) {
+func (b *treeBuilder) recordFileChanges(dirPath string, find func(string) *domain.TreeEntry, pushed map[string]*PushFileRow, removed map[string]bool) {
 	if b.changes == nil || (len(pushed) == 0 && len(removed) == 0) {
 		return
 	}

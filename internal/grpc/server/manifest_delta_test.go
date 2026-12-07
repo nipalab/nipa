@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -220,7 +221,13 @@ func newDeltaServerFixture(t *testing.T) *deltaServerFixture {
 		}
 		return out, nil
 	}).AnyTimes()
-	repo.EXPECT().ListChunksByFiles(gomock.Any(), []int64{3}).Return(map[int64][]domain.Chunk{3: {{ID: 30, Hash: domain.Hash{0x30}, SizeBytes: 4}}}, nil).AnyTimes()
+	repo.EXPECT().ListChunksByFiles(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ids []int64) (map[int64][]domain.Chunk, error) {
+		out := map[int64][]domain.Chunk{}
+		if slices.Contains(ids, 3) {
+			out[3] = []domain.Chunk{{ID: 30, Hash: domain.Hash{0x30}, SizeBytes: 4}}
+		}
+		return out, nil
+	}).AnyTimes()
 	return f
 }
 

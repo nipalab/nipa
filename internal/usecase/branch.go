@@ -694,28 +694,44 @@ func (b *Branch) GetCommitTreeManifest(ctx context.Context, projectID snow.ID, c
 }
 
 func (b *Branch) manifestForCommit(ctx context.Context, projectID snow.ID, commit *domain.Commit, sparse domain.PrefixSet, recursive bool, treeHash, source string) (*domain.TreeNode, error) {
-	root, err := b.branchRepo.GetTreeNode(ctx, commit.TreeID)
-	if err != nil {
-		return nil, err
-	}
-	filter, err := b.permUc.CompileFilter(ctx, projectID, domain.PermissionRead)
-	if err != nil {
-		return nil, err
-	}
-	if treeHash != "" && sparse.Empty() && filter.All() && strings.EqualFold(treeHash, root.Hash.String()) {
-		return nil, nil
-	}
-	if err := b.verifySparsePaths(ctx, root, sparse, filter, source); err != nil {
+	root, filter, unchanged, err := b.manifestStart(ctx, projectID, commit, sparse, treeHash, source)
+	if err != nil || unchanged {
 		return nil, err
 	}
 	if err := b.loadTreeManifest(ctx, root, "", recursive, filter, sparse); err != nil {
 		return nil, err
 	}
 	rehashTree(root)
-	if treeHash != "" && strings.EqualFold(treeHash, root.Hash.String()) {
+	if treeHash != "" && equalHashHex(treeHash, root.Hash) {
 		return nil, nil
 	}
 	return root, nil
+}
+
+// manifestStart reads what every manifest of a commit starts from: the root
+// node and the caller's read filter, after checking the sparse paths.
+// unchanged reports that the client's treeHash is the commit's root hash in an
+// unfiltered, unsparse view, so no manifest is needed.
+func (b *Branch) manifestStart(ctx context.Context, projectID snow.ID, commit *domain.Commit, sparse domain.PrefixSet, treeHash, source string) (*domain.TreeNode, *PathFilter, bool, error) {
+	root, err := b.branchRepo.GetTreeNode(ctx, commit.TreeID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	filter, err := b.permUc.CompileFilter(ctx, projectID, domain.PermissionRead)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if treeHash != "" && sparse.Empty() && filter.All() && equalHashHex(treeHash, root.Hash) {
+		return nil, nil, true, nil
+	}
+	if err := b.verifySparsePaths(ctx, root, sparse, filter, source); err != nil {
+		return nil, nil, false, err
+	}
+	return root, filter, false, nil
+}
+
+func equalHashHex(hex string, hash domain.Hash) bool {
+	return strings.EqualFold(hex, hash.String())
 }
 
 func (b *Branch) verifySparsePaths(ctx context.Context, root *domain.TreeNode, sparse domain.PrefixSet, filter *PathFilter, source string) error {
