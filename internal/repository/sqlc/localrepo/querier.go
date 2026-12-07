@@ -31,6 +31,10 @@ type Querier interface {
 	PinnedPathList(ctx context.Context) ([]string, error)
 	PinnedPathUpsert(ctx context.Context, arg PinnedPathUpsertParams) error
 	SnapshotFileList(ctx context.Context) ([]SnapshotFileListRow, error)
+	SnapshotFilePage(ctx context.Context, arg SnapshotFilePageParams) ([]SnapshotFilePageRow, error)
+	// One page of the tracked files without their chunk lists, in path order
+	// after the given path: what status needs, read without holding every row.
+	SnapshotHeadPage(ctx context.Context, arg SnapshotHeadPageParams) ([]SnapshotHeadPageRow, error)
 	SnapshotUsage(ctx context.Context) (SnapshotUsageRow, error)
 	StagedFileDelete(ctx context.Context, path string) error
 	StagedFileDeleteAll(ctx context.Context) error
@@ -40,6 +44,7 @@ type Querier interface {
 	StatCacheGet(ctx context.Context, path string) (StatCache, error)
 	StatCacheList(ctx context.Context) ([]StatCache, error)
 	StatCacheListByPaths(ctx context.Context, paths []string) ([]StatCache, error)
+	StatCachePage(ctx context.Context, arg StatCachePageParams) ([]StatCache, error)
 	StatCacheSweep(ctx context.Context) error
 	StatCacheUpsert(ctx context.Context, arg StatCacheUpsertParams) error
 	TreeNodeChildHashes(ctx context.Context, parentPath string) ([]TreeNodeChildHashesRow, error)

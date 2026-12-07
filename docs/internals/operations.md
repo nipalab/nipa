@@ -393,6 +393,30 @@ depths. Findings and numbers: `server.md` "Everyday mix cost".
   TestEndToEnd_ManifestsOverGRPCDefault -v` runs the streamed push/clone/update
   e2e with 25000 files (manifests over the 4 MiB gRPC default); CI runs it with
   1000.
+- Client memory of a big first push, clone and status:
+  `NIPA_BENCH_CLIENT_MEMORY_FILES=200000 TMPDIR=<disk dir> go test
+  ./internal/e2e -run '^TestClientMemory$' -count=1 -v -timeout 120m`
+  (`bench_client_memory_test.go`). The server (an in-process `nipad`,
+  sqlite + local chunks) runs in a child process of the test binary
+  (`TestClientMemoryServer`), so the heap measured is the client's alone.
+  The tree is `memRepoPath`'s layout (60 files per leaf directory, so 1 M
+  files make ~16.7 k directories), 38% small text files (one zstd chunk
+  each), the rest binary files of 100-1,500 bytes cut by a 32/64/256-byte
+  profile (`chunker.SetHarnessConfig`, binary files only) into ~10 chunks
+  each, ~7 chunks per file overall like the load test, without its terabyte.
+  It runs the real usecases with the load test's workers (16 up, 64 down)
+  and a 1 MiB upload window (a 32 MiB window of 64-byte chunks would be half
+  a million chunk structs; real windows hold a few hundred, so a real push
+  adds up to ~192 MiB of window data on top): `add .`, `push`, a fresh full
+  `clone`, then `status` right after the clone, warm and `--no-cache` on the
+  clone (no page-cache drop), and logs each one's peak `HeapInuse` (sampled
+  every 5 ms, garbage included) above the heap before it, and its wall time.
+  `NIPA_BENCH_MEMORY_PROFILE=<dir>` writes a heap profile near each peak
+  (`<op>.heap`). Keep `TMPDIR` off tmpfs: the trees, the local databases and
+  the server's one-file-per-chunk store take ~10 GB at 200,000 files.
+  Results before -> after the streamed clone, the compact status and the
+  push reductions: the table in `docs/internals/client.md` ("Memory of
+  clone, first push and status").
 - Server memory of a big first push and clone:
   `NIPA_BENCH_MEMORY_FILES=200000 go test ./internal/e2e -run
   TestServerMemory_FullManifestAndFirstPush -count=1 -v -timeout 60m` seeds

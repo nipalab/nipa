@@ -166,6 +166,25 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   before writing to the working copy. `LoadSyncedTree` returns nil for a missing or unreadable record, which
   `Update` reads as "unknown, do the full sync" (`docs/internals/client.md`).
   Cached objects are never touched by `SaveTree`; only the GC above removes them.
+- `SaveSyncedTreeRows(commitID, sparse, view, rows)` (`synced.go`) is
+  `SaveSyncedTreeView` for a tree that is never held whole (the streamed
+  clone feeds it from its manifest spool): one transaction deletes every
+  `files` and `tree_nodes` row (`FileDeleteInRange`/`TreeNodeDeleteInRange`
+  over `["", "0")`, which is every stored path), upserts the rows `rows`
+  delivers as they come (a directory before its files and subdirectories,
+  so the files' foreign key holds), then sets `tree_hash`, sweeps
+  `stat_cache` and writes (or, for an empty `commitID`, deletes) the record.
+  The rows equal `SaveSyncedTreeView`'s for the same tree
+  (`TestSaveSyncedTreeRows_EqualsSaveSyncedTreeView`); a failure part way
+  rolls everything back.
+- Paged reads (`walk.go`), for callers that must not hold every row:
+  `WalkSnapshotHeads(fn)` (status: path, hash, size, mode, binary flag and
+  encoding, no `chunks` column, encoding labels shared), `WalkSnapshot(fn)`
+  (the prune sweep: with chunk lists) and `WalkStatCache(fn)`, each in path
+  order, `walkPageRows` (4,096) rows a query by keyset (`path > :after ORDER
+  BY path LIMIT :n`: `SnapshotHeadPage`, `SnapshotFilePage`,
+  `StatCachePage`). Pages are separate reads, like `Snapshot()` and
+  `LoadStatCache()` are.
 - `ApplyPush(clientDomain.PushApply)` (`push_apply.go`) turns the stored tree
   into the tree of the commit a push created, from the pushed files and
   removed paths instead of a manifest, in one transaction. Base check first
@@ -188,7 +207,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   not `TreeHash` it returns `*clientDomain.PushApplyMismatchError`
   (expected, computed) before any write. On a match it writes rows identical
   to what `SaveSyncedTreeView` writes from the new head's manifest
-  (`pushedFileRow`: mode as `domain.ClassifyPerm` class, binary forced for
+  (`pushedFileRow`, built one at a time when the plan is written, so a push
+  of a whole tree does not hold every row and chunk blob next to the pushed
+  files: mode as `domain.ClassifyPerm` class, binary forced for
   `chunker.IsLockablePath`, `chunker.NormalizeEncoding`, directory mode 0),
   deletes the `stat_cache` rows of the removed paths (`StatCacheDelete`, not
   the full sweep), and sets `tree_hash` and the `synced_tree` record
@@ -281,7 +302,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   and not the repository (`usecase.trackedScope`, `Push.stagedBase`, the
   post-push prune): `SnapshotFiles(paths)` returns the tracked rows among the
   given paths (`FileListByPaths`, `IN (sqlc.slice)`, `pathBatch` paths per
-  query; untracked and empty paths are absent); `SnapshotFilesUnder(dir)` the
+  query; untracked and empty paths are absent; the map is sized by the rows
+  found, since a first push asks for every path and finds none, and
+  `StatEntries` likewise); `SnapshotFilesUnder(dir)` the
   rows below a directory at any depth, sorted, and `TracksUnder(dir)` whether
   there is one (`FileListInRange`/`FileFirstInRange`: a range of the `files`
   primary key from `/<dir>/` up to `/<dir>0`, the next byte after the slash,

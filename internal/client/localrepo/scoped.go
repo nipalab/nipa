@@ -49,7 +49,9 @@ func (l *LocalRepo) SnapshotFiles(paths []string) (map[string]domain.SnapshotFil
 	}
 	ctx := context.Background()
 	q := sqlcLocalrepo.New(l.db)
-	files := make(map[string]domain.SnapshotFile, len(paths))
+	// Sized by the rows found, not the paths asked: a first push asks for
+	// every path of a tree and finds none.
+	files := make(map[string]domain.SnapshotFile)
 	stored := make([]string, 0, min(len(paths), pathBatch))
 	for start := 0; start < len(paths); start += pathBatch {
 		stored = stored[:0]

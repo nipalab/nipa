@@ -64,6 +64,97 @@ func (l *LocalRepo) SaveSyncedTreeView(root *domain.TreeNode, commitID string, s
 	})
 }
 
+// TreeRows delivers a tree row by row to the two callbacks: dir for every
+// directory before any of its files and subdirectories (the root, path "",
+// first), file for every file after its directory. Paths are relative to the
+// root without a leading slash; a file's Hash must already cover its chunks.
+// It is the order a streamed manifest comes in.
+type TreeRows = func(dir func(path string, hash domain.Hash) error, file func(path string, f *domain.File) error) error
+
+// SaveSyncedTreeRows is SaveSyncedTreeView for a tree that is never held
+// whole: the stored rows are replaced by the ones rows delivers, written as
+// they come, and the tree hash, the stat cache sweep and the synced-tree
+// record land in the same transaction. An empty commitID records nothing and
+// drops the record, like SaveTree. The rows equal what SaveSyncedTreeView
+// writes for the same tree.
+func (l *LocalRepo) SaveSyncedTreeRows(commitID string, sparse []string, view []byte, rows TreeRows) error {
+	if l.db == nil {
+		return errors.New("local repo not initialized")
+	}
+	record := func(ctx context.Context, q *sqlcLocalrepo.Queries) error {
+		return q.MetaDelete(ctx, syncedTreeKey)
+	}
+	if commitID != "" {
+		value, err := json.Marshal(syncedTreeRecord{Commit: commitID, Sparse: canonicalSparse(sparse), View: view})
+		if err != nil {
+			return err
+		}
+		record = func(ctx context.Context, q *sqlcLocalrepo.Queries) error {
+			return q.MetaSet(ctx, sqlcLocalrepo.MetaSetParams{Key: syncedTreeKey, Value: string(value)})
+		}
+	}
+
+	ctx := context.Background()
+	tx, err := l.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmts := newStmtCache(tx)
+	defer func() { _ = stmts.Close() }()
+	q := sqlcLocalrepo.New(stmts)
+
+	// Every stored path is "" (the root) or starts with "/", which sorts
+	// before "0": the range is the whole table.
+	if err := q.FileDeleteInRange(ctx, sqlcLocalrepo.FileDeleteInRangeParams{Lower: "", Upper: "0"}); err != nil {
+		return err
+	}
+	if err := q.TreeNodeDeleteInRange(ctx, sqlcLocalrepo.TreeNodeDeleteInRangeParams{Lower: "", Upper: "0"}); err != nil {
+		return err
+	}
+	token := ""
+	dir := func(path string, hash domain.Hash) error {
+		if path == "" {
+			token = hash.String()
+			return q.TreeNodeUpsert(ctx, sqlcLocalrepo.TreeNodeUpsertParams{Path: "", ParentPath: "", Hash: hash.Bytes()})
+		}
+		return q.TreeNodeUpsert(ctx, sqlcLocalrepo.TreeNodeUpsertParams{
+			Path:       "/" + path,
+			ParentPath: storedParent("/" + path),
+			Hash:       hash.Bytes(),
+		})
+	}
+	file := func(path string, f *domain.File) error {
+		hashes := make([]domain.Hash, len(f.Chunks))
+		for i := range f.Chunks {
+			hashes[i] = f.Chunks[i].Hash
+		}
+		return q.FileUpsert(ctx, sqlcLocalrepo.FileUpsertParams{
+			Path:      "/" + path,
+			TreePath:  storedParent("/" + path),
+			Hash:      f.Hash.Bytes(),
+			SizeBytes: f.SizeBytes,
+			Mode:      int64(f.Mode),
+			IsBinary:  f.IsBinary,
+			Encoding:  f.Encoding,
+			Chunks:    encodeChunkHashes(hashes),
+		})
+	}
+	if err := rows(dir, file); err != nil {
+		return err
+	}
+	if err := q.MetaSet(ctx, sqlcLocalrepo.MetaSetParams{Key: "tree_hash", Value: token}); err != nil {
+		return err
+	}
+	if err := q.StatCacheSweep(ctx); err != nil {
+		return err
+	}
+	if err := record(ctx, q); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // ClearSyncedTree drops the synced-tree record, leaving the stored tree rows
 // alone. A sync calls it before it writes to the working copy: until the sync
 // saves its tree, the working copy no longer matches what the record says, so

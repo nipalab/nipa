@@ -239,6 +239,11 @@ type StatusOptions struct {
 	NoCache bool
 }
 
+// Status compares the working copy with the snapshot. It keeps one compact
+// entry per tracked file (path, hash, mode, encoding and the fingerprint; no
+// chunk lists), read a page of rows at a time when the repository can, walks
+// the working copy without listing it, and hashes the files no fingerprint
+// vouches for on a worker pool whose fingerprints are saved as they come.
 func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domain.Status, error) {
 	noCache := len(opts) > 0 && opts[0].NoCache
 
@@ -246,7 +251,7 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := w.localRepo.Snapshot()
+	idx, err := loadStatusIndex(w.localRepo, noCache)
 	if err != nil {
 		return nil, err
 	}
@@ -254,39 +259,29 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 	if err != nil {
 		return nil, err
 	}
-	statCache := map[string]domain.StatEntry{}
-	if !noCache {
-		statCache, err = w.localRepo.LoadStatCache()
-		if err != nil {
-			return nil, err
-		}
-	}
-	baseByPath := make(map[string]domain.SnapshotFile, len(snapshot.Files))
-	for _, f := range snapshot.Files {
-		baseByPath[f.Path] = f
-	}
 	stagedByPath := make(map[string]bool, len(staged))
+	stagedSorted := make([]string, 0, len(staged))
 	for _, p := range staged {
 		stagedByPath[p] = true
+		stagedSorted = append(stagedSorted, p)
 	}
-	ignores, err := newIgnoreState(w.root, append(snapshotPaths(snapshot), staged...))
+	sort.Strings(stagedSorted)
+	// Tracked and staged paths, and the folders holding them, are never
+	// ignored; the rules only ask about the paths they would ignore.
+	ignores, err := newLookupIgnoreState(w.root, func(rel string) bool {
+		if _, tracked := idx.byPath[rel]; tracked || stagedByPath[rel] {
+			return true
+		}
+		return idx.holdsBelow(rel) || sortedHoldsBelow(len(stagedSorted), func(i int) string { return stagedSorted[i] }, rel)
+	})
 	if err != nil {
 		return nil, err
-	}
-
-	working, err := walkWorkingFiles(w.root, ignores)
-	if err != nil {
-		return nil, err
-	}
-	workingSet := make(map[string]bool, len(working))
-	for _, p := range working {
-		workingSet[p] = true
 	}
 
 	st := &domain.Status{Branch: cfg.Branch, Head: cfg.Head}
 	for _, p := range staged {
 		var err error
-		if _, tracked := baseByPath[p]; tracked {
+		if _, tracked := idx.byPath[p]; tracked {
 			// A tracked file that is a folder now is a deletion.
 			_, err = statTracked(w.root, p)
 		} else {
@@ -295,7 +290,7 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 		switch {
 		case err == nil:
 			st.Staged = append(st.Staged, p)
-			if _, tracked := baseByPath[p]; !tracked {
+			if _, tracked := idx.byPath[p]; !tracked {
 				st.Added = append(st.Added, p)
 			}
 		case isMissing(err):
@@ -335,66 +330,59 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 	}
 
 	observedAt := time.Now().UnixNano()
-	var jobs []statusHashJob
-	for _, path := range working {
+	var jobs []statusRehash
+	err = statusWalk(w.root, ignores, func(path string) error {
 		if stagedByPath[path] {
-			continue
+			return nil
 		}
-		base, inBase := baseByPath[path]
+		base, inBase := idx.lookup(path)
 		if !inBase {
 			st.Untracked = append(st.Untracked, path)
-			continue
+			return nil
 		}
 		info, err := statTracked(w.root, path)
 		if err != nil {
 			if isMissing(err) {
-				delete(workingSet, path)
-				continue
+				return nil
 			}
-			return nil, err
+			return err
 		}
-		entry, cached := statCache[path]
-		if !cached || !statMatches(entry, info) {
-			jobs = append(jobs, statusHashJob{path: path, encoding: base.Encoding, info: info})
-			continue
+		base.present = true
+		if !base.fresh(info) {
+			jobs = append(jobs, statusRehash{file: idx.byPath[path], perm: info.Mode(), size: info.Size(), mtime: info.ModTime().UnixNano()})
+			return nil
 		}
-		if entry.Hash != base.Hash || trackedModeFromPerm(info.Mode(), base.Mode) != normalizedMode(base.Mode) {
+		if !base.cacheHashSame || trackedModeFromPerm(info.Mode(), int(base.mode)) != normalizedMode(int(base.mode)) {
 			st.Modified = append(st.Modified, path)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	sort.Strings(st.Untracked)
 
-	updates := make(map[string]domain.StatEntry, len(jobs))
-	for i, result := range w.rehash(jobs) {
-		job := jobs[i]
-		if result.err != nil {
-			if isMissing(result.err) {
-				delete(workingSet, job.path)
-				continue
+	err = w.rehashStatus(ctx, idx, jobs, func(job statusRehash, hash serverDomain.Hash, err error) (domain.StatEntry, bool) {
+		base := &idx.files[job.file]
+		if err != nil {
+			if isMissing(err) {
+				base.present = false
 			}
-			return nil, fmt.Errorf("hash %q: %w", job.path, result.err)
+			return domain.StatEntry{}, false
 		}
-		base := baseByPath[job.path]
-		mode := trackedModeFromPerm(job.info.Mode(), base.Mode)
-		updates[job.path] = domain.StatEntry{
-			SizeBytes: job.info.Size(),
-			MtimeNS:   job.info.ModTime().UnixNano(),
-			Mode:      mode,
-			Hash:      result.hash,
-			CachedAt:  observedAt,
+		mode := trackedModeFromPerm(job.perm, int(base.mode))
+		if hash != base.hash || mode != normalizedMode(int(base.mode)) {
+			st.Modified = append(st.Modified, base.path)
 		}
-		if result.hash != base.Hash || mode != normalizedMode(base.Mode) {
-			st.Modified = append(st.Modified, job.path)
-		}
-	}
-	if len(updates) > 0 {
-		if err := w.localRepo.SaveStatEntries(updates); err != nil {
-			return nil, err
-		}
+		return domain.StatEntry{SizeBytes: job.size, MtimeNS: job.mtime, Mode: mode, Hash: hash, CachedAt: observedAt}, true
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	for _, f := range snapshot.Files {
-		if !workingSet[f.Path] && !stagedByPath[f.Path] {
-			st.Missing = append(st.Missing, f.Path)
+	for i := range idx.files {
+		if f := &idx.files[i]; !f.present && !stagedByPath[f.path] {
+			st.Missing = append(st.Missing, f.path)
 		}
 	}
 	sort.Strings(st.Modified)

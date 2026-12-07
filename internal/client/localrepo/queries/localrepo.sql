@@ -203,3 +203,26 @@ WHERE path >= sqlc.arg(lower) AND path < sqlc.arg(upper);
 -- name: TreeNodeDeleteInRange :exec
 DELETE FROM tree_nodes
 WHERE path >= sqlc.arg(lower) AND path < sqlc.arg(upper);
+
+-- name: SnapshotHeadPage :many
+-- One page of the tracked files without their chunk lists, in path order
+-- after the given path: what status needs, read without holding every row.
+SELECT path, hash, size_bytes, mode, is_binary, encoding
+FROM files
+WHERE path > sqlc.arg(after)
+ORDER BY path
+LIMIT sqlc.arg(page_size);
+
+-- name: StatCachePage :many
+SELECT path, size_bytes, mtime_ns, mode, hash, cached_at
+FROM stat_cache
+WHERE path > sqlc.arg(after)
+ORDER BY path
+LIMIT sqlc.arg(page_size);
+
+-- name: SnapshotFilePage :many
+SELECT path, hash, size_bytes, mode, is_binary, encoding, chunks
+FROM files
+WHERE path > sqlc.arg(after)
+ORDER BY path
+LIMIT sqlc.arg(page_size);

@@ -204,6 +204,163 @@ func readManifestDelta(ctx context.Context, client pb.NipaServiceClient, req *pb
 	return out, nil
 }
 
+// StreamTreeManifestTo reads the full recursive manifest of target into sink
+// as it streams, without assembling it: only the file being received (its
+// chunk list can span parts) and the names of the directories above it are
+// held, so the memory does not grow with the manifest. It returns the view
+// token the server sent. The names and hashes are checked as
+// GetTreeManifestDelta checks them; no base is named, so a delta answer is
+// malformed.
+func (c *Client) StreamTreeManifestTo(ctx context.Context, org, project string, target ManifestTarget, paths []string, sink domain.ManifestSink) ([]byte, error) {
+	req := &pb.GetTreeManifestRequest{
+		Context:   &pb.ProjectContext{Org: org, Project: project},
+		Branch:    target.Branch,
+		Paths:     paths,
+		Recursive: true,
+	}
+	if target.CommitID != "" {
+		req.CommitId = &target.CommitID
+	}
+	client, err := c.transport.NipaServiceClient()
+	if err != nil {
+		return nil, streamError(err, "streamed tree manifests")
+	}
+	var view []byte
+	err = c.invokeWithThrottleRetry(ctx, func() error {
+		return c.callAuthed(ctx, func(authCtx context.Context) error {
+			if err := sink.Restart(); err != nil {
+				return err
+			}
+			a := streamAssembler{sink: sink}
+			head, err := recvManifestParts(authCtx, client, req, func(head *pb.TreeManifestPart) error {
+				if head.GetDelta() {
+					return errors.New("malformed tree manifest: a delta nobody asked for")
+				}
+				return nil
+			}, a.add)
+			if err != nil {
+				return err
+			}
+			view = head.GetView()
+			return a.finish()
+		})
+	})
+	if err != nil {
+		return nil, streamError(err, "streamed tree manifests")
+	}
+	return view, nil
+}
+
+// streamAssembler hands manifest entries to a sink with treeAssembler's
+// checks, holding only the open file and the stack of directory paths.
+type streamAssembler struct {
+	sink domain.ManifestSink
+	// stack holds the paths of the open directories, the root's ("") first.
+	stack []string
+	// names are the names of the open directories, for error messages.
+	names []string
+	files treeAssembler
+	path  string
+}
+
+func (a *streamAssembler) add(entry *pb.TreeManifestEntry) error {
+	switch e := entry.GetEntry().(type) {
+	case *pb.TreeManifestEntry_Dir:
+		if err := a.flush(); err != nil {
+			return err
+		}
+		return a.dir(e.Dir)
+	case *pb.TreeManifestEntry_File:
+		if err := a.flush(); err != nil {
+			return err
+		}
+		return a.file(e.File)
+	case *pb.TreeManifestEntry_Chunks:
+		if a.files.last == nil {
+			return errors.New("malformed tree manifest: chunks before any file")
+		}
+		return a.files.chunks(e.Chunks.GetChunkHashes(), e.Chunks.GetChunkSizes())
+	default:
+		return errors.New("malformed tree manifest: empty entry")
+	}
+}
+
+func (a *streamAssembler) dir(d *pb.TreeManifestDir) error {
+	var hash serverDomain.Hash
+	if len(d.GetTreeHash()) != len(hash) {
+		return fmt.Errorf("malformed tree manifest: hash has %d bytes", len(d.GetTreeHash()))
+	}
+	copy(hash[:], d.GetTreeHash())
+	depth := int(d.GetDepth())
+	var path string
+	switch {
+	case depth == 0 && len(a.stack) == 0:
+		a.names = append(a.names, d.GetName())
+	case depth >= 1 && depth <= len(a.stack):
+		if err := a.checkName(a.names[1:depth], d.GetName()); err != nil {
+			return err
+		}
+		a.stack, a.names = a.stack[:depth], a.names[:depth]
+		path = joinManifestPath(a.stack[depth-1], d.GetName())
+		a.names = append(a.names, d.GetName())
+	default:
+		return fmt.Errorf("malformed tree manifest: directory %q at depth %d", d.GetName(), depth)
+	}
+	a.stack = append(a.stack, path)
+	return a.sink.Dir(path, hash)
+}
+
+func (a *streamAssembler) file(f *pb.TreeManifestFile) error {
+	if len(a.stack) == 0 {
+		return fmt.Errorf("malformed tree manifest: file %q before any directory", f.GetName())
+	}
+	if err := a.checkName(a.names[1:], f.GetName()); err != nil {
+		return err
+	}
+	a.files.last = &serverDomain.File{
+		Name:      f.GetName(),
+		Mode:      int(f.GetMode()),
+		SizeBytes: f.GetSizeBytes(),
+		IsBinary:  f.GetIsBinary(),
+		Encoding:  f.GetEncoding(),
+	}
+	a.files.sized = true
+	a.path = joinManifestPath(a.stack[len(a.stack)-1], f.GetName())
+	return a.files.chunks(f.GetChunkHashes(), f.GetChunkSizes())
+}
+
+// flush hands the open file, now complete, to the sink.
+func (a *streamAssembler) flush() error {
+	f := a.files.last
+	if f == nil {
+		return nil
+	}
+	a.files.seal()
+	return a.sink.File(a.path, f)
+}
+
+func (a *streamAssembler) finish() error {
+	return a.flush()
+}
+
+func (a *streamAssembler) checkName(parents []string, name string) error {
+	if err := serverDomain.ValidateLocalPathSegment(name); err != nil {
+		path := name
+		for i := len(parents) - 1; i >= 0; i-- {
+			path = parents[i] + "/" + path
+		}
+		return unsafeManifestName(path, err)
+	}
+	return nil
+}
+
+func joinManifestPath(dir, name string) string {
+	if dir == "" {
+		return name
+	}
+	return dir + "/" + name
+}
+
 // deltaAssembler builds a treedelta.Delta from the entries of a delta
 // manifest, with the checks treeAssembler applies to a full one: names are
 // single safe path segments and hashes are whole. On top of that nothing may

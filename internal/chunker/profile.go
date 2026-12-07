@@ -5,7 +5,20 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 )
+
+// harnessConfig, when set, replaces every binary profile ConfigForFile picks.
+var harnessConfig atomic.Pointer[Config]
+
+// SetHarnessConfig makes every binary file chunk with cfg until the returned
+// restore runs. Only measurement harnesses call it: tiny chunks give small
+// files the chunk counts of big ones without writing gigabytes. Text keeps
+// its own encoding (one compressed blob up to TextSingleBlobMax).
+func SetHarnessConfig(cfg Config) (restore func()) {
+	prev := harnessConfig.Swap(&cfg)
+	return func() { harnessConfig.Store(prev) }
+}
 
 // DefaultBinaryConfig chunks binary files without a more specific profile.
 var DefaultBinaryConfig = Config{Min: 256 << 10, Avg: 1 << 20, Max: 4 << 20}
@@ -75,6 +88,9 @@ var packedAssetExtensions = map[string]struct{}{
 func ConfigForFile(path string, isBinary bool) Config {
 	if !isBinary {
 		return DefaultConfig
+	}
+	if cfg := harnessConfig.Load(); cfg != nil {
+		return *cfg
 	}
 	ext := strings.ToLower(filepath.Ext(path))
 	if _, ok := editableBinaryExtensions[ext]; ok {

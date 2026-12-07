@@ -41,7 +41,7 @@ func (l *LocalRepo) StatEntries(paths []string) (map[string]domain.StatEntry, er
 	}
 	ctx := context.Background()
 	q := sqlcLocalrepo.New(l.db)
-	entries := make(map[string]domain.StatEntry, len(paths))
+	entries := make(map[string]domain.StatEntry)
 	for start := 0; start < len(paths); start += pathBatch {
 		rows, err := q.StatCacheListByPaths(ctx, paths[start:min(start+pathBatch, len(paths))])
 		if err != nil {

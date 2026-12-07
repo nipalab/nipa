@@ -620,6 +620,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   - *Wire*: unchanged (same entries, order, parts and first-part fields). A
     read failing after the first part was sent ends the stream with the
     mapped status, as any failure did before; the client fails the call.
+    The clone reads it without a tree as well (`StreamTreeManifestTo`
+    below): it relies on the depth-first order (a directory, its files,
+    then its subdirectories) to check file/folder clashes holding only the
+    open directories.
   - *Cost*: a manifest within the batches costs one `ListFileMetaByTrees`
     and one `ListTreeChildrenByTrees` per level and one `ListChunksByFiles`
     (the in-memory load: one `ListFilesByTrees`, chunks included, and one
@@ -885,6 +889,14 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `Get*TreeManifest`) assembles the stream directly into the domain tree
   (`treeAssembler`), with no protobuf/hex copy; `StreamTreeManifest` still
   returns the protobuf tree for the daemon proxy and `GetCommit`.
+  `StreamTreeManifestTo` (the clone, `docs/internals/client.md` "Streamed
+  clone") assembles nothing: its `streamAssembler` makes the same checks and
+  hands each directory (with its path) and each complete file (chunk
+  continuations joined, file hash sealed, sizes dropped unless every part
+  had them) to a `domain.ManifestSink` as it arrives, holding only the open
+  file and the stack of directory names; a retried attempt calls
+  `Restart` first, and a delta answer is malformed (no base is named). The
+  wire is unchanged.
   Chunk transfer URLs go through `transferURL`: a session whose server
   address is `https://` refuses an `http://` chunk URL (upload and download)
   unless `NIPA_ALLOW_INSECURE_CHUNK_URLS=1`, and the default HTTP client

@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -207,7 +209,7 @@ func (p *Push) Plan(ctx context.Context, root string) (*domain.Plan, error) {
 		switch {
 		case !ok:
 			changes = append(changes, domain.PlanChange{Path: sf.path, Status: "A", Binary: file.IsBinary, SizeBytes: file.SizeBytes})
-		case base.Hash != file.FileHash || normalizedMode(base.Mode) != trackedModeFromPerm(sf.info.Mode(), base.Mode):
+		case base.Hash != file.FileHash || normalizedMode(base.Mode) != trackedModeFromPerm(sf.info.mode, base.Mode):
 			changes = append(changes, domain.PlanChange{Path: sf.path, Status: "M", Binary: file.IsBinary, SizeBytes: file.SizeBytes})
 		}
 	}
@@ -310,8 +312,8 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 	var estBytes int64
 	var estObjects int
 	for _, sf := range toRead {
-		estBytes += sf.info.Size()
-		estObjects += estimateObjects(sf.info.Size(), sf.cfg)
+		estBytes += sf.info.size
+		estObjects += estimateObjects(sf.info.size, sf.cfg)
 	}
 
 	var prog UploadProgress
@@ -344,7 +346,7 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 		attribute.Int64("nipa.push.upload_bytes", estBytes))
 	uploader := newChunkUploader(uploadCtx, p.pushClient, p.localRepo,
 		domain.ChunkScope{Org: nipaUrl.Org, Project: nipaUrl.Project, CommitIDs: uploadCommits(append([]string{baseCommitID, parent2ID}, sources...)...)}, onChunk)
-	files, statEntries, err := scanPushFiles(toRead, uploader)
+	files, err := scanPushFiles(toRead, uploader)
 	if err != nil {
 		uploader.abort()
 		obs.FinishSpan(uploadSpan, err)
@@ -358,10 +360,8 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 	if prog != nil {
 		prog.UploadEnd()
 	}
-	if len(statEntries) > 0 {
-		if err := p.localRepo.SaveStatEntries(statEntries); err != nil {
-			return nil, nil, err
-		}
+	if err := savePushStatEntries(p.localRepo.SaveStatEntries, toRead, files); err != nil {
+		return nil, nil, err
 	}
 
 	if baseTreeHash == "" {
@@ -542,6 +542,12 @@ func windowBytesFor(client ChunkUploadClient) int {
 	return uploadWindowBytes
 }
 
+// chunkSeenKey is the first 128 bits of a chunk hash: two different chunks of
+// one push share it with a probability around n²/2¹²⁹ (below 10⁻²⁵ for ten
+// million chunks), and the server would refuse the push for the chunk it then
+// never got rather than store anything wrong.
+type chunkSeenKey [16]byte
+
 type chunkUploader struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -550,7 +556,10 @@ type chunkUploader struct {
 	scope     domain.ChunkScope
 	onChunk   func(ch *serverDomain.ChunkData)
 
-	seen        map[serverDomain.Hash]bool
+	// seen holds a key per chunk already batched, so a chunk shared by files
+	// is sent once. It is the only per-chunk state a push of a whole tree
+	// keeps, so its key is the first half of the hash (chunkSeenKey).
+	seen        map[chunkSeenKey]struct{}
 	batch       []*serverDomain.ChunkData
 	bytes       int
 	windowBytes int
@@ -577,7 +586,7 @@ func newChunkUploader(ctx context.Context, client ChunkUploadClient, localRepo p
 		scope:       scope,
 		onChunk:     onChunk,
 		windowBytes: windowBytesFor(client),
-		seen:        make(map[serverDomain.Hash]bool),
+		seen:        make(map[chunkSeenKey]struct{}),
 		cache:       make(map[serverDomain.Hash]bool),
 		windows:     make(chan []*serverDomain.ChunkData, uploadWindowQueue),
 	}
@@ -633,10 +642,11 @@ func (u *chunkUploader) add(ch *serverDomain.ChunkData, cache bool) error {
 		u.cache[ch.Hash] = true
 		u.cacheMu.Unlock()
 	}
-	if u.seen[ch.Hash] {
+	key := chunkSeenKey(ch.Hash[:16])
+	if _, dup := u.seen[key]; dup {
 		return nil
 	}
-	u.seen[ch.Hash] = true
+	u.seen[key] = struct{}{}
 	u.batch = append(u.batch, ch)
 	u.bytes += len(ch.Data)
 	if u.bytes < u.windowBytes {
@@ -703,14 +713,44 @@ func (u *chunkUploader) failure() error {
 	return u.ctx.Err()
 }
 
+// stagedFile is a staged path the push reads. A push of a whole tree holds
+// one per file, so it keeps the few stat values it uses instead of the
+// FileInfo, and its root instead of the absolute path.
 type stagedFile struct {
 	path     string
-	info     fs.FileInfo
-	abs      string
+	root     string
+	info     fileStat
 	cfg      chunker.Config
 	isBinary bool
 	baseMode int
 	cache    bool
+}
+
+// abs is the file's absolute path.
+func (sf stagedFile) abs() string {
+	return filepath.Join(sf.root, filepath.FromSlash(sf.path))
+}
+
+// fileStat is what a push and status keep of a file's stat.
+type fileStat struct {
+	size  int64
+	mtime int64
+	mode  fs.FileMode
+}
+
+func statOf(info fs.FileInfo) fileStat {
+	return fileStat{size: info.Size(), mtime: info.ModTime().UnixNano(), mode: info.Mode()}
+}
+
+// entry is the fingerprint of the file with the stat values s, hashed to hash.
+func (s fileStat) entry(hash serverDomain.Hash) domain.StatEntry {
+	return domain.StatEntry{
+		SizeBytes: s.size,
+		MtimeNS:   s.mtime,
+		Mode:      serverModeFromPerm(s.mode),
+		Hash:      hash,
+		CachedAt:  time.Now().UnixNano(),
+	}
 }
 
 // classifyStaged splits the staged paths into files to read and removals,
@@ -734,7 +774,7 @@ func classifyStaged(root string, staged []string, baseByPath map[string]domain.S
 				return nil, nil, domain.NewUserError(fmt.Sprintf("%q is not a regular file", path))
 			}
 			cfg, isBinary := profileForFile(path, abs)
-			sf := stagedFile{path: path, info: info, abs: abs, cfg: cfg, isBinary: isBinary}
+			sf := stagedFile{path: path, root: root, info: statOf(info), cfg: cfg, isBinary: isBinary}
 			if base, inBase := baseByPath[path]; inBase {
 				sf.baseMode = normalizedMode(base.Mode)
 			}
@@ -807,7 +847,7 @@ func (c *planCollector) add(ch *serverDomain.ChunkData, _ bool) error {
 }
 
 func scanPushFile(sf stagedFile, sink chunkSink) (*serverDomain.PushFile, error) {
-	f, err := os.Open(sf.abs)
+	f, err := os.Open(sf.abs())
 	if err != nil {
 		return nil, err
 	}
@@ -822,13 +862,18 @@ func scanPushFile(sf stagedFile, sink chunkSink) (*serverDomain.PushFile, error)
 	if err != nil {
 		return nil, err
 	}
-	if rawSize != sf.info.Size() {
+	if rawSize != sf.info.size {
 		return nil, domain.NewUserError(fmt.Sprintf("file %q changed while reading", sf.path)).
 			WithHint("re-run nipa add after the write finishes", "nipa add "+sf.path)
 	}
+	// The list grew by doubling; a whole tree's lists are kept until the push
+	// lands, so they are kept at their size.
+	if cap(hashes)-len(hashes) > len(hashes)/8 {
+		hashes = slices.Clone(hashes)
+	}
 	return &serverDomain.PushFile{
 		Path:        sf.path,
-		Mode:        int(pushPerm(sf.info.Mode().Perm(), sf.baseMode)),
+		Mode:        int(pushPerm(sf.info.mode.Perm(), sf.baseMode)),
 		SizeBytes:   rawSize,
 		IsBinary:    sf.isBinary,
 		Encoding:    encoding,
@@ -856,9 +901,9 @@ func pushScanWorkers(n int) int {
 // scanPushFiles hashes files with bounded parallelism, overlapping disk reads
 // across cores. Results are indexed so the push payload keeps path order; the
 // first error stops the remaining work.
-func scanPushFiles(staged []stagedFile, sink chunkSink) ([]*serverDomain.PushFile, map[string]domain.StatEntry, error) {
+func scanPushFiles(staged []stagedFile, sink chunkSink) ([]*serverDomain.PushFile, error) {
 	if len(staged) == 0 {
-		return nil, map[string]domain.StatEntry{}, nil
+		return nil, nil
 	}
 	files := make([]*serverDomain.PushFile, len(staged))
 	errs := make([]error, len(staged))
@@ -888,12 +933,27 @@ func scanPushFiles(staged []stagedFile, sink chunkSink) ([]*serverDomain.PushFil
 
 	for _, err := range errs {
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	statEntries := make(map[string]domain.StatEntry, len(staged))
+	return files, nil
+}
+
+// pushStatFlush is how many fingerprints a push saves at once.
+const pushStatFlush = 4096
+
+// savePushStatEntries saves the fingerprints of the files a push read,
+// pushStatFlush at a time, so no map of every pushed file is built.
+func savePushStatEntries(save func(map[string]domain.StatEntry) error, staged []stagedFile, files []*serverDomain.PushFile) error {
+	batch := make(map[string]domain.StatEntry, min(len(files), pushStatFlush))
 	for i, file := range files {
-		statEntries[staged[i].path] = statEntryFromInfo(staged[i].info, file.FileHash)
+		batch[staged[i].path] = staged[i].info.entry(file.FileHash)
+		if len(batch) >= pushStatFlush || i == len(files)-1 {
+			if err := save(batch); err != nil {
+				return err
+			}
+			clear(batch)
+		}
 	}
-	return files, statEntries, nil
+	return nil
 }
