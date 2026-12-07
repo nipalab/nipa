@@ -191,7 +191,7 @@ func (b *Branch) streamForCommit(ctx context.Context, projectID snow.ID, commit 
 // loadTreeManifest it walks level by level, filters directories before they
 // join the next level and skips nodes with the empty-tree hash; a level is
 // read in batches of manifestBatchDirs directories (fewer for wide ones), each
-// one ListFileMetaByTrees and, when recursive, one ListTreeChildrenByTrees.
+// one ListFileMetaByTrees, or when recursive one ListFileMetaAndChildrenByTrees.
 func (b *Branch) planManifest(ctx context.Context, node *domain.TreeNode, path string, recursive bool, filter *PathFilter, sparse domain.PrefixSet) (*ManifestStream, error) {
 	s := &ManifestStream{b: b, filter: filter, sparse: sparse}
 	if recursive && sparse.Empty() {
@@ -282,15 +282,18 @@ func (s *ManifestStream) planBatch() int {
 // sub-directories.
 func (s *ManifestStream) planBatchRead(ctx context.Context, batch []*streamDir, recursive bool) ([]*streamDir, error) {
 	ids := distinctDirIDs(batch)
-	files, err := s.b.branchRepo.ListFileMetaByTrees(ctx, ids)
+	var files map[int64][]*domain.File
+	var children map[int64][]*domain.TreeNode
+	var err error
+	if recursive {
+		// One read of the listings: a bulk read does not cache them, so
+		// two calls would read each listing twice.
+		files, children, err = s.b.branchRepo.ListFileMetaAndChildrenByTrees(ctx, ids)
+	} else {
+		files, err = s.b.branchRepo.ListFileMetaByTrees(ctx, ids)
+	}
 	if err != nil {
 		return nil, err
-	}
-	var children map[int64][]*domain.TreeNode
-	if recursive {
-		if children, err = s.b.branchRepo.ListTreeChildrenByTrees(ctx, ids); err != nil {
-			return nil, err
-		}
 	}
 	var next []*streamDir
 	for _, d := range batch {

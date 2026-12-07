@@ -182,6 +182,13 @@ func (r *streamCountingRepo) ListTreeChildrenByTrees(ctx context.Context, ids []
 	return r.BranchRepository.ListTreeChildrenByTrees(ctx, ids)
 }
 
+func (r *streamCountingRepo) ListFileMetaAndChildrenByTrees(ctx context.Context, ids []int64) (map[int64][]*domain.File, map[int64][]*domain.TreeNode, error) {
+	r.events = append(r.events, "meta+children")
+	r.meta = append(r.meta, len(ids))
+	r.dirs = append(r.dirs, len(ids))
+	return r.BranchRepository.ListFileMetaAndChildrenByTrees(ctx, ids)
+}
+
 func (r *streamCountingRepo) ListChunksByFiles(ctx context.Context, ids []int64) (map[int64][]domain.Chunk, error) {
 	r.events = append(r.events, "chunks")
 	r.chunks = append(r.chunks, len(ids))
@@ -268,7 +275,7 @@ func TestManifestStream_SendsWhileReading(t *testing.T) {
 	stream, err = uc.PlanTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil)
 	require.NoError(t, err)
 	require.NoError(t, stream.Send(ctx, &recordSink{}))
-	require.Equal(t, []string{"meta", "children", "meta", "children", "chunks"}, repo.events)
+	require.Equal(t, []string{"meta+children", "meta+children", "chunks"}, repo.events)
 }
 
 // TestManifestStream_WideDirectoryIsSentInSlices checks that one directory

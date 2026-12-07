@@ -114,8 +114,7 @@ func TestManifestStreamEntryPoints(t *testing.T) {
 		// Filtered: the manifest hash is compared after planning.
 		filter := &PathFilter{set: &permissionSet{defaults: []*domain.ProjectPathPermission{{PathPrefix: "", Permission: domain.PermissionRead}}}, permission: domain.PermissionRead}
 		perm.EXPECT().CompileFilter(gomock.Any(), project, domain.PermissionRead).Return(filter, nil).Times(2)
-		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, nil).Times(2)
-		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{100}).Return(nil, nil).Times(2)
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, nil, nil).Times(2)
 		stream, err = b.GetTreeManifestStream(ctx, project, "main", nil, root.Hash.String(), true)
 		require.NoError(t, err)
 		require.Nil(t, stream)
@@ -171,14 +170,13 @@ func TestManifestStreamReadFailures(t *testing.T) {
 
 	t.Run("file metadata", func(t *testing.T) {
 		b, _, repo := streamFixture(t)
-		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(nil, boom)
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{100}).Return(nil, nil, boom)
 		_, err := plan(t, repo, b, AllowAllFilter())
 		require.ErrorIs(t, err, boom)
 	})
 	t.Run("children", func(t *testing.T) {
 		b, _, repo := streamFixture(t)
-		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, nil)
-		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{100}).Return(nil, boom)
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{100}).Return(nil, nil, boom)
 		_, err := plan(t, repo, b, AllowAllFilter())
 		require.ErrorIs(t, err, boom)
 	})
@@ -190,10 +188,8 @@ func TestManifestStreamReadFailures(t *testing.T) {
 		child := &domain.TreeNode{ID: 101, Name: "sub", Hash: domain.Hash{9}}
 		hash := treehash.TreeHash([]treehash.FileEntry{{Name: file.Name, Hash: file.Hash, Mode: file.Mode}}, []treehash.TreeEntry{{Name: "sub", Hash: child.Hash}})
 		node := &domain.TreeNode{ID: 100, Name: "root", Hash: hash}
-		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, nil)
-		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.TreeNode{100: {child}}, nil)
-		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{101}).Return(nil, nil)
-		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{101}).Return(nil, nil)
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, map[int64][]*domain.TreeNode{100: {child}}, nil)
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{101}).Return(nil, nil, nil)
 		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(nil, boom)
 		_, err := b.planManifest(ctx, node, "", true, AllowAllFilter(), nil)
 		require.ErrorIs(t, err, boom)
@@ -201,15 +197,14 @@ func TestManifestStreamReadFailures(t *testing.T) {
 	t.Run("sending", func(t *testing.T) {
 		SetManifestStreamBudgets(t, 500, 100000, 20000, 0)
 		b, _, repo := streamFixture(t)
-		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, nil)
-		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{100}).Return(nil, nil)
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, nil, nil)
 		stream, err := plan(t, repo, b, AllowAllFilter())
 		require.NoError(t, err)
 		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(nil, boom)
 		require.ErrorIs(t, stream.Send(ctx, &nopSink{}), boom, "the dropped files are read again")
 
 		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, nil).AnyTimes()
-		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{100}).Return(nil, nil)
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, nil, nil)
 		stream, err = plan(t, repo, b, AllowAllFilter())
 		require.NoError(t, err)
 		repo.EXPECT().ListChunksByFiles(gomock.Any(), []int64{7}).Return(nil, boom)
@@ -218,8 +213,8 @@ func TestManifestStreamReadFailures(t *testing.T) {
 	t.Run("sink", func(t *testing.T) {
 		b, _, repo := streamFixture(t)
 		repo.EXPECT().ListFileMetaByTrees(gomock.Any(), gomock.Any()).Return(map[int64][]*domain.File{100: {file}, 101: {file}}, nil).AnyTimes()
-		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.TreeNode{100: {{ID: 101, Name: "sub", Hash: domain.Hash{3}}}}, nil).AnyTimes()
-		repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), []int64{101}).Return(nil, nil).AnyTimes()
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{100}).Return(map[int64][]*domain.File{100: {file}}, map[int64][]*domain.TreeNode{100: {{ID: 101, Name: "sub", Hash: domain.Hash{3}}}}, nil).AnyTimes()
+		repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), []int64{101}).Return(map[int64][]*domain.File{101: {file}}, nil, nil).AnyTimes()
 		repo.EXPECT().ListChunksByFiles(gomock.Any(), gomock.Any()).Return(map[int64][]domain.Chunk{7: {{Hash: domain.Hash{4}, SizeBytes: 3}}}, nil).AnyTimes()
 		for _, budgets := range [][4]int{{500, 100000, 20000, 100000}, {500, 100000, 1, 100000}} {
 			SetManifestStreamBudgets(t, budgets[0], budgets[1], budgets[2], budgets[3])

@@ -1118,7 +1118,11 @@ tables only.
   `usecase.ManifestStream`) reads every listing and chunk list of the commit
   once. At real sizes (1 M files, 7 M chunks) that is many times the budget,
   so the LRU gets nothing back from it and it evicts what pushes, folder and
-  sparse manifests, deltas, switches and MR diffs reuse. Its plan and send
+  sparse manifests, deltas, switches and MR diffs reuse. The plan reads each
+  batch's listings once (`ListFileMetaAndChildrenByTrees`: files and
+  sub-directories from one read, since the second of two calls would miss the
+  cache); only the send pass re-reads the files of the few directories it
+  dropped past `manifestKeepFiles`, a memory bound. Its plan and send
   reads carry a `domain.BulkRead` in the context (`ContextWithBulkRead`):
   `treestore.Reader` still serves them from every hit, but caches the
   listings they miss only until that manifest admitted

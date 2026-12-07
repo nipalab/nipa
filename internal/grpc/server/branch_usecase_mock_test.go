@@ -349,6 +349,22 @@ func (mr *MockbranchRepositoryMockRecorder) ListChunksByFiles(ctx, fileIDs any) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListChunksByFiles", reflect.TypeOf((*MockbranchRepository)(nil).ListChunksByFiles), ctx, fileIDs)
 }
 
+// ListFileMetaAndChildrenByTrees mocks base method.
+func (m *MockbranchRepository) ListFileMetaAndChildrenByTrees(ctx context.Context, treeIDs []int64) (map[int64][]*domain.File, map[int64][]*domain.TreeNode, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFileMetaAndChildrenByTrees", ctx, treeIDs)
+	ret0, _ := ret[0].(map[int64][]*domain.File)
+	ret1, _ := ret[1].(map[int64][]*domain.TreeNode)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ListFileMetaAndChildrenByTrees indicates an expected call of ListFileMetaAndChildrenByTrees.
+func (mr *MockbranchRepositoryMockRecorder) ListFileMetaAndChildrenByTrees(ctx, treeIDs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFileMetaAndChildrenByTrees", reflect.TypeOf((*MockbranchRepository)(nil).ListFileMetaAndChildrenByTrees), ctx, treeIDs)
+}
+
 // ListFileMetaByTree mocks base method.
 func (m *MockbranchRepository) ListFileMetaByTree(ctx context.Context, treeID int64) ([]*domain.File, error) {
 	m.ctrl.T.Helper()
