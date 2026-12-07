@@ -1113,6 +1113,30 @@ tables only.
   compare every cached entry with the tables. Chunk lists are filled on read
   only (the write does not know the chunk rows' sizes and times); an empty
   result is not cached (it cannot tell an empty content from an unknown id).
+- **Bulk reads fill sparingly.** A full recursive manifest (a clone:
+  `StreamTreeManifest` / `GetCommit` without sparse prefixes,
+  `usecase.ManifestStream`) reads every listing and chunk list of the commit
+  once. At real sizes (1 M files, 7 M chunks) that is many times the budget,
+  so the LRU gets nothing back from it and it evicts what pushes, folder and
+  sparse manifests, deltas, switches and MR diffs reuse. The plan reads each
+  batch's listings once (`ListFileMetaAndChildrenByTrees`: files and
+  sub-directories from one read, since the second of two calls would miss the
+  cache); only the send pass re-reads the files of the few directories it
+  dropped past `manifestKeepFiles`, a memory bound. Its plan and send
+  reads carry a `domain.BulkRead` in the context (`ContextWithBulkRead`):
+  `treestore.Reader` still serves them from every hit, but caches the
+  listings they miss only until that manifest admitted
+  budget/`BulkListingShare` (1/16, 16 MiB by default) of them, which the
+  level-by-level plan spends on the top levels, and never caches the chunk
+  lists they miss. Everything else fills as before, concurrent requests
+  included (the option is per request, not a switch). Folder and sparse
+  manifests, delta manifests and pushes are unchanged: they read what the
+  change or the folder needs, which is what the next request reuses. The
+  push's own rule (listings it wrote up to a quarter of the budget, below) is
+  independent: it bounds what one push adds, this bounds what one clone
+  adds. Pinned by `TestReader_BulkReadUsesTheCacheButFillsItSparingly` and
+  `TestManifestStream_FullManifestLeavesTheTreeCacheAlone`; measured in
+  `operations.md` (server memory harness).
 - **Inside the push transaction** a cached base listing is used without the
   `TreeListingsForProject` read, but only when it is the push's project's
   (`Tree.ProjectID`; `TreeListingGet`/`TreeListingsByIDs` and

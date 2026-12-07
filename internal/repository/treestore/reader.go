@@ -51,10 +51,22 @@ type Source interface {
 // never fill it: such a read may see the transaction's own uncommitted rows
 // (no transaction writes trees through the context today, but nothing here
 // depends on that), and a rolled-back sqlite tree id is allocated again.
+//
+// Reads made with a context that carries a domain.BulkRead (a full recursive
+// manifest) use the cache but fill it sparingly: listings only until the
+// bulk read has admitted budget/BulkListingShare bytes of them, chunk lists
+// never. Such a walk reads every listing and chunk list of a commit once,
+// which at real repository sizes is far more than the budget, so filling
+// would only evict what everyday reads reuse.
 type Reader struct {
 	src   Source
 	cache *treecache.Cache
 }
+
+// BulkListingShare is the share of the cache budget (1/BulkListingShare) of
+// listings one bulk read may add to the cache: the walk reads a tree level by
+// level, so that is its top levels.
+const BulkListingShare = 16
 
 // NewReader returns a reader over src and cache (nil: no cache).
 func NewReader(src Source, cache *treecache.Cache) Reader {
@@ -64,6 +76,24 @@ func NewReader(src Source, cache *treecache.Cache) Reader {
 // fills reports whether a read with ctx may fill the cache.
 func (r Reader) fills(ctx context.Context) bool {
 	return r.cache != nil && !dbtx.InTx(ctx)
+}
+
+// fillsChunks reports whether a read with ctx may cache the chunk lists it
+// misses: not inside a transaction, and not for a bulk read.
+func (r Reader) fillsChunks(ctx context.Context) bool {
+	return r.fills(ctx) && domain.BulkReadFromContext(ctx) == nil
+}
+
+// bulkAdmits reports whether a listing of size bytes, read with ctx (which
+// fills the cache), may go into it as far as a bulk read is concerned. A
+// listing the cache rejects anyway is not counted (the put records the
+// rejection).
+func (r Reader) bulkAdmits(ctx context.Context, size int64) bool {
+	b := domain.BulkReadFromContext(ctx)
+	if b == nil || !r.cache.Admits(size) {
+		return true
+	}
+	return b.AdmitListing(size, r.cache.Budget()/BulkListingShare)
 }
 
 // decodeTree decodes a row into a Tree (which owns the decoded entries).
@@ -101,7 +131,7 @@ func (r Reader) tree(ctx context.Context, id int64) (*treecache.Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	if r.fills(ctx) {
+	if r.fills(ctx) && r.bulkAdmits(ctx, t.Size()) {
 		r.cache.PutTree(t)
 	}
 	return t, nil
@@ -125,7 +155,8 @@ func (r Reader) ChildDir(ctx context.Context, parentID int64, name string) (*dom
 		if err != nil {
 			return nil, corrupt(row.ID, err)
 		}
-		if r.cache.Admits(treecache.EstimateSize(l.Len(), len(row.Entries))) {
+		size := treecache.EstimateSize(l.Len(), len(row.Entries))
+		if r.cache.Admits(size) && r.bulkAdmits(ctx, size) {
 			t, err := decodeTree(row)
 			if err != nil {
 				return nil, err
@@ -185,7 +216,7 @@ func (r Reader) Level(ctx context.Context, ids []int64) (Level, error) {
 				return Level{}, err
 			}
 			trees[row.ID] = t
-			if fill {
+			if fill && r.bulkAdmits(ctx, t.Size()) {
 				r.cache.PutTree(t)
 			}
 		}
@@ -216,7 +247,7 @@ func (r Reader) Level(ctx context.Context, ids []int64) (Level, error) {
 }
 
 // chunkLists returns the chunk lists of the contents ids: cached ones, the
-// others read in batches of ChunkBatch and cached. The slices are the
+// others read in batches of ChunkBatch and cached (not for a bulk read). The slices are the
 // cache's (or freshly read): callers copy them before handing them out.
 // Contents without chunks are absent (and are read again every time: an
 // empty result does not tell an empty content from an unknown id).
@@ -240,7 +271,7 @@ func (r Reader) chunkLists(ctx context.Context, ids []int64) (map[int64][]domain
 		}
 	}
 	var projects map[int64]int64
-	if r.fills(ctx) {
+	if r.fillsChunks(ctx) {
 		projects = make(map[int64]int64, len(misses))
 	}
 	add := func(row ChunkRow) {

@@ -221,6 +221,15 @@ func newDeltaServerFixture(t *testing.T) *deltaServerFixture {
 		}
 		return out, nil
 	}).AnyTimes()
+	repo.EXPECT().ListFileMetaAndChildrenByTrees(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ids []int64) (map[int64][]*domain.File, map[int64][]*domain.TreeNode, error) {
+		dirs := map[int64][]*domain.TreeNode{}
+		for id, rows := range children() {
+			if slices.Contains(ids, id) {
+				dirs[id] = rows
+			}
+		}
+		return pick(ids, files()), dirs, nil
+	}).AnyTimes()
 	repo.EXPECT().ListChunksByFiles(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ids []int64) (map[int64][]domain.Chunk, error) {
 		out := map[int64][]domain.Chunk{}
 		if slices.Contains(ids, 3) {

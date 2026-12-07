@@ -11,6 +11,7 @@ import (
 	"github.com/nipalab/nipa/db/dbtest"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/repository/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
@@ -181,6 +182,13 @@ func (r *streamCountingRepo) ListTreeChildrenByTrees(ctx context.Context, ids []
 	return r.BranchRepository.ListTreeChildrenByTrees(ctx, ids)
 }
 
+func (r *streamCountingRepo) ListFileMetaAndChildrenByTrees(ctx context.Context, ids []int64) (map[int64][]*domain.File, map[int64][]*domain.TreeNode, error) {
+	r.events = append(r.events, "meta+children")
+	r.meta = append(r.meta, len(ids))
+	r.dirs = append(r.dirs, len(ids))
+	return r.BranchRepository.ListFileMetaAndChildrenByTrees(ctx, ids)
+}
+
 func (r *streamCountingRepo) ListChunksByFiles(ctx context.Context, ids []int64) (map[int64][]domain.Chunk, error) {
 	r.events = append(r.events, "chunks")
 	r.chunks = append(r.chunks, len(ids))
@@ -267,7 +275,7 @@ func TestManifestStream_SendsWhileReading(t *testing.T) {
 	stream, err = uc.PlanTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil)
 	require.NoError(t, err)
 	require.NoError(t, stream.Send(ctx, &recordSink{}))
-	require.Equal(t, []string{"meta", "children", "meta", "children", "chunks"}, repo.events)
+	require.Equal(t, []string{"meta+children", "meta+children", "chunks"}, repo.events)
 }
 
 // TestManifestStream_WideDirectoryIsSentInSlices checks that one directory
@@ -290,4 +298,93 @@ func TestManifestStream_WideDirectoryIsSentInSlices(t *testing.T) {
 	require.NoError(t, stream.Send(ctx, sink))
 	require.Equal(t, []int{2, 10, 10, 5}, repo.chunks, "the root's window, then d00 in slices of 10")
 	require.Len(t, sink.lines, 2+2+25)
+}
+
+// TestManifestStream_FullManifestLeavesTheTreeCacheAlone: a full recursive
+// manifest (a clone) is served from the tree cache's hits but adds no chunk
+// list to it, only listings; folder manifests, everyday reads, keep filling
+// it with both.
+func TestManifestStream_FullManifestLeavesTheTreeCacheAlone(t *testing.T) {
+	ctx := context.Background()
+	db := dbtest.SQLite(t)
+	var rootID int64
+	tree := streamTree(12, 5)
+	seedTrees(t, db, func(s *treeSeeder) { rootID = s.content(tree, sql.NullInt64{}) })
+
+	cold := sqlite.NewBranchRepository(db)
+	children, err := cold.ListTreeChildrenByTrees(ctx, []int64{rootID})
+	require.NoError(t, err)
+	dirIDs := map[string]int64{}
+	var ids []int64
+	for _, c := range children[rootID] {
+		dirIDs[c.Name] = c.ID
+		ids = append(ids, c.ID)
+	}
+	files, err := cold.ListFileMetaByTrees(ctx, ids)
+	require.NoError(t, err)
+	contents := func(dir string) []int64 {
+		var out []int64
+		for _, f := range files[dirIDs[dir]] {
+			out = append(out, f.ID)
+		}
+		return out
+	}
+	cachedChunkLists := func(cache *treecache.Cache) int {
+		n := 0
+		for _, list := range files {
+			for _, f := range list {
+				if _, ok := cache.ChunkList(f.ID); ok {
+					n++
+				}
+			}
+		}
+		return n
+	}
+
+	cache := treecache.New(64 << 20)
+	repo := sqlite.NewBranchRepository(db).WithTreeCache(cache)
+	uc := usecase.NewBranch(nil, repo, mustSnowNode(t))
+	manifest := func(sparse ...string) []string {
+		t.Helper()
+		root, err := repo.GetTreeNode(ctx, rootID)
+		require.NoError(t, err)
+		stream, err := uc.PlanTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), mustPrefixSet(t, sparse...))
+		require.NoError(t, err)
+		sink := &recordSink{}
+		require.NoError(t, stream.Send(ctx, sink))
+		return sink.lines
+	}
+
+	// A folder manifest fills the cache with its listings and chunk lists.
+	manifest("d03")
+	require.Equal(t, 5, cachedChunkLists(cache))
+	before := cache.Stats()
+	require.GreaterOrEqual(t, before.Entries, int64(2+5))
+
+	// The full manifest: d03's chunk lists are hits, the others are read and
+	// not cached; it may add listings (the other 11 directories' here).
+	got := manifest()
+	after := cache.Stats()
+	require.Equal(t, before.Kinds[1].Hits+5, after.Kinds[1].Hits, "d03's chunk lists come from the cache")
+	require.Equal(t, before.Kinds[1].Misses+57, after.Kinds[1].Misses, "the root's 2 files and 55 of the directories'")
+	require.LessOrEqual(t, after.Entries-before.Entries, int64(11), "listings only")
+	require.Equal(t, 5, cachedChunkLists(cache), "no chunk list added")
+
+	// Same manifest as without a cache.
+	plain := usecase.NewBranch(nil, cold, mustSnowNode(t))
+	root, err := cold.GetTreeNode(ctx, rootID)
+	require.NoError(t, err)
+	stream, err := plain.PlanTreeManifest(ctx, root, "", true, usecase.AllowAllFilter(), nil)
+	require.NoError(t, err)
+	want := &recordSink{}
+	require.NoError(t, stream.Send(ctx, want))
+	require.Equal(t, want.lines, got)
+
+	// Everyday reads after it still fill: another folder manifest, and the
+	// chunk lists a push reads for its base.
+	manifest("d07")
+	require.Equal(t, 10, cachedChunkLists(cache))
+	_, err = repo.ListChunksByFiles(ctx, contents("d09"))
+	require.NoError(t, err)
+	require.Equal(t, 15, cachedChunkLists(cache))
 }

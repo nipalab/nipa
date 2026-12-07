@@ -423,6 +423,16 @@ func (b *BranchRepository) ListFileMetaByTrees(ctx context.Context, treeIDs []in
 	return level.Files, nil
 }
 
+// ListFileMetaAndChildrenByTrees returns the files (without chunks) and the
+// sub-directories of every requested tree from one read of the listings.
+func (b *BranchRepository) ListFileMetaAndChildrenByTrees(ctx context.Context, treeIDs []int64) (map[int64][]*domain.File, map[int64][]*domain.TreeNode, error) {
+	level, err := b.level(ctx, treeIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return level.Files, level.Dirs, nil
+}
+
 // ListChunksByFiles returns the chunk lists of the given files (by File.ID,
 // the content id) in chunk-index order. Files without chunks (and unknown ids)
 // have no entry.

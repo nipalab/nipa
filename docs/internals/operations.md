@@ -412,6 +412,25 @@ depths. Findings and numbers: `server.md` "Everyday mix cost".
   manifest 1,085 -> 75 MiB. With the default 256 MiB cache at 500,000 files:
   push 1,391 -> 685 MiB, manifest 1,306 -> 530 MiB (the cache filling with
   chunk lists up to its budget, plus the collector's headroom over it).
+  The harness logs the cache's entries, bytes and counters after each
+  request, and `NIPA_BENCH_MEMORY_COLD=1` empties the cache before the
+  manifest (a clone after a restart, or once the push's listings were
+  evicted). Since a full manifest is a bulk read (`server.md` "Tree cache":
+  it adds no chunk list and at most 1/16 of the budget of listings), the
+  manifest's peak above the starting heap, before -> after, one run each on
+  the same machine (wall times within run-to-run noise, 6.3-6.7 s at 200,000
+  files and 16.8-18.1 s at 500,000, in every configuration):
+
+  | | 200,000 files | 500,000 files |
+  | --- | --- | --- |
+  | cache on, warm (after the push) | 388 -> 123 MiB | 548 -> 133 MiB |
+  | cache on, cold | 408 -> 131 MiB | 633 -> 116 MiB |
+  | cache off | 92 -> 85 MiB | 78 -> 94 MiB |
+  | cache after the manifest, warm | 187 -> 23 MiB (200,000 chunk lists added -> 0) | 256 -> 58 MiB (8,399 of the push's listings and 224,238 chunk lists evicted -> none) |
+  | cache after the manifest, cold | 187 -> 16 MiB | 256 -> 16 MiB |
+
+  The heap profile at the warm peak is then mostly the listings the push
+  cached (58 MiB at 500,000 files), which the manifest only reads.
 
 Docker image of the free server (`docs/DOCKER.md`): the root `Dockerfile`
 builds the SPA and `cmd/nipad` on `$BUILDPLATFORM` (cross-compiled, no

@@ -25,6 +25,7 @@ import (
 	serverDomain "github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/grpc/pb"
 	"github.com/nipalab/nipa/internal/repository/sqlite"
+	"github.com/nipalab/nipa/internal/repository/treecache"
 	"github.com/nipalab/nipa/internal/treehash"
 	serverusecase "github.com/nipalab/nipa/internal/usecase"
 )
@@ -115,7 +116,9 @@ func (s *heapSampler) finish() (peakMiB, baseMiB float64) {
 // taken near each peak (push.heap, manifest.heap) and allocation profiles
 // (push.allocs and manifest.allocs, with *.allocs.base to diff against)
 // there. The server reads through the default tree cache, whose budget is
-// part of the heap; NIPA_TEST_TREE_CACHE_BYTES=0 measures the requests alone.
+// part of the heap; NIPA_TEST_TREE_CACHE_BYTES=0 measures the requests alone
+// and NIPA_BENCH_MEMORY_COLD=1 empties the cache before the manifest. The
+// cache's entries, bytes and counters are logged after each request.
 // The peak is HeapInuse sampled every 5 ms, so it includes the garbage the
 // collector has not reclaimed yet, like the process's RSS does.
 //
@@ -128,7 +131,20 @@ func TestServerMemory_FullManifestAndFirstPush(t *testing.T) {
 	profileDir := os.Getenv("NIPA_BENCH_MEMORY_PROFILE")
 	ctx := context.Background()
 	dbConn := openTestDB(t)
-	host, uc := startTestServerWithUsecases(t, dbConn)
+	// The server's tree cache, built here so its state can be logged.
+	cache := treecache.New(e2eTreeCacheBytes())
+	host, uc := startTestServerWithRepos(t, dbConn, func(r *serverusecase.Repositories) {
+		r.Branch = sqlite.NewBranchRepository(dbConn).WithTreeCache(cache)
+		r.Push = sqlite.NewPushRepository(dbConn).WithTreeCache(cache)
+	})
+	logCache := func(phase string) {
+		st := cache.Stats()
+		line := fmt.Sprintf("%s cache: %d entries, %.1f MiB of %.0f MiB", phase, st.Entries, float64(st.Bytes)/(1<<20), float64(st.Budget)/(1<<20))
+		for _, k := range st.Kinds {
+			line += fmt.Sprintf("; %s %d hits %d misses %d evictions", k.Kind, k.Hits, k.Misses, k.Evictions)
+		}
+		t.Log(line)
+	}
 
 	admin, err := uc.User.GetByEmail(ctx, e2eSuperAdminEmail)
 	require.NoError(t, err)
@@ -189,11 +205,19 @@ func TestServerMemory_FullManifestAndFirstPush(t *testing.T) {
 	runtime.ReadMemStats(&msAfter)
 	t.Logf("push:     %s, heap in use %.0f MiB before, peak %.0f MiB (+%.0f MiB), allocated %.0f MiB",
 		elapsed.Round(time.Millisecond), base, peak, peak-base, float64(msAfter.TotalAlloc-msBefore.TotalAlloc)/(1<<20))
+	logCache("push")
 	writeProfile("push.heap", sampler.profile.Bytes())
 	writeProfile("push.allocs.base", allocsBefore)
 	writeProfile("push.allocs", allocProfile())
 
 	// (b) The recursive manifest of the whole commit, as a clone asks for it.
+	// NIPA_BENCH_MEMORY_COLD=1 empties the tree cache first, as after a
+	// restart or once everyday traffic evicted the push's listings.
+	if os.Getenv("NIPA_BENCH_MEMORY_COLD") == "1" {
+		cache.DropProject(project.ID.Int64())
+		runtime.GC()
+		logCache("cold")
+	}
 	sampler = startHeapSampler(profileDir != "")
 	allocsBefore = allocProfile()
 	runtime.ReadMemStats(&msBefore)
@@ -204,6 +228,7 @@ func TestServerMemory_FullManifestAndFirstPush(t *testing.T) {
 	runtime.ReadMemStats(&msAfter)
 	t.Logf("manifest: %s, %d parts, heap in use %.0f MiB before, peak %.0f MiB (+%.0f MiB), allocated %.0f MiB",
 		elapsed.Round(time.Millisecond), parts, base, peak, peak-base, float64(msAfter.TotalAlloc-msBefore.TotalAlloc)/(1<<20))
+	logCache("manifest")
 	writeProfile("manifest.heap", sampler.profile.Bytes())
 	writeProfile("manifest.allocs.base", allocsBefore)
 	writeProfile("manifest.allocs", allocProfile())

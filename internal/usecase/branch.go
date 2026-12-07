@@ -64,6 +64,12 @@ type branchRepository interface {
 	// that changed.
 	ListFileMetaByTrees(ctx context.Context, treeIDs []int64) (map[int64][]*domain.File, error)
 	ListChunksByFiles(ctx context.Context, fileIDs []int64) (map[int64][]domain.Chunk, error)
+	// ListFileMetaAndChildrenByTrees is ListFileMetaByTrees and
+	// ListTreeChildrenByTrees from one read of the listings: the files
+	// without chunks and the sub-directories of every requested tree, each
+	// keyed by the requested id. A bulk read (full manifest) that does not
+	// cache its listings uses it to read each listing once.
+	ListFileMetaAndChildrenByTrees(ctx context.Context, treeIDs []int64) (map[int64][]*domain.File, map[int64][]*domain.TreeNode, error)
 	CommitLog(ctx context.Context, projectID snow.ID, startCommitID snow.ID, limit int) ([]*domain.CommitLogEntry, error)
 	CommitLogUntil(ctx context.Context, projectID snow.ID, startCommitID, stopCommitID snow.ID, limit int) ([]*domain.CommitLogEntry, error)
 	// PathChangeLog, PathChangeRows, UnindexedPathChangeCommits and

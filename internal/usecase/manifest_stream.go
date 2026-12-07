@@ -55,12 +55,20 @@ type ManifestSink interface {
 // lists of at most manifestSendFiles files (one directory wider than that is
 // sent in slices of it).
 //
+// Tree cache: a full manifest (recursive, no sparse prefix) reads every
+// listing and chunk list of the commit once, so its reads carry a
+// domain.BulkRead: they use what the cache holds but add only a bounded share
+// of the listings they miss (the top levels) and none of the chunk lists,
+// instead of evicting what everyday requests reuse. A folder or sparse
+// manifest fills the cache as any read does.
+//
 // A stream is sent once.
 type ManifestStream struct {
 	b        *Branch
 	root     *streamDir
 	filter   *PathFilter
 	sparse   domain.PrefixSet
+	bulk     *domain.BulkRead
 	kept     int
 	planSeen int
 	planDirs int
@@ -183,9 +191,13 @@ func (b *Branch) streamForCommit(ctx context.Context, projectID snow.ID, commit 
 // loadTreeManifest it walks level by level, filters directories before they
 // join the next level and skips nodes with the empty-tree hash; a level is
 // read in batches of manifestBatchDirs directories (fewer for wide ones), each
-// one ListFileMetaByTrees and, when recursive, one ListTreeChildrenByTrees.
+// one ListFileMetaByTrees, or when recursive one ListFileMetaAndChildrenByTrees.
 func (b *Branch) planManifest(ctx context.Context, node *domain.TreeNode, path string, recursive bool, filter *PathFilter, sparse domain.PrefixSet) (*ManifestStream, error) {
 	s := &ManifestStream{b: b, filter: filter, sparse: sparse}
+	if recursive && sparse.Empty() {
+		s.bulk = &domain.BulkRead{}
+		ctx = domain.ContextWithBulkRead(ctx, s.bulk)
+	}
 	s.root = &streamDir{id: node.ID, name: node.Name, path: path, stored: node.Hash}
 	if node.Hash == emptyTreeHash {
 		s.root.local, s.root.clean, s.root.hash = true, true, emptyTreeHash
@@ -270,15 +282,18 @@ func (s *ManifestStream) planBatch() int {
 // sub-directories.
 func (s *ManifestStream) planBatchRead(ctx context.Context, batch []*streamDir, recursive bool) ([]*streamDir, error) {
 	ids := distinctDirIDs(batch)
-	files, err := s.b.branchRepo.ListFileMetaByTrees(ctx, ids)
+	var files map[int64][]*domain.File
+	var children map[int64][]*domain.TreeNode
+	var err error
+	if recursive {
+		// One read of the listings: a bulk read does not cache them, so
+		// two calls would read each listing twice.
+		files, children, err = s.b.branchRepo.ListFileMetaAndChildrenByTrees(ctx, ids)
+	} else {
+		files, err = s.b.branchRepo.ListFileMetaByTrees(ctx, ids)
+	}
 	if err != nil {
 		return nil, err
-	}
-	var children map[int64][]*domain.TreeNode
-	if recursive {
-		if children, err = s.b.branchRepo.ListTreeChildrenByTrees(ctx, ids); err != nil {
-			return nil, err
-		}
 	}
 	var next []*streamDir
 	for _, d := range batch {
@@ -404,6 +419,7 @@ type streamItem struct {
 // ListFileMetaByTrees (only for directories past manifestKeepFiles) and one
 // ListChunksByFiles, and its files are released once sent.
 func (s *ManifestStream) Send(ctx context.Context, sink ManifestSink) error {
+	ctx = domain.ContextWithBulkRead(ctx, s.bulk)
 	order := s.order()
 	for start := 0; start < len(order); {
 		end, files := start, 0
