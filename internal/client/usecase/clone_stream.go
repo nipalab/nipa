@@ -74,6 +74,10 @@ func (r *Repo) cloneStreamed(ctx context.Context, streamer manifestStreamer, sav
 	if err != nil {
 		unlock()
 		unlock = func() {}
+		if spool != nil {
+			// Windows cannot remove .nipa while the spool inside is open.
+			spool.close()
+		}
 		r.discardClone(target, existed == nil)
 		return err
 	}
