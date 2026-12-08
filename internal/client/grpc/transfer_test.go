@@ -141,7 +141,10 @@ func TestNewClient_DefaultTunersEnabled(t *testing.T) {
 	require.NotNil(t, c.uploads.tuner.Load())
 	require.NotNil(t, c.downloads.tuner.Load())
 	require.Equal(t, defaultUploadWorkers, c.uploads.limiter.currentLimit())
+	require.NotNil(t, c.bundleUploads.tuner.Load())
+	require.Equal(t, defaultBundleWorkers, c.bundleUploads.limiter.currentLimit())
 	require.Equal(t, defaultDownloadWorkers, c.downloads.limiter.currentLimit())
+	require.Equal(t, []string{"upload", "bundle upload", "download"}, []string{c.uploads.name, c.bundleUploads.name, c.downloads.name})
 	require.NotNil(t, c.http)
 }
 
@@ -149,6 +152,8 @@ func TestNewClient_PinnedWorkers(t *testing.T) {
 	c := NewClient(NewTransport(), &stubSession{}, WithUploadWorkers(7))
 	require.Nil(t, c.uploads.tuner.Load())
 	require.Equal(t, 7, c.uploads.limiter.currentLimit())
+	require.Nil(t, c.bundleUploads.tuner.Load())
+	require.Equal(t, 7, c.bundleUploads.limiter.currentLimit())
 	require.NotNil(t, c.downloads.tuner.Load(), "pinning uploads keeps downloads tuned")
 
 	c = NewClient(NewTransport(), &stubSession{}, WithDownloadWorkers(100))
@@ -172,12 +177,14 @@ func TestClient_SetWorkers(t *testing.T) {
 	c.SetUploadWorkers(5)
 	require.Nil(t, c.uploads.tuner.Load())
 	require.Equal(t, 5, c.uploads.limiter.currentLimit())
+	require.Nil(t, c.bundleUploads.tuner.Load(), "the pin covers bundle uploads")
+	require.Equal(t, 5, c.bundleUploads.limiter.currentLimit(), "even below their tuning floor")
 
 	c.SetDownloadWorkers(200)
 	require.Nil(t, c.downloads.tuner.Load())
 	require.Equal(t, 200, c.downloads.limiter.currentLimit())
 
-	c.uploads.record(1<<30, errors.New("ignored"))
+	c.uploads.record(context.Background(), 1<<30, 1, errors.New("ignored"))
 	require.Equal(t, 5, c.uploads.limiter.currentLimit(), "a pinned limit is not tuned")
 }
 

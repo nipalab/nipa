@@ -225,10 +225,10 @@ type tokenSession interface {
 type ClientOption func(*Client)
 
 // WithUploadWorkers pins the number of concurrent chunk uploads (clamped to
-// 64), disabling automatic tuning of uploads.
+// 64), direct and bundle uploads alike, disabling automatic tuning of uploads.
 func WithUploadWorkers(workers int) ClientOption {
 	return func(c *Client) {
-		c.uploads.pin(workers)
+		c.pinUploads(workers)
 	}
 }
 
@@ -283,10 +283,12 @@ type Client struct {
 	transport *Transport
 	session   tokenSession
 	http      *http.Client
-	// uploads and downloads limit and tune each transfer direction on its
-	// own.
-	uploads   *transferPool
-	downloads *transferPool
+	// uploads (direct presigned PUTs, one chunk each), bundleUploads (many
+	// chunks per PUT to the server's bundle URL) and downloads limit and tune
+	// each kind of transfer on its own.
+	uploads       *transferPool
+	bundleUploads *transferPool
+	downloads     *transferPool
 	// uploadWindowBytes overrides the push upload window size when > 0.
 	uploadWindowBytes int
 	retry             retryPolicy
@@ -311,12 +313,14 @@ func NewClient(transport *Transport, session tokenSession, opts ...ClientOption)
 		session:          session,
 		http:             defaultHTTPClient(),
 		uploads:          newTransferPool(defaultUploadWorkers, minUploadWorkers, maxUploadWorkers),
+		bundleUploads:    newTransferPool(defaultBundleWorkers, minBundleWorkers, maxBundleWorkers),
 		downloads:        newTransferPool(defaultDownloadWorkers, minDownloadWorkers, maxDownloadWorkers),
 		retry:            defaultRetryPolicy,
 		stallTimeout:     defaultStallTimeout,
 		peerStallTimeout: defaultPeerStallTimeout,
 		confirmSlots:     make(chan struct{}, maxConcurrentConfirms),
 	}
+	c.uploads.name, c.bundleUploads.name, c.downloads.name = "upload", "bundle upload", "download"
 	for _, opt := range opts {
 		opt(c)
 	}
@@ -328,7 +332,14 @@ func NewClient(transport *Transport, session tokenSession, opts ...ClientOption)
 // SetUploadWorkers pins the concurrent chunk upload limit at runtime and
 // disables automatic tuning of uploads.
 func (c *Client) SetUploadWorkers(workers int) {
+	c.pinUploads(workers)
+}
+
+// pinUploads pins both upload pools: a pinned upload limit is one number,
+// whichever way the server takes the chunks.
+func (c *Client) pinUploads(workers int) {
 	c.uploads.pin(workers)
+	c.bundleUploads.pin(workers)
 }
 
 // SetDownloadWorkers pins the concurrent chunk download limit at runtime and

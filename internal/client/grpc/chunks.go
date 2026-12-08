@@ -408,6 +408,19 @@ type chunkTransfer struct {
 	ranges []rangePart
 }
 
+// objects is the number of chunks the transfer carries, which the tuner
+// counts next to the bytes: a bundle's entries, a ranged download's parts,
+// otherwise one.
+func (job chunkTransfer) objects() int64 {
+	switch {
+	case job.bundle != nil:
+		return int64(len(job.bundle.entries))
+	case len(job.ranges) > 0:
+		return int64(len(job.ranges))
+	}
+	return 1
+}
+
 func (c *Client) putChunks(ctx context.Context, jobs []chunkTransfer) error {
 	return c.forEachChunk(ctx, c.uploads, jobs, c.putChunk)
 }
@@ -761,7 +774,7 @@ func (c *Client) runChunks(ctx context.Context, pool *transferPool, feed func(ct
 					fail(err)
 					return
 				}
-				pool.record(bytes, nil)
+				pool.record(workCtx, bytes, job.objects(), nil)
 			}
 		}()
 	}

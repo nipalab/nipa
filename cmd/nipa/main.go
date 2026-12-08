@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 )
 
 func main() {
+	setLogLevel()
 	stopTracing := startTracing()
 	// A clone written by an older nipa is upgraded in place when a command
 	// opens it; say so, a large one takes a while.
@@ -98,6 +100,22 @@ func main() {
 		handleError(err)
 	}
 	stopTracing()
+}
+
+// setLogLevel applies NIPA_LOG_LEVEL (debug, info, warn, error) to the
+// client's diagnostic log on stderr, e.g. debug for the transfer tuner's
+// limit changes; unset keeps info.
+func setLogLevel() {
+	raw := os.Getenv("NIPA_LOG_LEVEL")
+	if raw == "" {
+		return
+	}
+	level, err := obs.ParseLevel(raw)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+		return
+	}
+	slog.SetLogLoggerLevel(level)
 }
 
 // startTracing boots the client tracer from the environment and returns a

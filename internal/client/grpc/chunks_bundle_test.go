@@ -148,6 +148,22 @@ func TestClient_UploadChunks_RetriesAFailedBundleWhole(t *testing.T) {
 	require.Len(t, srv.bundleLog(), 1)
 	require.Len(t, srv.bundleLog()[0], 4, "whole")
 	require.Len(t, srv.confirms, 1)
+	require.Equal(t, minBundleWorkers, c.bundleUploads.limiter.currentLimit(),
+		"the failure reached the bundle pool, which holds its floor")
+	require.Equal(t, defaultUploadWorkers, c.uploads.limiter.currentLimit(), "direct uploads keep their own limit")
+}
+
+func TestClient_UploadChunks_BundleFailureCutsOnlyTheBundlePool(t *testing.T) {
+	srv := newChunkTestServer()
+	srv.failBundles = 1
+	srv.failBundleStatus = http.StatusBadGateway
+	c := newBundleClient(t, srv, fastRetry(3))
+	c.bundleUploads.limiter.setLimit(48)
+
+	_, _, err := c.UploadChunks(context.Background(), uploadScope(), realChunks(2, 40))
+	require.NoError(t, err)
+	require.Equal(t, 24, c.bundleUploads.limiter.currentLimit(), "a failed bundle PUT halves the bundle limit")
+	require.Equal(t, defaultUploadWorkers, c.uploads.limiter.currentLimit())
 }
 
 func TestClient_UploadChunks_RetriesAFailedBundleInTheNextAttempt(t *testing.T) {

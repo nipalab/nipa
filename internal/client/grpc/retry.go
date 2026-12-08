@@ -95,7 +95,7 @@ func (c *Client) retryTransfer(ctx context.Context, pool *transferPool, try func
 			// waiting, so there is no contention to relieve. Nor is a
 			// probed one: the host answered at once on a fresh connection
 			// while nothing was moving, so the requests hung, not the link.
-			pool.record(0, err)
+			pool.record(ctx, 0, 0, err)
 		}
 		var wait time.Duration
 		if early && restarts < maxPeerStallRestarts {
