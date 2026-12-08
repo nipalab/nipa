@@ -76,12 +76,12 @@ func httpRetryHint(res *http.Response) retryHint {
 // concurrency of that direction.
 //
 // try gets the context of its attempt, which tells the stall guard how many
-// early restarts (stallPeers, stallLone) the transfer already spent. Those
-// restarts have their own budget, maxPeerStallRestarts, and do not spend the
-// failure budget: a cancelled attempt's partial body is dropped (or, for a
+// early restarts (stallPeers, stallLone, stallProbed) the transfer already
+// spent. Those restarts have their own budget, maxPeerStallRestarts, and do
+// not spend the failure budget: a cancelled attempt's partial body is dropped (or, for a
 // range, kept up to its last whole chunk), the hung connection is closed
-// with it, and the next attempt opens a fresh request. A lone restart is the
-// one retryable failure that does not reach the tuner.
+// with it, and the next attempt opens a fresh request. Lone and probed
+// restarts are the retryable failures that do not reach the tuner.
 func (c *Client) retryTransfer(ctx context.Context, pool *transferPool, try func(ctx context.Context) (retryHint, error)) error {
 	failures, throttles, restarts := 0, 0, 0
 	for {
@@ -90,9 +90,11 @@ func (c *Client) retryTransfer(ctx context.Context, pool *transferPool, try func
 			return err
 		}
 		kind, early := earlyStall(err)
-		if kind != stallLone {
+		if kind != stallLone && kind != stallProbed {
 			// A lone restart is no congestion signal: nothing else was
-			// waiting, so there is no contention to relieve.
+			// waiting, so there is no contention to relieve. Nor is a
+			// probed one: the host answered at once on a fresh connection
+			// while nothing was moving, so the requests hung, not the link.
 			pool.record(0, err)
 		}
 		var wait time.Duration

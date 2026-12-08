@@ -89,6 +89,10 @@ type transferPool struct {
 	// the whole link (others silent too) from being alone.
 	inFlightMu sync.Mutex
 	inFlight   map[*stallGuard]struct{}
+	// prober probes the storage host when every in-flight download is
+	// silent, to tell hung requests on a live link from a paused link;
+	// nil (uploads, bare pools in tests) means no probe.
+	prober *linkProber
 }
 
 func newTransferPool(start, minLimit, maxLimit int) *transferPool {
@@ -149,6 +153,22 @@ func (p *transferPool) othersSilent(self *stallGuard, d int64) bool {
 		}
 	}
 	return false
+}
+
+// wakeGuards makes every in-flight guard re-check right away, so a probe the
+// storage host answered restarts the stalled downloads without waiting for
+// their next poll. The guards are copied first: check holds a guard's lock
+// while it takes inFlightMu, so wake must not take them the other way round.
+func (p *transferPool) wakeGuards() {
+	p.inFlightMu.Lock()
+	guards := make([]*stallGuard, 0, len(p.inFlight))
+	for g := range p.inFlight {
+		guards = append(guards, g)
+	}
+	p.inFlightMu.Unlock()
+	for _, g := range guards {
+		g.wake()
+	}
 }
 
 // record feeds one completed transfer (bytes, nil) or one failed attempt

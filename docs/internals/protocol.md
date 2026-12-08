@@ -913,28 +913,57 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   stamped by every body read; `stallPeers`), or else (b) no other in-flight
   download of the pool (`transferPool.inFlight`, the guards with the early
   restart) has itself been waiting for at least 4 s (`stallLone`: a single
-  download, or the tail of a batch whose other transfers finished). Only
-  "other in-flight downloads silent too, nobody receiving" keeps the 60 s
-  limit: that is a VPN pause or a dropped Wi-Fi, which a restart does not
-  fix. The rule is re-evaluated every 2 s (a quarter of the threshold) after
-  the 8 s, so a wait that began among receiving peers and became the last
-  one in flight (the R2 load test: one GET hung among the last of 29,679
-  objects and the clone idled 80 s) is restarted at the next check. These
-  early restarts (`earlyStall`) have their own budget in `retryTransfer` (2
-  per transfer, the threshold doubling: 8 s, 16 s, then only the 60 s limit)
-  and do not spend the 3-attempt failure budget, so a lone restart on a
-  really paused link costs one fresh request and at most a partial body, and
-  an unevenly starved slow link cannot fail a transfer through them. A
-  `stallPeers` restart reaches the tuner like every stall (its halving gives
-  starved connections a larger share); a `stallLone` one does not, as there
-  is no contention to relieve. 8 s also holds for a lone first byte: R2/S3
-  and the server's `/api/chunks` route answer within a second or two
+  download, or the tail of a batch whose other transfers finished). When
+  other in-flight downloads are silent too and nobody received anything,
+  the link is in doubt: a VPN pause or a dropped Wi-Fi (a restart does not
+  fix that), or several requests hung at once on a live link (the tail of a
+  batch where only the hung GETs are left). The guard then asks the pool's
+  `linkProber` (`probe.go`, downloads only) to probe the storage host of
+  that download: a `GET` of the download's own presigned URL with
+  `Range: bytes=0-0`, on a fresh connection (`probeClient`: the transfer
+  transport cloned with keep-alives off, redirects not followed), bounded
+  by half the threshold (4 s). Any HTTP answer, whatever its status (206 on
+  R2/S3, 200 with the whole chunk on the server's `/api/chunks` route, which
+  ignores Range, 403 for an expired signature, 429), proves the path to that
+  host works; the body is not read and the connection is dropped. The answer
+  is recorded per host (scheme and host:port, so an R2 probe says nothing
+  about the gRPC server) with the stamp the probe was sent, all guards of
+  the pool are woken (`transferPool.wakeGuards`), and each silent download
+  of that host whose wait began at least 4 s before the probe restarts
+  (`stallProbed`). No answer keeps the 60 s limit, as before. Probes are
+  rate-limited per pool: one in flight, and at most one started per
+  threshold of the asking guard (8 s, or 16 s after a restart), so a 60 s
+  paused link costs about 7 unanswered connection attempts and no restart;
+  a probe moves no chunk bytes, never stamps `transferPool.progress` and
+  never reaches the tuner. When the link comes back, a probe can answer
+  before the in-flight connections recover from TCP backoff and restart
+  them; that is the same early restart `stallPeers` would make once others
+  receive again. A request hung inside the store for one object would hang
+  its probe too (same URL), and then keeps the 60 s limit. The rule is
+  re-evaluated every 2 s (a quarter of the threshold) after the 8 s, and
+  right away when a probe is answered, so a wait that began among receiving
+  peers and became the last one in flight (the R2 load test: one GET hung
+  among the last of 29,679 objects and the clone idled 80 s) is restarted
+  at the next check. These early restarts (`earlyStall`) have their own
+  budget in `retryTransfer` (2 per transfer, the threshold doubling: 8 s,
+  16 s, then only the 60 s limit, and no probe either) and do not spend the
+  3-attempt failure budget, so a lone restart on a really paused link costs
+  one fresh request and at most a partial body, and an unevenly starved slow
+  link cannot fail a transfer through them. A `stallPeers` restart reaches
+  the tuner like every stall (its halving gives starved connections a
+  larger share); `stallLone` and `stallProbed` ones do not, as nothing was
+  moving and there is no contention to relieve. The early restart, probe
+  included, is off when the threshold is at or above the absolute timeout
+  (`downloadStallSeconds` >= 60). 8 s also holds for a lone first byte:
+  R2/S3 and the server's `/api/chunks` route answer within a second or two
   normally, and a restart before headers loses nothing, the second attempt
-  waiting 16 s. Expected cost of one hung download: about 8 s plus a 0.3 s
-  backoff and the refetch of its partial body, whether peers are receiving,
-  it is alone, or it is the tail of a batch; 60 s only while another
-  in-flight download is silent too; a request that always hangs fails after
-  about 8 + 16 + 3 x 60 s with `chunk transfer stalled: no data for 1m0s`. The
+  waiting 16 s. Expected cost of one or several hung downloads: about 8 s
+  (plus the probe's round trip when several hang together) and a 0.3 s
+  backoff and the refetch of their partial bodies, whether peers are
+  receiving, it is alone, or several are the tail of a batch; 60 s only
+  while the link is really silent (the probe gets no answer); a request
+  that always hangs fails after about 8 + 16 + 3 x 60 s with `chunk transfer
+  stalled: no data for 1m0s`. The
   cancelled attempt's partial body is dropped (a range keeps the chunks it
   delivered and resumes at the next one) and its connection closed: the
   default transport is pinned to HTTP/1.1 (`Protocols`), so a retry never
