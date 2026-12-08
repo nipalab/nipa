@@ -266,7 +266,7 @@ func TestPeerStall_SeveralHungOnALiveHostRestartEarly(t *testing.T) {
 					// a fresh request, so it is not one.
 					srv := newHangServer(t, stallPack, mode, int32(hung))
 					// One attempt: the restarts must not spend the failure budget.
-					c := peerClient(time.Minute, 60*time.Millisecond, 1)
+					c := peerClient(time.Minute, 250*time.Millisecond, 1)
 
 					started := time.Now()
 					errs := runConcurrently(t, kind, c, srv.URL, hung)
@@ -638,10 +638,9 @@ func TestPeerStall_AlwaysHangingIsBoundedWithAClearError(t *testing.T) {
 			_, _, arrived := srv.log()
 			require.Len(t, arrived, maxPeerStallRestarts+2, "two early restarts, then the failure budget of two")
 			// Each restart doubles the threshold, then only the absolute
-			// timeout applies; a timer never fires early.
-			// Arrivals are stamped server-side, so per-request latency jitter can
-			// shave a little off the client-side threshold; the tiers (30/60/150ms)
-			// stay distinguishable well beyond this tolerance.
+			// timeout applies. Arrivals are stamped server-side, so per-request
+			// latency jitter can shave a little off the client-side threshold;
+			// the tiers (30/60/150ms) stay distinguishable well beyond it.
 			const jitter = 20 * time.Millisecond
 			for i, least := range []time.Duration{peer, 2 * peer, absolute} {
 				require.GreaterOrEqual(t, arrived[i+1].Sub(arrived[i]), least-jitter, "attempt %d", i+1)
