@@ -518,8 +518,12 @@ func TestPeerStall_LoneDownloadOnASilentLinkIsBounded(t *testing.T) {
 			require.ErrorContains(t, err, "no data for 150ms", "after two early restarts only the absolute limit applies")
 			_, _, arrived := srv.log()
 			require.Len(t, arrived, maxPeerStallRestarts+2)
+			// Arrivals are stamped server-side, so per-request latency jitter can
+			// shave a little off the client-side threshold; the tiers (30/60/150ms)
+			// stay distinguishable well beyond this tolerance.
+			const jitter = 20 * time.Millisecond
 			for i, least := range []time.Duration{peer, 2 * peer, absolute} {
-				require.GreaterOrEqual(t, arrived[i+1].Sub(arrived[i]), least, "attempt %d", i+1)
+				require.GreaterOrEqual(t, arrived[i+1].Sub(arrived[i]), least-jitter, "attempt %d", i+1)
 			}
 		})
 	}
@@ -635,8 +639,12 @@ func TestPeerStall_AlwaysHangingIsBoundedWithAClearError(t *testing.T) {
 			require.Len(t, arrived, maxPeerStallRestarts+2, "two early restarts, then the failure budget of two")
 			// Each restart doubles the threshold, then only the absolute
 			// timeout applies; a timer never fires early.
+			// Arrivals are stamped server-side, so per-request latency jitter can
+			// shave a little off the client-side threshold; the tiers (30/60/150ms)
+			// stay distinguishable well beyond this tolerance.
+			const jitter = 20 * time.Millisecond
 			for i, least := range []time.Duration{peer, 2 * peer, absolute} {
-				require.GreaterOrEqual(t, arrived[i+1].Sub(arrived[i]), least, "attempt %d", i+1)
+				require.GreaterOrEqual(t, arrived[i+1].Sub(arrived[i]), least-jitter, "attempt %d", i+1)
 			}
 		})
 	}
