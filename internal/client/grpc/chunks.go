@@ -605,7 +605,7 @@ func (c *Client) openGET(ctx context.Context, span trace.Span, url string, setHe
 		return nil, retryHint{}, err
 	}
 	reqCtx, cancel := context.WithCancel(ctx)
-	guard := newPeerStallGuard(c.stallTimeout, c.peerStallFor(ctx), c.downloads, cancel)
+	guard := newDownloadStallGuard(c.stallTimeout, c.peerStallFor(ctx), c.downloads, target, cancel)
 	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, target, nil)
 	if err != nil {
 		guard.stop()

@@ -55,6 +55,10 @@ const (
 	// stallLone: an early restart while no other download was stalled
 	// (the transfer was alone, or the tail of a batch).
 	stallLone
+	// stallProbed: an early restart while other downloads were silent too
+	// but a probe showed the storage host answering (several requests hung
+	// on a live link, not a paused link).
+	stallProbed
 )
 
 // stallError is a transfer the stall guard cancelled.
@@ -69,14 +73,16 @@ func (e *stallError) Error() string {
 		return fmt.Sprintf("%v: no data for %s while other downloads were receiving", errTransferStalled, e.silent)
 	case stallLone:
 		return fmt.Sprintf("%v: no data for %s while no other download was stalled", errTransferStalled, e.silent)
+	case stallProbed:
+		return fmt.Sprintf("%v: no data for %s while the storage host answered a probe", errTransferStalled, e.silent)
 	}
 	return fmt.Sprintf("%v: no data for %s", errTransferStalled, e.silent)
 }
 
 func (e *stallError) Unwrap() error { return errTransferStalled }
 
-// earlyStall returns the kind of an early restart (stallPeers or stallLone)
-// in err; ok is false for any other error, the absolute stall included.
+// earlyStall returns the kind of an early restart (stallPeers, stallLone or
+// stallProbed) in err; ok is false for any other error, the absolute stall included.
 func earlyStall(err error) (kind stallKind, ok bool) {
 	var stall *stallError
 	if errors.As(err, &stall) && stall.kind != stallAbsolute {
@@ -120,17 +126,25 @@ func (c *Client) peerStallFor(ctx context.Context) time.Duration {
 //     or else when no other in-flight download of the pool has been waiting
 //     for at least peer/2 itself (stallLone: alone, or the tail of a batch
 //     whose other transfers finished). Only when other downloads are silent
-//     too, and none received anything meanwhile, does the transfer keep the
-//     full timeout: that is a VPN pause or a dropped Wi-Fi, which a restart
-//     would not fix. The condition is re-evaluated every peer/4 after the
-//     threshold, so a wait that began among peers and became the last one
-//     in flight is restarted at the next check.
+//     too, and none received anything meanwhile, is the link in doubt: a
+//     VPN pause or a dropped Wi-Fi (a restart would not help), or several
+//     requests hung at once on a live link (the tail of a batch). The guard
+//     then asks the pool's prober to probe its storage host on a fresh
+//     connection (linkProber): when the host answers a probe sent at least
+//     peer/2 after this wait began, the transfer restarts (stallProbed);
+//     until then it keeps waiting, up to the full timeout. The condition is
+//     re-evaluated every peer/4 after the threshold (and right away when a
+//     probe is answered), so a wait that began among peers and became the
+//     last one in flight is restarted at the next check.
 type stallGuard struct {
 	body    io.ReadCloser
 	timeout time.Duration
 	peer    time.Duration
 	pool    *transferPool
 	cancel  context.CancelFunc
+	// url is the request's URL and host its probe key (probeHost), used to
+	// probe the storage host; empty for guards without a probe.
+	url, host string
 
 	// since is the monoNow stamp of the latest progress or of the start of
 	// the current wait; waiting is set while the transfer waits.
@@ -152,10 +166,19 @@ func newStallGuard(timeout time.Duration, cancel context.CancelFunc) *stallGuard
 // pool is set and peer is below the timeout, the early restart against the
 // pool's progress. The guard starts waiting right away.
 func newPeerStallGuard(timeout, peer time.Duration, pool *transferPool, cancel context.CancelFunc) *stallGuard {
+	return newDownloadStallGuard(timeout, peer, pool, "", cancel)
+}
+
+// newDownloadStallGuard is newPeerStallGuard for a download of url: when the
+// early restart is on, a silent link in doubt is probed at url's host.
+func newDownloadStallGuard(timeout, peer time.Duration, pool *transferPool, url string, cancel context.CancelFunc) *stallGuard {
 	if pool == nil || peer <= 0 || (timeout > 0 && peer >= timeout) {
 		peer = 0
 	}
 	g := &stallGuard{timeout: timeout, peer: peer, pool: pool, cancel: cancel}
+	if peer > 0 && pool.prober != nil {
+		g.url, g.host = url, probeHost(url)
+	}
 	g.since.Store(monoNow())
 	g.waiting.Store(true)
 	if g.peer > 0 {
@@ -219,9 +242,14 @@ func (g *stallGuard) check() {
 				case !g.pool.othersSilent(g, int64(g.peer/2)):
 					g.fire(&stallError{silent: g.peer, kind: stallLone})
 					return
+				case g.hostAnswered(since):
+					g.fire(&stallError{silent: g.peer, kind: stallProbed})
+					return
 				}
-				// Other downloads are silent too: the link looks paused for
-				// everyone. Poll for that to change while this one waits.
+				// Other downloads are silent too: the link may be paused for
+				// everyone. Probe the host, and poll for either to change
+				// while this one waits.
+				g.requestProbe()
 				next = g.peer / 4
 			} else {
 				next = g.peer - silent
@@ -241,6 +269,30 @@ func (g *stallGuard) check() {
 // (see check).
 func (g *stallGuard) peersProgressed(since, poolProgress int64) bool {
 	return poolProgress-since >= int64(g.peer/2)
+}
+
+// hostAnswered reports whether the guard's storage host answered a probe
+// sent at least peer/2 after this wait began (since): the path to the host
+// works while this transfer is silent, so its request hung.
+func (g *stallGuard) hostAnswered(since int64) bool {
+	return g.host != "" && g.pool.prober.answeredSince(g.host, since+int64(g.peer/2))
+}
+
+// requestProbe asks the pool's prober to probe the guard's host; the prober
+// drops the request while a probe is in flight or one started recently.
+func (g *stallGuard) requestProbe() {
+	if g.host != "" {
+		g.pool.prober.request(g.url, g.host, g.peer)
+	}
+}
+
+// wake makes a guard that is still armed check right away.
+func (g *stallGuard) wake() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.done && g.timer != nil {
+		g.timer.Reset(minStallCheck)
+	}
 }
 
 // fire cancels the transfer; the caller holds mu.

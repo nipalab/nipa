@@ -258,9 +258,10 @@ func (c *Client) UploadWindowBytes() int {
 }
 
 // WithDownloadStallSeconds sets how many seconds a chunk download may receive
-// nothing while other downloads are receiving before it is cancelled and
-// restarted on a fresh connection. Values at or above the absolute stall
-// timeout (60 s) turn the early restart off; zero or less keeps the default.
+// nothing, unless the link looks paused, before it is cancelled and restarted
+// on a fresh connection (see stallGuard). Values at or above the absolute
+// stall timeout (60 s) turn the early restart and its liveness probe off;
+// zero or less keeps the default.
 func WithDownloadStallSeconds(seconds int) ClientOption {
 	return func(c *Client) {
 		if seconds > 0 {
@@ -298,6 +299,10 @@ type Client struct {
 	peerStallTimeout time.Duration
 	// corrupt remembers the corrupt chunks this client reported.
 	corrupt corruptReports
+	// probeHTTP is the keep-alive-free client of the download pool's
+	// liveness probes, built from http on first use (probeClient).
+	probeOnce sync.Once
+	probeHTTP *http.Client
 }
 
 func NewClient(transport *Transport, session tokenSession, opts ...ClientOption) *Client {
@@ -315,6 +320,8 @@ func NewClient(transport *Transport, session tokenSession, opts ...ClientOption)
 	for _, opt := range opts {
 		opt(c)
 	}
+	c.downloads.prober = newLinkProber(c.sendProbe)
+	c.downloads.prober.onAlive = c.downloads.wakeGuards
 	return c
 }
 
