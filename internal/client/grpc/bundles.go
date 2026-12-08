@@ -68,7 +68,7 @@ func (e *retryLater) Error() string { return e.err.Error() }
 
 func (e *retryLater) Unwrap() error { return e.err }
 
-// putBundles sends every bundle through the client's transfer pool, one
+// putBundles sends every bundle through the client's bundle upload pool, one
 // limiter slot per bundle. A bundle whose PUT still fails with a retryable
 // error after the transfer retries is marked failed (its chunks are tried
 // again whole by the next upload attempt); any other failure stops the upload.
@@ -80,14 +80,14 @@ func (c *Client) putBundles(ctx context.Context, bundles []*chunkBundle) error {
 	for _, bundle := range bundles {
 		jobs = append(jobs, chunkTransfer{url: bundle.url, bundle: bundle})
 	}
-	return c.forEachChunk(ctx, c.uploads, jobs, func(ctx context.Context, job chunkTransfer) (int64, error) {
+	return c.forEachChunk(ctx, c.bundleUploads, jobs, func(ctx context.Context, job chunkTransfer) (int64, error) {
 		return c.putBundle(ctx, job.bundle)
 	})
 }
 
 func (c *Client) putBundle(ctx context.Context, bundle *chunkBundle) (int64, error) {
 	var last retryHint
-	err := c.retryTransfer(ctx, c.uploads, func(ctx context.Context) (retryHint, error) {
+	err := c.retryTransfer(ctx, c.bundleUploads, func(ctx context.Context) (retryHint, error) {
 		hint, err := c.putBundleOnce(ctx, bundle)
 		last = hint
 		return hint, err

@@ -592,7 +592,7 @@ User configuration lives in `~/.config/nipa/config.json` (respects
 | Key | Environment override | Meaning |
 | --- | --- | --- |
 | `diffExternal` | `NIPA_EXTERNAL_DIFF` | Command used by `nipa diff --ext-diff`. |
-| `uploadWorkers` | `NIPA_UPLOAD_WORKERS` | Pin concurrent chunk uploads; when unset the client tunes concurrency automatically between 4 and 64 (starting at 16). |
+| `uploadWorkers` | `NIPA_UPLOAD_WORKERS` | Pin concurrent chunk uploads; when unset the client tunes concurrency automatically, starting at 16, up to 64: bundle uploads to the server never go below 16, direct uploads to an own-storage bucket not below 8. |
 | `downloadWorkers` | `NIPA_DOWNLOAD_WORKERS` | Pin concurrent chunk downloads (clone, update); when unset the client tunes them automatically between 4 and 256 (starting at 64), independently of uploads. |
 | `downloadStallSeconds` | `NIPA_DOWNLOAD_STALL_SECONDS` | Seconds a chunk download may receive nothing before it is restarted on a fresh connection (default 8; each transfer restarts early at most twice, waiting twice as long the second time). When other downloads in flight are silent as well, the client sends one small request to the storage host on a fresh connection: if the host answers, the silent downloads are restarted all the same; if not (the whole connection paused) they wait 60 seconds instead. Raise it if early restarts show up on an unusual link, such as one where the first byte regularly takes longer; 60 or more turns them off, and the probe with them. |
 | `uploadWindowMiB` | `NIPA_UPLOAD_WINDOW_MIB` | Size of a push upload window in MiB (default 32, clamped to 4..256). Four windows upload at once with two more queued, so the push buffers up to about six windows of chunk data. |
@@ -600,7 +600,9 @@ User configuration lives in `~/.config/nipa/config.json` (respects
 
 The environment always wins over the file. Other useful variables:
 `NIPA_TOKEN_FILE` (file-backed token store), `NIPA_OUTPUT=json`,
-`NIPA_TRACING` (client tracing, see [TRACING.md](TRACING.md)).
+`NIPA_TRACING` (client tracing, see [TRACING.md](TRACING.md)),
+`NIPA_LOG_LEVEL=debug` (diagnostic log on stderr, e.g. every change of the
+transfer concurrency limit).
 
 ## Local state
 

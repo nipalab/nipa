@@ -2,21 +2,40 @@ package grpc
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
-// Upload and download concurrency bounds. Each direction has its own limiter
-// and tuner: a clone of many small chunks from a latency-bound store wants far
-// more requests in flight than a push, and a push must not inherit a limit the
-// tuner lowered for a download (or the other way round).
+// Upload and download concurrency bounds. Each kind of transfer has its own
+// limiter and tuner: a clone of many small chunks from a latency-bound store
+// wants far more requests in flight than a push, and a push must not inherit a
+// limit the tuner lowered for a download (or the other way round).
+//
+// Uploads come in two kinds with their own pools. Direct uploads (one chunk
+// per PUT to a presigned object-store URL, own-storage projects) may fall to
+// 8: the store answers overload with 503 SlowDown, and halving from the start
+// is still a real back-off, while 8 single-chunk requests in flight keep a
+// latency-bound push moving. Bundle uploads (many chunks per PUT to the
+// server's signed bundle URL: proxy mode, and always on the free nipad) never
+// go below the start: the server queues bundle bodies behind its own memory
+// budget and store-write slots instead of failing them, so fewer than 16 in
+// flight only leaves the link idle (a load test measured 4 in flight at 69
+// MiB/s against 110 MiB/s at 16 on the same push).
 const (
 	defaultUploadWorkers = 16
-	minUploadWorkers     = 4
+	minUploadWorkers     = 8
 	maxUploadWorkers     = 64
+
+	defaultBundleWorkers = 16
+	minBundleWorkers     = 16
+	maxBundleWorkers     = 64
 
 	defaultDownloadWorkers = 64
 	minDownloadWorkers     = 4
@@ -37,7 +56,7 @@ const (
 	tuneWindowMaxDuration = 30 * time.Second
 	// tuneImproveRatio is the gain over the best recent window that counts as
 	// an improvement worth another step up. One step adds an eighth of the
-	// limit (12.5%), so a latency-bound store, whose throughput grows with
+	// limit (12.5%, at least tuneMinStep), so a latency-bound store, whose throughput grows with
 	// the requests in flight, clears it comfortably while measurement noise
 	// on a saturated link does not.
 	tuneImproveRatio = 1.05
@@ -46,6 +65,13 @@ const (
 	// steps down. Anything between it and tuneImproveRatio is flat and holds
 	// the limit: a saturated link does not get faster with more requests, but
 	// it does not get slower either, so flat is no reason to back off.
+	//
+	// A drop needs both rates below it: bytes/s and objects (chunks)/s. Bytes
+	// alone fall whenever the mix shifts to smaller chunks (the small-file
+	// part of a dataset), where per-request latency dominates and the store
+	// serves as many objects per second as before; cutting then only removes
+	// requests the store could take. Congestion or a slower store lowers
+	// both.
 	tuneDropRatio = 0.70
 	// tuneBestDecay is applied to the best window at every flat window, so a
 	// past burst cannot pin the reference: a 2x burst is forgotten within
@@ -55,6 +81,10 @@ const (
 	// the tuner tries one step up; a probe that brings no improvement is
 	// undone at the next window.
 	tuneProbeEvery = 8
+	// tuneMinStep is the smallest step up, so a limit that was cut low (4 or
+	// 8) climbs back in steps whose gain is clearly measurable instead of one
+	// worker at a time.
+	tuneMinStep = 4
 	// tuneErrorCooldown ignores further errors for this long after an error
 	// cut, so a burst of failures from requests that were all in flight at
 	// once cuts the limit once instead of walking it to the minimum.
@@ -76,6 +106,9 @@ const (
 // transferPool is the concurrency control of one transfer direction: the
 // limiter gating requests and, unless the limit is pinned, the tuner moving it.
 type transferPool struct {
+	// name says which pool a limit change belongs to in the debug log and
+	// trace events (upload, bundle upload, download).
+	name     string
 	limiter  *transferLimiter
 	tuner    atomic.Pointer[concurrencyTuner]
 	start    int
@@ -171,17 +204,29 @@ func (p *transferPool) wakeGuards() {
 	}
 }
 
-// record feeds one completed transfer (bytes, nil) or one failed attempt
-// (0, err) to the tuner and applies the limit it returns.
-func (p *transferPool) record(bytes int64, transferErr error) {
+// record feeds one completed transfer (bytes and the chunks it carried, nil)
+// or one failed attempt (0, 0, err) to the tuner and applies the limit it
+// returns. A change is logged at debug level and added as a "transfer.limit"
+// event to the span in ctx, so a traced or debug-logged push shows how the
+// limit moved and why.
+func (p *transferPool) record(ctx context.Context, bytes, objects int64, transferErr error) {
 	tuner := p.tuner.Load()
 	if tuner == nil {
 		return
 	}
 	limit := p.limiter.currentLimit()
-	if next := tuner.observe(limit, bytes, time.Now(), transferErr); next != limit {
-		p.limiter.setLimit(next)
+	next, reason := tuner.observe(limit, bytes, objects, time.Now(), transferErr)
+	if next == limit {
+		return
 	}
+	p.limiter.setLimit(next)
+	slog.Debug("transfer concurrency changed", "pool", p.name, "from", limit, "to", next, "reason", reason)
+	trace.SpanFromContext(ctx).AddEvent("transfer.limit", trace.WithAttributes(
+		attribute.String("transfer.pool", p.name),
+		attribute.Int("transfer.limit.from", limit),
+		attribute.Int("transfer.limit.to", next),
+		attribute.String("transfer.limit.reason", reason),
+	))
 }
 
 // transferLimiter gates concurrent chunk transfers behind a limit that can be
@@ -264,17 +309,19 @@ func (l *transferLimiter) currentLimit() int {
 // concurrencyTuner moves the transfer limit by hill climbing on measured
 // throughput:
 //
-//   - a window more than 5% above the best recent one steps the limit up by an
-//     eighth (additive increase, at least one);
+//   - a window more than 5% above the best recent one (bytes/s) steps the
+//     limit up by an eighth (additive increase, at least tuneMinStep);
 //   - a flat window holds the limit, and after tuneProbeEvery flat windows one
 //     step up is tried and undone if it does not pay off;
-//   - a window below 70% of the best recent one steps the limit down by a
-//     quarter, and a retryable transfer failure (network error, 5xx, 408, 429,
-//     stall) halves it, at most once per tuneErrorCooldown;
+//   - a window whose bytes/s and objects/s are both below 70% of the best
+//     recent ones steps the limit down by a quarter; bytes/s falling alone
+//     (smaller chunks, same request rate) is flat;
+//   - a retryable transfer failure (network error, 5xx, 408, 429, stall)
+//     halves it, at most once per tuneErrorCooldown;
 //   - after either cut the reference is cleared: the next window becomes the
 //     new baseline and steps up as a probe, which is how the limit recovers.
 //
-// The best window decays while throughput is flat so an old burst cannot keep
+// The best windows decay while throughput is flat so an old burst cannot keep
 // every later window looking like a drop.
 type concurrencyTuner struct {
 	mu       sync.Mutex
@@ -283,14 +330,26 @@ type concurrencyTuner struct {
 	windowMinBytes             int64
 	windowMinDur, windowMaxDur time.Duration
 
-	bestBps     float64
-	bytes       int64
-	windowStart time.Time
-	flat        int
+	// bestBps and bestOps are the best recent bytes/s and objects/s; each
+	// decays on its own.
+	bestBps, bestOps float64
+	bytes, objects   int64
+	windowStart      time.Time
+	flat             int
 	// probeFrom is the limit before a probe step; 0 when not probing.
 	probeFrom int
 	lastCut   time.Time
 }
+
+// Reasons observe gives for a limit change, logged with it.
+const (
+	tuneReasonImproved    = "throughput improved"
+	tuneReasonBaseline    = "probe from a new baseline"
+	tuneReasonProbe       = "periodic probe"
+	tuneReasonProbeUndo   = "probe brought nothing"
+	tuneReasonDrop        = "bytes and objects per second dropped"
+	tuneReasonTransferErr = "transfer failed"
+)
 
 func newConcurrencyTuner(minLimit, maxLimit int) *concurrencyTuner {
 	return &concurrencyTuner{
@@ -302,70 +361,77 @@ func newConcurrencyTuner(minLimit, maxLimit int) *concurrencyTuner {
 	}
 }
 
-// observe records a completed transfer, or a failed attempt when transferErr
-// is set, and returns the limit to apply next.
-func (t *concurrencyTuner) observe(limit int, bytes int64, now time.Time, transferErr error) int {
+// observe records a completed transfer of bytes in objects chunks, or a failed
+// attempt when transferErr is set, and returns the limit to apply next with
+// the reason when it differs from limit.
+func (t *concurrencyTuner) observe(limit int, bytes, objects int64, now time.Time, transferErr error) (int, string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	if transferErr != nil {
 		if !t.lastCut.IsZero() && now.Sub(t.lastCut) < tuneErrorCooldown {
-			return limit
+			return limit, ""
 		}
-		return t.cut(limit, limit/2, now)
+		return t.cut(limit, limit/2, now), tuneReasonTransferErr
 	}
 	if t.windowStart.IsZero() {
 		t.windowStart = now
 	}
 	t.bytes += bytes
+	t.objects += objects
 	elapsed := now.Sub(t.windowStart)
 	if elapsed < t.windowMaxDur && (elapsed < t.windowMinDur || t.bytes < t.windowMinBytes) {
-		return limit
+		return limit, ""
 	}
 	bps := float64(t.bytes) / elapsed.Seconds()
-	t.bytes, t.windowStart = 0, now
+	ops := float64(t.objects) / elapsed.Seconds()
+	t.bytes, t.objects, t.windowStart = 0, 0, now
 
 	switch {
 	case t.bestBps == 0 || bps > t.bestBps*tuneImproveRatio:
 		// First window after a start or a cut, or a real gain: keep
 		// climbing. A first window has no reference yet, so the step is a
 		// probe that the next window confirms or undoes.
+		reason := tuneReasonImproved
 		t.probeFrom = 0
 		if t.bestBps == 0 {
 			t.probeFrom = limit
+			reason = tuneReasonBaseline
 		}
-		t.bestBps, t.flat = bps, 0
-		return t.increase(limit)
-	case bps < t.bestBps*tuneDropRatio:
-		return t.cut(limit, limit-limit/4, now)
+		t.bestBps, t.bestOps, t.flat = bps, max(ops, t.bestOps*tuneBestDecay), 0
+		return t.increase(limit), reason
+	case bps < t.bestBps*tuneDropRatio && ops < t.bestOps*tuneDropRatio:
+		return t.cut(limit, limit-limit/4, now), tuneReasonDrop
 	}
-	// Flat.
+	// Flat, or bytes/s fell while objects/s held: smaller objects, not
+	// congestion.
 	t.bestBps = max(bps, t.bestBps*tuneBestDecay)
+	t.bestOps = max(ops, t.bestOps*tuneBestDecay)
 	if t.probeFrom > 0 {
 		previous := t.probeFrom
 		t.probeFrom = 0
-		return previous
+		return previous, tuneReasonProbeUndo
 	}
 	t.flat++
 	if t.flat < tuneProbeEvery || limit >= t.max {
-		return limit
+		return limit, ""
 	}
 	t.flat = 0
 	t.probeFrom = limit
-	return t.increase(limit)
+	return t.increase(limit), tuneReasonProbe
 }
 
 // cut lowers the limit to next, clears the reference and restarts the window.
 func (t *concurrencyTuner) cut(limit, next int, now time.Time) int {
-	t.bestBps = 0
-	t.bytes, t.windowStart = 0, time.Time{}
+	t.bestBps, t.bestOps = 0, 0
+	t.bytes, t.objects, t.windowStart = 0, 0, time.Time{}
 	t.flat, t.probeFrom = 0, 0
 	t.lastCut = now
 	return max(min(next, limit), t.min)
 }
 
 func (t *concurrencyTuner) increase(limit int) int {
-	return min(limit+max(limit/8, 1), t.max)
+	return min(limit+max(limit/8, tuneMinStep), t.max)
 }
 
 // defaultHTTPClient pools enough connections for the larger direction's

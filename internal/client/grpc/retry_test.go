@@ -214,7 +214,7 @@ func TestUnaryInterceptor_ThrottleWaitHonoursCancel(t *testing.T) {
 func TestTransferPool_ErrorHalvesLimit(t *testing.T) {
 	c := NewClient(NewTransport(), &stubSession{accessToken: "tok"})
 	c.uploads.limiter.setLimit(32)
-	c.uploads.record(0, errors.New("throttled"))
+	c.uploads.record(context.Background(), 0, 0, errors.New("throttled"))
 	require.Equal(t, 16, c.uploads.limiter.currentLimit())
 	require.Equal(t, defaultDownloadWorkers, c.downloads.limiter.currentLimit())
 }

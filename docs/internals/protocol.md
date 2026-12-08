@@ -135,24 +135,41 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   absolute backend presigned URLs when the store implements
   `storage.DirectTransferStore` (S3). The
   client then PUTs/GETs bytes directly over HTTP through adaptive transfer
-  limiters (`internal/client/grpc/transfer.go`), one per direction
-  (`Client.uploads` / `Client.downloads`, each a `transferPool` of limiter +
-  tuner): uploads start at 16 within [4, 64], downloads at 64 within
-  [4, 256]. Pin them with `NIPA_UPLOAD_WORKERS` / `uploadWorkers` and
+  limiters (`internal/client/grpc/transfer.go`), one per kind of transfer
+  (`Client.uploads` for direct presigned chunk PUTs, `Client.bundleUploads`
+  for bundle PUTs, `Client.downloads`; each a `transferPool` of limiter +
+  tuner): direct uploads start at 16 within [8, 64], bundle uploads at 16
+  within [16, 64], downloads at 64 within [4, 256]. The floors differ on
+  purpose: a direct upload goes to an object store that answers overload with
+  503 SlowDown, so halving to 8 is still a back-off, while a bundle upload
+  goes to the Nipa server (proxy mode, and always on the free `nipad`), which
+  queues bundle bodies behind its proxy buffer and store-write slots instead
+  of failing them, so fewer than 16 bundles in flight only idles the link (a
+  load test on R2 sat at 4 in flight and 69 MiB/s against 110 MiB/s pinned at
+  16). Pin them with `NIPA_UPLOAD_WORKERS` / `uploadWorkers` (both upload
+  pools, any value up to 64, floors do not apply to a pin) and
   `NIPA_DOWNLOAD_WORKERS` / `downloadWorkers` in `~/.config/nipa/config.json`
-  (env > config > default; pinning disables that direction's tuner only).
+  (env > config > default; pinning disables that direction's tuners only).
   The tuner hill-climbs on throughput measured over windows of >= 64 MiB and
-  >= 2 s (or 30 s on a slow link): a window > 5% above the best recent one
-  adds an eighth of the limit; a flat window holds it (every 8 flat windows
-  it probes one step up and undoes the step if nothing improves); a window
-  below 70% of the best cuts a quarter; every retryable failed attempt
-  (network error, stall including an early stall restart, 5xx, 408, 429,
-  reported from `retryTransfer`)
-  halves it, at most once per 2 s. A cut clears the reference so the next
-  window is the new baseline, followed by a probe up; the best decays by 10%
-  per flat window so an old burst cannot hold the limit down. Completed jobs
-  feed the tuner from `runChunks`; cancellations and final non-retryable
-  failures do not. `defaultHTTPClient` pools 256 connections per host (the
+  >= 2 s (or 30 s on a slow link), counting both bytes and objects (chunks:
+  one per direct PUT or plain GET, a bundle's entries, a ranged GET's parts):
+  a window > 5% above the best recent bytes/s adds an eighth of the limit (at
+  least 4, so a low limit climbs back in measurable steps); a flat window
+  holds it (every 8 flat windows it probes one step up and undoes the step if
+  nothing improves); a window whose bytes/s **and** objects/s are both below
+  70% of their best recent values cuts a quarter. bytes/s falling alone is a
+  shift to smaller objects (the small-file part of a dataset, where request
+  latency dominates), not congestion, and counts as flat: cutting on it used
+  to walk a push to the minimum. Every retryable failed attempt (network
+  error, stall including an early stall restart, 5xx, 408, 429, reported from
+  `retryTransfer`) halves the limit, at most once per 2 s. A cut clears the
+  references so the next window is the new baseline, followed by a probe up;
+  both bests decay by 10% per flat window so an old burst cannot hold the
+  limit down. Every change is logged with `slog.Debug` ("transfer concurrency
+  changed", pool, from, to, reason; shown with `NIPA_LOG_LEVEL=debug`) and
+  added as a `transfer.limit` event to the active span (`NIPA_TRACING`).
+  Completed jobs feed the tuner from `runChunks`; cancellations and final
+  non-retryable failures do not. `defaultHTTPClient` pools 256 connections per host (the
   larger maximum), so the transport never caps a limit the tuner chose.
   The limiter counts issued slots (free tokens plus held ones) under its
   mutex, never "held" after the token left the channel: that count missed
