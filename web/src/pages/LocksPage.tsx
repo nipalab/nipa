@@ -140,7 +140,7 @@ export default function LocksPage() {
         : `${lock.path} becomes editable by anyone with write access.`,
       confirmLabel: force ? 'Force unlock' : 'Unlock',
     })
-    if (ok) await run(() => unlockFile(org, project, lock.path, globalScope || lock.global ? '' : (lock.branch ?? '')))
+    if (ok) await run(() => unlockFile(org, project, lock.path, lock.global ? '' : (lock.branch ?? '')))
   }
 
   const all = locks ?? []

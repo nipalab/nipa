@@ -298,6 +298,9 @@ type blockingDecoders struct {
 	started chan string
 	release chan struct{}
 	fail    map[string]error
+	// failRelease, when non-nil, holds a failing decode (after it reported
+	// started) until the test closes it.
+	failRelease chan struct{}
 }
 
 func newBlockingDecoders(t *testing.T) *blockingDecoders {
@@ -306,6 +309,9 @@ func newBlockingDecoders(t *testing.T) *blockingDecoders {
 	stubDecoders(t, func(path string, data []byte, sel preview.Select) (*preview.Image, error) {
 		b.started <- path
 		if err := b.fail[path]; err != nil {
+			if b.failRelease != nil {
+				<-b.failRelease
+			}
 			return nil, err
 		}
 		<-b.release
@@ -374,6 +380,9 @@ func TestServer_PreviewDecodeErrorCancelsOtherSide(t *testing.T) {
 		srv, root, _ := pairRunnerServer(t, storedPair(t, ".png", oldData, newData))
 		dec := newBlockingDecoders(t)
 		dec.fail["new.png"] = preview.ErrTooLarge
+		// Hold the failure until old.png is decoding too, so the failure
+		// really lands while the old side decodes.
+		dec.failRelease = make(chan struct{})
 		done := make(chan []*daemonpb.PreviewEvent)
 		go func() {
 			stream := previewStream()
@@ -381,6 +390,7 @@ func TestServer_PreviewDecodeErrorCancelsOtherSide(t *testing.T) {
 			done <- stream.all()
 		}()
 		dec.waitStarted(t, 2)
+		close(dec.failRelease)
 		close(dec.release)
 		got := collectPreview(<-done)
 		require.EqualValues(t, 415, got.failure.GetCode())

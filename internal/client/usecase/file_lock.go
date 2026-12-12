@@ -61,6 +61,7 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 	if err != nil {
 		return nil, err
 	}
+	var scopeWarning string
 	if lock != nil {
 		lock.LockScope = domain.LockScopeBranch
 		// Only a Global lock can belong to a global-scope project; branch
@@ -69,8 +70,13 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 			if list, lerr := f.client.ListFileLocks(ctx, url.Org, url.Project); lerr == nil {
 				lock.LockScope = list.Scope()
 				lock.BranchIgnored = list.Global() && strings.TrimSpace(opts.Branch) != ""
+			} else {
+				scopeWarning = fmt.Sprintf("locked, but the project's lock scope could not be read: %v", lerr)
 			}
 		}
+	}
+	if lock != nil {
+		lock.Warning = scopeWarning
 	}
 	if pins := f.pins(); pins != nil {
 		pinned := path
@@ -78,7 +84,11 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 			pinned = lock.Path
 		}
 		if err := pins.Pin(ctx, root, pinned); err != nil && lock != nil {
-			lock.Warning = fmt.Sprintf("locked, but the old version of %s was not kept locally: %v", pinned, err)
+			pinWarning := fmt.Sprintf("locked, but the old version of %s was not kept locally: %v", pinned, err)
+			if lock.Warning != "" {
+				pinWarning = lock.Warning + "; " + pinWarning
+			}
+			lock.Warning = pinWarning
 		}
 	}
 	return lock, nil

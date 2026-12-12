@@ -283,3 +283,21 @@ func TestFileLockUsecase_Lock_BranchIgnoredFlag(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, lock.BranchIgnored)
 }
+
+func TestFileLockUsecase_Lock_ScopeLookupFailureWarns(t *testing.T) {
+	client := &stubLockClient{lockResult: &domain.FileLock{Path: "a.bin", Global: true}, listErr: errors.New("boom")}
+	lock, err := newTestFileLockUsecase(t, lockTestLocalRepo(), client).Lock(context.Background(), t.TempDir(), "a.bin", LockOptions{})
+	require.NoError(t, err)
+	require.Equal(t, domain.LockScopeBranch, lock.LockScope)
+	require.Equal(t, "locked, but the project's lock scope could not be read: boom", lock.Warning)
+}
+
+func TestFileLockUsecase_Lock_ScopeLookupAndPinFailureJoinWarnings(t *testing.T) {
+	local := lockTestLocalRepo()
+	local.pinErr = errors.New("disk full")
+	client := &stubLockClient{lockResult: &domain.FileLock{Path: "a.bin", Global: true}, listErr: errors.New("boom")}
+	lock, err := newTestFileLockUsecase(t, local, client).Lock(context.Background(), t.TempDir(), "a.bin", LockOptions{})
+	require.NoError(t, err)
+	require.Contains(t, lock.Warning, "lock scope could not be read: boom")
+	require.Contains(t, lock.Warning, "old version of a.bin was not kept locally")
+}

@@ -272,3 +272,12 @@ func TestSetupLockListCmd_GlobalScope(t *testing.T) {
 	require.Contains(t, out, `"lock_scope":"global"`)
 	require.Contains(t, out, `"scope":"global"`)
 }
+
+func TestSetupLockCmd_PrintsScopeLookupWarning(t *testing.T) {
+	root := setupRepoWithStoredTree(t, "main", map[string]string{"a.bin": "\x00original\x01"})
+	client := &fakeLockClient{lockResult: &domain.FileLock{Path: "a.bin", Global: true}, listErr: errors.New("boom")}
+
+	out, err := runCmdInDir(t, root, newLockCli(t, client).setupLockCmd(), "a.bin")
+	require.NoError(t, err)
+	require.Contains(t, out, "warning: locked, but the project's lock scope could not be read: boom")
+}
