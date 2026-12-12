@@ -29,8 +29,12 @@ type LockRequest struct {
 	At        string `json:"at,omitempty"`
 }
 
+// NewLock maps a freshly acquired lock under the project scope it was granted in.
 func NewLock(lock *clientDomain.FileLock) Lock {
-	return NewLockScoped(lock, clientDomain.LockScopeBranch)
+	if lock == nil {
+		return Lock{}
+	}
+	return NewLockScoped(lock, lock.LockScope)
 }
 
 // NewLockScoped maps a lock under the project's lock scope: in the global

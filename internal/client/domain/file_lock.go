@@ -18,6 +18,9 @@ type FileLock struct {
 	// Warning reports a local follow-up (pinning, capturing the old version)
 	// that failed after the server granted the lock.
 	Warning string
+	// LockScope is the project's lock scope this lock was granted under
+	// ("global" or "branch"); empty when it was not determined.
+	LockScope string
 	// BranchIgnored is set when the caller asked for a branch but the project
 	// uses the global lock scope, where the branch plays no role.
 	BranchIgnored bool

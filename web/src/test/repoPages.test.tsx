@@ -119,12 +119,12 @@ describe('LocksPage', () => {
     expect(container.textContent).toContain('Mainline')
   })
 
-  it('falls back to global scope when the project cannot be read', async () => {
+  it('falls back to branch scope when the project cannot be read, so branch locks stay releasable', async () => {
     api.getProject.mockRejectedValue(new Error('boom'))
     api.listFileLocks.mockResolvedValue([lock()])
     const { container } = await renderRoute(pattern, url, <LocksPage />)
     await waitFor(() => (container.textContent ?? '').includes('assets/orc.png'))
-    expect(container.textContent).not.toContain('Mainline')
+    expect(container.textContent).toContain('Mainline')
   })
 
   it('lists locks with scope, holder, merge request and expiry', async () => {

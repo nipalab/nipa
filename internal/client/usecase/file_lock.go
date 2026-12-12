@@ -61,9 +61,15 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 	if err != nil {
 		return nil, err
 	}
-	if lock != nil && lock.Global && strings.TrimSpace(opts.Branch) != "" {
-		if list, lerr := f.client.ListFileLocks(ctx, url.Org, url.Project); lerr == nil && list.Global() {
-			lock.BranchIgnored = true
+	if lock != nil {
+		lock.LockScope = domain.LockScopeBranch
+		// Only a Global lock can belong to a global-scope project; branch
+		// locks never do, so the project scope needs a lookup just for these.
+		if lock.Global {
+			if list, lerr := f.client.ListFileLocks(ctx, url.Org, url.Project); lerr == nil {
+				lock.LockScope = list.Scope()
+				lock.BranchIgnored = list.Global() && strings.TrimSpace(opts.Branch) != ""
+			}
 		}
 	}
 	if pins := f.pins(); pins != nil {

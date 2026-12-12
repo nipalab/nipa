@@ -241,6 +241,25 @@ func TestFileLockUsecase_RequestRelease_OldServerScope(t *testing.T) {
 	require.ErrorContains(t, err, "not locked", "an empty scope reads as branch: another branch's lock does not cover")
 }
 
+func TestFileLockUsecase_Lock_RecordsProjectScope(t *testing.T) {
+	for _, tc := range []struct {
+		name, listScope, want string
+		global                bool
+	}{
+		{"global lock in global project", "global", "global", true},
+		{"mainline lock in branch project", "branch", "branch", true},
+		{"old server", "", "branch", true},
+		{"branch lock skips the lookup", "global", "branch", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &stubLockClient{lockResult: &domain.FileLock{Path: "a.png", Global: tc.global}, listScope: tc.listScope}
+			lock, err := newTestFileLockUsecase(t, lockTestLocalRepo(), client).Lock(context.Background(), t.TempDir(), "a.png", LockOptions{})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, lock.LockScope)
+		})
+	}
+}
+
 func TestFileLockUsecase_Lock_BranchIgnoredFlag(t *testing.T) {
 	for _, tc := range []struct {
 		name, scope, branch string

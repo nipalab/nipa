@@ -98,13 +98,24 @@ func TestFormatLockRemaining(t *testing.T) {
 
 func TestSetupLockCmd_BranchFlag(t *testing.T) {
 	root := setupRepo(t, "feature")
-	client := &fakeLockClient{lockResult: &domain.FileLock{Path: "art/tex.png", Global: true, Branch: "main"}}
+	client := &fakeLockClient{lockResult: &domain.FileLock{Path: "art/tex.png", Global: true, Branch: "main"}, listScope: "global"}
 	cli := newLockCli(t, client)
 
 	out, err := runCmdInDir(t, root, cli.setupLockCmd(), "art/tex.png", "--branch", "main")
 	require.NoError(t, err)
 	require.Contains(t, out, "Locked art/tex.png (global).")
 	require.Equal(t, "main", client.lockBranch)
+}
+
+func TestSetupLockCmd_BranchScopeMainlineLock(t *testing.T) {
+	root := setupRepo(t, "main")
+	client := &fakeLockClient{lockResult: &domain.FileLock{Path: "art/tex.png", Global: true, Branch: "main"}, listScope: "branch"}
+	cli := newLockCli(t, client)
+
+	out, err := runCmdInDir(t, root, cli.setupLockCmd(), "art/tex.png")
+	require.NoError(t, err)
+	require.Contains(t, out, "Locked art/tex.png (mainline).")
+	require.NotContains(t, out, "global")
 }
 
 func TestSetupLockCmd_Error(t *testing.T) {
@@ -190,7 +201,7 @@ func TestSetupLockCmd_PrintsPinWarning(t *testing.T) {
 	root := setupRepoWithStoredTree(t, "main", map[string]string{"a.bin": "\x00original\x01"})
 	dropObjects(t, root)
 	writeFile(t, root, "a.bin", "\x00edited\x02")
-	client := &fakeLockClient{lockResult: &domain.FileLock{Path: "a.bin", Global: true}}
+	client := &fakeLockClient{lockResult: &domain.FileLock{Path: "a.bin", Global: true}, listScope: "global"}
 
 	out, err := runCmdInDir(t, root, newLockCli(t, client).setupLockCmd(), "a.bin")
 	require.NoError(t, err)

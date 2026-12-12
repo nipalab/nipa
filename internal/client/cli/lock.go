@@ -38,7 +38,7 @@ func (c *Cli) setupLockCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cmd.Printf("Locked %s (%s%s).\n", lock.Path, describeLockScopeIn(lock, lock.Global), describeLockExpiry(lock, time.Now()))
+			cmd.Printf("Locked %s (%s%s).\n", lock.Path, describeLockScopeIn(lock, lock.LockScope == domain.LockScopeGlobal), describeLockExpiry(lock, time.Now()))
 			if lock.BranchIgnored {
 				cmd.PrintErrf("note: --branch is ignored in global lock scope; the lock applies on every branch\n")
 			}
