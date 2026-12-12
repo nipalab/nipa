@@ -947,7 +947,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   about the gRPC server) with the stamp the probe was sent, all guards of
   the pool are woken (`transferPool.wakeGuards`), and each silent download
   of that host whose wait began at least 4 s before the probe restarts
-  (`stallProbed`). No answer keeps the 60 s limit, as before. Probes are
+  (`stallProbed`); this check runs before the "peers received" one, so
+  siblings restarted by the same probe do not turn it into a `stallPeers`
+  that cuts concurrency. No answer keeps the 60 s limit, as before. Probes are
   rate-limited per pool: one in flight, and at most one started per
   threshold of the asking guard (8 s, or 16 s after a restart), so a 60 s
   paused link costs about 7 unanswered connection attempts and no restart;

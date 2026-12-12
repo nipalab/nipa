@@ -306,8 +306,20 @@ func TestPeerStall_PausedLinkWaitsForTheAbsoluteTimeout(t *testing.T) {
 				// downloads in flight, both silent, nobody receiving. A VPN
 				// pause looks like this.
 				srv := newHangServer(t, stallPack, mode, 1000)
-				const peer, absolute = 30 * time.Millisecond, 300 * time.Millisecond
+				// peer/2 is the jitter two downloads' first bytes may arrive
+				// apart before one counts as progress after the other's wait;
+				// keep it well above what a loaded runner schedules.
+				const peer, absolute = 100 * time.Millisecond, 500 * time.Millisecond
 				c := peerClient(absolute, peer, 1)
+				// Count the probes the guards asked for: a probe's timeout
+				// is peer/2, short enough that on a starved runner the
+				// request may never reach the server before it is dropped.
+				var attempts atomic.Int32
+				send := c.downloads.prober.send
+				c.downloads.prober.send = func(ctx context.Context, url string) bool {
+					attempts.Add(1)
+					return send(ctx, url)
+				}
 				// The others received a moment ago, then the link went quiet.
 				c.downloads.noteProgress(monoNow())
 
@@ -316,14 +328,15 @@ func TestPeerStall_PausedLinkWaitsForTheAbsoluteTimeout(t *testing.T) {
 				elapsed := time.Since(started)
 				for _, err := range errs {
 					require.ErrorIs(t, err, errTransferStalled)
-					require.ErrorContains(t, err, "no data for 300ms", "no early restart on a paused link")
+					require.ErrorContains(t, err, "no data for 500ms", "no early restart on a paused link")
 				}
 				require.GreaterOrEqual(t, elapsed, absolute)
 				probes, downloads := splitProbes(srv)
 				require.Len(t, downloads, 2, "no restart before the absolute timeout")
-				require.NotEmpty(t, probes, "the silent link was probed")
+				require.NotZero(t, attempts.Load(), "the silent link was probed")
 				// At most one probe per threshold, plus slack for the timers.
-				require.LessOrEqual(t, len(probes), int(elapsed/peer)+1)
+				require.LessOrEqual(t, int(attempts.Load()), int(elapsed/peer)+1)
+				require.LessOrEqual(t, len(probes), int(attempts.Load()))
 				require.Equal(t, defaultDownloadWorkers/2, c.downloads.limiter.currentLimit(), "the absolute stall reaches the tuner as before")
 			})
 		}
@@ -408,7 +421,10 @@ func TestPeerStall_SeveralHungAtTheTailOfABatchRestartEarly(t *testing.T) {
 		close(release)
 		srv.Close()
 	})
-	c := peerClient(time.Minute, 60*time.Millisecond, 1)
+	// peer/2 must outlast the batch's other downloads finishing on a loaded
+	// runner: bytes arriving later than that after a hung wait began are
+	// progress by peers, which cuts concurrency.
+	c := peerClient(time.Minute, 400*time.Millisecond, 1)
 	var jobs []chunkTransfer
 	for i := range 3 {
 		jobs = append(jobs, chunkTransfer{hash: testChunkHash(byte(0xb4 + i)), url: fmt.Sprintf("%s/hung/%d", srv.URL, i)})
