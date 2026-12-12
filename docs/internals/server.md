@@ -312,8 +312,19 @@ the indexes the commit deletes need (every foreign key into `commits(id)`,
 
 Flow for binary file locks (`nipa lock <path> [--branch]`, `nipa unlock <path>`,
 `nipa lock list`): binary changes are mandatory-lock gated. `FileLock.Acquire`
-resolves the scope from the branch — the default branch is a project-global lock
-(`file_locks.branch_id NULL`), any other branch a lock of that branch — and
+resolves the scope from the project's `lock_scope` setting
+(`projects.settings` JSON, read once per call through the project repository;
+a missing key = `global`, the default). In `global` scope every lock is
+project-global (`file_locks.branch_id NULL`), the request's branch is ignored,
+`EnsureLocks` checks every lock whatever the target branch, merge-request
+locks are global too, and `ReleaseLanded` only releases when the change lands
+on the default branch (a push to another branch keeps the pusher's locks);
+a merge request that merges into the default branch also releases the author's
+own exact-path non-request locks on the landed paths
+(`FileLock.ReleaseMergedRequest`, replaces `ReleaseForMergeRequest` on the
+merge path; close keeps using the latter). In `branch` scope (opt-in) the
+default branch is a project-global lock and any other branch a lock of that
+branch, and any push releases the pusher's locks. Either way `Acquire`
 rejects a path already covered (exact or directory prefix, `domain.PrefixCovers`)
 by another holder; the same holder is idempotent. `Push.Push` classifies the
 touched binaries against the head tree (`headBinaryPaths`): tracked binaries
@@ -327,7 +338,17 @@ a caller's transaction) so overlapping server processes cannot grant
 overlapping locks. Binary
 classification is forced server-side for known asset extensions
 (`markLockableBinaries`, the client flag can only add). `EnsureLocks` enforces
-both lists in the target scope; after `ApplyPush`, `ReleaseLanded` drops the
+both lists in the target scope; `Project.SetLockScope` (REST `PATCH
+/orgs/{org}/projects/{project}` with `lock_scope`, project admin or org owner)
+calls `FileLock.SetLockScope`, which runs in the same serialized section as
+`Acquire`: branch to global converts branch-scoped locks
+(`ClearBranchScope`) and refuses with a 409 naming the paths when any would
+collide (equal paths, or overlapping paths held by different users), global to
+branch changes no lock; the change is audited as `project.lock_scope_changed`.
+Settings writes are per key (`SetSetting`, allow-listed in
+`domain.ProjectSettingKeys`; `json_set`/`jsonb_set`) so unknown keys survive.
+Migrations `000035`/`000026_project_settings` add the column and convert
+existing branch locks (colliding ones are deleted first). After `ApplyPush`, `ReleaseLanded` drops the
 pusher's own exact-path, non-request locks while directory locks span the
 editing pass and stay. Client side, a lock this client takes is also pinned
 locally (`usecase.LockPins`, used by `FileLock.Lock` and the daemon's

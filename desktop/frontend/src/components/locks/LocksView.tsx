@@ -103,13 +103,18 @@ export function LocksView({ root, notify }: { root: string; notify: Notify }) {
   }
 
   const mine = data.locks.filter((l) => l.mine).length;
+  const globalScope = data.lockScope === "global";
   const scope = data.defaultBranch ? translate("locksView.mainline", { branch: data.branch }) : translate("locksView.branch", { branch: data.branch });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-[12px]">
         <p className="mr-auto text-muted-foreground">
-          <Trans i18nKey="locksView.scopeHint" values={{ branch: data.branch || t("locksView.thisClone"), scope }} components={[<span key="b" className="font-medium text-foreground">{null}</span>]} />
+          {globalScope ? (
+            t("locksView.globalHint")
+          ) : (
+            <Trans i18nKey="locksView.scopeHint" values={{ branch: data.branch || t("locksView.thisClone"), scope }} components={[<span key="b" className="font-medium text-foreground">{null}</span>]} />
+          )}
         </p>
         <Button size="sm" onClick={() => void refresh()} title={t("locksView.refreshLocks")} aria-label={t("locksView.refreshLocks")} disabled={status.isFetching}>
           <RefreshCw className={cn(status.isFetching && "animate-spin")} />
@@ -196,7 +201,7 @@ export function LocksView({ root, notify }: { root: string; notify: Notify }) {
                       )}
                     </span>
                   </td>
-                  <td className="truncate px-2 py-1.5">{l.global ? translate("locksView.mainline2") : l.branch}</td>
+                  <td className="truncate px-2 py-1.5">{globalScope ? translate("locksView.allBranches") : l.global ? translate("locksView.mainline2") : l.branch}</td>
                   <td className={cn("truncate px-2 py-1.5", l.mine && "font-medium text-accent")}>{l.mine ? translate("locksView.you") : l.heldByName || l.heldBy}</td>
                   <td className="truncate px-2 py-1.5 text-muted-foreground" title={l.acquiredAt}>
                     {timeAgo(l.acquiredAt)}

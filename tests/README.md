@@ -255,7 +255,8 @@ tests/
                           and nipa ignore import
     sparse_test.go        nipa sparse-checkout
     tag_test.go           nipa tag
-    lock_test.go          nipa lock/unlock (branch scope, released on delete)
+    lock_test.go          nipa lock/unlock (global scope default; branch scope via
+                          newBranchLockProject, released on delete)
     mr_test.go            nipa mr (reviews, threads, assignees, checks)
     mr_create_participants_test.go  MR creation with reviewers/assignees over
                           REST, the daemon proxy and the MCP tool

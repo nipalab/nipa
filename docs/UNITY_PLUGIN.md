@@ -125,8 +125,9 @@ Binary changes need a Nipa file lock. The plugin maps it onto Unity's
 checkout model:
 
 - A path covered by someone else's lock (exact path or directory prefix, in
-  the current branch's scope: global locks on the default branch, branch locks
-  on their branch) is **read-only**: `IsOpenForEdit` is false, saving it is
+  the project's lock scope: with `LockStatus.lock_scope` `"global"` every lock
+  applies on every branch; with `"branch"` or a missing field, global locks on
+  the default branch and branch locks on their branch) is **read-only**: `IsOpenForEdit` is false, saving it is
   dropped with a dialog, and moving or deleting it is refused.
 - **Strict locking** (setting, off by default): assets whose extension is in the
   list (default: binaries plus `.unity`, `.prefab`, `.anim`, `.controller`,

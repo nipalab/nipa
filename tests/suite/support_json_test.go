@@ -95,7 +95,8 @@ type tagsJSON struct {
 }
 
 type locksJSON struct {
-	Locks []struct {
+	LockScope string `json:"lock_scope"`
+	Locks     []struct {
 		Path               string `json:"path"`
 		Scope              string `json:"scope"`
 		Branch             string `json:"branch"`

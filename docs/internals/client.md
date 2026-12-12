@@ -1004,3 +1004,21 @@ snapshot, shelf kept) end it; push, merge, revert, shelve and apply refuse
 `BlobShelf`/`BlobShelfBase` (base from the shelf when stored, else from the
 base commit).
 
+## File locks and lock scope
+
+The project's `lock_scope` (`global` default, `branch` opt-in; server docs in
+`docs/internals/server.md`) comes back in `ListFileLocksResponse.lock_scope`.
+`grpc.Client.ListFileLocks` returns a `domain.FileLockList{Locks, LockScope}`
+with the value normalized by `domain.NormalizeLockScope` (an empty value from
+an old server means `branch`). `domain.LockApplies(scope, lock, branch,
+defaultBranch)` is the single rule: global scope, every lock applies on every
+branch; branch scope, a `Global` lock guards only the default branch and other
+locks only their own branch. It backs the MCP `lockInScope`; the usecase
+`coveringLock` (`RequestRelease`) and the daemon `scopeLocks` apply the same
+rule. `FileLock.Lock` with an explicit branch re-lists once to set
+`FileLock.BranchIgnored` when the project is global, which makes `nipa lock`
+print the "--branch is ignored" note on stderr. `nipa lock list` prints
+`Lock scope: <scope>` and `--json` is `{"lock_scope", "locks"}` (`scope` per lock
+is `global` in global scope, `mainline`/`branch` in branch scope). The daemon
+`LockStatusResponse.lock_scope` (field 7) and the MCP `nipa_lock_list` /
+`nipa_lock_query` outputs carry the scope too.

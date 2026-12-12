@@ -145,7 +145,7 @@ beforeEach(() => {
   api.pushChecks.mockResolvedValue({ violations: [], broken: [], newlyUnused: [], warnings: [], truncated: false, scanned: 0 });
   api.llmSettings.mockResolvedValue({ endpoint: "", model: "", keySaved: false, configured: false });
   api.diskUsage.mockResolvedValue({ workingFiles: 2, workingBytes: 2048, cacheObjects: 1, cacheBytes: 512, pins: [], sparse: [] });
-  api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, canReleaseAny: false, locks: [], files: [] });
+  api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
   api.assetRefs.mockImplementation(async (_root: string, path: string) => ({ path, asset: false, uses: [], usedBy: [], unknown: [], scanned: 0, truncated: false, partial: false }));
   api.provenance.mockResolvedValue({ enabled: false, origins: [] });
   api.shelves.mockResolvedValue({ shelves: [], applying: "" });
@@ -459,7 +459,7 @@ describe("locks on the Changes screen", () => {
 
   it("marks rows and asks for locks before pushing", async () => {
     api.changes.mockResolvedValue(lockSet);
-    api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, canReleaseAny: false, locks: [], files });
+    api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files });
     api.lock.mockResolvedValue({ locked: ["art/hero.png", "art/sky.psd"], failed: [] });
     view();
     const list = await fileList();
@@ -485,7 +485,7 @@ describe("locks on the Changes screen", () => {
     api.lockStatus.mockResolvedValue({
       userId: "me",
       branch: "main",
-      defaultBranch: true,
+      defaultBranch: true, lockScope: "branch",
       canReleaseAny: false,
       locks: [],
       files: [files[4], { path: "art/a.psd", state: "theirs", lockPath: "art/a.psd", heldByName: "", tracked: true }],
@@ -498,7 +498,7 @@ describe("locks on the Changes screen", () => {
 
   it("reports files that could not be locked and keeps working offline", async () => {
     api.changes.mockResolvedValue(changeSet({ staged: [{ path: "art/hero.png", status: "modified", kind: "image" }], unstaged: [] }));
-    api.lockStatus.mockResolvedValue({ userId: "me", branch: "feature", defaultBranch: false, canReleaseAny: false, locks: [], files: [files[0]] });
+    api.lockStatus.mockResolvedValue({ userId: "me", branch: "feature", defaultBranch: false, lockScope: "branch", canReleaseAny: false, locks: [], files: [files[0]] });
     api.lock.mockResolvedValueOnce({ locked: [], failed: [{ path: "art/hero.png", message: "locked by Bob" }, { path: "x", message: "y" }] });
     view();
     await userEvent.click(await screen.findByRole("button", { name: "Lock 1 file" }));
@@ -519,14 +519,14 @@ describe("locks on the Changes screen", () => {
   });
 
   it("opens the Locks tab", async () => {
-    api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, canReleaseAny: false, locks: [], files: [] });
+    api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
     view();
     await userEvent.click(screen.getByRole("tab", { name: /Locks/ }));
     expect(await screen.findByText("Nothing is locked")).toBeInTheDocument();
   });
 
   it("remembers each clone's tab and lock filter", async () => {
-    api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, canReleaseAny: false, locks: [], files: [] });
+    api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
     const first = view();
     await userEvent.click(screen.getByRole("tab", { name: /Locks/ }));
     await userEvent.click(await screen.findByRole("button", { name: /^Mine/ }));
@@ -1072,7 +1072,7 @@ describe("palette actions and shortcuts", () => {
 
   it("locks a file in the lock scope", async () => {
     api.lock.mockResolvedValue({ locked: ["art/hero.png"], failed: [] });
-    api.lockStatus.mockResolvedValue({ userId: "me", branch: "feature", defaultBranch: false, canReleaseAny: false, locks: [], files: [] });
+    api.lockStatus.mockResolvedValue({ userId: "me", branch: "feature", defaultBranch: false, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
     renderWithProviders(withIntent({ tab: "locks", action: "lock", path: "art/hero.png", seq: 1 }));
     await waitFor(() => expect(api.lock).toHaveBeenCalledWith("/work/game", "feature", ["art/hero.png"]));
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Locked art/hero.png", "success"));
@@ -1080,7 +1080,7 @@ describe("palette actions and shortcuts", () => {
 
   it("locks in the watched branch scope, mainline included", async () => {
     api.lock.mockResolvedValue({ locked: ["art/hero.png"], failed: [] });
-    api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, canReleaseAny: false, locks: [], files: [] });
+    api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
     renderWithProviders(withIntent({ tab: "locks", action: "lock", path: "art/hero.png", branch: "feature", seq: 1 }));
     await waitFor(() => expect(api.lock).toHaveBeenCalledWith("/work/game", "feature", ["art/hero.png"]));
   });

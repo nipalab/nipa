@@ -15,7 +15,7 @@ func (c *Cli) setupLockCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "lock <path>",
 		Short:         "Lock a binary file or directory so only you can change it",
-		Long:          "Tracked binary files can only land when the pusher holds a lock on them. Lock a file before editing it, or a directory prefix to cover a whole editing pass. Adding a brand-new file needs no lock unless a directory or pre-emptive lock guards it. Locks on the default branch are project-global; locks on other branches are scoped to that branch.",
+		Long:          "Tracked binary files can only land when the pusher holds a lock on them. Lock a file before editing it, or a directory prefix to cover a whole editing pass. Adding a brand-new file needs no lock unless a directory or pre-emptive lock guards it.\n\nBy default a project uses the global lock scope: a lock applies on every branch and is released when the change lands on the default branch (a push to a feature branch keeps it), so --branch is ignored. A project admin can opt in to the branch lock scope, where locks on the default branch guard only the default branch and locks on other branches are scoped to that branch (--branch picks the branch).",
 		Args:          cobra.ExactArgs(1),
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -38,14 +38,17 @@ func (c *Cli) setupLockCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cmd.Printf("Locked %s (%s%s).\n", lock.Path, describeLockScope(lock), describeLockExpiry(lock, time.Now()))
+			cmd.Printf("Locked %s (%s%s).\n", lock.Path, describeLockScopeIn(lock, lock.Global), describeLockExpiry(lock, time.Now()))
+			if lock.BranchIgnored {
+				cmd.PrintErrf("note: --branch is ignored in global lock scope; the lock applies on every branch\n")
+			}
 			if lock.Warning != "" {
 				cmd.PrintErrf("warning: %s\n", lock.Warning)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().String("branch", "", "Branch scope (defaults to the current branch; the default branch is project-global)")
+	cmd.Flags().String("branch", "", "Branch scope (defaults to the current branch); ignored in the global lock scope, where locks apply on every branch")
 	cmd.Flags().String("ttl", "", "Release the lock automatically after this duration (1m to 168h, e.g. 2h); locking again renews it")
 	cmd.AddCommand(c.setupLockListCmd(), c.setupLockRequestCmd())
 	return cmd
@@ -63,20 +66,22 @@ func (c *Cli) setupLockListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			locks, err := c.useCase.Lock().List(cmd.Context(), root)
+			list, err := c.useCase.Lock().List(cmd.Context(), root)
 			if err != nil {
 				return err
 			}
 			if jsonRequested(cmd) {
-				return output.WriteJSON(cmd.OutOrStdout(), output.NewLocks(locks))
+				return output.WriteJSON(cmd.OutOrStdout(), output.NewLocks(list))
 			}
-			if len(locks) == 0 {
+			cmd.Printf("Lock scope: %s\n", list.Scope())
+			if list == nil || len(list.Locks) == 0 {
 				cmd.Println("no locks")
 				return nil
 			}
+			global := list.Global()
 			now := time.Now()
 			cmd.Printf("%-40s  %-24s  %-20s  %-20s  %s\n", "PATH", "SCOPE", "HOLDER", "ACQUIRED", "EXPIRES")
-			for _, lock := range locks {
+			for _, lock := range list.Locks {
 				via := ""
 				if lock.MergeRequestNumber != nil {
 					via = fmt.Sprintf("  (MR #%d)", *lock.MergeRequestNumber)
@@ -89,7 +94,7 @@ func (c *Cli) setupLockListCmd() *cobra.Command {
 					via += fmt.Sprintf("  (%d release request(s))", n)
 				}
 				cmd.Printf("%-40s  %-24s  %-20s  %-20s  %s%s\n",
-					lock.Path, describeLockScope(lock), lockHolder(lock), lock.AcquiredAt.UTC().Format(time.RFC3339), expires, via)
+					lock.Path, describeLockScopeIn(lock, global), lockHolder(lock), lock.AcquiredAt.UTC().Format(time.RFC3339), expires, via)
 			}
 			return nil
 		},
@@ -121,7 +126,7 @@ func (c *Cli) setupLockRequestCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().String("branch", "", "Branch scope (defaults to the current branch; the default branch is project-global)")
+	cmd.Flags().String("branch", "", "Branch scope (defaults to the current branch); ignored in the global lock scope, where locks apply on every branch")
 	cmd.Flags().StringP("message", "m", "", "Optional note for the holder")
 	return cmd
 }
@@ -146,8 +151,15 @@ func (c *Cli) setupUnlockCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().String("branch", "", "Branch scope (defaults to the current branch; the default branch is project-global)")
+	cmd.Flags().String("branch", "", "Branch scope (defaults to the current branch); ignored in the global lock scope, where locks apply on every branch")
 	return cmd
+}
+
+func describeLockScopeIn(lock *domain.FileLock, global bool) string {
+	if global {
+		return "global"
+	}
+	return describeLockScope(lock)
 }
 
 func describeLockScope(lock *domain.FileLock) string {

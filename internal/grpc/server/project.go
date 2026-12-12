@@ -28,6 +28,7 @@ func (n *nipaServer) ListMyProjects(ctx context.Context, _ *pb.ListMyProjectsReq
 			resp.Projects = append(resp.Projects, &pb.ProjectSummary{
 				Org: m.Org.Slug, OrgName: m.Org.Name, OrgRole: m.Role,
 				Project: p.Slug, Name: p.Name, Description: p.Description,
+				LockScope: string(p.Settings.EffectiveLockScope()),
 			})
 		}
 	}

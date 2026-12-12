@@ -120,7 +120,7 @@ beforeEach(() => {
   api.mergeRequestActivity.mockResolvedValue(activity());
   api.mergeRequestCommits.mockResolvedValue([{ id: "s2", hash: "h", parents: ["b1"], author: "Ana", email: "", message: "Speed tweak\n\nbody", date: "2026-11-05T09:00:00Z" }]);
   api.revisionFiles.mockResolvedValue([textFile, imageFile]);
-  api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, canReleaseAny: false, locks: [], files: [] });
+  api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
   api.branches.mockResolvedValue([
     { name: "main", commitId: "t1", default: true, protected: true },
     { name: "art", commitId: "s2", default: false, protected: false },
@@ -333,7 +333,7 @@ describe("MergeRequestDetail", () => {
   });
 
   it("blocks approving your own request", async () => {
-    api.lockStatus.mockResolvedValue({ userId: "u1", branch: "main", defaultBranch: true, canReleaseAny: false, locks: [], files: [] });
+    api.lockStatus.mockResolvedValue({ userId: "u1", branch: "main", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
     view();
     const review = await screen.findByRole("region", { name: "Review" });
     await userEvent.type(within(review).getByRole("textbox", { name: "Review comment" }), "ok");

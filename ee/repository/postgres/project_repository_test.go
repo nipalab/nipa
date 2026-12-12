@@ -245,3 +245,31 @@ func (s *ProjectRepositorySuite) TestUpdate() {
 	s.Equal("Game 2", got.Name)
 	s.Equal("the sequel", got.Description)
 }
+
+func (s *ProjectRepositorySuite) TestSettings() {
+	ctx := context.Background()
+	repo := NewProjectRepository(s.db)
+	projectID := seedProject(s.T(), s.q, 1, "game")
+
+	got, err := repo.Get(ctx, projectID)
+	s.Require().NoError(err)
+	s.Equal(domain.ProjectSettings{}, got.Settings)
+	s.Equal(domain.LockScopeGlobal, got.Settings.EffectiveLockScope())
+
+	// An unknown key written by a newer binary survives a per-key write.
+	_, err = s.db.ExecContext(ctx, `UPDATE projects SET settings = '{"future":{"a":1}}'::jsonb WHERE id = $1`, projectID.Int64())
+	s.Require().NoError(err)
+	s.Require().NoError(repo.SetSetting(ctx, projectID, domain.ProjectSettingLockScope, "branch"))
+
+	got, err = repo.Get(ctx, projectID)
+	s.Require().NoError(err)
+	s.Equal(domain.LockScopeBranch, got.Settings.LockScope)
+	var raw string
+	s.Require().NoError(s.db.QueryRowContext(ctx, `SELECT settings::text FROM projects WHERE id = $1`, projectID.Int64()).Scan(&raw))
+	s.JSONEq(`{"future":{"a":1},"lock_scope":"branch"}`, raw)
+
+	var domErr *domain.Error
+	s.Require().ErrorAs(repo.SetSetting(ctx, projectID, "bogus", "x"), &domErr)
+	s.Equal(400, domErr.Code)
+	requireRecordNotFound(s.T(), repo.SetSetting(ctx, 999999, domain.ProjectSettingLockScope, "branch"))
+}

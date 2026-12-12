@@ -44,6 +44,7 @@ type Project struct {
 	audit    AuditRecorder
 	storage  ProjectStorageAssigner
 	ledger   projectStorageLedger
+	locks    projectLockScopeSwitcher
 	window   time.Duration
 	now      func() time.Time
 }
@@ -53,6 +54,42 @@ type Project struct {
 type projectStorageLedger interface {
 	ReleaseProject(ctx context.Context, projectID snow.ID) (int64, error)
 	RestoreProject(ctx context.Context, projectID snow.ID) (int64, error)
+}
+
+// projectLockScopeSwitcher converts a project's locks when its lock scope
+// changes (the FileLock slice Project needs).
+type projectLockScopeSwitcher interface {
+	SetLockScope(ctx context.Context, projectID snow.ID, to domain.LockScope) error
+}
+
+// WithLockScopeSwitcher attaches the lock usecase that applies SetLockScope.
+func (p *Project) WithLockScopeSwitcher(locks projectLockScopeSwitcher) *Project {
+	p.locks = locks
+	return p
+}
+
+// SetLockScope changes the project's file-lock scope ("global" or "branch";
+// project admin or org owner). Switching to global refuses with a conflict
+// while branch-scoped locks would collide.
+func (p *Project) SetLockScope(ctx context.Context, projectID snow.ID, scope string) (*domain.Project, error) {
+	project, err := p.repo.Get(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.requireProjectAdmin(ctx, project); err != nil {
+		return nil, err
+	}
+	to := domain.LockScope(scope)
+	if err := (domain.ProjectSettings{LockScope: to}).Validate(); err != nil || to == "" {
+		return nil, domain.NewErrorUser("lock_scope must be \"global\" or \"branch\"")
+	}
+	if p.locks == nil {
+		return nil, domain.NewErrorUser("lock scope cannot be changed")
+	}
+	if err := p.locks.SetLockScope(ctx, projectID, to); err != nil {
+		return nil, err
+	}
+	return p.repo.Get(ctx, projectID)
 }
 
 // WithStorageLedger releases a project's attributed storage when it is

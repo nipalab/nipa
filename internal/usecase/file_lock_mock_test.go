@@ -43,6 +43,20 @@ func (m *MockfileLockRepository) EXPECT() *MockfileLockRepositoryMockRecorder {
 	return m.recorder
 }
 
+// ClearBranchScope mocks base method.
+func (m *MockfileLockRepository) ClearBranchScope(ctx context.Context, projectID snow.ID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClearBranchScope", ctx, projectID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ClearBranchScope indicates an expected call of ClearBranchScope.
+func (mr *MockfileLockRepositoryMockRecorder) ClearBranchScope(ctx, projectID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearBranchScope", reflect.TypeOf((*MockfileLockRepository)(nil).ClearBranchScope), ctx, projectID)
+}
+
 // Create mocks base method.
 func (m *MockfileLockRepository) Create(ctx context.Context, lock domain.FileLock) (*domain.FileLock, error) {
 	m.ctrl.T.Helper()
@@ -217,6 +231,59 @@ func (mr *MockfileLockRepositoryMockRecorder) UpdateRequest(ctx, id, message, cr
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateRequest", reflect.TypeOf((*MockfileLockRepository)(nil).UpdateRequest), ctx, id, message, createdAt)
 }
 
+// MockfileLockProjects is a mock of fileLockProjects interface.
+type MockfileLockProjects struct {
+	ctrl     *gomock.Controller
+	recorder *MockfileLockProjectsMockRecorder
+	isgomock struct{}
+}
+
+// MockfileLockProjectsMockRecorder is the mock recorder for MockfileLockProjects.
+type MockfileLockProjectsMockRecorder struct {
+	mock *MockfileLockProjects
+}
+
+// NewMockfileLockProjects creates a new mock instance.
+func NewMockfileLockProjects(ctrl *gomock.Controller) *MockfileLockProjects {
+	mock := &MockfileLockProjects{ctrl: ctrl}
+	mock.recorder = &MockfileLockProjectsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockfileLockProjects) EXPECT() *MockfileLockProjectsMockRecorder {
+	return m.recorder
+}
+
+// Get mocks base method.
+func (m *MockfileLockProjects) Get(ctx context.Context, id snow.ID) (*domain.Project, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Get", ctx, id)
+	ret0, _ := ret[0].(*domain.Project)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Get indicates an expected call of Get.
+func (mr *MockfileLockProjectsMockRecorder) Get(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockfileLockProjects)(nil).Get), ctx, id)
+}
+
+// SetSetting mocks base method.
+func (m *MockfileLockProjects) SetSetting(ctx context.Context, projectID snow.ID, key, value string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetSetting", ctx, projectID, key, value)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetSetting indicates an expected call of SetSetting.
+func (mr *MockfileLockProjectsMockRecorder) SetSetting(ctx, projectID, key, value any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetSetting", reflect.TypeOf((*MockfileLockProjects)(nil).SetSetting), ctx, projectID, key, value)
+}
+
 // MockfileLockGate is a mock of fileLockGate interface.
 type MockfileLockGate struct {
 	ctrl     *gomock.Controller
@@ -309,6 +376,20 @@ func (m *MockfileLockGate) ReleaseLanded(ctx context.Context, projectID snow.ID,
 func (mr *MockfileLockGateMockRecorder) ReleaseLanded(ctx, projectID, branch, paths, holder any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseLanded", reflect.TypeOf((*MockfileLockGate)(nil).ReleaseLanded), ctx, projectID, branch, paths, holder)
+}
+
+// ReleaseMergedRequest mocks base method.
+func (m *MockfileLockGate) ReleaseMergedRequest(ctx context.Context, projectID, mergeRequestID snow.ID, target *domain.Branch, paths []string, author snow.ID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseMergedRequest", ctx, projectID, mergeRequestID, target, paths, author)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseMergedRequest indicates an expected call of ReleaseMergedRequest.
+func (mr *MockfileLockGateMockRecorder) ReleaseMergedRequest(ctx, projectID, mergeRequestID, target, paths, author any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseMergedRequest", reflect.TypeOf((*MockfileLockGate)(nil).ReleaseMergedRequest), ctx, projectID, mergeRequestID, target, paths, author)
 }
 
 // MocklockSerializer is a mock of lockSerializer interface.

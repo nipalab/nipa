@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,13 @@ type fileLockRepository interface {
 	CreateRequest(ctx context.Context, request domain.FileLockRequest) (*domain.FileLockRequest, error)
 	UpdateRequest(ctx context.Context, id snow.ID, message string, createdAt time.Time) error
 	ListRequests(ctx context.Context, projectID snow.ID) ([]*domain.FileLockRequest, error)
+	ClearBranchScope(ctx context.Context, projectID snow.ID) error
+}
+
+// fileLockProjects reads the project's lock scope and writes it on a switch.
+type fileLockProjects interface {
+	Get(ctx context.Context, id snow.ID) (*domain.Project, error)
+	SetSetting(ctx context.Context, projectID snow.ID, key, value string) error
 }
 
 // fileLockGate is the subset of the lock usecase used by the push, branch and
@@ -34,6 +42,7 @@ type fileLockGate interface {
 	ReleaseLanded(ctx context.Context, projectID snow.ID, branch *domain.Branch, paths []string, holder snow.ID) error
 	EnsureMergeRequestLocks(ctx context.Context, projectID snow.ID, mergeRequestID snow.ID, target *domain.Branch, paths []string, holder, author snow.ID) error
 	ReleaseForMergeRequest(ctx context.Context, projectID snow.ID, mergeRequestID snow.ID) error
+	ReleaseMergedRequest(ctx context.Context, projectID snow.ID, mergeRequestID snow.ID, target *domain.Branch, paths []string, author snow.ID) error
 	ReleaseBranch(ctx context.Context, projectID, branchID snow.ID) error
 }
 
@@ -48,6 +57,7 @@ type FileLock struct {
 	serializer lockSerializer
 	repo       fileLockRepository
 	branchRepo branchRepository
+	projects   fileLockProjects
 	perm       permissionUsecase
 	snowNode   snow.Node
 	audit      AuditRecorder
@@ -61,10 +71,11 @@ type FileLock struct {
 	acquireMu sync.Mutex
 }
 
-func NewFileLock(repo fileLockRepository, branchRepo branchRepository, perm permissionUsecase, snowNode snow.Node) *FileLock {
+func NewFileLock(repo fileLockRepository, branchRepo branchRepository, projects fileLockProjects, perm permissionUsecase, snowNode snow.Node) *FileLock {
 	return &FileLock{
 		repo:       repo,
 		branchRepo: branchRepo,
+		projects:   projects,
 		perm:       perm,
 		snowNode:   snowNode,
 		now:        time.Now,
@@ -125,8 +136,10 @@ func (f *FileLock) WithSerializer(tx transactor, serializer lockSerializer) *Fil
 	return f
 }
 
-// Acquire takes an exclusive lock on a binary path or path prefix. Locks on
-// the default branch are project-global; other branches are lock-scoped.
+// Acquire takes an exclusive lock on a binary path or path prefix. In the
+// default global lock scope every lock is project-wide and branchName is
+// ignored; in branch scope, locks on the default branch are project-global and
+// other branches are lock-scoped.
 func (f *FileLock) Acquire(ctx context.Context, projectID snow.ID, branchName, path string, opts ...AcquireOption) (*domain.FileLock, error) {
 	claim, ok := domain.ClaimFromContext(ctx)
 	if !ok {
@@ -195,7 +208,7 @@ func (f *FileLock) grant(ctx context.Context, projectID snow.ID, norm string, sc
 		return nil, err
 	}
 	for _, lock := range locks {
-		if !sameLockScope(lock.BranchID, scope.branchID) || !lockPathsOverlap(lock.Path, norm) {
+		if !scope.filter().matches(lock.BranchID) || !lockPathsOverlap(lock.Path, norm) {
 			continue
 		}
 		// The same holder still needs the wider lock when their existing lock
@@ -332,13 +345,16 @@ func (f *FileLock) EnsureLocks(ctx context.Context, projectID snow.ID, branch *d
 	if len(required) == 0 && len(checked) == 0 {
 		return nil
 	}
+	filter, err := f.scopeFilter(ctx, projectID, branch)
+	if err != nil {
+		return err
+	}
 	locks, err := f.repo.ListProject(ctx, projectID, f.now())
 	if err != nil {
 		return err
 	}
-	scopeID := branchScopeID(branch)
 	for _, path := range required {
-		lock := findCoveringLock(locks, scopeID, path)
+		lock := findCoveringLock(locks, filter, path)
 		if lock == nil {
 			return domain.NewErrorConflict(fmt.Sprintf("binary file %q requires a lock; run `nipa lock %s` first", path, path))
 		}
@@ -347,7 +363,7 @@ func (f *FileLock) EnsureLocks(ctx context.Context, projectID snow.ID, branch *d
 		}
 	}
 	for _, path := range checked {
-		lock := findCoveringLock(locks, scopeID, path)
+		lock := findCoveringLock(locks, filter, path)
 		if lock != nil && lock.HeldBy != holder {
 			return lockConflictError(lock, path)
 		}
@@ -356,18 +372,30 @@ func (f *FileLock) EnsureLocks(ctx context.Context, projectID snow.ID, branch *d
 }
 
 // ReleaseLanded drops the caller's own non-request locks for paths that just
-// landed. Directory locks are kept: they span a whole editing pass.
+// landed. Directory locks are kept: they span a whole editing pass. In global
+// lock scope locks are only released when the change lands on the default
+// branch; a push to another branch keeps them.
 func (f *FileLock) ReleaseLanded(ctx context.Context, projectID snow.ID, branch *domain.Branch, paths []string, holder snow.ID) error {
 	if len(paths) == 0 {
 		return nil
 	}
+	mode, err := f.lockScope(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	if mode == domain.LockScopeGlobal && branch != nil && !branch.IsDefault {
+		return nil
+	}
+	return f.releaseLanded(ctx, projectID, scopeFilterFor(mode, branch), paths, holder)
+}
+
+func (f *FileLock) releaseLanded(ctx context.Context, projectID snow.ID, filter lockFilter, paths []string, holder snow.ID) error {
 	locks, err := f.repo.ListProject(ctx, projectID, f.now())
 	if err != nil {
 		return err
 	}
-	scopeID := branchScopeID(branch)
 	for _, lock := range locks {
-		if !sameLockScope(lock.BranchID, scopeID) || lock.HeldBy != holder || lock.MergeRequestID != nil {
+		if !filter.matches(lock.BranchID) || lock.HeldBy != holder || lock.MergeRequestID != nil {
 			continue
 		}
 		for _, path := range paths {
@@ -409,9 +437,14 @@ func (f *FileLock) ensureMergeRequestLocks(ctx context.Context, projectID snow.I
 	if err != nil {
 		return err
 	}
-	scopeID := branchScopeID(target)
+	mode, err := f.lockScope(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	filter := scopeFilterFor(mode, target)
+	scopeID := filter.id
 	for _, path := range paths {
-		lock := findCoveringLock(locks, scopeID, path)
+		lock := findCoveringLock(locks, filter, path)
 		if lock != nil {
 			if !mergeRequestLockAccepted(lock, mergeRequestID, holder, author) {
 				return lockConflictError(lock, path)
@@ -452,6 +485,26 @@ func (f *FileLock) ReleaseForMergeRequest(ctx context.Context, projectID snow.ID
 	return f.repo.DeleteByMergeRequest(ctx, projectID, mergeRequestID)
 }
 
+// ReleaseMergedRequest drops a merged request's own locks. In global lock scope
+// a merge into the default branch also releases the author's own exact-path
+// locks on the paths the request landed.
+func (f *FileLock) ReleaseMergedRequest(ctx context.Context, projectID snow.ID, mergeRequestID snow.ID, target *domain.Branch, paths []string, author snow.ID) error {
+	if err := f.repo.DeleteByMergeRequest(ctx, projectID, mergeRequestID); err != nil {
+		return err
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	mode, err := f.lockScope(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	if mode != domain.LockScopeGlobal || (target != nil && !target.IsDefault) {
+		return nil
+	}
+	return f.releaseLanded(ctx, projectID, lockFilter{all: true}, paths, author)
+}
+
 func (f *FileLock) ReleaseBranch(ctx context.Context, projectID, branchID snow.ID) error {
 	return f.repo.DeleteByBranch(ctx, projectID, branchID)
 }
@@ -459,16 +512,66 @@ func (f *FileLock) ReleaseBranch(ctx context.Context, projectID, branchID snow.I
 type lockScope struct {
 	branchID   *snow.ID
 	branchName string
+	global     bool // project in global lock scope: every lock is project-wide
+}
+
+func (s *lockScope) filter() lockFilter {
+	return lockFilter{all: s.global, id: s.branchID}
 }
 
 func (s *lockScope) describe() string {
+	if s.global {
+		return "the project"
+	}
 	if s.branchID == nil {
 		return "mainline"
 	}
 	return fmt.Sprintf("branch %q", s.branchName)
 }
 
+// lockScope reads the project's lock scope setting (once per call).
+func (f *FileLock) lockScope(ctx context.Context, projectID snow.ID) (domain.LockScope, error) {
+	project, err := f.projects.Get(ctx, projectID)
+	if err != nil {
+		return "", err
+	}
+	return project.Settings.EffectiveLockScope(), nil
+}
+
+func (f *FileLock) scopeFilter(ctx context.Context, projectID snow.ID, branch *domain.Branch) (lockFilter, error) {
+	mode, err := f.lockScope(ctx, projectID)
+	if err != nil {
+		return lockFilter{}, err
+	}
+	return scopeFilterFor(mode, branch), nil
+}
+
+func scopeFilterFor(mode domain.LockScope, branch *domain.Branch) lockFilter {
+	if mode == domain.LockScopeGlobal {
+		return lockFilter{all: true}
+	}
+	return lockFilter{id: branchScopeID(branch)}
+}
+
+// lockFilter selects the locks of one scope: all of them in global lock scope,
+// otherwise the locks of one branch (nil id = the project-global ones).
+type lockFilter struct {
+	all bool
+	id  *snow.ID
+}
+
+func (l lockFilter) matches(branchID *snow.ID) bool {
+	return l.all || sameLockScope(branchID, l.id)
+}
+
 func (f *FileLock) resolveScope(ctx context.Context, projectID snow.ID, branchName string) (*lockScope, error) {
+	mode, err := f.lockScope(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if mode == domain.LockScopeGlobal {
+		return &lockScope{global: true}, nil
+	}
 	if strings.TrimSpace(branchName) == "" {
 		def, err := f.branchRepo.GetDefaultBranch(ctx, projectID)
 		if domain.IsErrorNotFound(err) {
@@ -522,9 +625,9 @@ func lockPathsOverlap(a, b string) bool {
 	return domain.PrefixCovers(a, b) || domain.PrefixCovers(b, a)
 }
 
-func findCoveringLock(locks []*domain.FileLock, scopeID *snow.ID, path string) *domain.FileLock {
+func findCoveringLock(locks []*domain.FileLock, filter lockFilter, path string) *domain.FileLock {
 	for _, lock := range locks {
-		if sameLockScope(lock.BranchID, scopeID) && domain.PrefixCovers(lock.Path, path) {
+		if filter.matches(lock.BranchID) && domain.PrefixCovers(lock.Path, path) {
 			return lock
 		}
 	}
@@ -555,4 +658,93 @@ func lockConflictError(lock *domain.FileLock, path string) error {
 		"%q is locked by %s on %s%s since %s%s",
 		path, holder, scope, via, lock.AcquiredAt.UTC().Format(time.RFC3339), expiry,
 	))
+}
+
+// maxReportedLockClashes bounds the paths named in a scope switch refusal.
+const maxReportedLockClashes = 10
+
+// SetLockScope switches the project's lock scope. The caller authorizes it.
+// Branch to global converts the branch-scoped locks to project-global ones
+// inside the grant serialization; when any would collide (equal paths, or
+// overlapping paths held by different users, with another branch's or a global
+// lock) it refuses with a conflict naming the paths and changes nothing.
+// Global to branch changes no lock.
+func (f *FileLock) SetLockScope(ctx context.Context, projectID snow.ID, to domain.LockScope) error {
+	if err := (domain.ProjectSettings{LockScope: to}).Validate(); err != nil || to == "" {
+		return domain.NewErrorUser("lock_scope must be \"global\" or \"branch\"")
+	}
+
+	f.acquireMu.Lock()
+	defer f.acquireMu.Unlock()
+
+	return f.serialized(ctx, projectID, func(ctx context.Context) error {
+		from, err := f.lockScope(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		if from == to {
+			return nil
+		}
+		return auditedWrite(ctx, f.audit, func(ctx context.Context) error {
+			if to == domain.LockScopeGlobal {
+				if err := f.convertToGlobal(ctx, projectID); err != nil {
+					return err
+				}
+			}
+			return f.projects.SetSetting(ctx, projectID, domain.ProjectSettingLockScope, string(to))
+		}, func() *domain.AuditEntry {
+			return projectAudit(domain.AuditProjectLockScopeChanged, projectID, domain.AuditTargetProject, projectID.Base36(),
+				map[string]any{"from": string(from), "to": string(to)})
+		})
+	})
+}
+
+func (f *FileLock) convertToGlobal(ctx context.Context, projectID snow.ID) error {
+	now := f.now()
+	if err := f.repo.DeleteExpired(ctx, projectID, now); err != nil {
+		return err
+	}
+	locks, err := f.repo.ListProject(ctx, projectID, now)
+	if err != nil {
+		return err
+	}
+	if clashes := lockScopeClashes(locks); len(clashes) > 0 {
+		shown := clashes
+		more := ""
+		if len(shown) > maxReportedLockClashes {
+			shown = shown[:maxReportedLockClashes]
+			more = fmt.Sprintf(" (and %d more)", len(clashes)-maxReportedLockClashes)
+		}
+		return domain.NewErrorConflict(fmt.Sprintf(
+			"cannot switch to global lock scope: locks overlap on %s%s; release them first",
+			strings.Join(shown, ", "), more))
+	}
+	return f.repo.ClearBranchScope(ctx, projectID)
+}
+
+// lockScopeClashes returns the sorted paths of branch-scoped locks that cannot
+// become project-global: another lock has the same path, or an overlapping
+// path held by someone else.
+func lockScopeClashes(locks []*domain.FileLock) []string {
+	seen := map[string]struct{}{}
+	for _, lock := range locks {
+		if lock.BranchID == nil {
+			continue
+		}
+		for _, other := range locks {
+			if other.ID == lock.ID || !lockPathsOverlap(lock.Path, other.Path) {
+				continue
+			}
+			if lock.Path == other.Path || lock.HeldBy != other.HeldBy {
+				seen[lock.Path] = struct{}{}
+				seen[other.Path] = struct{}{}
+			}
+		}
+	}
+	paths := make([]string, 0, len(seen))
+	for path := range seen {
+		paths = append(paths, fmt.Sprintf("%q", path))
+	}
+	sort.Strings(paths)
+	return paths
 }

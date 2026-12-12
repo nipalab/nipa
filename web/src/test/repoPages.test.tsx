@@ -84,6 +84,48 @@ async function menuItem(anchor: string, label: string) {
 describe('LocksPage', () => {
   const url = '/acme/game/locks'
   const pattern = '/:org/:project/locks'
+  const proj = (lock_scope: 'global' | 'branch') => ({ id: 'p1', org_id: 'o1', slug: 'game', name: 'Game', description: '', lock_scope })
+
+  beforeEach(() => {
+    api.getProject.mockResolvedValue(proj('branch'))
+  })
+
+  it('hides branch labels and the branch picker in global scope', async () => {
+    api.getProject.mockResolvedValue(proj('global'))
+    api.listFileLocks.mockResolvedValue([lock({ branch: '' }), lock({ id: 'l2', path: 'assets/a.psd', global: true })])
+    api.lockFile.mockResolvedValue(lock())
+    const { container } = await renderRoute(pattern, url, <LocksPage />)
+    await waitFor(() => (container.textContent ?? '').includes('assets/orc.png'))
+    expect(container.textContent).not.toContain('Mainline')
+    await click(buttonByText(container, 'Lock file'))
+    await waitFor(() => document.body.textContent?.includes('Lock a file or folder') ?? false)
+    expect(byName('Choose the lock branch')).toBeNull()
+    await type(document.body.querySelector<HTMLInputElement>('[role="dialog"] input'), 'assets/x.png')
+    await click(document.body.querySelector<HTMLButtonElement>('button[type="submit"]'))
+    await flush()
+    expect(api.lockFile).toHaveBeenCalledWith('acme', 'game', 'assets/x.png', '')
+  })
+
+  it('hides scope-dependent controls until the project has loaded', async () => {
+    let resolve: (value: ReturnType<typeof proj>) => void = () => {}
+    api.getProject.mockReturnValue(new Promise((r) => (resolve = r)))
+    api.listFileLocks.mockResolvedValue([lock()])
+    const { container } = await renderRoute(pattern, url, <LocksPage />)
+    await waitFor(() => (container.textContent ?? '').includes('assets/orc.png'))
+    expect(buttonByText(container, 'Lock file')).toBeNull()
+    expect(container.textContent).not.toContain('Mainline')
+    resolve(proj('branch'))
+    await waitFor(() => buttonByText(container, 'Lock file') !== null)
+    expect(container.textContent).toContain('Mainline')
+  })
+
+  it('falls back to global scope when the project cannot be read', async () => {
+    api.getProject.mockRejectedValue(new Error('boom'))
+    api.listFileLocks.mockResolvedValue([lock()])
+    const { container } = await renderRoute(pattern, url, <LocksPage />)
+    await waitFor(() => (container.textContent ?? '').includes('assets/orc.png'))
+    expect(container.textContent).not.toContain('Mainline')
+  })
 
   it('lists locks with scope, holder, merge request and expiry', async () => {
     const expires = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()

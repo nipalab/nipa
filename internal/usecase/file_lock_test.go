@@ -15,6 +15,12 @@ import (
 
 func newTestFileLock(t *testing.T) (*FileLock, *MockfileLockRepository, *MockbranchRepository, *MockpermissionUsecase) {
 	t.Helper()
+	return newScopedTestFileLock(t, domain.LockScopeBranch)
+}
+
+// newScopedTestFileLock is newTestFileLock for a project in the given lock scope.
+func newScopedTestFileLock(t *testing.T, scope domain.LockScope) (*FileLock, *MockfileLockRepository, *MockbranchRepository, *MockpermissionUsecase) {
+	t.Helper()
 	ctrl := gomock.NewController(t)
 	repo := NewMockfileLockRepository(ctrl)
 	branchRepo := NewMockbranchRepository(ctrl)
@@ -23,7 +29,15 @@ func newTestFileLock(t *testing.T) (*FileLock, *MockfileLockRepository, *Mockbra
 	node, err := snow.NewNode(1)
 	require.NoError(t, err)
 	repo.EXPECT().DeleteExpired(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	return NewFileLock(repo, branchRepo, perm, node), repo, branchRepo, perm
+	return NewFileLock(repo, branchRepo, projectsWithScope(ctrl, scope), perm, node), repo, branchRepo, perm
+}
+
+// projectsWithScope stubs the project lookup with a fixed lock scope.
+func projectsWithScope(ctrl *gomock.Controller, scope domain.LockScope) *MockfileLockProjects {
+	projects := NewMockfileLockProjects(ctrl)
+	projects.EXPECT().Get(gomock.Any(), gomock.Any()).Return(
+		&domain.Project{ID: 1, Settings: domain.ProjectSettings{LockScope: scope}}, nil).AnyTimes()
+	return projects
 }
 
 func defaultBranchFixture() *domain.Branch {
@@ -260,7 +274,7 @@ func TestFileLock_List(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		perm := NewMockpermissionUsecase(ctrl)
 		perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionRead).Return(false)
-		uc := NewFileLock(NewMockfileLockRepository(ctrl), NewMockbranchRepository(ctrl), perm, nil)
+		uc := NewFileLock(NewMockfileLockRepository(ctrl), NewMockbranchRepository(ctrl), projectsWithScope(ctrl, domain.LockScopeBranch), perm, nil)
 
 		_, err := uc.List(permissionCtx(7), snow.ID(1))
 		require.True(t, domain.IsErrorNoPermission(err))
@@ -711,7 +725,7 @@ func TestFileLock_Acquire_RequiresWriteOnThePath(t *testing.T) {
 	perm.EXPECT().HasPathAccess(gomock.Any(), snow.ID(1), "secret", domain.PermissionWrite).Return(false)
 	node, err := snow.NewNode(1)
 	require.NoError(t, err)
-	uc := NewFileLock(NewMockfileLockRepository(ctrl), NewMockbranchRepository(ctrl), perm, node)
+	uc := NewFileLock(NewMockfileLockRepository(ctrl), NewMockbranchRepository(ctrl), projectsWithScope(ctrl, domain.LockScopeBranch), perm, node)
 
 	_, err = uc.Acquire(permissionCtx(7), snow.ID(1), "", "secret")
 	require.True(t, domain.IsErrorNoPermission(err))
@@ -843,7 +857,7 @@ func newStrictTestFileLock(t *testing.T, now time.Time) (*FileLock, *MockfileLoc
 	branchRepo.EXPECT().GetDefaultBranch(gomock.Any(), gomock.Any()).Return(defaultBranchFixture(), nil).AnyTimes()
 	node, err := snow.NewNode(1)
 	require.NoError(t, err)
-	uc := NewFileLock(repo, branchRepo, perm, node).WithClock(func() time.Time { return now })
+	uc := NewFileLock(repo, branchRepo, projectsWithScope(ctrl, domain.LockScopeBranch), perm, node).WithClock(func() time.Time { return now })
 	return uc, repo, branchRepo, perm
 }
 

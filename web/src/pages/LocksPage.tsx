@@ -12,6 +12,7 @@ import { absoluteTime, relativeTime } from '../components/repo/format'
 import { BranchPicker } from '../components/repo/MemberPicker'
 import { blobUrl, repoUrl, treeUrl } from '../components/repo/repoPaths'
 import { RepoPageShell } from '../components/repo/RepoPageShell'
+import { useLockScope } from '../components/repo/useLockScope'
 import { useRepoChrome } from '../components/repo/useRepoChrome'
 import { EmptyState, ErrorBanner, Loading } from '../components/ui'
 import { useAction, useAsync } from '../hooks'
@@ -24,6 +25,7 @@ export function looksLikeFile(path: string): boolean {
 }
 
 function LockFileDialog({
+  global,
   org,
   project,
   branches,
@@ -31,6 +33,7 @@ function LockFileDialog({
   onClose,
   onLocked,
 }: {
+  global: boolean
   org: string
   project: string
   branches: BranchResponse[]
@@ -49,7 +52,7 @@ function LockFileDialog({
       submitDisabled={cleaned === ''}
       onClose={onClose}
       onSubmit={async () => {
-        await lockFile(org, project, cleaned, branch)
+        await lockFile(org, project, cleaned, global ? '' : branch)
         onLocked()
       }}
     >
@@ -65,6 +68,7 @@ function LockFileDialog({
         />
         <FormControl.Caption>Locking a folder covers every file under it.</FormControl.Caption>
       </FormControl>
+      {!global && (
       <FormControl>
         <FormControl.Label>Branch</FormControl.Label>
         <BranchPicker label="Choose the lock branch" branches={branches} value={scope} onChange={setBranch} />
@@ -74,6 +78,7 @@ function LockFileDialog({
             : `The lock only applies to pushes to ${scope}.`}
         </FormControl.Caption>
       </FormControl>
+      )}
     </FormDialog>
   )
 }
@@ -118,6 +123,8 @@ export default function LocksPage() {
   const confirm = useConfirmAction()
   const { me } = useAuth()
   const { branches, canWrite, canAdmin, defaultBranch } = useRepoChrome(org, project)
+  const { scope: lockScope, loading: scopeLoading } = useLockScope(org, project)
+  const globalScope = lockScope === 'global'
   const { data: locks, error, loading, reload } = useAsync(() => listFileLocks(org, project), [org, project])
   const { run, error: actionError, clearError } = useAction(reload)
   const [locking, setLocking] = useState(false)
@@ -133,7 +140,7 @@ export default function LocksPage() {
         : `${lock.path} becomes editable by anyone with write access.`,
       confirmLabel: force ? 'Force unlock' : 'Unlock',
     })
-    if (ok) await run(() => unlockFile(org, project, lock.path, lock.global ? '' : (lock.branch ?? '')))
+    if (ok) await run(() => unlockFile(org, project, lock.path, globalScope || lock.global ? '' : (lock.branch ?? '')))
   }
 
   const all = locks ?? []
@@ -156,7 +163,7 @@ export default function LocksPage() {
       canAdmin={canAdmin}
       heading="File locks"
       actions={
-        canWrite && (
+        canWrite && !scopeLoading && (
           <Button variant="primary" leadingVisual={LockIcon} onClick={() => setLocking(true)}>
             Lock file
           </Button>
@@ -221,7 +228,7 @@ export default function LocksPage() {
                   >
                     {lock.path}
                   </PrimerLink>
-                  {lock.global ? (
+                  {scopeLoading || globalScope ? null : lock.global ? (
                     <Label variant="secondary">Mainline</Label>
                   ) : (
                     <Label variant="secondary">
@@ -282,6 +289,7 @@ export default function LocksPage() {
       {asking && <AskReleaseDialog org={org} project={project} lock={asking} onClose={() => setAsking(null)} onAsked={reload} />}
       {locking && (
         <LockFileDialog
+          global={globalScope}
           org={org}
           project={project}
           branches={branches ?? []}

@@ -920,3 +920,37 @@ func TestNewTools_NotConfigured(t *testing.T) {
 	require.True(t, res.IsError)
 	require.Contains(t, toolText(t, res), "no usecase factory configured")
 }
+
+func TestLockQuery_GlobalScope(t *testing.T) {
+	root := setupRepo(t, nil)
+	client := fakeLockClient{lockScope: "global", locks: []*domain.FileLock{
+		{Path: "art", Global: true, HeldByName: "bob"},
+		{Path: "art/tex.png", Global: true, HeldByName: "alice"},
+	}}
+	repo := fakeRepoClient{branches: []*serverDomain.Branch{{Name: "main", IsDefault: true}, {Name: "dev"}}}
+	session := connect(t, Options{NewUseCases: lockQueryUseCases(client, repo)})
+
+	for _, branch := range []string{"main", "dev"} {
+		out := decode[lockQueryOutput](t, call(t, session, "nipa_lock_query", map[string]any{"repo": root, "path": "art/tex.png", "branch": branch}))
+		require.True(t, out.Locked, branch)
+		require.Equal(t, "global", out.LockScope)
+		require.Equal(t, "global", out.Scope)
+		require.Len(t, out.Locks, 2)
+		require.Empty(t, out.OtherScopes)
+	}
+
+	branchOut := decode[lockQueryOutput](t, call(t, connect(t, Options{NewUseCases: lockQueryUseCases(fakeLockClient{locks: client.locks}, repo)}), "nipa_lock_query", map[string]any{"repo": root, "path": "art/tex.png", "branch": "dev"}))
+	require.Equal(t, "branch", branchOut.LockScope, "an empty scope from an old server reads as branch")
+	require.False(t, branchOut.Locked)
+}
+
+func TestLockInScope(t *testing.T) {
+	global := &domain.FileLock{Global: true}
+	own := &domain.FileLock{Branch: "dev"}
+	require.True(t, lockInScope("global", own, "other", false))
+	require.True(t, lockInScope("global", global, "dev", false))
+	require.False(t, lockInScope("branch", own, "other", false))
+	require.True(t, lockInScope("", global, "main", true))
+	require.False(t, lockInScope("", own, "main", true))
+	require.False(t, lockInScope("global", nil, "main", true))
+}

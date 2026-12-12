@@ -928,6 +928,7 @@ message LockStatusResponse {
     bool can_release_any = 4; // the caller administers the project and may release anyone's lock
     repeated greet.FileLockDetail locks = 5; // every lock the caller can see, in any scope
     repeated FileLockState files = 6; // changed binary files and their lock state in the branch scope
+    string lock_scope = 7; // the project's lock scope: "global" (locks apply on every branch) or "branch"; an old server without the field reads as "branch"
 }
 
 message FileLockState {

@@ -5,7 +5,9 @@ import (
 )
 
 type Locks struct {
-	Locks []Lock `json:"locks"`
+	// LockScope is the project's lock scope: "global" or "branch".
+	LockScope string `json:"lock_scope"`
+	Locks     []Lock `json:"locks"`
 }
 
 type Lock struct {
@@ -28,11 +30,20 @@ type LockRequest struct {
 }
 
 func NewLock(lock *clientDomain.FileLock) Lock {
+	return NewLockScoped(lock, clientDomain.LockScopeBranch)
+}
+
+// NewLockScoped maps a lock under the project's lock scope: in the global
+// scope every lock is labelled "global", in branch scope default-branch locks
+// are "mainline".
+func NewLockScoped(lock *clientDomain.FileLock, lockScope string) Lock {
 	if lock == nil {
 		return Lock{}
 	}
 	scope := "branch"
-	if lock.Global {
+	if clientDomain.NormalizeLockScope(lockScope) == clientDomain.LockScopeGlobal {
+		scope = clientDomain.LockScopeGlobal
+	} else if lock.Global {
 		scope = "mainline"
 	}
 	out := Lock{
@@ -58,13 +69,16 @@ func NewLock(lock *clientDomain.FileLock) Lock {
 	return out
 }
 
-func NewLocks(locks []*clientDomain.FileLock) Locks {
-	out := Locks{Locks: make([]Lock, 0, len(locks))}
-	for _, lock := range locks {
+func NewLocks(list *clientDomain.FileLockList) Locks {
+	out := Locks{LockScope: list.Scope(), Locks: []Lock{}}
+	if list == nil {
+		return out
+	}
+	for _, lock := range list.Locks {
 		if lock == nil {
 			continue
 		}
-		out.Locks = append(out.Locks, NewLock(lock))
+		out.Locks = append(out.Locks, NewLockScoped(lock, out.LockScope))
 	}
 	return out
 }

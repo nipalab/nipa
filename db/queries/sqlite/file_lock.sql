@@ -39,6 +39,9 @@ DELETE FROM file_locks WHERE project_id = ? AND merge_request_id = ?;
 -- name: FileLockDeleteByBranch :execrows
 DELETE FROM file_locks WHERE project_id = ? AND branch_id = ?;
 
+-- name: FileLockClearBranchScope :execrows
+UPDATE file_locks SET branch_id = NULL WHERE project_id = ? AND branch_id IS NOT NULL;
+
 -- name: FileLockRequestGet :one
 SELECT * FROM file_lock_requests WHERE lock_id = sqlc.arg(lock_id) AND requester_id = sqlc.arg(requester_id);
 

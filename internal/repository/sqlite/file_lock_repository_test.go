@@ -217,3 +217,27 @@ func TestFileLockRepositorySQLite_Requests(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, list, "releasing the lock drops its requests even without foreign keys")
 }
+
+func TestFileLockRepositorySQLite_ClearBranchScope(t *testing.T) {
+	ctx := context.Background()
+	db, q := newSQLiteTestDB(t)
+	repo := NewFileLockRepository(db)
+	projectID := seedProject(t, q, 1, "game")
+	otherID := seedProject(t, q, 1, "other")
+	userID := seedPBACUser(t, db, 42)
+	devID := seedBranch(t, db, projectID, "feature", sql.NullInt64{})
+	otherDevID := seedBranch(t, db, otherID, "feature", sql.NullInt64{})
+
+	_, err := repo.Create(ctx, domain.FileLock{ID: 1, ProjectID: projectID, BranchID: &devID, Path: "a.png", HeldBy: userID})
+	require.NoError(t, err)
+	_, err = repo.Create(ctx, domain.FileLock{ID: 2, ProjectID: otherID, BranchID: &otherDevID, Path: "a.png", HeldBy: userID})
+	require.NoError(t, err)
+
+	require.NoError(t, repo.ClearBranchScope(ctx, projectID))
+
+	got, err := repo.Get(ctx, projectID, "a.png", nil, time.Now())
+	require.NoError(t, err)
+	require.Nil(t, got.BranchID)
+	_, err = repo.Get(ctx, otherID, "a.png", &otherDevID, time.Now())
+	require.NoError(t, err, "other projects keep their branch scope")
+}

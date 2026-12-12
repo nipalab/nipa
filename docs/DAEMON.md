@@ -223,9 +223,12 @@ daemon never prompts: a missing session fails with "sign in to this server
 first".
 
 `LockStatus(root)` combines proxy calls with the local status: it lists the
-project's locks (`ListFileLocks`), resolves whether the configured branch is
-the default (`GetBranchByName`: mainline locks apply, otherwise that branch's
-locks), checks admin rights (`GetMyPermissions`) and reads the caller's
+project's locks (`ListFileLocks`) and its `lock_scope` (returned as
+`lock_scope`, field 7: `"global"` or `"branch"`; an empty value from an old
+server reads as `"branch"`), resolves whether the configured branch is the
+default (`GetBranchByName`, returned as `default_branch`). In the global scope
+every lock applies on every branch; in the branch scope mainline locks apply on
+the default branch, otherwise that branch's locks. It also checks admin rights (`GetMyPermissions`) and reads the caller's
 account id from the session's access token (JWT `sub`, unverified, used only
 to tell "mine" from "theirs"). Each changed path that is a tracked binary or
 has a lockable asset extension (`chunker.IsLockablePath`) gets a state:

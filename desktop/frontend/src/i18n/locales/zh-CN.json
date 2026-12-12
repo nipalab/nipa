@@ -1606,5 +1606,7 @@
   "repoView.createdUncheckedIssueBranch": "已创建分支 {{name}}；{{key}} 未经议题跟踪器确认",
   "repoView.couldNotCreateIssueBranch": "无法创建分支：{{value}}",
   "issues.linkedIssues": "关联的议题",
-  "issues.openInTracker": "在议题跟踪器中打开 {{key}}"
+  "issues.openInTracker": "在议题跟踪器中打开 {{key}}",
+  "locksView.globalHint": "锁适用于所有分支",
+  "locksView.allBranches": "所有分支"
 }

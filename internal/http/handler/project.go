@@ -84,7 +84,24 @@ func (h *Handler) UpdateProject(appCtx http.AppContext) {
 		appCtx.HandleError(err)
 		return
 	}
-	updated, err := h.useCase.Project().Update(appCtx.Context(), project.ID, body.Name, body.Description)
+	uc := h.useCase.Project()
+	if body.LockScope != nil {
+		if _, err := uc.SetLockScope(appCtx.Context(), project.ID, *body.LockScope); err != nil {
+			appCtx.HandleError(err)
+			return
+		}
+		// A body that only carries lock_scope leaves name and description alone.
+		if strings.TrimSpace(body.Name) == "" && body.Description == "" {
+			got, err := uc.Get(appCtx.Context(), project.ID)
+			if err != nil {
+				appCtx.HandleError(err)
+				return
+			}
+			_ = appCtx.WriteJson(nethttp.StatusOK, toProjectResponse(got))
+			return
+		}
+	}
+	updated, err := uc.Update(appCtx.Context(), project.ID, body.Name, body.Description)
 	if err != nil {
 		appCtx.HandleError(err)
 		return

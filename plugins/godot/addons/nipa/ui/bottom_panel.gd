@@ -69,7 +69,7 @@ func refresh() -> void:
 		var item := _tree.create_item(root)
 		item.set_text(0, lock.get("path", ""))
 		item.set_text(1, "you" if lock.get("mine", false) else lock.get("holder", ""))
-		item.set_text(2, "mainline" if lock.get("global", false) else lock.get("branch", ""))
+		item.set_text(2, "project-wide" if lock.get("global", false) else lock.get("branch", ""))
 		item.set_metadata(0, lock)
 		if lock.get("mine", false):
 			mine += 1

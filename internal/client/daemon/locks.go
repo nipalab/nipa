@@ -20,7 +20,8 @@ type Identity interface {
 }
 
 // LockStatus lists the project's locks and, for every changed binary in the
-// clone, whether the configured branch's lock scope lets it be pushed: covered
+// clone, whether the lock scope (global: every lock applies on every branch;
+// branch: the configured branch's locks) lets it be pushed: covered
 // by the caller's lock, held by someone else, or a tracked binary still
 // needing one.
 func (s *Server) LockStatus(ctx context.Context, req *daemonpb.LockStatusRequest) (*daemonpb.LockStatusResponse, error) {
@@ -51,6 +52,7 @@ func (s *Server) LockStatus(ctx context.Context, req *daemonpb.LockStatusRequest
 			return err
 		}
 		res.Locks = locks.GetLocks()
+		res.LockScope = clientDomain.NormalizeLockScope(locks.GetLockScope())
 		if st.Branch != "" {
 			branch, err := client.GetBranchByName(ctx, &pb.GetBranchByNameRequest{Context: project, Name: st.Branch})
 			if err != nil && status.Code(err) != codes.NotFound {
@@ -76,6 +78,10 @@ func (s *Server) LockStatus(ctx context.Context, req *daemonpb.LockStatusRequest
 func scopeLocks(res *daemonpb.LockStatusResponse) []*pb.FileLockDetail {
 	var out []*pb.FileLockDetail
 	for _, l := range res.GetLocks() {
+		if res.GetLockScope() == clientDomain.LockScopeGlobal {
+			out = append(out, l)
+			continue
+		}
 		if res.GetDefaultBranch() && l.GetGlobal() || !res.GetDefaultBranch() && !l.GetGlobal() && l.GetBranch() == res.GetBranch() {
 			out = append(out, l)
 		}

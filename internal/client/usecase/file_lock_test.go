@@ -26,6 +26,7 @@ type stubLockClient struct {
 	unlockErr    error
 
 	listResult []*domain.FileLock
+	listScope  string
 	listErr    error
 }
 
@@ -44,8 +45,11 @@ func (s *stubLockClient) UnlockFile(_ context.Context, _, _, path, branch string
 	return s.unlockErr
 }
 
-func (s *stubLockClient) ListFileLocks(_ context.Context, _, _ string) ([]*domain.FileLock, error) {
-	return s.listResult, s.listErr
+func (s *stubLockClient) ListFileLocks(_ context.Context, _, _ string) (*domain.FileLockList, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
+	return &domain.FileLockList{Locks: s.listResult, LockScope: s.listScope}, nil
 }
 
 func newTestFileLockUsecase(t *testing.T, local lockLocalRepo, client lockClient) *FileLock {
@@ -144,7 +148,7 @@ func TestFileLockUsecase_List(t *testing.T) {
 
 	locks, err := newTestFileLockUsecase(t, lockTestLocalRepo(), client).List(context.Background(), t.TempDir())
 	require.NoError(t, err)
-	require.Len(t, locks, 1)
+	require.Len(t, locks.Locks, 1)
 
 	wantErr := errors.New("boom")
 	_, err = newTestFileLockUsecase(t, lockTestLocalRepo(), &stubLockClient{listErr: wantErr}).
@@ -215,4 +219,48 @@ func TestFileLockUsecase_RequestRelease(t *testing.T) {
 
 	_, _, err = newTestFileLockUsecase(t, lockTestLocalRepo(), &stubLockClient{}).RequestRelease(context.Background(), t.TempDir(), "a", "", "")
 	require.ErrorContains(t, err, "not supported")
+}
+
+func TestFileLockUsecase_RequestRelease_GlobalScope(t *testing.T) {
+	locks := []*domain.FileLock{
+		{ID: "other", Path: "art/a.psd", Branch: "other"},
+		{ID: "g", Path: "art", Global: true},
+	}
+	client := &stubRequestClient{stubLockClient: &stubLockClient{listResult: locks, listScope: "global"}}
+	uc := newTestFileLockUsecase(t, lockTestLocalRepo(), client)
+
+	lock, _, err := uc.RequestRelease(context.Background(), t.TempDir(), "art/a.psd", "", "")
+	require.NoError(t, err)
+	require.Equal(t, "other", lock.ID, "in global scope any covering lock applies whatever the branch")
+}
+
+func TestFileLockUsecase_RequestRelease_OldServerScope(t *testing.T) {
+	locks := []*domain.FileLock{{ID: "f", Path: "a.psd", Branch: "elsewhere"}}
+	client := &stubRequestClient{stubLockClient: &stubLockClient{listResult: locks}}
+	_, _, err := newTestFileLockUsecase(t, lockTestLocalRepo(), client).RequestRelease(context.Background(), t.TempDir(), "a.psd", "", "")
+	require.ErrorContains(t, err, "not locked", "an empty scope reads as branch: another branch's lock does not cover")
+}
+
+func TestFileLockUsecase_Lock_BranchIgnoredFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope, branch string
+		global, want        bool
+	}{
+		{"global scope with branch", "global", "dev", true, true},
+		{"global scope without branch", "global", "", true, false},
+		{"branch scope with branch", "branch", "main", true, false},
+		{"old server", "", "main", true, false},
+		{"non-global lock", "global", "dev", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &stubLockClient{lockResult: &domain.FileLock{Path: "a.png", Global: tc.global}, listScope: tc.scope}
+			lock, err := newTestFileLockUsecase(t, lockTestLocalRepo(), client).Lock(context.Background(), t.TempDir(), "a.png", LockOptions{Branch: tc.branch})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, lock.BranchIgnored)
+		})
+	}
+	client := &stubLockClient{lockResult: &domain.FileLock{Path: "a.png", Global: true}, listErr: errors.New("down")}
+	lock, err := newTestFileLockUsecase(t, lockTestLocalRepo(), client).Lock(context.Background(), t.TempDir(), "a.png", LockOptions{Branch: "dev"})
+	require.NoError(t, err)
+	require.False(t, lock.BranchIgnored)
 }

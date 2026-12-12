@@ -238,7 +238,8 @@ func newHandlerTestEnv(t *testing.T) *handlerTestEnv {
 	mergeRequestUc := usecase.NewMergeRequest(
 		sqlite.NewMergeRequestRepository(dbConn), branchRepo, permissionUc, branchUc, node, dbtx.NewTransactor(dbConn),
 	)
-	fileLockUc := usecase.NewFileLock(sqlite.NewFileLockRepository(dbConn), branchRepo, permissionUc, node)
+	fileLockUc := usecase.NewFileLock(sqlite.NewFileLockRepository(dbConn), branchRepo, sqlite.NewProjectRepository(dbConn), permissionUc, node)
+	projectUc.WithLockScopeSwitcher(fileLockUc)
 	webhookRepo := sqlite.NewWebhookRepository(dbConn)
 	webhookUc := usecase.NewWebhook(webhookRepo, permissionUc, userRepo,
 		webhook.NewDispatcher(webhookRepo, webhook.NewClient(webhook.ClientConfig{}), node, webhook.Config{}), node)

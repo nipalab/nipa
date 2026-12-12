@@ -8,6 +8,7 @@ import { formatBytes } from '../components/repo/format'
 import { RepoBreadcrumb } from '../components/repo/RepoBreadcrumb'
 import { RepoPageShell } from '../components/repo/RepoPageShell'
 import { blobUrl, commitsUrl } from '../components/repo/repoPaths'
+import { useLockScope } from '../components/repo/useLockScope'
 import { useRepoChrome } from '../components/repo/useRepoChrome'
 import { FileLockButton } from '../components/repo/FileLockButton'
 import { useTags } from '../components/repo/useTags'
@@ -39,6 +40,7 @@ export default function BlobPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { branches, canWrite, canAdmin, defaultBranch } = useRepoChrome(org, project)
+  const { scope: lockScope, loading: scopeLoading } = useLockScope(org, project)
   const { tags, load: loadTags } = useTags(org, project)
   const { me } = useAuth()
   const [lockError, setLockError] = useState<string | null>(null)
@@ -85,8 +87,9 @@ export default function BlobPage() {
 
   const linkRev = rev || defaultBranch
   const onDefaultBranch = linkRev === defaultBranch
-  const lockBranch = onDefaultBranch ? '' : linkRev
-  const lockable = onDefaultBranch || (branches?.some((branch) => branch.name === linkRev) ?? false)
+  const globalLocks = lockScope === 'global'
+  const lockBranch = globalLocks || onDefaultBranch ? '' : linkRev
+  const lockable = globalLocks || onDefaultBranch || (branches?.some((branch) => branch.name === linkRev) ?? false)
   const name = path.split('/').pop() || path
   const lines = text === null ? 0 : countLines(text)
 
@@ -144,7 +147,7 @@ export default function BlobPage() {
               {copied ? 'Copied' : 'Copy'}
             </Button>
           )}
-          {file?.isBinary && (
+          {file?.isBinary && !scopeLoading && (
             <FileLockButton org={org} project={project} path={path} branch={lockBranch} me={me?.id} canWrite={canWrite && lockable} onError={setLockError} />
           )}
           {file && (

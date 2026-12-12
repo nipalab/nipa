@@ -47,6 +47,7 @@ func newFileLockTestServerDB(t *testing.T) (*nipaServer, context.Context, *sql.D
 	lockUc := usecase.NewFileLock(
 		sqlite.NewFileLockRepository(dbConn),
 		sqlite.NewBranchRepository(dbConn),
+		sqlite.NewProjectRepository(dbConn),
 		stubFileLockPermission{},
 		node,
 	)
@@ -65,13 +66,14 @@ func TestFileLockHandlers_Flow(t *testing.T) {
 	lock := lockResp.GetLock()
 	require.Equal(t, "assets/orc.png", lock.GetPath())
 	require.True(t, lock.GetGlobal())
-	require.Equal(t, "main", lock.GetBranch())
+	require.Empty(t, lock.GetBranch())
 	require.NotEmpty(t, lock.GetId())
 	require.Nil(t, lock.MergeRequestNumber)
 	require.False(t, lock.GetAcquiredAt().AsTime().IsZero())
 
 	listResp, err := srv.ListFileLocks(ctx, &pb.ListFileLocksRequest{Context: project})
 	require.NoError(t, err)
+	require.Equal(t, "global", listResp.GetLockScope())
 	require.Len(t, listResp.GetLocks(), 1)
 	require.Equal(t, "assets/orc.png", listResp.GetLocks()[0].GetPath())
 	require.Equal(t, "Super Admin", listResp.GetLocks()[0].GetHeldByName())
@@ -91,8 +93,9 @@ func TestFileLockHandlers_Errors(t *testing.T) {
 	_, err := srv.LockFile(ctx, &pb.LockFileRequest{Context: project, Path: "../escape"})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 
+	// Global scope ignores the branch the client names.
 	_, err = srv.LockFile(ctx, &pb.LockFileRequest{Context: project, Path: "a.png", Branch: "ghost"})
-	require.Equal(t, codes.NotFound, status.Code(err))
+	require.NoError(t, err)
 
 	_, err = srv.LockFile(ctx, &pb.LockFileRequest{
 		Context: &pb.ProjectContext{Org: "default", Project: "ghost"}, Path: "a.png",
@@ -162,4 +165,23 @@ func TestFileLockHandlers_RequestRelease(t *testing.T) {
 	require.Equal(t, codes.NotFound, status.Code(err))
 	_, err = srv.RequestFileLockRelease(askerCtx, &pb.RequestFileLockReleaseRequest{Context: &pb.ProjectContext{Org: "default", Project: "ghost"}, LockId: lockID})
 	require.Equal(t, codes.NotFound, status.Code(err))
+}
+
+func TestFileLockHandlers_BranchScope(t *testing.T) {
+	srv, ctx, dbConn := newFileLockTestServerDB(t)
+	project := &pb.ProjectContext{Org: "default", Project: "default"}
+	_, err := dbConn.Exec(`UPDATE projects SET settings = '{"lock_scope":"branch"}'`)
+	require.NoError(t, err)
+
+	_, err = srv.LockFile(ctx, &pb.LockFileRequest{Context: project, Path: "a.png", Branch: "ghost"})
+	require.Equal(t, codes.NotFound, status.Code(err))
+
+	lockResp, err := srv.LockFile(ctx, &pb.LockFileRequest{Context: project, Path: "a.png", Branch: "main"})
+	require.NoError(t, err)
+	require.Equal(t, "main", lockResp.GetLock().GetBranch())
+	require.True(t, lockResp.GetLock().GetGlobal())
+
+	listResp, err := srv.ListFileLocks(ctx, &pb.ListFileLocksRequest{Context: project})
+	require.NoError(t, err)
+	require.Equal(t, "branch", listResp.GetLockScope())
 }

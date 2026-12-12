@@ -101,10 +101,11 @@ func BuildUsecases(repos usecase.Repositories, deps UsecaseDeps) Usecases {
 	}
 
 	branchUsecase := usecase.NewBranchWithChunks(permissionUsecase, repos.Branch, node, usecase.NewProjectChunkReader(chunkStores)).WithUsers(repos.User).WithTags(repos.Tag).WithAudit(auditUsecase)
-	fileLockUsecase := usecase.NewFileLock(repos.FileLock, repos.Branch, permissionUsecase, node).WithAudit(auditUsecase)
+	fileLockUsecase := usecase.NewFileLock(repos.FileLock, repos.Branch, repos.Project, permissionUsecase, node).WithAudit(auditUsecase)
 	if repos.FileLockSerializer != nil {
 		fileLockUsecase = fileLockUsecase.WithSerializer(transactor, repos.FileLockSerializer)
 	}
+	projectUsecase.WithLockScopeSwitcher(fileLockUsecase)
 	branchUsecase = branchUsecase.WithFileLocks(fileLockUsecase).WithVisibleChunksCacheHashes(cfg.ChunkVisibilityCacheHashes).
 		WithVisibleChunksTimeout(time.Duration(cfg.ChunkVisibilityTimeoutSeconds) * time.Second).
 		WithChunkRows(repos.Push).WithMetrics(deps.Metrics)

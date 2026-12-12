@@ -310,7 +310,7 @@ func (s *server) tagCreate(ctx context.Context, _ *mcp.CallToolRequest, in tagCr
 type lockInput struct {
 	Repo   string `json:"repo,omitempty" jsonschema:"Path inside a nipa working copy (defaults to the server working directory)"`
 	Path   string `json:"path" jsonschema:"Repo-relative file or directory prefix to lock"`
-	Branch string `json:"branch,omitempty" jsonschema:"Branch scope (defaults to the current branch; the default branch is project-global)"`
+	Branch string `json:"branch,omitempty" jsonschema:"Branch scope (defaults to the current branch); ignored in the global lock scope, where locks apply on every branch"`
 	TTL    string `json:"ttl,omitempty" jsonschema:"Lock expiry as a duration between 1m and 168h (default 10m); renewed automatically while this server runs"`
 }
 
@@ -392,8 +392,12 @@ func (s *server) forgetLanded(ctx context.Context, root string, uc UseCases) {
 		slog.Warn("could not refresh renewed locks after push", "error", err)
 		return
 	}
-	held := make(map[string]bool, len(locks))
-	for _, lock := range locks {
+	var all []*domain.FileLock
+	if locks != nil {
+		all = locks.Locks
+	}
+	held := make(map[string]bool, len(all))
+	for _, lock := range all {
 		held[lock.ID] = true
 	}
 	s.keepAlive.retain(root, held)
@@ -402,7 +406,7 @@ func (s *server) forgetLanded(ctx context.Context, root string, uc UseCases) {
 type unlockInput struct {
 	Repo   string `json:"repo,omitempty" jsonschema:"Path inside a nipa working copy (defaults to the server working directory)"`
 	Path   string `json:"path" jsonschema:"Repo-relative file or directory prefix to unlock"`
-	Branch string `json:"branch,omitempty" jsonschema:"Branch scope (defaults to the current branch; the default branch is project-global)"`
+	Branch string `json:"branch,omitempty" jsonschema:"Branch scope (defaults to the current branch); ignored in the global lock scope, where locks apply on every branch"`
 }
 
 type unlockedOutput struct {

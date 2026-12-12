@@ -97,8 +97,9 @@ func loggedInAuth() *usecase.Auth {
 }
 
 type fakeLockClient struct {
-	locks   []*domain.FileLock
-	listErr error
+	locks     []*domain.FileLock
+	lockScope string
+	listErr   error
 }
 
 func (fakeLockClient) Connect(context.Context, string) error { return nil }
@@ -114,8 +115,11 @@ func (fakeLockClient) LockFile(_ context.Context, _, _, path, branch string, ttl
 
 func (fakeLockClient) UnlockFile(context.Context, string, string, string, string) error { return nil }
 
-func (f fakeLockClient) ListFileLocks(context.Context, string, string) ([]*domain.FileLock, error) {
-	return f.locks, f.listErr
+func (f fakeLockClient) ListFileLocks(context.Context, string, string) (*domain.FileLockList, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return &domain.FileLockList{Locks: f.locks, LockScope: f.lockScope}, nil
 }
 
 type fakeRepoClient struct {

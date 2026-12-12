@@ -53,6 +53,7 @@ func toProjectResponse(project *domain.Project) model.ProjectResponse {
 		Slug:        project.Slug,
 		Name:        project.Name,
 		Description: project.Description,
+		LockScope:   string(project.Settings.EffectiveLockScope()),
 	}
 }
 

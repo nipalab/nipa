@@ -28,6 +28,7 @@ type fakeLockClient struct {
 	unlockErr    error
 
 	listResult []*domain.FileLock
+	listScope  string
 	listErr    error
 }
 
@@ -46,8 +47,11 @@ func (f *fakeLockClient) UnlockFile(_ context.Context, _, _, path, branch string
 	return f.unlockErr
 }
 
-func (f *fakeLockClient) ListFileLocks(_ context.Context, _, _ string) ([]*domain.FileLock, error) {
-	return f.listResult, f.listErr
+func (f *fakeLockClient) ListFileLocks(_ context.Context, _, _ string) (*domain.FileLockList, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return &domain.FileLockList{Locks: f.listResult, LockScope: f.listScope}, nil
 }
 
 func newLockCli(t *testing.T, client *fakeLockClient) *Cli {
@@ -99,7 +103,7 @@ func TestSetupLockCmd_BranchFlag(t *testing.T) {
 
 	out, err := runCmdInDir(t, root, cli.setupLockCmd(), "art/tex.png", "--branch", "main")
 	require.NoError(t, err)
-	require.Contains(t, out, "Locked art/tex.png (mainline).")
+	require.Contains(t, out, "Locked art/tex.png (global).")
 	require.Equal(t, "main", client.lockBranch)
 }
 
@@ -190,7 +194,7 @@ func TestSetupLockCmd_PrintsPinWarning(t *testing.T) {
 
 	out, err := runCmdInDir(t, root, newLockCli(t, client).setupLockCmd(), "a.bin")
 	require.NoError(t, err)
-	require.Contains(t, out, "Locked a.bin (mainline).")
+	require.Contains(t, out, "Locked a.bin (global).")
 	require.Contains(t, out, "warning: locked, but the old version of a.bin was not kept locally")
 }
 
@@ -223,4 +227,37 @@ func TestSetupLockRequestCmd(t *testing.T) {
 
 	_, err = runCmdInDir(t, root, cli.setupLockCmd(), "request", "missing.png")
 	require.ErrorContains(t, err, "missing.png is not locked")
+}
+
+func TestSetupLockCmd_BranchIgnoredInGlobalScope(t *testing.T) {
+	root := setupRepo(t, "feature")
+	client := &fakeLockClient{lockResult: &domain.FileLock{Path: "a.png", Global: true}, listScope: "global"}
+
+	out, err := runCmdInDir(t, root, newLockCli(t, client).setupLockCmd(), "a.png", "--branch", "feature")
+	require.NoError(t, err)
+	require.Contains(t, out, "--branch is ignored in global lock scope")
+}
+
+func TestSetupLockCmd_BranchNoNoteInBranchScope(t *testing.T) {
+	root := setupRepo(t, "feature")
+	client := &fakeLockClient{lockResult: &domain.FileLock{Path: "a.png", Global: true}}
+
+	out, err := runCmdInDir(t, root, newLockCli(t, client).setupLockCmd(), "a.png", "--branch", "main")
+	require.NoError(t, err)
+	require.NotContains(t, out, "ignored")
+}
+
+func TestSetupLockListCmd_GlobalScope(t *testing.T) {
+	root := setupRepo(t, "feature")
+	client := &fakeLockClient{listScope: "global", listResult: []*domain.FileLock{{Path: "a.png", Global: true, HeldByName: "bob"}}}
+
+	out, err := runCmdInDir(t, root, newLockCli(t, client).setupLockCmd(), "list")
+	require.NoError(t, err)
+	require.Contains(t, out, "Lock scope: global")
+	require.NotContains(t, out, "mainline")
+
+	out, err = runCmdInDir(t, root, newLockCli(t, client).setupLockCmd(), "list", "--json")
+	require.NoError(t, err)
+	require.Contains(t, out, `"lock_scope":"global"`)
+	require.Contains(t, out, `"scope":"global"`)
 }

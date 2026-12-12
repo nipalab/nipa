@@ -608,7 +608,7 @@ var _ = Describe("nipa mr", func() {
 	})
 
 	It("releases merge-request locks on merge", func() {
-		project := newProject("mr-binary-locks")
+		project := newBranchLockProject("mr-binary-locks")
 		seedRepo(orgSlug, project, map[string][]byte{"blob.bin": {0x00, 0x01, 0x02}}, "seed")
 		url := repoURLFor(orgSlug, project)
 		writer := newIdentity("mr-writer").promote()

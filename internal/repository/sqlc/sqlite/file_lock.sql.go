@@ -11,6 +11,18 @@ import (
 	"time"
 )
 
+const fileLockClearBranchScope = `-- name: FileLockClearBranchScope :execrows
+UPDATE file_locks SET branch_id = NULL WHERE project_id = ? AND branch_id IS NOT NULL
+`
+
+func (q *Queries) FileLockClearBranchScope(ctx context.Context, projectID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, fileLockClearBranchScope, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const fileLockCreate = `-- name: FileLockCreate :one
 INSERT INTO file_locks (id, project_id, branch_id, path, held_by, merge_request_id, expires_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
