@@ -597,6 +597,18 @@ postgres + MinIO (`make bench-mr-ee files=100000`): MR diff 692 -> 56 ms
 (the rest is mostly reading the changed text from S3), check/detail 417 -> 4
 ms, create 689 -> 32 ms, ff 952 -> 68 ms, merge/squash/rebase 2.46 s -> 0.5 s.
 
+Diff contents (`Branch.diffChanges`, `internal/usecase/diff_contents.go`, used
+by `diffRoots` for `TreeDiffBetween`/`CommitDiff`): after `diff.Compare` it
+preloads every distinct non-binary changed side once (keyed by file hash +
+encoding), after one `chunkPrefetcher.Prefetch` of all their chunks, with a
+16-worker pool; chunks shared by several sides (old/new of a modified file)
+are read once (`sharedChunks`). Each side is capped by `diff.LoadContentLimit`
+at `DefaultBudget.MaxBytes` (limit+1 bytes, so every renderer still marks it
+too large, with approximate counts); a capped side scores renames by chunk
+overlap only. A failed side is unavailable; only a cancelled ctx fails the
+request. Output equals `diff.TreeDiffEntries` otherwise
+(`TestDiffChanges_MatchesTreeDiffEntries`).
+
 MR lists paginate by number: `GET .../merge-requests` takes
 `status/author/source/target/draft/assignee/search/after/limit` and returns
 `{merge_requests, next_cursor}` (the cursor is the last number of a full page;
