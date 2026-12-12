@@ -3,7 +3,7 @@
 Agent-oriented implementation notes (moved from AGENTS.md). User-facing design docs live one level up in `docs/`.
 
 - **Client** (`internal/client/`): `cli` (cobra commands: login (password or SSH
-  key), clone, branch
+  key), clone, init (adopt an existing folder), branch
   (`-a` list, `-c` create+switch, `-d` delete), tag (list, `-c` create, `-d`
   delete), add, remove, restore, status, push, update, switch (branch or `--tag`),
   merge, revert, log, diff, blame, assets check, provenance, acl, group, sparse-checkout, mr, lock, unlock, gc, shelve, ignore import, import git, serve, mcp), `usecase`
@@ -185,6 +185,51 @@ the files of the batches done before a failure are in place, where the tree
 clone wrote nothing before its whole download succeeded. A chunk shared by
 raw files of two batches is downloaded once per batch (the object cache only
 keeps text and pinned content); within a batch it is downloaded once.
+
+Adopt (`nipa init <url> [dir]`, `cli/init.go` → `usecase.Repo.Adopt` in
+`usecase/adopt.go`): makes an existing, non-empty folder a working copy
+without overwriting or deleting any local file. No server, proto or schema
+change; the result is indistinguishable from a clone whose working files were
+then edited. `checkAdoptTarget` refuses a missing target, a non-folder, or a
+folder with `.nipa` already (`Lstat`, so a linked `.nipa` too; nothing is
+asked of the server). Then login and `resolveBranchHead` (shared with
+`Clone`), and the same two transports as clone: streamed (`adoptStreamed`:
+`Init` + shared lock, manifest into a `manifestSpool`, `finish`) or tree
+(`adoptTree`: `fetchManifest` + `validateSyncTree`, surveyed before `.nipa`
+is even created). The URL may not carry a sub-path (the CLI refuses it; no
+sparse adoption), so the saved config and synced-tree record have no sparse
+set. Merge rules, decided by a full survey (`adoption.surveyDir` /
+`surveyFile`, `Lstat` of every remote path after `checkWorkingPath`) before
+any write: a remote folder where the folder has anything but a real folder
+(file or link), or a remote file where it has a folder, is a clash; all
+clashes are refused together with up to `stagedClashLimit` (20) paths listed
+(`refuseClashes`, user error, "Nothing was written"), because a batch could
+otherwise write before a later batch's clash is seen. A remote file present
+locally (any non-folder entry, links included) is skipped: never written and
+never fingerprinted. A remote file absent locally goes through the normal
+`syncPlan` (empty base, not tracked; the guards, direct/cached writes and
+`stat_cache` rows of a clone), batch by batch from the spool
+(`adoption.writeSpooled`, one `runProgress` run whose totals are the absent
+files' only) or in one plan for a tree (`writeFiles`). Local-only files are
+untracked naturally. Then `SaveSyncedTreeRows` / `saveSyncedTree` and
+`SaveCommit(head)`; an empty project (no head) saves no rows and no commit,
+exactly as a clone of it, so every local file is untracked and `add` + `push`
+make the first commit. The fingerprint detail: the fresh `.nipa` has an empty
+`stat_cache` and the plan records fingerprints only for the files it wrote,
+so every skipped file has none; `Status` (`loadStatusIndex` attaches only
+cached rows, `statusFile.fresh` is false without one) hashes it once against
+the tracked hash and mode: identical content is clean, different content (or
+executable bit) is modified, and the fingerprint status then saves carries the
+local hash, so a different file stays modified without rehashing. A later
+`syncWorkingCopyOpts` to the same commit skips those files too (same tracked
+hash, file exists), so `nipa update` never replaces them either. Rollback: on
+any error after `.nipa` may exist (`adoption.touched`), the repository is
+closed, `.nipa` removed, the files the plans wrote (`adoption.written`, all
+absent before) removed, and the folders created for them (`adoption.created`,
+found missing at plan time) removed deepest first while empty; the target
+itself and any pre-existing file or folder are never removed. The CLI prints
+a hint to add `.git/` to `.nipaignore` when the target has a `.git` folder
+the ignore rules do not exclude (nothing ignores it by default).
 
 Every server-supplied directory and file name is a single path segment
 (`domain.ValidateLocalPathSegment`: no empty/`.`/`..`, `/`, `\`, NUL, and no
