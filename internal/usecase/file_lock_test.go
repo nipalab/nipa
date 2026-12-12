@@ -786,18 +786,18 @@ func TestFileLock_Acquire_SerializedAcrossProcesses(t *testing.T) {
 	})
 
 	t.Run("lock error aborts", func(t *testing.T) {
-		uc, repo, branchRepo, perm := newTestFileLock(t)
+		uc, _, _, perm := newTestFileLock(t)
 		uc.WithSerializer(&recordingTx{}, &recordingSerializer{err: errors.New("boom")})
-		expectGrant(repo, branchRepo, perm)
+		perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).Return(true)
 
 		_, err := uc.Acquire(permissionCtx(7), snow.ID(1), "", "a.png")
 		require.EqualError(t, err, "boom")
 	})
 
 	t.Run("transaction error aborts", func(t *testing.T) {
-		uc, repo, branchRepo, perm := newTestFileLock(t)
+		uc, _, _, perm := newTestFileLock(t)
 		uc.WithSerializer(&recordingTx{err: errors.New("begin failed")}, &recordingSerializer{})
-		expectGrant(repo, branchRepo, perm)
+		perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).Return(true)
 
 		_, err := uc.Acquire(permissionCtx(7), snow.ID(1), "", "a.png")
 		require.EqualError(t, err, "begin failed")

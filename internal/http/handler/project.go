@@ -86,6 +86,11 @@ func (h *Handler) UpdateProject(appCtx http.AppContext) {
 	}
 	uc := h.useCase.Project()
 	if body.LockScope != nil {
+		// Validate name/description first so a rejected PATCH leaves the scope alone.
+		if strings.TrimSpace(body.Name) == "" && body.Description != "" {
+			appCtx.HandleError(domain.NewErrorUser("project name is required"))
+			return
+		}
 		if _, err := uc.SetLockScope(appCtx.Context(), project.ID, *body.LockScope); err != nil {
 			appCtx.HandleError(err)
 			return

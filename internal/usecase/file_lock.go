@@ -162,21 +162,22 @@ func (f *FileLock) Acquire(ctx context.Context, projectID snow.ID, branchName, p
 	if !f.perm.HasPathAccess(ctx, projectID, norm, domain.PermissionWrite) {
 		return nil, domain.NewErrorNoPermission()
 	}
-	scope, err := f.resolveScope(ctx, projectID, branchName)
-	if err != nil {
-		return nil, err
-	}
 
 	f.acquireMu.Lock()
 	defer f.acquireMu.Unlock()
 
 	var granted *domain.FileLock
 	err = f.serialized(ctx, projectID, func(ctx context.Context) error {
+		// Resolved under the serialization so a concurrent SetLockScope
+		// cannot change the scope between this read and the insert.
+		scope, err := f.resolveScope(ctx, projectID, branchName)
+		if err != nil {
+			return err
+		}
 		now := f.now()
 		if err := f.repo.DeleteExpired(ctx, projectID, now); err != nil {
 			return err
 		}
-		var err error
 		granted, err = f.grant(ctx, projectID, norm, *scope, claim.UserID, now, options)
 		return err
 	})
