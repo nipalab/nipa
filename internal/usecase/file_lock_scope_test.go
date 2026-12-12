@@ -106,6 +106,7 @@ func TestFileLock_GlobalScope_ReleaseLanded(t *testing.T) {
 		projects := NewMockfileLockProjects(ctrl)
 		projects.EXPECT().Get(gomock.Any(), snow.ID(1)).Return(nil, errors.New("db down")).Times(3)
 		repo := NewMockfileLockRepository(ctrl)
+		repo.EXPECT().ListProject(gomock.Any(), snow.ID(1), gomock.Any()).Return(nil, nil)
 		repo.EXPECT().DeleteByMergeRequest(gomock.Any(), snow.ID(1), snow.ID(5)).Return(nil)
 		uc := NewFileLock(repo, NewMockbranchRepository(ctrl), projects, NewMockpermissionUsecase(ctrl), nil)
 		require.EqualError(t, uc.ReleaseLanded(permissionCtx(7), 1, defaultBranchFixture(), []string{"a.png"}, 7), "db down")
@@ -284,4 +285,27 @@ func TestFileLock_GlobalScope_MergeRequestLocks(t *testing.T) {
 
 	require.NoError(t, uc.EnsureMergeRequestLocks(permissionCtx(7), 1, 5, devBranchFixture(), []string{"free.png"}, 7, 7))
 	require.Error(t, uc.EnsureMergeRequestLocks(permissionCtx(7), 1, 5, devBranchFixture(), []string{"taken.png"}, 7, 7))
+}
+
+// EnsureLocks must list the locks before reading the project scope, so a
+// concurrent branch->global switch can never leave a filter laxer than the rows.
+func TestFileLock_EnsureLocks_ListsBeforeScope(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo := NewMockfileLockRepository(ctrl)
+	projects := NewMockfileLockProjects(ctrl)
+	node, err := snow.NewNode(1)
+	require.NoError(t, err)
+	uc := NewFileLock(repo, NewMockbranchRepository(ctrl), projects, NewMockpermissionUsecase(ctrl), node)
+
+	featureID := snow.ID(3)
+	other := &domain.FileLock{ID: 9, Path: "new.png", HeldBy: 3, BranchID: &featureID}
+	gomock.InOrder(
+		repo.EXPECT().ListProject(gomock.Any(), snow.ID(1), gomock.Any()).Return([]*domain.FileLock{other}, nil),
+		projects.EXPECT().Get(gomock.Any(), snow.ID(1)).Return(
+			&domain.Project{ID: 1, Settings: domain.ProjectSettings{LockScope: domain.LockScopeGlobal}}, nil),
+	)
+	pushBranch := &domain.Branch{ID: 4, ProjectID: 1, Name: "other"}
+	err = uc.EnsureLocks(context.Background(), 1, pushBranch, nil, []string{"new.png"}, 7)
+	require.Error(t, err)
+	require.True(t, domain.IsErrorConflict(err), "got %v", err)
 }

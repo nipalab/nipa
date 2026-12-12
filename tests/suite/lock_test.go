@@ -14,7 +14,7 @@ var _ = Describe("nipa lock", func() {
 
 		res := runNipa(dir, "lock", "assets/hero.png")
 		Expect(res.ExitCode).To(Equal(0), res.Output())
-		Expect(res.Output()).To(ContainSubstring("Locked assets/hero.png (global)"))
+		Expect(res.Output()).To(ContainSubstring("Locked assets/hero.png (mainline)"))
 
 		list := runNipa(dir, "lock", "list")
 		Expect(list.ExitCode).To(Equal(0), list.Output())

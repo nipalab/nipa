@@ -346,11 +346,15 @@ func (f *FileLock) EnsureLocks(ctx context.Context, projectID snow.ID, branch *d
 	if len(required) == 0 && len(checked) == 0 {
 		return nil
 	}
-	filter, err := f.scopeFilter(ctx, projectID, branch)
+	// List the locks BEFORE reading the scope: a concurrent branch->global
+	// switch clears branch_id, so a scope read first could leave a stale branch
+	// filter that misses the now-global locks. Reading the scope last yields a
+	// filter at least as strict as the listed rows require.
+	locks, err := f.repo.ListProject(ctx, projectID, f.now())
 	if err != nil {
 		return err
 	}
-	locks, err := f.repo.ListProject(ctx, projectID, f.now())
+	filter, err := f.scopeFilter(ctx, projectID, branch)
 	if err != nil {
 		return err
 	}

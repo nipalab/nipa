@@ -69,12 +69,22 @@ func refresh() -> void:
 		var item := _tree.create_item(root)
 		item.set_text(0, lock.get("path", ""))
 		item.set_text(1, "you" if lock.get("mine", false) else lock.get("holder", ""))
-		item.set_text(2, "project-wide" if lock.get("global", false) else lock.get("branch", ""))
+		item.set_text(2, scope_label(lock))
 		item.set_metadata(0, lock)
 		if lock.get("mine", false):
 			mine += 1
 	_summary.text = "%d lock(s), %d yours" % [locks.size(), mine]
 	_update_release_button()
+
+
+# Scope column: "project-wide" only in global lock scope; a global lock in
+# branch (or unknown) scope is a mainline lock; otherwise the branch name.
+static func scope_label(lock: Dictionary) -> String:
+	if lock.get("project_wide", false):
+		return "project-wide"
+	if lock.get("global", false):
+		return "mainline"
+	return lock.get("branch", "")
 
 
 func _selected_lock() -> Dictionary:
