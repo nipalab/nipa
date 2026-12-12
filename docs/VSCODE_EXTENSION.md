@@ -87,7 +87,10 @@ Only stable VS Code APIs are used:
   - Results are cached per file and dropped on save and on every status
     change of the clone. Edits clear the annotations until the next save.
 - **Locks:** Lock sends `ProxyLockFile` with the clone's branch; the server
-  maps the default branch to a mainline lock. Unlock and Ask to Release read
+  maps the default branch to a mainline lock (legacy). `LockStatus.lock_scope`
+  `"global"` (the default) applies every lock on every branch and the server
+  ignores the branch; `"branch"` or a missing field (older daemon) keeps the
+  legacy per-branch rule in `inScope`. Unlock and Ask to Release read
   `LockStatus.locks` and pick the most specific covering lock (exact path or
   folder prefix, the same rule as `domain.PrefixCovers`).
   - Unlock takes your own lock first. Someone else's lock is only released

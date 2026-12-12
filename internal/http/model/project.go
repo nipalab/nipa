@@ -6,6 +6,8 @@ type ProjectResponse struct {
 	Slug        string `json:"slug"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// LockScope is the effective file-lock scope: "global" or "branch".
+	LockScope string `json:"lock_scope"`
 }
 
 // DeletedProjectResponse is a deleted project that can still be restored.
@@ -30,4 +32,6 @@ type CreateProjectRequest struct {
 type UpdateProjectRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// LockScope optionally switches the file-lock scope ("global"/"branch").
+	LockScope *string `json:"lock_scope,omitempty"`
 }

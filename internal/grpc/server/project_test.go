@@ -72,7 +72,7 @@ func newProjectListServer(t *testing.T, repo *listProjectRepo, readable readable
 
 func TestNipaServer_ListMyProjects(t *testing.T) {
 	repo := &listProjectRepo{byOrg: map[snow.ID][]domain.Project{
-		1: {{ID: 10, Slug: "game", Name: "Game", Description: "main title"}, {ID: 11, Slug: "secret", Name: "Secret"}},
+		1: {{ID: 10, Slug: "game", Name: "Game", Description: "main title", Settings: domain.ProjectSettings{LockScope: domain.LockScopeBranch}}, {ID: 11, Slug: "secret", Name: "Secret"}},
 		2: {{ID: 20, Slug: "tools", Name: "Tools"}},
 	}}
 	srv, orgs := newProjectListServer(t, repo, readableProjects{10: true, 20: true})
@@ -90,6 +90,7 @@ func TestNipaServer_ListMyProjects(t *testing.T) {
 	require.Equal(t, "game", resp.GetProjects()[0].GetProject())
 	require.Equal(t, "Game", resp.GetProjects()[0].GetName())
 	require.Equal(t, "main title", resp.GetProjects()[0].GetDescription())
+	require.Equal(t, "branch", resp.GetProjects()[0].GetLockScope())
 	require.Equal(t, "tools", resp.GetProjects()[1].GetProject())
 }
 

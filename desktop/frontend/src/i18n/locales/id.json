@@ -1606,5 +1606,7 @@
   "repoView.createdUncheckedIssueBranch": "Branch {{name}} dibuat; {{key}} tidak diperiksa di issue tracker",
   "repoView.couldNotCreateIssueBranch": "Tidak dapat membuat branch: {{value}}",
   "issues.linkedIssues": "Issue terkait",
-  "issues.openInTracker": "Buka {{key}} di issue tracker"
+  "issues.openInTracker": "Buka {{key}} di issue tracker",
+  "locksView.globalHint": "Kunci berlaku di semua branch",
+  "locksView.allBranches": "Semua branch"
 }

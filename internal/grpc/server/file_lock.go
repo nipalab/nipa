@@ -46,7 +46,10 @@ func (n *nipaServer) ListFileLocks(ctx context.Context, req *pb.ListFileLocksReq
 	if err != nil {
 		return nil, handleError(err)
 	}
-	resp := &pb.ListFileLocksResponse{Locks: make([]*pb.FileLockDetail, 0, len(locks))}
+	resp := &pb.ListFileLocksResponse{
+		Locks:     make([]*pb.FileLockDetail, 0, len(locks)),
+		LockScope: string(project.Settings.EffectiveLockScope()),
+	}
 	for _, lock := range locks {
 		resp.Locks = append(resp.Locks, domainFileLockToPB(lock))
 	}

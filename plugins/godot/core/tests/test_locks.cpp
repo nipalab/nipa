@@ -190,3 +190,20 @@ TEST_CASE("releasable picks my locks on the unit, or anyone's for an admin") {
     CHECK(admin.releasable({"b.png"}, true).size() == 1);
     CHECK(admin.can_release(s.locks[2]));
 }
+
+TEST_CASE("scope: global lock_scope applies every lock on every branch") {
+    auto locks = std::vector<LockDetail>{lock("g.png", "u2"), lock("f.png", "u2", false, "feature")};
+    auto st = status(locks, false);
+    st.global_scope = true;
+    LockPolicy policy(st, {});
+    CHECK(policy.lookup("g.png").state == LockState::Theirs);
+    CHECK(policy.lookup("f.png").state == LockState::Theirs);
+    CHECK(policy.lock_branch().empty());
+    CHECK(policy.theirs_paths() == std::set<std::string>{"g.png", "f.png"});
+}
+
+TEST_CASE("lock_scope parses global, branch and the missing field") {
+    CHECK(parse_lock_status(json{{"lock_scope", "global"}}).global_scope);
+    CHECK_FALSE(parse_lock_status(json{{"lock_scope", "branch"}}).global_scope);
+    CHECK_FALSE(parse_lock_status(json{{"default_branch", false}}).global_scope);
+}

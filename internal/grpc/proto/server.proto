@@ -1370,6 +1370,7 @@ message ListFileLocksRequest {
 
 message ListFileLocksResponse {
     repeated FileLockDetail locks = 1;
+    string lock_scope = 2; // "global" (default) or "branch": how the project scopes locks
 }
 
 message ListMyProjectsRequest {
@@ -1382,6 +1383,7 @@ message ProjectSummary {
     string project = 4; // project slug
     string name = 5;
     string description = 6;
+    string lock_scope = 7; // effective file-lock scope: "global" or "branch"
 }
 
 message ListMyProjectsResponse {

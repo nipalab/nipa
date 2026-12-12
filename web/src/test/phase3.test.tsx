@@ -488,6 +488,24 @@ describe('Project General settings', () => {
     expect(api.updateProject).toHaveBeenCalledWith('acme', 'game', 'Game 2', 'Better')
   })
 
+  it('saves the lock scope and shows the clash message on 409', async () => {
+    api.updateProjectLockScope.mockRejectedValueOnce(new Error('branch locks clash: a.png')).mockResolvedValueOnce({ ...project, lock_scope: 'global' })
+    api.listProjects.mockResolvedValue([{ ...project, lock_scope: 'branch' }])
+    const { container } = await renderRoute(pattern, url, <ProjectSettingsPage />)
+    await waitFor(() => (container.textContent ?? '').includes('Global (recommended)'))
+    expect(container.textContent).toContain('Locks on the default branch guard it')
+    const radios = container.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+    expect(radios[1].checked).toBe(true)
+    expect(buttonByText(container, 'Save lock scope')?.disabled).toBe(true)
+    await click(radios[0])
+    await click(buttonByText(container, 'Save lock scope'))
+    await waitFor(() => (container.textContent ?? '').includes('branch locks clash: a.png'))
+    expect(container.textContent).toContain('Could not change lock scope')
+    await click(buttonByText(container, 'Save lock scope'))
+    await waitFor(() => (container.textContent ?? '').includes('Lock scope updated.'))
+    expect(api.updateProjectLockScope).toHaveBeenLastCalledWith('acme', 'game', 'global')
+  })
+
   it('shows save failures and rejects an empty name', async () => {
     api.updateProject.mockRejectedValue(new Error('name taken'))
     const { container } = await renderRoute(pattern, url, <ProjectSettingsPage />)

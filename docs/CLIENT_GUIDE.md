@@ -363,8 +363,8 @@ clean status-check slate.
 Tracked binaries must be locked before they can land. Lock before editing:
 
 ```sh
-nipa lock assets/textures/hero.png          # current branch scope
-nipa lock assets/textures/ --branch main    # directory prefix, explicit branch
+nipa lock assets/textures/hero.png          # applies on every branch (global scope)
+nipa lock assets/textures/                  # directory prefix
 nipa lock list
 nipa unlock assets/textures/hero.png
 ```
@@ -375,14 +375,22 @@ Rules:
   time.
 - Adding a brand-new binary needs no lock unless someone else's directory or
   pre-emptive lock covers it (a push then fails with the holder's name).
-- Locks on the default branch are project-global (`mainline`); locks on other
-  branches are scoped to that branch.
-- An exact-path lock is released automatically when the push it guarded lands;
-  directory locks stay until you unlock them.
+- Lock scope is a per-project setting. The default, **global**, makes every lock
+  project-wide: it applies on every branch (a lock taken on a feature branch
+  blocks other users on `main` and vice versa) and `--branch` is ignored (the
+  CLI prints a note). A project admin can opt in to the legacy **branch** scope,
+  where default-branch locks (`mainline`) guard only the default branch and
+  other locks only their own branch; `--branch` then picks the branch. A server
+  that predates the setting behaves branch-scoped, and the client treats an
+  empty `lock_scope` that way.
+- An exact-path lock is released automatically when the push or merge it
+  guarded lands on the default branch (in global scope a push to a feature
+  branch keeps it); directory locks stay until you unlock them.
 - A merge request holds locks for its changed binary paths until it is merged or
   closed.
 
-`nipa lock list` accepts `--json`. See [LOCKING.md](LOCKING.md) for the full
+`nipa lock list` prints the project lock scope and accepts `--json`
+(`{"lock_scope": "global"|"branch", "locks": [...]}`). See [LOCKING.md](LOCKING.md) for the full
 design.
 
 ## Ignore rules

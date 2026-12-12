@@ -152,6 +152,29 @@ describe("locks", () => {
     expect(calls("ProxyLockRequestRelease")[2].body.request.lock_id).toBe("only-mainline");
   });
 
+  it("applies every lock on every branch in global scope", async () => {
+    const repo = await open();
+    locks = [lockDetail("art.png", "ana", { global: true, branch: "", id: "g-ana" }), lockDetail("art.png", "bob", { id: "feature-bob" })];
+    fake.inputBox = "";
+    daemon.on("LockStatus", () => ({ json: { user_id: "me", branch: "other", default_branch: false, lock_scope: "global", locks, files: [] } }));
+    await repo.requestRelease("art.png");
+    expect(calls("ProxyLockRequestRelease")[0].body.request.lock_id).toBe("g-ana");
+    locks = [lockDetail("art.png", "me", { global: true, branch: "", id: "mine" })];
+    await repo.unlockPaths(["art.png"]);
+    expect(calls("ProxyUnlockFile")[0].body.request).toEqual({ path: "art.png", branch: "" });
+  });
+
+  it("keeps the legacy rule for branch scope", async () => {
+    const repo = await open();
+    locks = [lockDetail("art.png", "bob", { global: true, branch: "", id: "mainline" }), lockDetail("art.png", "ana", { id: "feature" })];
+    fake.inputBox = "";
+    for (const scope of [{ lock_scope: "branch" }, {}]) {
+      daemon.on("LockStatus", () => ({ json: { user_id: "me", branch: "feature", default_branch: false, ...scope, locks, files: [] } }));
+      await repo.requestRelease("art.png");
+    }
+    expect(calls("ProxyLockRequestRelease").map((c: any) => c.body.request.lock_id)).toEqual(["feature", "feature"]);
+  });
+
   it("asks the holder to release", async () => {
     const repo = await open();
     locks = [lockDetail("art/hero.png", "ana"), lockDetail("mine.png", "me")];

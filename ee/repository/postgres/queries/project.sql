@@ -33,3 +33,7 @@ SELECT * FROM projects WHERE org_id = sqlc.arg(org_id) AND deleted = true ORDER 
 UPDATE projects SET deleted = false, deleted_at = NULL, updated_at = now()
 WHERE id = sqlc.arg(id) AND deleted = true
   AND (sqlc.narg('deleted_since')::timestamptz IS NULL OR deleted_at >= sqlc.narg('deleted_since')::timestamptz);
+
+-- name: SetProjectSetting :execrows
+UPDATE projects SET settings = jsonb_set(settings, ARRAY[sqlc.arg(key)::text], to_jsonb(sqlc.arg(value)::text))
+WHERE id = sqlc.arg(id) AND deleted = false;

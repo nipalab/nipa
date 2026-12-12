@@ -54,6 +54,7 @@ namespace Nipa.Editor.Core.Locks
         public string UserId { get; }
         public string Branch { get; }
         public bool DefaultBranch { get; }
+        public bool GlobalScope { get; }
         public bool CanReleaseAny { get; }
         public bool Strict { get; }
         public IReadOnlyList<FileLockDetail> Locks { get; }
@@ -64,6 +65,7 @@ namespace Nipa.Editor.Core.Locks
             UserId = status?.UserId ?? string.Empty;
             Branch = status?.Branch ?? string.Empty;
             DefaultBranch = status?.DefaultBranch ?? false;
+            GlobalScope = string.Equals(status?.LockScope, "global", StringComparison.Ordinal);
             CanReleaseAny = status?.CanReleaseAny ?? false;
             Strict = strict;
             Locks = (status?.Locks ?? new List<FileLockDetail>()).AsReadOnly();
@@ -74,7 +76,7 @@ namespace Nipa.Editor.Core.Locks
             scoped = Locks.Where(InScope).ToList();
         }
 
-        public string LockBranch => DefaultBranch ? string.Empty : Branch;
+        public string LockBranch => GlobalScope || DefaultBranch ? string.Empty : Branch;
 
         public static bool Covers(string lockPath, string path)
         {
@@ -87,6 +89,8 @@ namespace Nipa.Editor.Core.Locks
 
         public bool InScope(FileLockDetail l)
         {
+            if (GlobalScope)
+                return true;
             return l.Global ? DefaultBranch : string.Equals(l.Branch, Branch, StringComparison.Ordinal);
         }
 

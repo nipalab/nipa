@@ -549,12 +549,15 @@ func (m *MergeRequest) Merge(ctx context.Context, projectID snow.ID, number int6
 		return nil, info, domain.NewErrorNoPermission()
 	}
 
+	var target *domain.Branch
+	var paths []string
 	if m.fileLocks != nil {
-		target, err := m.branchRepo.GetBranchByName(ctx, projectID, mr.TargetBranch)
+		var err error
+		target, err = m.branchRepo.GetBranchByName(ctx, projectID, mr.TargetBranch)
 		if err != nil {
 			return nil, info, err
 		}
-		paths, err := m.merger.BinaryChangesBetween(ctx, projectID, info.MergeBaseCommitID, info.SourceCommitID)
+		paths, err = m.merger.BinaryChangesBetween(ctx, projectID, info.MergeBaseCommitID, info.SourceCommitID)
 		if err != nil {
 			return nil, info, err
 		}
@@ -580,7 +583,7 @@ func (m *MergeRequest) Merge(ctx context.Context, projectID snow.ID, number int6
 		slog.Warn("recording merged source head failed", "merge_request", mr.Number, "error", err)
 	}
 	if m.fileLocks != nil {
-		if err := m.fileLocks.ReleaseForMergeRequest(ctx, projectID, snow.ID(mr.ID)); err != nil {
+		if err := m.fileLocks.ReleaseMergedRequest(ctx, projectID, snow.ID(mr.ID), target, paths, mr.CreatedBy); err != nil {
 			return nil, info, err
 		}
 	}

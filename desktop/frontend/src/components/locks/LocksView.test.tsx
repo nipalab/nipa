@@ -27,7 +27,7 @@ const lock = (over: Partial<FileLock>): FileLock => ({
 const status = (over: Partial<LockStatus> = {}): LockStatus => ({
   userId: "me",
   branch: "main",
-  defaultBranch: true,
+  defaultBranch: true, lockScope: "branch",
   canReleaseAny: false,
   locks: [
     lock({ path: "art/hero.psd" }),
@@ -142,8 +142,24 @@ describe("LocksView", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("dialog broke"));
   });
 
+  it("shows project-wide locks in global scope", async () => {
+    api.lockStatus.mockResolvedValueOnce(status({ lockScope: "global", defaultBranch: false, branch: "feature" }));
+    view();
+    expect(await screen.findByText("Locks apply on every branch")).toBeInTheDocument();
+    expect(screen.queryByText(/check locks on the/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("All branches").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Mainline")).not.toBeInTheDocument();
+  });
+
+  it("treats a missing scope as per-branch", async () => {
+    api.lockStatus.mockResolvedValueOnce(status({ lockScope: "" }));
+    view();
+    expect(await screen.findByText(/check locks on the/)).toBeInTheDocument();
+    expect(screen.queryByText("All branches")).not.toBeInTheDocument();
+  });
+
   it("explains empty lists, branch scopes and failures", async () => {
-    api.lockStatus.mockResolvedValueOnce(status({ locks: [], defaultBranch: false, branch: "feature" }));
+    api.lockStatus.mockResolvedValueOnce(status({ locks: [], defaultBranch: false, lockScope: "branch", branch: "feature" }));
     const { unmount } = view();
     expect(await screen.findByText("Nothing is locked")).toBeInTheDocument();
     expect(screen.getByText(/check locks on the/)).toHaveTextContent("on the branch feature.");

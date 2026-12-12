@@ -54,6 +54,15 @@ func newProject(prefix string) string {
 	return slug
 }
 
+// newBranchLockProject creates a project on the opt-in branch lock scope, for
+// the scenarios that exercise default-branch (mainline) vs branch locks.
+func newBranchLockProject(prefix string) string {
+	GinkgoHelper()
+	slug := newProject(prefix)
+	api.setProjectLockScope(orgSlug, slug, "branch")
+	return slug
+}
+
 func repoURLFor(org, project string) string {
 	return "http://" + cli.host + "/" + org + "/" + project
 }

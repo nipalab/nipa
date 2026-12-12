@@ -457,15 +457,16 @@ type PbacRule struct {
 }
 
 type Project struct {
-	ID          int64        `json:"id"`
-	OrgID       int64        `json:"org_id"`
-	Slug        string       `json:"slug"`
-	Name        string       `json:"name"`
-	Description string       `json:"description"`
-	CreatedAt   time.Time    `json:"created_at"`
-	UpdatedAt   time.Time    `json:"updated_at"`
-	Deleted     bool         `json:"deleted"`
-	DeletedAt   sql.NullTime `json:"deleted_at"`
+	ID          int64           `json:"id"`
+	OrgID       int64           `json:"org_id"`
+	Slug        string          `json:"slug"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	Deleted     bool            `json:"deleted"`
+	DeletedAt   sql.NullTime    `json:"deleted_at"`
+	Settings    json.RawMessage `json:"settings"`
 }
 
 type ProjectChunkUpload struct {

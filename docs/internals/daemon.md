@@ -110,7 +110,7 @@ settle conflicted files for the GUI, `Status`
 reports a waiting merge/revert as `pending` (+ `pending_remaining`),
 `Clone` streams `OpEvent`s outside any repo slot and `SetSparse` stores the
 prefixes then updates under the exclusive slot; `LockStatus` joins the lock list,
-the branch scope (default branch = mainline locks), admin rights and the
+the project `lock_scope` (new `LockStatusResponse.lock_scope`; global: every lock applies on every branch; branch: default branch = mainline locks, empty from an old server = branch), admin rights and the
 caller id (`Client.UserID`, the access token's JWT `sub`) with the status into
 per-file `mine`/`theirs`/`needed`/`free` states for changed binaries; `UnwatchRepo` waits for in-flight refs
 before closing handles.

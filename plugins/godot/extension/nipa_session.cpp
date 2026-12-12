@@ -598,6 +598,9 @@ Array NipaSession::get_locks() const {
         item["project_path"] = to_project_path(to_godot(l.path));
         item["branch"] = to_godot(l.branch);
         item["global"] = l.global;
+        // True when the project's lock scope is global (every lock is project-wide);
+        // in branch scope a global lock only guards the default branch.
+        item["project_wide"] = policy.status().global_scope;
         item["holder"] = to_godot(l.holder());
         item["mine"] = policy.is_mine(l);
         item["can_release"] = policy.can_release(l);

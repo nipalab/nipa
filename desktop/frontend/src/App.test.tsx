@@ -351,7 +351,7 @@ describe("App", () => {
       push = fn;
       return () => {};
     });
-    api.lockStatus.mockResolvedValue({ userId: "me", branch: "dev", defaultBranch: true, canReleaseAny: false, locks: [], files: [] });
+    api.lockStatus.mockResolvedValue({ userId: "me", branch: "dev", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
     renderWithProviders(<App />);
     await screen.findByRole("heading", { name: "game" });
     await userEvent.click(screen.getByRole("tab", { name: /Locks/ }));
@@ -406,7 +406,7 @@ describe("App", () => {
   it("opens the palette with Ctrl+K and jumps to a file in another clone", async () => {
     api.searchFiles.mockImplementation(async (root: string) => ({ hits: root === tools.root ? [{ path: "bin/pack.sh", name: "pack.sh", size: 1, binary: false, kind: "text" }] : [], truncated: false }));
     api.files.mockResolvedValue({ dir: "", entries: [] });
-    api.lockStatus.mockResolvedValue({ userId: "me", branch: "dev", defaultBranch: true, canReleaseAny: false, locks: [], files: [] });
+    api.lockStatus.mockResolvedValue({ userId: "me", branch: "dev", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
     renderWithProviders(<App />);
     await screen.findByRole("heading", { name: "game" });
     await userEvent.keyboard("{Control>}k{/Control}");

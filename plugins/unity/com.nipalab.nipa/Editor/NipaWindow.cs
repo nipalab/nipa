@@ -514,7 +514,7 @@ namespace Nipa.Editor
         {
             var policy = session.Locks;
             var locks = policy.Locks.Where(policy.InScope).OrderBy(l => l.Path, System.StringComparer.Ordinal).ToList();
-            EditorGUILayout.LabelField("Locks on " + (policy.DefaultBranch ? "the default branch" : policy.Branch) + " (" + locks.Count + ")", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Locks on " + (policy.GlobalScope ? "the whole project" : policy.DefaultBranch ? "the default branch" : policy.Branch) + " (" + locks.Count + ")", EditorStyles.boldLabel);
             foreach (var l in locks)
             {
                 using (new EditorGUILayout.HorizontalScope())

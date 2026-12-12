@@ -60,6 +60,7 @@ LockStatus parse_lock_status(const nlohmann::json& j) {
     s.user_id = json_string(j, "user_id");
     s.branch = json_string(j, "branch");
     s.default_branch = json_bool(j, "default_branch");
+    s.global_scope = json_string(j, "lock_scope") == "global";
     s.can_release_any = json_bool(j, "can_release_any");
     auto locks = j.find("locks");
     if (locks != j.end() && locks->is_array()) {
@@ -146,10 +147,13 @@ LockPolicy::LockPolicy(LockStatus status, const std::vector<std::string>& extens
 }
 
 std::string LockPolicy::lock_branch() const {
-    return status_.default_branch ? std::string() : status_.branch;
+    return (status_.global_scope || status_.default_branch) ? std::string() : status_.branch;
 }
 
 bool LockPolicy::in_scope(const LockDetail& lock) const {
+    if (status_.global_scope) {
+        return true;
+    }
     return lock.global ? status_.default_branch : lock.branch == status_.branch;
 }
 

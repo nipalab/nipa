@@ -97,8 +97,11 @@ func (r *recordingLockClient) UnlockFile(context.Context, string, string, string
 	return r.unlockErr
 }
 
-func (r *recordingLockClient) ListFileLocks(context.Context, string, string) ([]*domain.FileLock, error) {
-	return r.locks, r.listErr
+func (r *recordingLockClient) ListFileLocks(context.Context, string, string) (*domain.FileLockList, error) {
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
+	return &domain.FileLockList{Locks: r.locks}, nil
 }
 
 func (r *recordingLockClient) snapshot() []lockCall {

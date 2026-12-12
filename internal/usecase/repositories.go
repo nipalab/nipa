@@ -14,6 +14,7 @@ type Repositories struct {
 		projectRepository
 		projectSlugLookup
 		hookProjectLookup
+		fileLockProjects
 	}
 	Auth interface {
 		authRepository

@@ -110,6 +110,12 @@ func (r *FileLockRepository) DeleteByBranch(ctx context.Context, projectID, bran
 	return handleError(err)
 }
 
+// ClearBranchScope makes every branch-scoped lock of the project global.
+func (r *FileLockRepository) ClearBranchScope(ctx context.Context, projectID snow.ID) error {
+	_, err := r.queries.FileLockClearBranchScope(ctx, projectID.Int64())
+	return handleError(err)
+}
+
 func fileLockToDomain(row sqlcSqlite.FileLock) *domain.FileLock {
 	return &domain.FileLock{
 		ID:             snow.ID(row.ID),

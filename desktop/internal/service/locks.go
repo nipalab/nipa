@@ -52,9 +52,12 @@ type FileLockState struct {
 // LockStatus is the clone's lock picture: every visible lock, and the lock
 // state of each changed binary in the branch's scope.
 type LockStatus struct {
-	UserID        string          `json:"userId"`
-	Branch        string          `json:"branch"`
-	DefaultBranch bool            `json:"defaultBranch"`
+	UserID        string `json:"userId"`
+	Branch        string `json:"branch"`
+	DefaultBranch bool   `json:"defaultBranch"`
+	// LockScope is "global" (every lock applies on every branch) or "branch"
+	// (legacy); an empty value from an older daemon is reported as "branch".
+	LockScope     string          `json:"lockScope"`
 	CanReleaseAny bool            `json:"canReleaseAny"`
 	Locks         []FileLock      `json:"locks"`
 	Files         []FileLockState `json:"files"`
@@ -82,7 +85,7 @@ func (s *Service) LockStatus(ctx context.Context, root string) (*LockStatus, err
 		return nil, cleanError(err)
 	}
 	out := &LockStatus{
-		UserID: res.GetUserId(), Branch: res.GetBranch(), DefaultBranch: res.GetDefaultBranch(), CanReleaseAny: res.GetCanReleaseAny(),
+		UserID: res.GetUserId(), Branch: res.GetBranch(), DefaultBranch: res.GetDefaultBranch(), LockScope: lockScope(res), CanReleaseAny: res.GetCanReleaseAny(),
 		Locks: make([]FileLock, 0, len(res.GetLocks())), Files: make([]FileLockState, 0, len(res.GetFiles())),
 	}
 	for _, l := range res.GetLocks() {
@@ -94,11 +97,18 @@ func (s *Service) LockStatus(ctx context.Context, root string) (*LockStatus, err
 	return out, nil
 }
 
+func lockScope(res *daemonpb.LockStatusResponse) string {
+	if res.GetLockScope() == "global" {
+		return "global"
+	}
+	return "branch"
+}
+
 func toFileLock(l *pb.FileLockDetail, res *daemonpb.LockStatusResponse) FileLock {
 	lock := FileLock{
 		ID: l.GetId(), Path: l.GetPath(), Branch: l.GetBranch(), Global: l.GetGlobal(), HeldBy: l.GetHeldBy(), HeldByName: l.GetHeldByName(),
 		Mine: l.GetHeldBy() != "" && l.GetHeldBy() == res.GetUserId(), MergeRequest: l.GetMergeRequestNumber(),
-		InScope: res.GetDefaultBranch() && l.GetGlobal() || !res.GetDefaultBranch() && !l.GetGlobal() && l.GetBranch() == res.GetBranch(),
+		InScope: lockScope(res) == "global" || res.GetDefaultBranch() && l.GetGlobal() || !res.GetDefaultBranch() && !l.GetGlobal() && l.GetBranch() == res.GetBranch(),
 	}
 	lock.Requests = make([]LockRequest, 0, len(l.GetRequests()))
 	for _, r := range l.GetRequests() {

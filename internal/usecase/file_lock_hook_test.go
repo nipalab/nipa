@@ -183,7 +183,7 @@ func TestMergeRequest_Merge_FileLocks(t *testing.T) {
 	gomock.InOrder(
 		repo.EXPECT().UpdateStatus(gomock.Any(), snow.ID(1), int64(5), domain.MergeRequestMerged, &sourceHead).Return(nil),
 		repo.EXPECT().RecordMerge(gomock.Any(), snow.ID(1), int64(5), gomock.Any(), gomock.Any()).Return(nil),
-		gate.EXPECT().ReleaseForMergeRequest(gomock.Any(), snow.ID(1), snow.ID(5)).Return(nil),
+		gate.EXPECT().ReleaseMergedRequest(gomock.Any(), snow.ID(1), snow.ID(5), gomock.Any(), []string{"tex.png"}, snow.ID(7)).Return(nil),
 	)
 
 	merged, _, err := mr.WithFileLocks(gate).Merge(permissionCtx(7), snow.ID(1), 5, "", false)
@@ -308,7 +308,7 @@ func TestMergeRequest_Merge_FileLocksReleaseError(t *testing.T) {
 	repo.EXPECT().UpdateStatus(gomock.Any(), snow.ID(1), int64(5), domain.MergeRequestMerged, &sourceHead).Return(nil)
 	repo.EXPECT().RecordMerge(gomock.Any(), snow.ID(1), int64(5), gomock.Any(), gomock.Any()).Return(nil)
 	wantErr := errors.New("db down")
-	gate.EXPECT().ReleaseForMergeRequest(gomock.Any(), snow.ID(1), snow.ID(5)).Return(wantErr)
+	gate.EXPECT().ReleaseMergedRequest(gomock.Any(), snow.ID(1), snow.ID(5), gomock.Any(), []string{"tex.png"}, snow.ID(7)).Return(wantErr)
 
 	_, _, err := mr.WithFileLocks(gate).Merge(permissionCtx(7), snow.ID(1), 5, "", false)
 	require.ErrorIs(t, err, wantErr)
@@ -524,7 +524,7 @@ func TestMergeRequest_Merge_AdminMergesAuthorRequest(t *testing.T) {
 		gate.EXPECT().EnsureMergeRequestLocks(gomock.Any(), snow.ID(1), snow.ID(5), gomock.Any(), []string{"tex.png"}, snow.ID(99), snow.ID(7)).Return(nil),
 		repo.EXPECT().UpdateStatus(gomock.Any(), snow.ID(1), int64(5), domain.MergeRequestMerged, &sourceHead).Return(nil),
 		repo.EXPECT().RecordMerge(gomock.Any(), snow.ID(1), int64(5), gomock.Any(), gomock.Any()).Return(nil),
-		gate.EXPECT().ReleaseForMergeRequest(gomock.Any(), snow.ID(1), snow.ID(5)).Return(nil),
+		gate.EXPECT().ReleaseMergedRequest(gomock.Any(), snow.ID(1), snow.ID(5), gomock.Any(), []string{"tex.png"}, snow.ID(7)).Return(nil),
 	)
 
 	merged, _, err := mr.WithFileLocks(gate).Merge(permissionCtx(99), snow.ID(1), 5, "", false)

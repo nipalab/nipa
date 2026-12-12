@@ -121,7 +121,9 @@ func (c *Client) peerStallFor(ctx context.Context) time.Duration {
 //     happens (60 s by default);
 //   - peer (downloads only): no progress for that long cancels the transfer
 //     early unless the pool shows a pause of the whole link. It restarts
-//     when other downloads of the pool received bytes at least peer/2 after
+//     (stallProbed) when a probe of its host, sent at least peer/2 after this
+//     wait began, was answered (checked first: peers that progressed since
+//     are then the restarts that probe released); otherwise when other downloads of the pool received bytes at least peer/2 after
 //     this wait began (stallPeers: the link is alive, this request is not),
 //     or else when no other in-flight download of the pool has been waiting
 //     for at least peer/2 itself (stallLone: alone, or the tail of a batch
@@ -236,14 +238,20 @@ func (g *stallGuard) check() {
 		if g.peer > 0 {
 			if silent >= g.peer {
 				switch {
+				case g.hostAnswered(since):
+					// Checked before peersProgressed: a probe the host
+					// answered after this wait began means every download
+					// was silent and the host alive, so these requests hung.
+					// The "peers" that progressed since are then the
+					// restarts of the siblings this very probe released,
+					// not contention to relieve with a lower limit.
+					g.fire(&stallError{silent: g.peer, kind: stallProbed})
+					return
 				case g.peersProgressed(since, poolProgress):
 					g.fire(&stallError{silent: g.peer, kind: stallPeers})
 					return
 				case !g.pool.othersSilent(g, int64(g.peer/2)):
 					g.fire(&stallError{silent: g.peer, kind: stallLone})
-					return
-				case g.hostAnswered(since):
-					g.fire(&stallError{silent: g.peer, kind: stallProbed})
 					return
 				}
 				// Other downloads are silent too: the link may be paused for

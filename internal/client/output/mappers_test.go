@@ -162,7 +162,7 @@ func TestNewBranches(t *testing.T) {
 func TestNewLocks(t *testing.T) {
 	mrNumber := int64(3)
 	expires := time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC)
-	out := NewLocks([]*clientDomain.FileLock{
+	out := NewLocks(&clientDomain.FileLockList{Locks: []*clientDomain.FileLock{
 		{
 			Path:               "art/tex.png",
 			Global:             true,
@@ -177,7 +177,7 @@ func TestNewLocks(t *testing.T) {
 			{RequesterID: "u9"},
 		}},
 		nil,
-	})
+	}})
 	require.Len(t, out.Locks, 2)
 	require.Equal(t, []LockRequest{{Requester: "alice", Message: "soon?", At: "2026-01-02T00:00:00Z"}, {Requester: "u9"}}, out.Locks[1].Requests)
 	require.Equal(t, "mainline", out.Locks[0].Scope)
@@ -247,4 +247,15 @@ func TestNewLog_Imported(t *testing.T) {
 	require.Equal(t, "Linus", out.Commits[0].AuthorName)
 	require.Equal(t, "linus@git.dev", out.Commits[0].AuthorEmail)
 	require.Equal(t, origin, out.Commits[0].Origin)
+}
+
+func TestNewLocks_Scope(t *testing.T) {
+	out := NewLocks(nil)
+	require.Equal(t, "branch", out.LockScope)
+	require.Empty(t, out.Locks)
+
+	out = NewLocks(&clientDomain.FileLockList{LockScope: "global", Locks: []*clientDomain.FileLock{{Path: "a.png", Global: true}, nil}})
+	require.Equal(t, "global", out.LockScope)
+	require.Len(t, out.Locks, 1)
+	require.Equal(t, "global", out.Locks[0].Scope)
 }

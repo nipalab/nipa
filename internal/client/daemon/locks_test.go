@@ -30,6 +30,7 @@ func (c *identityConn) UserID(context.Context) (string, error) { return c.user, 
 type lockService struct {
 	pb.NipaServiceClient
 	locks     []*pb.FileLockDetail
+	scope     string
 	listErr   error
 	branch    *pb.Branch
 	branchErr error
@@ -40,7 +41,7 @@ type lockService struct {
 
 func (s *lockService) ListFileLocks(_ context.Context, req *pb.ListFileLocksRequest, _ ...grpc.CallOption) (*pb.ListFileLocksResponse, error) {
 	s.asked = append(s.asked, "locks:"+req.GetContext().GetProject())
-	return &pb.ListFileLocksResponse{Locks: s.locks}, s.listErr
+	return &pb.ListFileLocksResponse{Locks: s.locks, LockScope: s.scope}, s.listErr
 }
 
 func (s *lockService) GetBranchByName(_ context.Context, req *pb.GetBranchByNameRequest, _ ...grpc.CallOption) (*pb.GetBranchByNameResponse, error) {
@@ -122,6 +123,7 @@ func TestServer_LockStatusOnDefaultBranch(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "me", res.GetUserId())
 	require.Equal(t, "main", res.GetBranch())
+	require.Equal(t, "branch", res.GetLockScope(), "an old server without lock_scope reads as branch")
 	require.True(t, res.GetDefaultBranch())
 	require.True(t, res.GetCanReleaseAny())
 	require.Len(t, res.GetLocks(), 4)
@@ -213,4 +215,24 @@ func TestServer_LockStatusWithoutBranch(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"locks:game"}, svc.asked)
 	require.Equal(t, "needed", states(res)["hero.psd"])
+}
+
+func TestServer_LockStatusGlobalScope(t *testing.T) {
+	svc := &lockService{
+		scope:  "global",
+		branch: &pb.Branch{Name: "feature"},
+		locks: []*pb.FileLockDetail{
+			{Path: "hero.psd", Global: true, HeldBy: "me"},
+			{Path: "tex.png", Global: true, HeldBy: "bob", HeldByName: "Bob"},
+		},
+	}
+	srv, root, _ := lockServer(t, "feature", svc, "me")
+	res, err := srv.LockStatus(context.Background(), &daemonpb.LockStatusRequest{Root: root})
+	require.NoError(t, err)
+	require.Equal(t, "global", res.GetLockScope())
+	require.False(t, res.GetDefaultBranch(), "default_branch still reports the branch itself")
+	got := states(res)
+	require.Equal(t, "mine", got["hero.psd"], "a global lock applies on a feature branch")
+	require.Equal(t, "theirs", got["tex.png"])
+	require.Equal(t, "needed", got["items.bin"])
 }

@@ -904,6 +904,9 @@ function lockText(lock: FileLockState): string {
 }
 
 function inScope(status: LockStatusResponse): (lock: FileLockDetail) => boolean {
+  if (status.lock_scope === "global") {
+    return () => true;
+  }
   return (lock) => (status.default_branch ? lock.global : !lock.global && lock.branch === status.branch);
 }
 

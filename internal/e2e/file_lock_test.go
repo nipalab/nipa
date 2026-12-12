@@ -56,6 +56,13 @@ func seedOtherUserLock(t *testing.T, dbConn *sql.DB, path string) {
 	require.NoError(t, err)
 }
 
+func setProjectLockScope(t *testing.T, dbConn *sql.DB, scope string) {
+	t.Helper()
+	_, err := dbConn.ExecContext(context.Background(),
+		`UPDATE projects SET settings = json_set(settings, '$.lock_scope', ?)`, scope)
+	require.NoError(t, err)
+}
+
 func TestEndToEnd_FileLockPushLifecycle(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -87,7 +94,7 @@ func TestEndToEnd_FileLockPushLifecycle(t *testing.T) {
 
 	require.NoError(t, pusher.Run(ctx, dir, "locked binary"))
 
-	list, err := locks.List(ctx, dir)
+	list, err := listLocks(ctx, locks, dir)
 	require.NoError(t, err)
 	require.Empty(t, list, "landing a push releases the owner's exact-path lock")
 }
@@ -96,6 +103,7 @@ func TestEndToEnd_FileLockConflictAndBranchScope(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dbConn := openTestDB(t)
+	setProjectLockScope(t, dbConn, "branch")
 	host := startTestServer(t, dbConn)
 	grpcClient, auth := newLoggedInClient(t, host)
 	pusher := clientusecase.NewPush(auth, grpcClient, localrepo.NewLocalRepo())
@@ -134,7 +142,7 @@ func TestEndToEnd_FileLockConflictAndBranchScope(t *testing.T) {
 	stagePath(t, artDir, "tex.png")
 	require.NoError(t, pusher.Run(ctx, artDir, "dev branch edit"))
 
-	list, err := locks.List(ctx, artDir)
+	list, err := listLocks(ctx, locks, artDir)
 	require.NoError(t, err)
 	require.Len(t, list, 1, "only bob's mainline lock remains; the branch lock landed")
 	require.Equal(t, "bob", list[0].HeldByName)
@@ -151,7 +159,7 @@ func TestEndToEnd_FileLockConflictAndBranchScope(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, grpcClient.DeleteBranch(ctx, e2eOrgSlug, e2eProjectSlug, "artwork"))
 
-	list, err = locks.List(ctx, mainDir)
+	list, err = listLocks(ctx, locks, mainDir)
 	require.NoError(t, err)
 	require.Len(t, list, 2, "deleting the branch releases its scoped locks")
 	for _, lock := range list {
@@ -163,6 +171,7 @@ func TestEndToEnd_FileLockMergeRequest(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dbConn := openTestDB(t)
+	setProjectLockScope(t, dbConn, "branch")
 	host := startTestServer(t, dbConn)
 	grpcClient, auth := newLoggedInClient(t, host)
 	pusher := clientusecase.NewPush(auth, grpcClient, localrepo.NewLocalRepo())
@@ -198,7 +207,7 @@ func TestEndToEnd_FileLockMergeRequest(t *testing.T) {
 	require.Equal(t, 409, domErr.Code)
 	require.Contains(t, domErr.Message, "bob")
 
-	list, err := locks.List(ctx, mainDir)
+	list, err := listLocks(ctx, locks, mainDir)
 	require.NoError(t, err)
 	require.Len(t, list, 1, "a failed request must not leave partial locks behind")
 
@@ -207,7 +216,7 @@ func TestEndToEnd_FileLockMergeRequest(t *testing.T) {
 	mr, err := requests.Create(ctx, heroDir, clientusecase.CreateMergeRequestOptions{Title: "Hero art"})
 	require.NoError(t, err)
 
-	list, err = locks.List(ctx, mainDir)
+	list, err = listLocks(ctx, locks, mainDir)
 	require.NoError(t, err)
 	require.Len(t, list, 2, "the request owns both binary paths on the mainline scope")
 	for _, lock := range list {
@@ -221,7 +230,7 @@ func TestEndToEnd_FileLockMergeRequest(t *testing.T) {
 	require.Equal(t, domain.MergeRequestMerged, merged.Status)
 	require.Equal(t, "mergeable", info.Status)
 
-	list, err = locks.List(ctx, mainDir)
+	list, err = listLocks(ctx, locks, mainDir)
 	require.NoError(t, err)
 	require.Empty(t, list, "merging the request releases its locks")
 }
@@ -287,7 +296,7 @@ func TestEndToEnd_FileLockAdminMergesAuthorRequest(t *testing.T) {
 	mr, err := authorRequests.Create(ctx, authorDir, clientusecase.CreateMergeRequestOptions{Title: "Hero art"})
 	require.NoError(t, err)
 
-	list, err := authorLocks.List(ctx, authorDir)
+	list, err := listLocks(ctx, authorLocks, authorDir)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	require.Equal(t, snow.ID(9100).Base36(), list[0].HeldBy)
@@ -298,7 +307,7 @@ func TestEndToEnd_FileLockAdminMergesAuthorRequest(t *testing.T) {
 	require.Equal(t, domain.MergeRequestMerged, merged.Status)
 	require.Equal(t, "mergeable", info.Status)
 
-	list, err = authorLocks.List(ctx, authorDir)
+	list, err = listLocks(ctx, authorLocks, authorDir)
 	require.NoError(t, err)
 	require.Empty(t, list)
 }
@@ -355,13 +364,122 @@ func TestEndToEnd_FileLockExpiry(t *testing.T) {
 	require.NoError(t, err)
 	require.WithinDuration(t, *renewed.ExpiresAt, *kept.ExpiresAt, time.Second, "a re-lock without a ttl keeps the expiry")
 
-	list, err := locks.List(ctx, dir)
+	list, err := listLocks(ctx, locks, dir)
 	require.NoError(t, err)
 	require.Len(t, list, 2)
 
 	advance(11 * time.Minute)
-	list, err = locks.List(ctx, dir)
+	list, err = listLocks(ctx, locks, dir)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	require.Equal(t, "tex.png", list[0].Path)
+}
+
+// In the default global scope a lock taken for work on a branch is project-wide
+// and survives pushes to that branch; it is released when the work lands on
+// the default branch.
+func TestEndToEnd_FileLockGlobalScope(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dbConn := openTestDB(t)
+	host := startTestServer(t, dbConn)
+	grpcClient, auth := newLoggedInClient(t, host)
+	pusher := clientusecase.NewPush(auth, grpcClient, localrepo.NewLocalRepo())
+	locks := clientusecase.NewFileLock(auth, grpcClient, localrepo.NewLocalRepo())
+	requests := clientusecase.NewMergeRequest(auth, grpcClient, localrepo.NewLocalRepo())
+
+	mainDir := cloneWorktree(t, grpcClient, auth, host, "main")
+	writeFile(t, mainDir, "a.txt", "base\n")
+	stagePath(t, mainDir, "a.txt")
+	require.NoError(t, pusher.Run(ctx, mainDir, "seed main"))
+	writeBinaryFile(t, mainDir, "tex.png")
+	stagePath(t, mainDir, "tex.png")
+	require.NoError(t, pusher.Run(ctx, mainDir, "seed binary"))
+
+	_, err := grpcClient.CreateBranch(ctx, e2eOrgSlug, e2eProjectSlug, "artwork", "main", "", "")
+	require.NoError(t, err)
+	artDir := cloneWorktree(t, grpcClient, auth, host, "artwork")
+
+	lock, err := locks.Lock(ctx, artDir, "tex.png", clientusecase.LockOptions{})
+	require.NoError(t, err)
+	require.True(t, lock.Global)
+	require.Empty(t, lock.Branch)
+
+	writeBinaryContent(t, artDir, "tex.png", []byte{0x89, 'P', 'N', 'G', 0x00, 0x09, 0x08, 0x07})
+	stagePath(t, artDir, "tex.png")
+	require.NoError(t, pusher.Run(ctx, artDir, "edit on the branch"))
+
+	list, err := listLocks(ctx, locks, mainDir)
+	require.NoError(t, err)
+	require.Len(t, list, 1, "a push to a non-default branch keeps the pusher's lock")
+	require.True(t, list[0].Global)
+
+	mr, err := requests.Create(ctx, artDir, clientusecase.CreateMergeRequestOptions{Title: "Art"})
+	require.NoError(t, err)
+	merged, _, err := requests.Merge(ctx, mainDir, strconv.FormatInt(mr.Number, 10), "", false)
+	require.NoError(t, err)
+	require.Equal(t, domain.MergeRequestMerged, merged.Status)
+
+	list, err = listLocks(ctx, locks, mainDir)
+	require.NoError(t, err)
+	require.Empty(t, list, "merging into the default branch releases the author's lock and the request's")
+}
+
+// Switching the scope to global converts branch locks, refuses clashes and
+// audits the change.
+func TestEndToEnd_FileLockScopeSwitch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dbConn := openTestDB(t)
+	setProjectLockScope(t, dbConn, "branch")
+	host, uc := startTestServerWithUsecases(t, dbConn)
+	grpcClient, auth := newLoggedInClient(t, host)
+	locks := clientusecase.NewFileLock(auth, grpcClient, localrepo.NewLocalRepo())
+	projectID := projectIDFromDB(t, dbConn)
+
+	mainDir := cloneWorktree(t, grpcClient, auth, host, "main")
+	_, err := grpcClient.CreateBranch(ctx, e2eOrgSlug, e2eProjectSlug, "artwork", "main", "", "")
+	require.NoError(t, err)
+	artDir := cloneWorktree(t, grpcClient, auth, host, "artwork")
+
+	_, err = locks.Lock(ctx, artDir, "dev.png", clientusecase.LockOptions{})
+	require.NoError(t, err)
+	_, err = locks.Lock(ctx, mainDir, "clash.png", clientusecase.LockOptions{})
+	require.NoError(t, err)
+	_, err = locks.Lock(ctx, artDir, "clash.png", clientusecase.LockOptions{})
+	require.NoError(t, err)
+
+	adminCtx := serverDomain.ContextWithClaim(ctx, serverDomain.Claims{UserID: 1, IsAdmin: true, IsSuperAdmin: true})
+	_, err = uc.Project.SetLockScope(adminCtx, projectID, "global")
+	var domErr *serverDomain.Error
+	require.ErrorAs(t, err, &domErr)
+	require.Equal(t, 409, domErr.Code)
+	require.Contains(t, domErr.Message, "clash.png")
+
+	require.NoError(t, locks.Unlock(ctx, artDir, "clash.png", ""))
+	project, err := uc.Project.SetLockScope(adminCtx, projectID, "global")
+	require.NoError(t, err)
+	require.Equal(t, serverDomain.LockScopeGlobal, project.Settings.EffectiveLockScope())
+
+	list, err := listLocks(ctx, locks, mainDir)
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	for _, l := range list {
+		require.True(t, l.Global, "%s is project-global after the switch", l.Path)
+	}
+
+	var count int
+	require.NoError(t, dbConn.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM audit_log WHERE action = ? AND metadata LIKE '%"to":"global"%'`,
+		serverDomain.AuditProjectLockScopeChanged).Scan(&count))
+	require.Equal(t, 1, count)
+}
+
+// listLocks returns the lock rows of the project's lock list.
+func listLocks(ctx context.Context, locks *clientusecase.FileLock, root string) ([]*domain.FileLock, error) {
+	list, err := locks.List(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	return list.Locks, nil
 }

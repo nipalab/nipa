@@ -129,3 +129,47 @@ func TestHandler_ProjectContextError(t *testing.T) {
 		})
 	}
 }
+
+func TestHandler_ProjectLockScope(t *testing.T) {
+	env := newHandlerTestEnv(t)
+	params := map[string]string{"org": "default", "project": "default"}
+
+	appCtx := adminAppCtx(env.userID, params, "")
+	env.handler.GetProject(appCtx)
+	require.Equal(t, http.StatusOK, appCtx.statusCode)
+	project, ok := appCtx.response.(model.ProjectResponse)
+	require.True(t, ok)
+	require.Equal(t, "global", project.LockScope, "new projects default to global locks")
+
+	appCtx = adminAppCtx(env.userID, params, `{"lock_scope":"branch"}`)
+	env.handler.UpdateProject(appCtx)
+	require.Equal(t, http.StatusOK, appCtx.statusCode)
+	project, ok = appCtx.response.(model.ProjectResponse)
+	require.True(t, ok)
+	require.Equal(t, "branch", project.LockScope)
+	require.Equal(t, "Default Project", project.Name, "a lock_scope-only body leaves the name alone")
+
+	appCtx = adminAppCtx(env.userID, params, `{"name":"Renamed","description":"d","lock_scope":"global"}`)
+	env.handler.UpdateProject(appCtx)
+	require.Equal(t, http.StatusOK, appCtx.statusCode)
+	project, ok = appCtx.response.(model.ProjectResponse)
+	require.True(t, ok)
+	require.Equal(t, "global", project.LockScope)
+	require.Equal(t, "Renamed", project.Name)
+
+	appCtx = adminAppCtx(env.userID, map[string]string{"org": "default"}, "")
+	env.handler.ListProjects(appCtx)
+	projects, ok := appCtx.response.([]model.ProjectResponse)
+	require.True(t, ok)
+	for _, p := range projects {
+		require.NotEmpty(t, p.LockScope)
+	}
+
+	appCtx = adminAppCtx(env.userID, params, `{"name":"Renamed","lock_scope":"everywhere"}`)
+	env.handler.UpdateProject(appCtx)
+	require.Equal(t, http.StatusBadRequest, appCtx.statusCode)
+
+	appCtx = userAppCtx(env.userID, params, `{"lock_scope":"branch"}`)
+	env.handler.UpdateProject(appCtx)
+	require.Equal(t, http.StatusForbidden, appCtx.statusCode)
+}

@@ -179,8 +179,30 @@ func (r *ProjectRepository) Restore(ctx context.Context, id snow.ID, deletedSinc
 	return affected > 0, nil
 }
 
+// SetSetting writes one allow-listed key of the project's settings JSONB,
+// leaving every other key (including unknown ones) untouched.
+func (r *ProjectRepository) SetSetting(ctx context.Context, projectID snow.ID, key, value string) error {
+	if _, ok := domain.ProjectSettingKeys[key]; !ok {
+		return domain.NewErrorUser("unknown project setting " + key)
+	}
+	affected, err := r.queries.SetProjectSetting(ctx, sqlcPostgres.SetProjectSettingParams{
+		Key:   key,
+		Value: value,
+		ID:    projectID.Int64(),
+	})
+	if err != nil {
+		return handleError(err)
+	}
+	if affected == 0 {
+		return handleError(sql.ErrNoRows)
+	}
+	return nil
+}
+
 func toDomainProject(row sqlcPostgres.Project) *domain.Project {
+	settings, _ := domain.ParseProjectSettings(row.Settings)
 	return &domain.Project{
+		Settings:    settings,
 		ID:          snow.ID(row.ID),
 		OrgID:       snow.ID(row.OrgID),
 		Slug:        row.Slug,

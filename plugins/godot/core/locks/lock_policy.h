@@ -37,6 +37,8 @@ struct LockStatus {
     std::string user_id;
     std::string branch;
     bool default_branch = false;
+    // lock_scope "global": every lock applies on every branch; missing or "branch" is the legacy rule.
+    bool global_scope = false;
     bool can_release_any = false;
     std::vector<LockDetail> locks;
     std::vector<FileState> files;

@@ -1,6 +1,6 @@
 module github.com/nipalab/nipa/desktop/build/tools
 
-go 1.27.4
+go 1.27.5
 
 tool github.com/wailsapp/wails/v3/cmd/wails3
 

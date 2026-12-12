@@ -44,7 +44,7 @@ func (c *Client) UnlockFile(ctx context.Context, org, project, path, branch stri
 	return toDomainError(err)
 }
 
-func (c *Client) ListFileLocks(ctx context.Context, org, project string) ([]*clientDomain.FileLock, error) {
+func (c *Client) ListFileLocks(ctx context.Context, org, project string) (*clientDomain.FileLockList, error) {
 	client, err := c.transport.NipaServiceClient()
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func (c *Client) ListFileLocks(ctx context.Context, org, project string) ([]*cli
 			locks = append(locks, converted)
 		}
 	}
-	return locks, nil
+	return &clientDomain.FileLockList{Locks: locks, LockScope: clientDomain.NormalizeLockScope(res.GetLockScope())}, nil
 }
 
 func toClientFileLock(lock *pb.FileLockDetail) *clientDomain.FileLock {

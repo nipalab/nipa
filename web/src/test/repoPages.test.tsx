@@ -84,6 +84,48 @@ async function menuItem(anchor: string, label: string) {
 describe('LocksPage', () => {
   const url = '/acme/game/locks'
   const pattern = '/:org/:project/locks'
+  const proj = (lock_scope: 'global' | 'branch') => ({ id: 'p1', org_id: 'o1', slug: 'game', name: 'Game', description: '', lock_scope })
+
+  beforeEach(() => {
+    api.getProject.mockResolvedValue(proj('branch'))
+  })
+
+  it('hides branch labels and the branch picker in global scope', async () => {
+    api.getProject.mockResolvedValue(proj('global'))
+    api.listFileLocks.mockResolvedValue([lock({ branch: '' }), lock({ id: 'l2', path: 'assets/a.psd', global: true })])
+    api.lockFile.mockResolvedValue(lock())
+    const { container } = await renderRoute(pattern, url, <LocksPage />)
+    await waitFor(() => (container.textContent ?? '').includes('assets/orc.png'))
+    expect(container.textContent).not.toContain('Mainline')
+    await click(buttonByText(container, 'Lock file'))
+    await waitFor(() => document.body.textContent?.includes('Lock a file or folder') ?? false)
+    expect(byName('Choose the lock branch')).toBeNull()
+    await type(document.body.querySelector<HTMLInputElement>('[role="dialog"] input'), 'assets/x.png')
+    await click(document.body.querySelector<HTMLButtonElement>('button[type="submit"]'))
+    await flush()
+    expect(api.lockFile).toHaveBeenCalledWith('acme', 'game', 'assets/x.png', '')
+  })
+
+  it('hides scope-dependent controls until the project has loaded', async () => {
+    let resolve: (value: ReturnType<typeof proj>) => void = () => {}
+    api.getProject.mockReturnValue(new Promise((r) => (resolve = r)))
+    api.listFileLocks.mockResolvedValue([lock()])
+    const { container } = await renderRoute(pattern, url, <LocksPage />)
+    await waitFor(() => (container.textContent ?? '').includes('assets/orc.png'))
+    expect(buttonByText(container, 'Lock file')).toBeNull()
+    expect(container.textContent).not.toContain('Mainline')
+    resolve(proj('branch'))
+    await waitFor(() => buttonByText(container, 'Lock file') !== null)
+    expect(container.textContent).toContain('Mainline')
+  })
+
+  it('falls back to branch scope when the project cannot be read, so branch locks stay releasable', async () => {
+    api.getProject.mockRejectedValue(new Error('boom'))
+    api.listFileLocks.mockResolvedValue([lock()])
+    const { container } = await renderRoute(pattern, url, <LocksPage />)
+    await waitFor(() => (container.textContent ?? '').includes('assets/orc.png'))
+    expect(container.textContent).toContain('Mainline')
+  })
 
   it('lists locks with scope, holder, merge request and expiry', async () => {
     const expires = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
@@ -129,6 +171,30 @@ describe('LocksPage', () => {
     await click(buttonByText(container, 'Force unlock'))
     await confirmDialog('Force unlock')
     expect(api.unlockFile).toHaveBeenCalledWith('acme', 'game', 'assets/hero.fbx', 'feature')
+  })
+
+  it('unlocks a feature-branch lock with its branch while the project is still loading', async () => {
+    api.getProject.mockReturnValue(new Promise(() => {}))
+    api.listFileLocks.mockResolvedValue([
+      lock({ id: 'l2', path: 'assets/hero.fbx', global: false, branch: 'feature', held_by: '1', held_by_name: 'Me' }),
+    ])
+    api.unlockFile.mockResolvedValue({ message: 'ok' })
+    const { container } = await renderRoute(pattern, url, <LocksPage />)
+    await waitFor(() => buttonByText(container, 'Unlock') !== null)
+    await click(buttonByText(container, 'Unlock'))
+    await confirmDialog('Unlock')
+    expect(api.unlockFile).toHaveBeenCalledWith('acme', 'game', 'assets/hero.fbx', 'feature')
+  })
+
+  it('unlocks with an empty branch in global scope', async () => {
+    api.getProject.mockResolvedValue(proj('global'))
+    api.listFileLocks.mockResolvedValue([lock({ held_by: '1', held_by_name: 'Me', global: true, branch: '' })])
+    api.unlockFile.mockResolvedValue({ message: 'ok' })
+    const { container } = await renderRoute(pattern, url, <LocksPage />)
+    await waitFor(() => buttonByText(container, 'Unlock') !== null)
+    await click(buttonByText(container, 'Unlock'))
+    await confirmDialog('Unlock')
+    expect(api.unlockFile).toHaveBeenCalledWith('acme', 'game', 'assets/orc.png', '')
   })
 
   it('keeps the lock when the confirmation is cancelled', async () => {

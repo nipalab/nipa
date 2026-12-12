@@ -291,6 +291,9 @@ func TestDropMigration_RefusesBeforeTheConversion(t *testing.T) {
 
 	upgradeAll(t, d, Options{})
 
+	// Later migrations may follow the drop: step back onto the drop itself and
+	// mark it dirty.
+	require.NoError(t, d.migrate.Migrate(DropOldTreeTablesVersion))
 	d.exec(t, `UPDATE schema_migrations SET dirty = true`)
 	upgradeAll(t, d, Options{})
 }

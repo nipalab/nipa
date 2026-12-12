@@ -79,6 +79,7 @@ func TestService_LockStatus(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "me", out.UserID)
 	assert.True(t, out.DefaultBranch)
+	assert.Equal(t, "branch", out.LockScope, "empty scope from an old daemon means branch")
 	assert.True(t, out.CanReleaseAny)
 	assert.Equal(t, []FileLock{
 		{ID: "l1", Path: "art/hero.psd", Global: true, HeldBy: "me", HeldByName: "Me", Mine: true, AcquiredAt: "2026-11-04T09:30:00Z", InScope: true,
@@ -95,6 +96,13 @@ func TestService_LockStatus(t *testing.T) {
 	assert.False(t, out.Locks[1].InScope)
 	assert.Empty(t, out.Files)
 	assert.NotNil(t, out.Files)
+
+	d.status = &daemonpb.LockStatusResponse{Branch: "feature", LockScope: "global", Locks: []*pb.FileLockDetail{{Path: "audio", Global: true}, {Path: "x", Branch: "other"}}}
+	out, err = svc.LockStatus(ctx, "/work/game")
+	require.NoError(t, err)
+	assert.Equal(t, "global", out.LockScope)
+	assert.True(t, out.Locks[0].InScope)
+	assert.True(t, out.Locks[1].InScope)
 
 	d.statusErr = status.Error(codes.Unavailable, "server down")
 	_, err = svc.LockStatus(ctx, "/work/game")

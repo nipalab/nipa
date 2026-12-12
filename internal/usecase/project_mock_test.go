@@ -298,6 +298,44 @@ func (mr *MockprojectStorageLedgerMockRecorder) RestoreProject(ctx, projectID an
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestoreProject", reflect.TypeOf((*MockprojectStorageLedger)(nil).RestoreProject), ctx, projectID)
 }
 
+// MockprojectLockScopeSwitcher is a mock of projectLockScopeSwitcher interface.
+type MockprojectLockScopeSwitcher struct {
+	ctrl     *gomock.Controller
+	recorder *MockprojectLockScopeSwitcherMockRecorder
+	isgomock struct{}
+}
+
+// MockprojectLockScopeSwitcherMockRecorder is the mock recorder for MockprojectLockScopeSwitcher.
+type MockprojectLockScopeSwitcherMockRecorder struct {
+	mock *MockprojectLockScopeSwitcher
+}
+
+// NewMockprojectLockScopeSwitcher creates a new mock instance.
+func NewMockprojectLockScopeSwitcher(ctrl *gomock.Controller) *MockprojectLockScopeSwitcher {
+	mock := &MockprojectLockScopeSwitcher{ctrl: ctrl}
+	mock.recorder = &MockprojectLockScopeSwitcherMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockprojectLockScopeSwitcher) EXPECT() *MockprojectLockScopeSwitcherMockRecorder {
+	return m.recorder
+}
+
+// SetLockScope mocks base method.
+func (m *MockprojectLockScopeSwitcher) SetLockScope(ctx context.Context, projectID snow.ID, to domain.LockScope) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetLockScope", ctx, projectID, to)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetLockScope indicates an expected call of SetLockScope.
+func (mr *MockprojectLockScopeSwitcherMockRecorder) SetLockScope(ctx, projectID, to any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetLockScope", reflect.TypeOf((*MockprojectLockScopeSwitcher)(nil).SetLockScope), ctx, projectID, to)
+}
+
 // MockProjectStorageAssigner is a mock of ProjectStorageAssigner interface.
 type MockProjectStorageAssigner struct {
 	ctrl     *gomock.Controller

@@ -33,7 +33,22 @@ store, locks are write-permissions per path. They only clash over one question:
 | Per `(project, path)` — **global** | Anyone on *any* branch is blocked while you hold it | **Chosen.** If you could edit a path on another branch, the binary merge-clobber the lock was meant to prevent just moves to mergeback time. |
 | Per `(project, branch, path)` | Serialized within a branch, parallel across branches | Rejected: parallel branch edits still collide at the merge, and binary collisions are the disease here. |
 
-**Rule:** exclusive locks are **global per `(project, path)`**. A branch never bypasses a lock.
+**Rule:** exclusive locks are **global per `(project, path)`** by default. A branch never bypasses a lock.
+
+**Per-project setting.** `lock_scope` is a project setting: `global` (the default) or `branch`
+(opt-in, the older behaviour: locks taken on the default branch are project-wide, locks on any
+other branch only bite on that branch). Project admins and org owners change it with
+`PATCH /api/v1/orgs/{org}/projects/{project}` (`{"lock_scope": "branch"}`); `GET` returns the
+effective value and `ListFileLocksResponse.lock_scope` carries it for clients. In `global` scope
+the branch a client names is ignored, and a lock is **auto-released only when the change lands on
+the default branch**: a push to another branch keeps the pusher's locks, a push or fast-forward
+into the default branch releases them, and merging a merge request into the default branch also
+releases the author's own exact-path locks on the landed paths (besides the request's own locks).
+In `branch` scope any push releases the pusher's locks, as before. Switching to `global` converts
+branch locks to project-wide ones and is refused with a 409 naming the paths when two would
+collide (release them first); switching to `branch` changes no lock. Both are audited
+(`project.lock_scope_changed`). Existing projects became `global` when the setting was introduced;
+branch locks that collided then were dropped by the migration.
 Branches still matter — the lock bites at *merge time against the shared line* (stream-style),
 not at branch creation.
 
