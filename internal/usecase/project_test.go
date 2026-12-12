@@ -406,3 +406,83 @@ func TestProject_Delete_NotFound(t *testing.T) {
 	err := project.Delete(permissionCtx(42), snow.ID(10))
 	require.True(t, domain.IsErrorNotFound(err))
 }
+
+func TestProject_SetLockScope(t *testing.T) {
+	ctx := permissionCtx(42)
+	existing := &domain.Project{ID: 5, OrgID: 2, Name: "Game"}
+
+	newUC := func(t *testing.T) (*Project, *MockprojectRepository, *MockprojectAccess, *MockorgAuthorizer, *MockprojectLockScopeSwitcher) {
+		project, repo, perm, orgs := newTestProject(t)
+		switcher := NewMockprojectLockScopeSwitcher(gomock.NewController(t))
+		project.WithLockScopeSwitcher(switcher)
+		return project, repo, perm, orgs, switcher
+	}
+
+	t.Run("project admin switches and gets the project back", func(t *testing.T) {
+		project, repo, perm, _, switcher := newUC(t)
+		updated := &domain.Project{ID: 5, Settings: domain.ProjectSettings{LockScope: domain.LockScopeBranch}}
+		gomock.InOrder(
+			repo.EXPECT().Get(gomock.Any(), snow.ID(5)).Return(existing, nil),
+			perm.EXPECT().AdminHasProject(gomock.Any(), snow.ID(5)).Return(true),
+			switcher.EXPECT().SetLockScope(gomock.Any(), snow.ID(5), domain.LockScopeBranch).Return(nil),
+			repo.EXPECT().Get(gomock.Any(), snow.ID(5)).Return(updated, nil),
+		)
+		got, err := project.SetLockScope(ctx, 5, "branch")
+		require.NoError(t, err)
+		require.Equal(t, domain.LockScopeBranch, got.Settings.LockScope)
+	})
+
+	t.Run("org owner may switch", func(t *testing.T) {
+		project, repo, perm, orgs, switcher := newUC(t)
+		repo.EXPECT().Get(gomock.Any(), snow.ID(5)).Return(existing, nil).Times(2)
+		perm.EXPECT().AdminHasProject(gomock.Any(), snow.ID(5)).Return(false)
+		orgs.EXPECT().IsOrgOwner(gomock.Any(), snow.ID(2)).Return(true, nil)
+		switcher.EXPECT().SetLockScope(gomock.Any(), snow.ID(5), domain.LockScopeGlobal).Return(nil)
+		_, err := project.SetLockScope(ctx, 5, "global")
+		require.NoError(t, err)
+	})
+
+	t.Run("others are refused", func(t *testing.T) {
+		project, repo, perm, orgs, _ := newUC(t)
+		repo.EXPECT().Get(gomock.Any(), snow.ID(5)).Return(existing, nil)
+		perm.EXPECT().AdminHasProject(gomock.Any(), snow.ID(5)).Return(false)
+		orgs.EXPECT().IsOrgOwner(gomock.Any(), snow.ID(2)).Return(false, nil)
+		_, err := project.SetLockScope(ctx, 5, "branch")
+		require.True(t, domain.IsErrorNoPermission(err))
+	})
+
+	t.Run("invalid value", func(t *testing.T) {
+		project, repo, perm, _, _ := newUC(t)
+		repo.EXPECT().Get(gomock.Any(), snow.ID(5)).Return(existing, nil).Times(2)
+		perm.EXPECT().AdminHasProject(gomock.Any(), snow.ID(5)).Return(true).Times(2)
+		for _, scope := range []string{"", "nope"} {
+			_, err := project.SetLockScope(ctx, 5, scope)
+			var domErr *domain.Error
+			require.ErrorAs(t, err, &domErr)
+			require.Equal(t, 400, domErr.Code)
+		}
+	})
+
+	t.Run("lookup, switch and reload failures", func(t *testing.T) {
+		wantErr := errors.New("boom")
+		project, repo, _, _, _ := newUC(t)
+		repo.EXPECT().Get(gomock.Any(), snow.ID(5)).Return(nil, wantErr)
+		_, err := project.SetLockScope(ctx, 5, "branch")
+		require.ErrorIs(t, err, wantErr)
+
+		project, repo, perm, _, switcher := newUC(t)
+		repo.EXPECT().Get(gomock.Any(), snow.ID(5)).Return(existing, nil)
+		perm.EXPECT().AdminHasProject(gomock.Any(), snow.ID(5)).Return(true)
+		switcher.EXPECT().SetLockScope(gomock.Any(), snow.ID(5), domain.LockScopeBranch).Return(wantErr)
+		_, err = project.SetLockScope(ctx, 5, "branch")
+		require.ErrorIs(t, err, wantErr)
+	})
+
+	t.Run("without a lock usecase the scope is fixed", func(t *testing.T) {
+		project, repo, perm, _ := newTestProject(t)
+		repo.EXPECT().Get(gomock.Any(), snow.ID(5)).Return(existing, nil)
+		perm.EXPECT().AdminHasProject(gomock.Any(), snow.ID(5)).Return(true)
+		_, err := project.SetLockScope(ctx, 5, "branch")
+		require.Error(t, err)
+	})
+}

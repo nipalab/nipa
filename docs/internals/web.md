@@ -92,3 +92,14 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `internal/http/`. `npm run lint` (tsc), `npm test` (vitest) and `make web`
   must stay green; the built SPA is embedded via `web/server/webui.go`.
 
+
+## File lock scope
+
+`ProjectResponse.lock_scope` (`'global'` default, or legacy `'branch'`) is edited
+in Settings > General ("Lock scope" radio card, `updateProjectLockScope` PATCHes
+only `lock_scope`; 409 clash messages are shown verbatim in a `Banner`). The
+settings page is already admin-gated. `useLockScope(org, project)`
+(`components/repo/useLockScope.ts`) reads it from `listProjects` and defaults to
+`global`; `LocksPage` hides branch labels and the dialog branch picker in global
+scope, and `BlobPage` makes the lock button available on any revision (branch
+`''`) for writers in global scope.

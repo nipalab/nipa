@@ -177,7 +177,7 @@ func TestSetupLockListCmd_JSONEmpty(t *testing.T) {
 
 	out, err := runCmdInDir(t, root, cli.setupLockCmd(), "list", "--json")
 	require.NoError(t, err)
-	require.JSONEq(t, `{"locks":[]}`, out)
+	require.JSONEq(t, `{"lock_scope":"branch","locks":[]}`, out)
 }
 
 func TestSetupMrListCmd_JSON(t *testing.T) {

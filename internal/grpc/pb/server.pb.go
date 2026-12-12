@@ -12614,6 +12614,7 @@ func (x *ListFileLocksRequest) GetContext() *ProjectContext {
 type ListFileLocksResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Locks         []*FileLockDetail      `protobuf:"bytes,1,rep,name=locks,proto3" json:"locks,omitempty"`
+	LockScope     string                 `protobuf:"bytes,2,opt,name=lock_scope,json=lockScope,proto3" json:"lock_scope,omitempty"` // "global" (default) or "branch": how the project scopes locks
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12653,6 +12654,13 @@ func (x *ListFileLocksResponse) GetLocks() []*FileLockDetail {
 		return x.Locks
 	}
 	return nil
+}
+
+func (x *ListFileLocksResponse) GetLockScope() string {
+	if x != nil {
+		return x.LockScope
+	}
+	return ""
 }
 
 type ListMyProjectsRequest struct {
@@ -12699,6 +12707,7 @@ type ProjectSummary struct {
 	Project       string                 `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`                // project slug
 	Name          string                 `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
 	Description   string                 `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
+	LockScope     string                 `protobuf:"bytes,7,opt,name=lock_scope,json=lockScope,proto3" json:"lock_scope,omitempty"` // effective file-lock scope: "global" or "branch"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12771,6 +12780,13 @@ func (x *ProjectSummary) GetName() string {
 func (x *ProjectSummary) GetDescription() string {
 	if x != nil {
 		return x.Description
+	}
+	return ""
+}
+
+func (x *ProjectSummary) GetLockScope() string {
+	if x != nil {
+		return x.LockScope
 	}
 	return ""
 }
@@ -14834,17 +14850,21 @@ const file_internal_grpc_proto_server_proto_rawDesc = "" +
 	"\x06branch\x18\x03 \x01(\tR\x06branch\"\x14\n" +
 	"\x12UnlockFileResponse\"G\n" +
 	"\x14ListFileLocksRequest\x12/\n" +
-	"\acontext\x18\x01 \x01(\v2\x15.greet.ProjectContextR\acontext\"D\n" +
+	"\acontext\x18\x01 \x01(\v2\x15.greet.ProjectContextR\acontext\"c\n" +
 	"\x15ListFileLocksResponse\x12+\n" +
-	"\x05locks\x18\x01 \x03(\v2\x15.greet.FileLockDetailR\x05locks\"\x17\n" +
-	"\x15ListMyProjectsRequest\"\xa8\x01\n" +
+	"\x05locks\x18\x01 \x03(\v2\x15.greet.FileLockDetailR\x05locks\x12\x1d\n" +
+	"\n" +
+	"lock_scope\x18\x02 \x01(\tR\tlockScope\"\x17\n" +
+	"\x15ListMyProjectsRequest\"\xc7\x01\n" +
 	"\x0eProjectSummary\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x19\n" +
 	"\borg_name\x18\x02 \x01(\tR\aorgName\x12\x19\n" +
 	"\borg_role\x18\x03 \x01(\tR\aorgRole\x12\x18\n" +
 	"\aproject\x18\x04 \x01(\tR\aproject\x12\x12\n" +
 	"\x04name\x18\x05 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x06 \x01(\tR\vdescription\"K\n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\x12\x1d\n" +
+	"\n" +
+	"lock_scope\x18\a \x01(\tR\tlockScope\"K\n" +
 	"\x16ListMyProjectsResponse\x121\n" +
 	"\bprojects\x18\x01 \x03(\v2\x15.greet.ProjectSummaryR\bprojects\"x\n" +
 	"\x19ListProjectMembersRequest\x12/\n" +

@@ -1659,5 +1659,7 @@
   "repoView.createdUncheckedIssueBranch": "Created branch {{name}}; {{key}} was not checked with the issue tracker",
   "repoView.couldNotCreateIssueBranch": "Could not create the branch: {{value}}",
   "issues.linkedIssues": "Linked issues",
-  "issues.openInTracker": "Open {{key}} in the issue tracker"
+  "issues.openInTracker": "Open {{key}} in the issue tracker",
+  "locksView.globalHint": "Locks apply on every branch",
+  "locksView.allBranches": "All branches"
 }

@@ -795,6 +795,12 @@ export interface LockStatus {
     "userId": string;
     "branch": string;
     "defaultBranch": boolean;
+
+    /**
+     * LockScope is "global" (every lock applies on every branch) or "branch"
+     * (legacy); an empty value from an older daemon is reported as "branch".
+     */
+    "lockScope": string;
     "canReleaseAny": boolean;
     "locks": FileLock[] | null;
     "files": FileLockState[] | null;

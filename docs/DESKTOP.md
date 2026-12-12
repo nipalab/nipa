@@ -269,7 +269,7 @@ Sonar never compile it.
   conflict) and folders a dot when something inside changed; untracked files
   and new folders that only exist on disk are listed too. Lock state is
   joined in the frontend from the `LockStatus` list the app already polls
-  (`lockFor`: the most specific in-scope lock covering the path), so listing
+  (`lockFor`: the most specific in-scope lock covering the path). `LockStatus.lockScope` (`global` or `branch`; empty from an older daemon is reported as `branch`) drives scope: in `global` every lock is in scope, the Locks view says "Locks apply on every branch" and shows "All branches" instead of Mainline/branch names; in `branch` the legacy mainline/branch behaviour applies, so listing
   a folder never calls the server. Thumbnails are 128 px `ImageDiff` previews
   of the working file (new side only), requested only for rendered grid
   cells and cached by the snapshot hash (or the working file's stamp for

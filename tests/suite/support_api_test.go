@@ -46,6 +46,12 @@ func (c *apiClient) createOrg(name, slug string) {
 	}, nil, true)
 }
 
+// setProjectLockScope switches a project's file-lock scope ("global" or
+// "branch") as a project admin.
+func (c *apiClient) setProjectLockScope(org, project, scope string) {
+	c.do(http.MethodPatch, "/orgs/"+org+"/projects/"+project, map[string]string{"lock_scope": scope}, nil, true)
+}
+
 func (c *apiClient) createProject(org, name, slug string) {
 	c.do(http.MethodPost, "/orgs/"+org+"/projects", map[string]string{
 		"name": name,

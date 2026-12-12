@@ -114,6 +114,8 @@ export interface LockStatusResponse {
   user_id: string;
   branch: string;
   default_branch: boolean;
+  /** "global" applies every lock on every branch; "branch" (or missing, from an older daemon) is the legacy rule. */
+  lock_scope?: "global" | "branch" | string;
   can_release_any: boolean;
   locks: FileLockDetail[];
   files: FileLockState[];

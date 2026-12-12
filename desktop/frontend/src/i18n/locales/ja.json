@@ -1606,5 +1606,7 @@
   "repoView.createdUncheckedIssueBranch": "ブランチ {{name}} を作成しました。{{key}} は課題トラッカーで確認されていません",
   "repoView.couldNotCreateIssueBranch": "ブランチを作成できませんでした: {{value}}",
   "issues.linkedIssues": "関連する課題",
-  "issues.openInTracker": "課題トラッカーで {{key}} を開く"
+  "issues.openInTracker": "課題トラッカーで {{key}} を開く",
+  "locksView.globalHint": "ロックはすべてのブランチに適用されます",
+  "locksView.allBranches": "全ブランチ"
 }

@@ -15,7 +15,7 @@ type lockClient interface {
 	Connect(ctx context.Context, host string) error
 	LockFile(ctx context.Context, org, project, path, branch string, ttl time.Duration) (*domain.FileLock, error)
 	UnlockFile(ctx context.Context, org, project, path, branch string) error
-	ListFileLocks(ctx context.Context, org, project string) ([]*domain.FileLock, error)
+	ListFileLocks(ctx context.Context, org, project string) (*domain.FileLockList, error)
 }
 
 type lockLocalRepo interface {
@@ -60,6 +60,17 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 	lock, err := f.client.LockFile(ctx, url.Org, url.Project, path, branch, opts.TTL)
 	if err != nil {
 		return nil, err
+	}
+	if lock != nil {
+		lock.LockScope = domain.LockScopeBranch
+		// Only a Global lock can belong to a global-scope project; branch
+		// locks never do, so the project scope needs a lookup just for these.
+		if lock.Global {
+			if list, lerr := f.client.ListFileLocks(ctx, url.Org, url.Project); lerr == nil {
+				lock.LockScope = list.Scope()
+				lock.BranchIgnored = list.Global() && strings.TrimSpace(opts.Branch) != ""
+			}
+		}
 	}
 	if pins := f.pins(); pins != nil {
 		pinned := path
@@ -123,11 +134,15 @@ func (f *FileLock) RequestRelease(ctx context.Context, root, path, branch, messa
 	if branch == "" {
 		branch = cfg.Branch
 	}
-	locks, err := f.client.ListFileLocks(ctx, url.Org, url.Project)
+	list, err := f.client.ListFileLocks(ctx, url.Org, url.Project)
 	if err != nil {
 		return nil, nil, err
 	}
-	lock := coveringLock(locks, path, branch)
+	var locks []*domain.FileLock
+	if list != nil {
+		locks = list.Locks
+	}
+	lock := coveringLock(locks, path, branch, list.Global())
 	if lock == nil {
 		return nil, nil, domain.NewUserError(fmt.Sprintf("%s is not locked", path))
 	}
@@ -138,11 +153,17 @@ func (f *FileLock) RequestRelease(ctx context.Context, root, path, branch, messa
 	return lock, request, nil
 }
 
-func coveringLock(locks []*domain.FileLock, path, branch string) *domain.FileLock {
+// coveringLock picks the lock guarding path. In global scope any covering lock
+// applies whatever the branch; in branch scope a lock of the branch wins over
+// the project-global (default branch) one.
+func coveringLock(locks []*domain.FileLock, path, branch string, globalScope bool) *domain.FileLock {
 	var global *domain.FileLock
 	for _, lock := range locks {
 		if lock == nil || !serverDomain.PrefixCovers(lock.Path, path) {
 			continue
+		}
+		if globalScope {
+			return lock
 		}
 		if !lock.Global && lock.Branch == branch {
 			return lock
@@ -163,7 +184,7 @@ func (f *FileLock) pins() *LockPins {
 	return NewLockPins(f.auth, downloader, repo)
 }
 
-func (f *FileLock) List(ctx context.Context, root string) ([]*domain.FileLock, error) {
+func (f *FileLock) List(ctx context.Context, root string) (*domain.FileLockList, error) {
 	url, _, err := f.connect(ctx, root)
 	if err != nil {
 		return nil, err

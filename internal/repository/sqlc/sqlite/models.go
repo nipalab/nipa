@@ -392,6 +392,7 @@ type Project struct {
 	UpdatedAt   time.Time    `json:"updated_at"`
 	Deleted     bool         `json:"deleted"`
 	DeletedAt   sql.NullTime `json:"deleted_at"`
+	Settings    string       `json:"settings"`
 }
 
 type ProjectChunkUpload struct {

@@ -122,7 +122,11 @@ export interface ProjectResponse {
   slug: string
   name: string
   description: string
+  // 'global' (default): locks are project-wide on every branch. 'branch': legacy.
+  lock_scope?: LockScope
 }
+
+export type LockScope = 'global' | 'branch'
 
 // A deleted project an org owner can still restore. purge_after is when the
 // server removes it for good; absent when deleted projects are kept.

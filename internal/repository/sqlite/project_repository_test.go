@@ -250,3 +250,37 @@ func TestProjectRepositorySQLite_Update(t *testing.T) {
 	require.Equal(t, "Game 2", got.Name)
 	require.Equal(t, "the sequel", got.Description)
 }
+
+func TestProjectRepositorySQLite_Settings(t *testing.T) {
+	ctx := context.Background()
+	db, q := newSQLiteTestDB(t)
+	repo := NewProjectRepository(db)
+	projectID := seedProject(t, q, 1, "game")
+
+	got, err := repo.Get(ctx, projectID)
+	require.NoError(t, err)
+	require.Equal(t, domain.ProjectSettings{}, got.Settings)
+	require.Equal(t, domain.LockScopeGlobal, got.Settings.EffectiveLockScope())
+
+	// An unknown key written by a newer binary survives a per-key write.
+	_, err = db.ExecContext(ctx, `UPDATE projects SET settings = '{"future":{"a":1}}' WHERE id = ?`, projectID.Int64())
+	require.NoError(t, err)
+	require.NoError(t, repo.SetSetting(ctx, projectID, domain.ProjectSettingLockScope, "branch"))
+
+	got, err = repo.Get(ctx, projectID)
+	require.NoError(t, err)
+	require.Equal(t, domain.LockScopeBranch, got.Settings.LockScope)
+	var raw string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT settings FROM projects WHERE id = ?`, projectID.Int64()).Scan(&raw))
+	require.JSONEq(t, `{"future":{"a":1},"lock_scope":"branch"}`, raw)
+
+	require.NoError(t, repo.SetSetting(ctx, projectID, domain.ProjectSettingLockScope, "global"))
+	got, err = repo.Get(ctx, projectID)
+	require.NoError(t, err)
+	require.Equal(t, domain.LockScopeGlobal, got.Settings.LockScope)
+
+	var domErr *domain.Error
+	require.ErrorAs(t, repo.SetSetting(ctx, projectID, "settings') --", "x"), &domErr)
+	require.Equal(t, 400, domErr.Code, "only allow-listed keys are written")
+	requireRecordNotFound(t, repo.SetSetting(ctx, 999999, domain.ProjectSettingLockScope, "branch"))
+}

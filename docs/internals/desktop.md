@@ -233,3 +233,5 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   use `make desktop`/`desktop-dev`/`desktop-test` (needs the `wails3` CLI;
   Linux falls back to `-tags gtk3` without WebKitGTK 6.0).
 
+
+- Lock scope: `service.LockStatus.LockScope` mirrors the daemon's `lock_scope` (empty -> `branch`); `toFileLock` marks every lock `InScope` in `global` scope. LocksView swaps the scope hint/column for project-wide labels.

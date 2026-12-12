@@ -356,6 +356,62 @@ describe('BlobPage', () => {
   })
 })
 
+describe('BlobPage file locks', () => {
+  function lockRoutes(scope: 'global' | 'branch', posted: unknown[]) {
+    stubRepoRoutes((url, init) => {
+      if (url.includes('/blob?')) return textResponse('\x00\x01binary', 'application/octet-stream')
+      if (url.endsWith('/branches')) {
+        return jsonResponse([
+          ...BRANCHES,
+          { id: '2', name: 'feature', is_default: false, is_protected: false, commit_id: 'c3', updated_at: new Date().toISOString() },
+        ])
+      }
+      if (url.endsWith('/locks')) {
+        if (init?.method === 'POST') {
+          posted.push(JSON.parse(String(init.body)))
+          return jsonResponse({ id: 'l1', path: 'assets/logo.png', global: true, held_by: '1', acquired_at: new Date().toISOString() })
+        }
+        return jsonResponse([])
+      }
+      if (url.endsWith('/api/v1/orgs/acme/projects/game')) {
+        return jsonResponse({ id: 'p1', org_id: 'o1', slug: 'game', name: 'Game', description: '', lock_scope: scope })
+      }
+      return null
+    })
+  }
+
+  it('locks from any revision in global scope with an empty branch', async () => {
+    const posted: unknown[] = []
+    lockRoutes('global', posted)
+    const { container, root } = await renderApp('/acme/game/blob/abc123/assets/logo.png')
+    await waitFor(() => Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Lock'))
+    await act(async () => {
+      findButton('Lock').click()
+    })
+    await waitFor(() => posted.length === 1)
+    expect(posted[0]).toMatchObject({ path: 'assets/logo.png', branch: '' })
+    act(() => root.unmount())
+  })
+
+  it('keeps the branch rules in branch scope', async () => {
+    const posted: unknown[] = []
+    lockRoutes('branch', posted)
+    const { container, root } = await renderApp('/acme/game/blob/abc123/assets/logo.png')
+    await waitFor(() => container.querySelector('img') !== null)
+    expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Lock')).toBe(false)
+    act(() => root.unmount())
+
+    const second = await renderApp('/acme/game/blob/feature/assets/logo.png')
+    await waitFor(() => Array.from(second.container.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Lock'))
+    await act(async () => {
+      findButton('Lock').click()
+    })
+    await waitFor(() => posted.length === 1)
+    expect(posted[0]).toMatchObject({ branch: 'feature' })
+    act(() => second.root.unmount())
+  })
+})
+
 describe('repo nav', () => {
   it('keeps the repository tabs on commits, branches, merges and settings', async () => {
     stubRepoRoutes((url) => {

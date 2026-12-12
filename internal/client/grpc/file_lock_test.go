@@ -167,8 +167,10 @@ func TestClient_ListFileLocks_Success(t *testing.T) {
 
 	locks, err := c.ListFileLocks(context.Background(), "default", "sample")
 	require.NoError(t, err)
-	require.Len(t, locks, 1)
-	require.Equal(t, snow.ID(5).Base36(), locks[0].ID)
+	require.Len(t, locks.Locks, 1)
+	require.Equal(t, snow.ID(5).Base36(), locks.Locks[0].ID)
+	require.Equal(t, "branch", locks.LockScope, "an old server without lock_scope reads as branch")
+	require.False(t, locks.Global())
 }
 
 func TestClient_ListFileLocks_Error(t *testing.T) {
@@ -242,8 +244,16 @@ func TestClient_ListFileLocksCarriesRequests(t *testing.T) {
 	c := newFileLockTestClient(t, &fakeFileLockServer{listResp: &pb.ListFileLocksResponse{Locks: []*pb.FileLockDetail{detail}}})
 	locks, err := c.ListFileLocks(context.Background(), "default", "sample")
 	require.NoError(t, err)
-	require.Len(t, locks[0].Requests, 1)
-	require.Equal(t, "alice", locks[0].Requests[0].RequesterName)
+	require.Len(t, locks.Locks[0].Requests, 1)
+	require.Equal(t, "alice", locks.Locks[0].Requests[0].RequesterName)
+}
+
+func TestClient_ListFileLocksCarriesScope(t *testing.T) {
+	c := newFileLockTestClient(t, &fakeFileLockServer{listResp: &pb.ListFileLocksResponse{LockScope: "global"}})
+	list, err := c.ListFileLocks(context.Background(), "default", "sample")
+	require.NoError(t, err)
+	require.True(t, list.Global())
+	require.Equal(t, "global", list.LockScope)
 }
 
 func clientDomainUTC(r clientDomain.FileLockRequest) clientDomain.FileLockRequest {

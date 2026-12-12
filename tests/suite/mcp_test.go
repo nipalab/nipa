@@ -313,7 +313,7 @@ var _ = Describe("nipa mcp", func() {
 	})
 
 	It("creates branches, locks and merge requests through tools", func() {
-		project := newProject("mcp-write")
+		project := newBranchLockProject("mcp-write")
 		seedRepo(orgSlug, project, map[string][]byte{"base.txt": []byte("base\n")}, "seed")
 		url := repoURLFor(orgSlug, project)
 		parent := workspace()

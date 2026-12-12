@@ -46,6 +46,7 @@ import type {
   ProjectMemberResponse,
   ProjectPermissionResponse,
   ProjectResponse,
+  LockScope,
   DeletedProjectResponse,
   RegisterResponse,
   SubmitReviewRequest,
@@ -217,6 +218,10 @@ export function listProjects(org: string): Promise<ProjectResponse[]> {
   return apiJson(`/api/v1/orgs/${encodeURIComponent(org)}/projects`)
 }
 
+export function getProject(org: string, project: string): Promise<ProjectResponse> {
+  return apiJson(projectBase(org, project))
+}
+
 export function createProject(
   org: string,
   name: string,
@@ -236,6 +241,13 @@ export function updateProject(org: string, project: string, name: string, descri
   return apiJson(projectBase(org, project), {
     method: 'PATCH',
     body: JSON.stringify({ name, description }),
+  })
+}
+
+export function updateProjectLockScope(org: string, project: string, lockScope: LockScope): Promise<ProjectResponse> {
+  return apiJson(projectBase(org, project), {
+    method: 'PATCH',
+    body: JSON.stringify({ lock_scope: lockScope }),
   })
 }
 

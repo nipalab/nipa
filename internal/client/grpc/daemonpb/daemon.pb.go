@@ -9098,6 +9098,7 @@ type LockStatusResponse struct {
 	CanReleaseAny bool                   `protobuf:"varint,4,opt,name=can_release_any,json=canReleaseAny,proto3" json:"can_release_any,omitempty"` // the caller administers the project and may release anyone's lock
 	Locks         []*pb.FileLockDetail   `protobuf:"bytes,5,rep,name=locks,proto3" json:"locks,omitempty"`                                         // every lock the caller can see, in any scope
 	Files         []*FileLockState       `protobuf:"bytes,6,rep,name=files,proto3" json:"files,omitempty"`                                         // changed binary files and their lock state in the branch scope
+	LockScope     string                 `protobuf:"bytes,7,opt,name=lock_scope,json=lockScope,proto3" json:"lock_scope,omitempty"`                // the project's lock scope: "global" (locks apply on every branch) or "branch"; an old server without the field reads as "branch"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9172,6 +9173,13 @@ func (x *LockStatusResponse) GetFiles() []*FileLockState {
 		return x.Files
 	}
 	return nil
+}
+
+func (x *LockStatusResponse) GetLockScope() string {
+	if x != nil {
+		return x.LockScope
+	}
+	return ""
 }
 
 type FileLockState struct {
@@ -13080,14 +13088,16 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\x06source\x18\x04 \x01(\tR\x06source\x12\x16\n" +
 	"\x06target\x18\x05 \x01(\tR\x06target\"'\n" +
 	"\x11LockStatusRequest\x12\x12\n" +
-	"\x04root\x18\x01 \x01(\tR\x04root\"\xf2\x01\n" +
+	"\x04root\x18\x01 \x01(\tR\x04root\"\x91\x02\n" +
 	"\x12LockStatusResponse\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12%\n" +
 	"\x0edefault_branch\x18\x03 \x01(\bR\rdefaultBranch\x12&\n" +
 	"\x0fcan_release_any\x18\x04 \x01(\bR\rcanReleaseAny\x12+\n" +
 	"\x05locks\x18\x05 \x03(\v2\x15.greet.FileLockDetailR\x05locks\x12/\n" +
-	"\x05files\x18\x06 \x03(\v2\x19.nipadaemon.FileLockStateR\x05files\"\xab\x01\n" +
+	"\x05files\x18\x06 \x03(\v2\x19.nipadaemon.FileLockStateR\x05files\x12\x1d\n" +
+	"\n" +
+	"lock_scope\x18\a \x01(\tR\tlockScope\"\xab\x01\n" +
 	"\rFileLockState\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1b\n" +

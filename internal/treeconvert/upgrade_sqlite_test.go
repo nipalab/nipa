@@ -250,6 +250,9 @@ func TestMigrateUp_DirtyDropAfterItApplied(t *testing.T) {
 	d := newOldLayoutDB(t)
 	seedOldHistory(t, d)
 	require.NoError(t, migrateUp(t, d, treeconvert.Options{}))
+	// Later migrations may follow the drop: step back onto the drop itself and
+	// mark it dirty.
+	require.NoError(t, d.migrate.Migrate(database.DropOldTreeTablesVersion))
 	d.exec(t, `UPDATE schema_migrations SET dirty = 1`)
 	require.NoError(t, migrateUp(t, d, treeconvert.Options{}))
 	requireFinalSchema(t, d)

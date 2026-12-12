@@ -149,7 +149,8 @@ func TestAPIRoutes(t *testing.T) {
 	mergeRequestUc := usecase.NewMergeRequest(
 		sqlite.NewMergeRequestRepository(dbConn), branchRepo, permissionUc, branchUc, node, dbtx.NewTransactor(dbConn),
 	).WithReview(reviewUc)
-	fileLockUc := usecase.NewFileLock(sqlite.NewFileLockRepository(dbConn), branchRepo, permissionUc, node).WithAudit(auditUc)
+	fileLockUc := usecase.NewFileLock(sqlite.NewFileLockRepository(dbConn), branchRepo, sqlite.NewProjectRepository(dbConn), permissionUc, node).WithAudit(auditUc)
+	projectUc.WithLockScopeSwitcher(fileLockUc)
 	webhookRepo := sqlite.NewWebhookRepository(dbConn)
 	webhookDispatcher := webhook.NewDispatcher(webhookRepo, webhook.NewClient(webhook.ClientConfig{
 		EgressAllowlist: []string{"127.0.0.1"},

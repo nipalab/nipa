@@ -382,8 +382,10 @@ The GDScript `EditorPlugin` (`addons/nipa/plugin.cfg`, enabled in
 ### Locks (Perforce-style checkout)
 
 Scope matches Unity and the server. Covering = exact path or a directory
-prefix. Global locks apply on the default branch, branch locks on their own
-branch. `core/locks` ports `LockPolicy`, and an asset and its sidecars are
+prefix. With `LockStatus.lock_scope` `"global"` (default) every lock applies on
+every branch (`LockStatus::global_scope`); with `"branch"` or a missing field
+(older daemon) global locks apply on the default branch and branch locks on
+their own branch. The lock panel labels global locks "project-wide". `core/locks` ports `LockPolicy`, and an asset and its sidecars are
 one lock unit.
 
 - **Checkout on first edit.** `EditorUndoRedoManager.history_changed` (scene

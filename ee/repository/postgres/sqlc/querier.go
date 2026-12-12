@@ -115,6 +115,7 @@ type Querier interface {
 	// FileContentsByHashes picks it up.
 	FileContentUpsertMany(ctx context.Context, arg FileContentUpsertManyParams) ([]FileContentUpsertManyRow, error)
 	FileContentsByHashes(ctx context.Context, arg FileContentsByHashesParams) ([]FileContentsByHashesRow, error)
+	FileLockClearBranchScope(ctx context.Context, projectID int64) (int64, error)
 	FileLockCreate(ctx context.Context, arg FileLockCreateParams) (FileLock, error)
 	FileLockDelete(ctx context.Context, id int64) (int64, error)
 	FileLockDeleteByBranch(ctx context.Context, arg FileLockDeleteByBranchParams) (int64, error)
@@ -386,6 +387,7 @@ type Querier interface {
 	SetOrgUsageFromProjects(ctx context.Context, orgID int64) error
 	SetOwnerQuota(ctx context.Context, arg SetOwnerQuotaParams) error
 	SetOwnerQuotaOverride(ctx context.Context, arg SetOwnerQuotaOverrideParams) error
+	SetProjectSetting(ctx context.Context, arg SetProjectSettingParams) (int64, error)
 	SetProjectUsage(ctx context.Context, projectID int64) error
 	SignupInviteAllowed(ctx context.Context, arg SignupInviteAllowedParams) (bool, error)
 	SignupInviteDelete(ctx context.Context, id int64) (int64, error)

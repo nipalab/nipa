@@ -62,6 +62,18 @@ describe('lockFile', () => {
   })
 })
 
+describe('updateProjectLockScope', () => {
+  it('patches only lock_scope', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) } as Response)
+    vi.stubGlobal('fetch', fetchMock)
+    const { updateProjectLockScope } = await import('./endpoints')
+    await updateProjectLockScope('acme', 'game', 'branch')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/orgs/acme/projects/game')
+    expect(fetchMock.mock.calls[0][1].method).toBe('PATCH')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ lock_scope: 'branch' })
+  })
+})
+
 describe('listProjectMembers', () => {
   it('sends the query and limit only when set', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] } as Response)

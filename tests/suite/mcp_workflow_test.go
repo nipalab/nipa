@@ -580,7 +580,7 @@ var _ = Describe("nipa mcp workflows", func() {
 	})
 
 	It("locks, queries and unlocks branch paths over MCP", func() {
-		project := newProject("mcp-locks")
+		project := newBranchLockProject("mcp-locks")
 		seedRepo(orgSlug, project, map[string][]byte{"art/hero.png": testPNG(2)}, "seed")
 		dir := cloneRepo(workspace(), repoURLFor(orgSlug, project), "work")
 		Expect(runNipa(dir, "branch", "-c", "feature").ExitCode).To(Equal(0))

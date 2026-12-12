@@ -273,6 +273,8 @@ namespace Nipa.Editor.Core.Daemon
         public string UserId { get; set; }
         public string Branch { get; set; }
         public bool DefaultBranch { get; set; }
+        // "global" (every lock applies on every branch) or "branch" (legacy); empty from an older daemon means "branch".
+        public string LockScope { get; set; }
         public bool CanReleaseAny { get; set; }
         public List<FileLockDetail> Locks { get; set; }
         public List<FileLockState> Files { get; set; }

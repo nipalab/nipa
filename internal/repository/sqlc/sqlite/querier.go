@@ -100,6 +100,7 @@ type Querier interface {
 	// FileContentsByHashes reads the project's stored contents of the JSON array
 	// of hex hashes.
 	FileContentsByHashes(ctx context.Context, arg FileContentsByHashesParams) ([]FileContentsByHashesRow, error)
+	FileLockClearBranchScope(ctx context.Context, projectID int64) (int64, error)
 	FileLockCreate(ctx context.Context, arg FileLockCreateParams) (FileLock, error)
 	FileLockDelete(ctx context.Context, id int64) (int64, error)
 	FileLockDeleteByBranch(ctx context.Context, arg FileLockDeleteByBranchParams) (int64, error)
@@ -302,6 +303,7 @@ type Querier interface {
 	ServiceTokenListByProject(ctx context.Context, projectID int64) ([]ProjectServiceToken, error)
 	ServiceTokenRevoke(ctx context.Context, arg ServiceTokenRevokeParams) (ProjectServiceToken, error)
 	ServiceTokenTouch(ctx context.Context, arg ServiceTokenTouchParams) error
+	SetProjectSetting(ctx context.Context, arg SetProjectSettingParams) (int64, error)
 	TagCreate(ctx context.Context, arg TagCreateParams) (Tag, error)
 	TagDelete(ctx context.Context, arg TagDeleteParams) (int64, error)
 	TagGetByName(ctx context.Context, arg TagGetByNameParams) (Tag, error)

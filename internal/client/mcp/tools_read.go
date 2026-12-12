@@ -41,12 +41,12 @@ func addReadTools(srv *mcp.Server, s *server) {
 	}, s.mrList)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "nipa_lock_list",
-		Description: "List active binary file locks: path, scope (mainline or branch), holder and acquisition time.",
+		Description: "List active binary file locks and the project lock_scope: path, scope, holder and acquisition time. In the global lock_scope (default) every lock applies on every branch and is released when the change lands on the default branch; in the branch lock_scope default-branch (mainline) locks guard only the default branch and other locks only their own branch.",
 		Annotations: readOnly(),
 	}, s.lockList)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "nipa_lock_query",
-		Description: "Tell whether a file or directory is covered by a binary lock (exact path or a locking directory prefix) in the lock scope of the working copy branch (or the given branch), and who holds it. The default branch is guarded by mainline locks, other branches by their own locks; covering locks of other scopes are listed in other_scopes.",
+		Description: "Tell whether a file or directory is covered by a binary lock (exact path or a locking directory prefix) and who holds it. In the global lock_scope (default) every covering lock applies on every branch. In the branch lock_scope the default branch is guarded by mainline locks and other branches by their own locks, and covering locks of other scopes are listed in other_scopes. The output carries lock_scope.",
 		Annotations: readOnly(),
 	}, s.lockQuery)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -284,6 +284,7 @@ type lockQueryOutput struct {
 	Path        string        `json:"path"`
 	Branch      string        `json:"branch"`
 	Scope       string        `json:"scope"`
+	LockScope   string        `json:"lock_scope"`
 	Locked      bool          `json:"locked"`
 	Locks       []output.Lock `json:"locks"`
 	OtherScopes []output.Lock `json:"other_scopes,omitempty"`
@@ -321,31 +322,36 @@ func (s *server) lockQuery(ctx context.Context, _ *mcp.CallToolRequest, in lockQ
 	if err != nil {
 		return nil, zero, toolError(err)
 	}
-	out := lockQueryOutput{Path: path, Branch: branch, Scope: "branch", Locks: []output.Lock{}}
-	if mainline {
+	lockScope := locks.Scope()
+	out := lockQueryOutput{Path: path, Branch: branch, Scope: "branch", LockScope: lockScope, Locks: []output.Lock{}}
+	if lockScope == domain.LockScopeGlobal {
+		out.Scope = domain.LockScopeGlobal
+	} else if mainline {
 		out.Scope = "mainline"
 	}
-	for _, lock := range locks {
+	var all []*domain.FileLock
+	if locks != nil {
+		all = locks.Locks
+	}
+	for _, lock := range all {
 		if lock == nil || !serverDomain.PrefixCovers(strings.Trim(lock.Path, "/"), path) {
 			continue
 		}
-		if lockInScope(lock, branch, mainline) {
-			out.Locks = append(out.Locks, output.NewLock(lock))
+		if lockInScope(lockScope, lock, branch, mainline) {
+			out.Locks = append(out.Locks, output.NewLockScoped(lock, lockScope))
 		} else {
-			out.OtherScopes = append(out.OtherScopes, output.NewLock(lock))
+			out.OtherScopes = append(out.OtherScopes, output.NewLockScoped(lock, lockScope))
 		}
 	}
 	out.Locked = len(out.Locks) > 0
 	return nil, out, nil
 }
 
-// lockInScope mirrors the server rule: the default branch is guarded by the
+// lockInScope mirrors the server rule: in global scope every lock applies on
+// every branch; in branch scope the default branch is guarded by the
 // project-global (mainline) locks, any other branch only by its own locks.
-func lockInScope(lock *domain.FileLock, branch string, mainline bool) bool {
-	if mainline {
-		return lock.Global
-	}
-	return !lock.Global && lock.Branch == branch
+func lockInScope(lockScope string, lock *domain.FileLock, branch string, mainline bool) bool {
+	return domain.LockApplies(lockScope, lock, branch, mainline)
 }
 
 type tagListInput struct {

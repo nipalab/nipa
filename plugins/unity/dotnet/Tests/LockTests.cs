@@ -55,6 +55,38 @@ namespace Nipa.Core.Tests
         }
 
         [Test]
+        public void GlobalScopeAppliesEveryLockOnEveryBranch()
+        {
+            var global = L("a.png", "bob", "Bob");
+            var branchLock = L("b.png", "bob", "Bob", false, "feat");
+            var p = new LockPolicy(new LockStatusResponse
+            {
+                UserId = "me", Branch = "other", DefaultBranch = false, LockScope = "global",
+                Locks = new List<FileLockDetail> { global, branchLock },
+            }, false, null);
+            Assert.That(p.GlobalScope, Is.True);
+            Assert.That(p.Lookup("a.png").State, Is.EqualTo(LockState.Theirs));
+            Assert.That(p.Lookup("b.png").State, Is.EqualTo(LockState.Theirs));
+            Assert.That(p.LockBranch, Is.EqualTo(""));
+        }
+
+        [Test]
+        public void BranchAndMissingScopeKeepLegacyRule()
+        {
+            foreach (var scope in new[] { "branch", null, "" })
+            {
+                var p = new LockPolicy(new LockStatusResponse
+                {
+                    UserId = "me", Branch = "feat", DefaultBranch = false, LockScope = scope,
+                    Locks = new List<FileLockDetail> { L("a.png", "bob", "Bob") },
+                }, false, null);
+                Assert.That(p.GlobalScope, Is.False);
+                Assert.That(p.Lookup("a.png").State, Is.EqualTo(LockState.Free));
+                Assert.That(p.LockBranch, Is.EqualTo("feat"));
+            }
+        }
+
+        [Test]
         public void MetaAndAssetShareState()
         {
             var p = Policy(true, "main", false, L("Assets/a.prefab.meta", "bob", "Bob"));

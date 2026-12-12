@@ -23,7 +23,7 @@ std::string join(const std::vector<std::string>& parts) {
 }
 
 std::string fingerprint(const locks::LockStatus& s) {
-    std::string out = s.user_id + "|" + s.branch + (s.default_branch ? "|d" : "|b") + (s.can_release_any ? "a" : "-");
+    std::string out = s.user_id + "|" + s.branch + (s.default_branch ? "|d" : "|b") + (s.global_scope ? "G" : "B") + (s.can_release_any ? "a" : "-");
     for (const auto& l : s.locks) {
         out += "|" + l.id + ":" + l.path + ":" + l.branch + (l.global ? ":g:" : ":b:") + l.held_by + ":" + l.held_by_name;
     }

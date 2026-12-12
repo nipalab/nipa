@@ -102,3 +102,10 @@ func test_bottom_panel_lists_locks() -> void:
 	assert_bool(panel.get_node("Locks/Toolbar/ReleaseButton").disabled).is_true()
 	remove_child(panel)
 	panel.free()
+
+
+func test_bottom_panel_scope_label() -> void:
+	var panel_script := load("res://addons/nipa/ui/bottom_panel.gd")
+	assert_str(panel_script.scope_label({"global": true, "project_wide": true})).is_equal("project-wide")
+	assert_str(panel_script.scope_label({"global": true})).is_equal("mainline")
+	assert_str(panel_script.scope_label({"global": false, "branch": "feature"})).is_equal("feature")

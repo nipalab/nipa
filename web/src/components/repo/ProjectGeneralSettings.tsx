@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Banner, Button, FormControl, Textarea, TextInput } from '@primer/react'
+import { Banner, Button, FormControl, Radio, RadioGroup, Textarea, TextInput } from '@primer/react'
 import { useNavigate } from 'react-router-dom'
-import { listProjects, updateProject } from '../../api/endpoints'
-import type { ProjectResponse } from '../../api/models'
+import { listProjects, updateProject, updateProjectLockScope } from '../../api/endpoints'
+import type { LockScope, ProjectResponse } from '../../api/models'
 import { errorMessage, useAsync } from '../../hooks'
 import { useOrgRole } from '../../orgHooks'
 import { DeleteProjectDialog } from '../DeleteProjectDialog'
@@ -19,6 +19,10 @@ export function ProjectGeneralSettings({ org, project }: { org: string; project:
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [lockScope, setLockScope] = useState<LockScope>('global')
+  const [scopeSaving, setScopeSaving] = useState(false)
+  const [scopeError, setScopeError] = useState<string | null>(null)
+  const [scopeNotice, setScopeNotice] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<ProjectResponse | null>(null)
 
   useEffect(() => {
@@ -27,6 +31,28 @@ export function ProjectGeneralSettings({ org, project }: { org: string; project:
       setDescription(current.description ?? '')
     }
   }, [current?.id, current?.name, current?.description])
+
+  const currentScope: LockScope = current?.lock_scope === 'branch' ? 'branch' : 'global'
+  useEffect(() => {
+    setLockScope(currentScope)
+  }, [current?.id, currentScope])
+
+  async function saveScope(event: React.FormEvent) {
+    event.preventDefault()
+    if (!current || lockScope === currentScope || scopeSaving) return
+    setScopeSaving(true)
+    setScopeError(null)
+    setScopeNotice(null)
+    try {
+      await updateProjectLockScope(org, project, lockScope)
+      setScopeNotice('Lock scope updated.')
+      reload()
+    } catch (err) {
+      setScopeError(errorMessage(err))
+    } finally {
+      setScopeSaving(false)
+    }
+  }
 
   const dirty = current !== null && (name.trim() !== current.name || description !== (current.description ?? ''))
 
@@ -80,6 +106,38 @@ export function ProjectGeneralSettings({ org, project }: { org: string; project:
               <FormControl.Label visuallyHidden>Description</FormControl.Label>
               <Textarea block rows={3} value={description} onChange={(event) => setDescription(event.target.value)} />
             </FormControl>
+          </SettingsRow>
+        </SettingsCard>
+      </form>
+
+      <form onSubmit={saveScope}>
+        <SettingsCard
+          title="Lock scope"
+          description="How file locks apply across branches."
+          footer={
+            <Button type="submit" variant="primary" loading={scopeSaving} disabled={lockScope === currentScope}>
+              Save lock scope
+            </Button>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <ErrorBanner error={scopeError} title="Could not change lock scope" onDismiss={() => setScopeError(null)} />
+            {scopeNotice && <Banner variant="success" title={scopeNotice} onDismiss={() => setScopeNotice(null)} />}
+          </div>
+          <SettingsRow label="Scope">
+            <RadioGroup name="lock-scope" onChange={(value) => setLockScope(value === 'branch' ? 'branch' : 'global')}>
+              <RadioGroup.Label visuallyHidden>Lock scope</RadioGroup.Label>
+              <FormControl>
+                <Radio value="global" checked={lockScope === 'global'} onChange={() => setLockScope('global')} />
+                <FormControl.Label>Global (recommended)</FormControl.Label>
+                <FormControl.Caption>A lock applies on every branch; it&apos;s released when the change lands on the default branch.</FormControl.Caption>
+              </FormControl>
+              <FormControl>
+                <Radio value="branch" checked={lockScope === 'branch'} onChange={() => setLockScope('branch')} />
+                <FormControl.Label>Per branch</FormControl.Label>
+                <FormControl.Caption>Locks on the default branch guard it; locks on other branches only guard that branch.</FormControl.Caption>
+              </FormControl>
+            </RadioGroup>
           </SettingsRow>
         </SettingsCard>
       </form>

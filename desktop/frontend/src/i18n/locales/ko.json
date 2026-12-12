@@ -1606,5 +1606,7 @@
   "repoView.createdUncheckedIssueBranch": "브랜치 {{name}}을(를) 만들었습니다. {{key}}은(는) 이슈 트래커에서 확인되지 않았습니다",
   "repoView.couldNotCreateIssueBranch": "브랜치를 만들 수 없습니다: {{value}}",
   "issues.linkedIssues": "연결된 이슈",
-  "issues.openInTracker": "이슈 트래커에서 {{key}} 열기"
+  "issues.openInTracker": "이슈 트래커에서 {{key}} 열기",
+  "locksView.globalHint": "잠금은 모든 브랜치에 적용됩니다",
+  "locksView.allBranches": "모든 브랜치"
 }

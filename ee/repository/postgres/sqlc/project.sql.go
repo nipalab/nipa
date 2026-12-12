@@ -13,7 +13,7 @@ import (
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, org_id, slug, name, description)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at
+RETURNING id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at, settings
 `
 
 type CreateProjectParams struct {
@@ -43,6 +43,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.UpdatedAt,
 		&i.Deleted,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -57,7 +58,7 @@ func (q *Queries) DeleteProject(ctx context.Context, id int64) error {
 }
 
 const getDeletedProjectByOrgIDAndID = `-- name: GetDeletedProjectByOrgIDAndID :one
-SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at FROM projects WHERE id = $1 AND org_id = $2 AND deleted = true LIMIT 1
+SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at, settings FROM projects WHERE id = $1 AND org_id = $2 AND deleted = true LIMIT 1
 `
 
 type GetDeletedProjectByOrgIDAndIDParams struct {
@@ -78,12 +79,13 @@ func (q *Queries) GetDeletedProjectByOrgIDAndID(ctx context.Context, arg GetDele
 		&i.UpdatedAt,
 		&i.Deleted,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at FROM projects WHERE id = $1 AND deleted = false LIMIT 1
+SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at, settings FROM projects WHERE id = $1 AND deleted = false LIMIT 1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
@@ -99,12 +101,13 @@ func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
 		&i.UpdatedAt,
 		&i.Deleted,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
 
 const getProjectByOrgIDAndID = `-- name: GetProjectByOrgIDAndID :one
-SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at FROM projects WHERE id = $1 AND org_id = $2 AND deleted = false LIMIT 1
+SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at, settings FROM projects WHERE id = $1 AND org_id = $2 AND deleted = false LIMIT 1
 `
 
 type GetProjectByOrgIDAndIDParams struct {
@@ -125,12 +128,13 @@ func (q *Queries) GetProjectByOrgIDAndID(ctx context.Context, arg GetProjectByOr
 		&i.UpdatedAt,
 		&i.Deleted,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
 
 const getProjectByOrgIDAndSlug = `-- name: GetProjectByOrgIDAndSlug :one
-SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at FROM projects WHERE org_id = $1 AND slug = $2 AND deleted = false LIMIT 1
+SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at, settings FROM projects WHERE org_id = $1 AND slug = $2 AND deleted = false LIMIT 1
 `
 
 type GetProjectByOrgIDAndSlugParams struct {
@@ -151,12 +155,13 @@ func (q *Queries) GetProjectByOrgIDAndSlug(ctx context.Context, arg GetProjectBy
 		&i.UpdatedAt,
 		&i.Deleted,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
 
 const listDeletedProjectsByOrgId = `-- name: ListDeletedProjectsByOrgId :many
-SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at FROM projects WHERE org_id = $1 AND deleted = true ORDER BY deleted_at DESC, id DESC
+SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at, settings FROM projects WHERE org_id = $1 AND deleted = true ORDER BY deleted_at DESC, id DESC
 `
 
 func (q *Queries) ListDeletedProjectsByOrgId(ctx context.Context, orgID int64) ([]Project, error) {
@@ -178,6 +183,7 @@ func (q *Queries) ListDeletedProjectsByOrgId(ctx context.Context, orgID int64) (
 			&i.UpdatedAt,
 			&i.Deleted,
 			&i.DeletedAt,
+			&i.Settings,
 		); err != nil {
 			return nil, err
 		}
@@ -193,7 +199,7 @@ func (q *Queries) ListDeletedProjectsByOrgId(ctx context.Context, orgID int64) (
 }
 
 const listProjectsByOrgId = `-- name: ListProjectsByOrgId :many
-SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at FROM projects WHERE org_id = $1 AND deleted = false ORDER BY id
+SELECT id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at, settings FROM projects WHERE org_id = $1 AND deleted = false ORDER BY id
 `
 
 func (q *Queries) ListProjectsByOrgId(ctx context.Context, orgID int64) ([]Project, error) {
@@ -215,6 +221,7 @@ func (q *Queries) ListProjectsByOrgId(ctx context.Context, orgID int64) ([]Proje
 			&i.UpdatedAt,
 			&i.Deleted,
 			&i.DeletedAt,
+			&i.Settings,
 		); err != nil {
 			return nil, err
 		}
@@ -248,10 +255,29 @@ func (q *Queries) RestoreProject(ctx context.Context, arg RestoreProjectParams) 
 	return result.RowsAffected()
 }
 
+const setProjectSetting = `-- name: SetProjectSetting :execrows
+UPDATE projects SET settings = jsonb_set(settings, ARRAY[$1::text], to_jsonb($2::text))
+WHERE id = $3 AND deleted = false
+`
+
+type SetProjectSettingParams struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	ID    int64  `json:"id"`
+}
+
+func (q *Queries) SetProjectSetting(ctx context.Context, arg SetProjectSettingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setProjectSetting, arg.Key, arg.Value, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects SET name = $1, description = $2, updated_at = now()
 WHERE id = $3 AND deleted = false
-RETURNING id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at
+RETURNING id, org_id, slug, name, description, created_at, updated_at, deleted, deleted_at, settings
 `
 
 type UpdateProjectParams struct {
@@ -273,6 +299,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.UpdatedAt,
 		&i.Deleted,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }

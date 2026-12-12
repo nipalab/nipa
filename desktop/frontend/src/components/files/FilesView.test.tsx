@@ -76,7 +76,7 @@ const lock = (over: Partial<FileLock>): FileLock => ({
 const lockStatus = (): LockStatus => ({
   userId: "me",
   branch: "main",
-  defaultBranch: true,
+  defaultBranch: true, lockScope: "branch",
   canReleaseAny: false,
   locks: [lock({ id: "a", path: "Assets/rock.png", heldBy: "bob", heldByName: "Bob", mine: false }), lock({ id: "b", path: "Assets/notes.txt" })],
   files: [],
