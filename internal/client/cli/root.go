@@ -52,6 +52,7 @@ func (c *Cli) Run(extra ...*cobra.Command) error {
 	}
 	rootCmd.AddCommand(c.setupLoginCmd())
 	rootCmd.AddCommand(c.setupCloneCmd())
+	rootCmd.AddCommand(c.setupInitCmd())
 	rootCmd.AddCommand(c.setupBranchCmd())
 	rootCmd.AddCommand(c.setupAddCmd())
 	rootCmd.AddCommand(c.setupRemoveCmd())

@@ -81,20 +81,9 @@ func (r *Repo) Clone(ctx context.Context, url, host, org, project, branch string
 	if err != nil {
 		return err
 	}
-	var headCommitID string
-	if branch == "" {
-		domainBranch, err := r.repoInterface.GetDefaultBranch(ctx, org, project)
-		if err != nil {
-			return err
-		}
-		branch = domainBranch.Name
-		headCommitID = commitIDString(domainBranch)
-	} else {
-		domainBranch, err := r.repoInterface.GetBranchByName(ctx, org, project, branch)
-		if err != nil {
-			return err
-		}
-		headCommitID = commitIDString(domainBranch)
+	branch, headCommitID, err := r.resolveBranchHead(ctx, org, project, branch)
+	if err != nil {
+		return err
 	}
 	span.SetAttributes(attribute.String(obs.AttrBranch, branch))
 	paths, err := normalizeSparsePaths(sparse)

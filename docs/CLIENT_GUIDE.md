@@ -69,7 +69,8 @@ nipa update
 - `--sparse <prefix,...>` checks out only the given directory prefixes
   (repeatable, comma separated). A URL path (`.../project/assets`) also acts as
   a sparse prefix.
-- The target must be empty or not exist yet.
+- The target must be empty or not exist yet; to adopt a folder that already
+  has files, use `nipa init` (see "Start from an existing folder").
 
 `nipa add` marks files, and directories recursively, for the next push. Files
 that are unchanged are skipped cheaply. Paths are **relative to the repository
@@ -95,6 +96,45 @@ repositories. A tracked file you deleted from disk is therefore not brought
 back by a plain `nipa update` in that case; run `nipa update --force` (which
 always does the full sync and overwrites local changes) or
 `nipa restore <path>` to get it back.
+
+## Start from an existing folder
+
+When the files already exist on disk (an exported project, a folder you were
+working in before Nipa, a Git checkout you are moving over), adopt the folder
+instead of cloning into an empty one:
+
+```sh
+cd ~/work/rocket
+nipa init http://localhost:6745/acme/rocket        # adopts the current folder
+nipa init http://localhost:6745/acme/rocket ./rocket -b develop
+```
+
+`nipa init <url> [dir]` is `git init` plus `git remote add` in one step. `dir`
+defaults to the current folder and must already exist; `-b, --branch` picks
+the branch (default: the project's default branch). The URL must name the
+whole project: a sub-path is refused (sparse adoption is not supported; use
+`nipa clone --sparse` for that).
+
+Nothing in the folder is overwritten or deleted. For every path of the
+branch:
+
+| On the server | In the folder | Result |
+| --- | --- | --- |
+| file | missing | downloaded |
+| file | same content | left alone, clean in `nipa status` |
+| file | different content | left alone, shown as modified |
+| (absent) | file | left alone, shown as untracked |
+| file | folder (or folder vs. file) | the whole command is refused before anything is written; up to 20 such paths are listed |
+
+Against an empty project nothing is downloaded and every file shows as
+untracked: `nipa add .` and `nipa push -m "..."` make the first commit. Against
+a project with files, review `nipa status`, then push your modifications or
+`nipa restore <path>` the ones you want the server's version of.
+
+If the command fails part way (network, disk), it removes the `.nipa` folder
+and the files it had downloaded; files that were already there are never
+touched. When the folder also holds a `.git` folder, `nipa init` suggests
+adding `.git/` to `.nipaignore` so Git's objects are never added or pushed.
 
 ## Working-copy commands
 
@@ -632,6 +672,10 @@ subdirectory.
 | `refusing to write "<path>": a folder on the way to it is a link that leads out of the working copy` (or `refusing to remove`) | A folder of the working copy was replaced by a symbolic link or junction pointing outside the clone while Nipa was writing to it (after its up-front check passed). Nipa stops at that file without writing or deleting anything outside the clone; files written before it stay in place. Replace the link with a real folder and run the command again. |
 | `refusing to use ".nipa": it is a symbolic link` (or `".nipa/objects"`, `".nipa/writes"`, `".nipa/shelves"`, or `is a junction or reparse point` on Windows) | The clone's metadata folder, or a folder inside it, is a link. Nipa keeps its database, object cache, write markers and shelves in real folders inside the working copy and refuses to open the clone (and never prunes or sweeps through such a link). Replace the link with a real folder holding the same content, or delete the working copy and clone again. |
 | `.nipa-materialize-*` files in the working copy | Left by a clone, update or restore that was killed. The next update, switch or restore removes them; `nipa gc` removes ones older than an hour. |
+| `nipa init`: `target "<dir>" is already a nipa working copy` | The folder already has a `.nipa` folder. Use `nipa status` / `nipa update` in it; to start over, delete `.nipa` (your files stay) and run `nipa init` again. |
+| `nipa init`: `cannot adopt "<dir>": "<path>" is a file on one side and a folder on the other` | A path is a file locally and a folder on the server, or the reverse. Nothing was written. Move or rename the listed local paths and run `nipa init` again. |
+| `nipa init`: `the URL names the sub-path ...` | `nipa init` adopts whole projects only. Drop the path from the URL, or use `nipa clone --sparse` into an empty folder. |
+| After `nipa init`, a file shows as modified that you did not edit | Its content (or executable bit) differs from the server's version. `nipa diff <path>` shows how; `nipa restore <path>` takes the server's version, `nipa add` + `nipa push` keeps yours. |
 | `changes are staged` when switching | Push the staged changes or unstage them (`nipa remove -a`) before `nipa switch`. |
 | `binary file ... requires a lock` | `nipa lock <path>` (or cover it with a directory lock) before pushing. |
 | `... is locked by <holder>` | Someone else's lock covers the path; ask them to unlock or use another path. |

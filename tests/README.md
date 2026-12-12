@@ -5,11 +5,14 @@ The same Ginkgo suite runs against the free (`nipad`) and enterprise
 (`nipad-ee`) servers so both editions are verified to behave identically from
 the client's point of view.
 
-Coverage (408 specs, counted as the `It(`/`PIt(` calls in the
+Coverage (412 specs, counted as the `It(`/`PIt(` calls in the
 non-support spec files): every in-repo command and flag — `login` (SSH key:
 key-only sign-in, lazy sign-in for clone through `NIPA_SSH_KEY`,
 unregistered-key rejection, username binding, deleted keys, default
-`~/.ssh` key discovery and ssh-agent), `clone`, `branch`,
+`~/.ssh` key discovery and ssh-agent), `clone`, `init` (adopting an existing
+folder: first commit into an empty project, merge with a project's files that
+never overwrites local ones, file/folder clash and sub-path refusals),
+`branch`,
 `add`, `remove`, `restore`, `status`, `push`, `update`, `switch` (branch and
 `--tag` detach; also across a file that becomes a folder and back, the
 refusal to delete untracked or edited content in the way, and pushing a swap
@@ -221,6 +224,8 @@ tests/
                           (support_pty_test.go: runNipaPiped, runNipaPTY,
                           colorEnv)
     clone_test.go         nipa clone
+    init_test.go          nipa init (adopt an existing folder: first push,
+                          merge with remote files, clash/sub-path refusals)
     binary_cache_test.go  object cache: text vs. raw binary content, lock pins
                           keeping the old version for offline diff/restore,
                           ext-diff pruning, unreachable server
