@@ -386,5 +386,5 @@ func (b *Branch) diffRoots(ctx context.Context, projectID snow.ID, baseRoot, hea
 	if err != nil {
 		return nil, err
 	}
-	return diff.TreeDiffEntries(baseEntries, headEntries, b.loadChunk(ctx, projectID)), nil
+	return b.diffChanges(ctx, projectID, baseEntries, headEntries)
 }
