@@ -9,6 +9,7 @@ import {
   GitPullRequest,
   GitPullRequestCreate,
   Keyboard,
+  ListTree,
   Loader2,
   Lock,
   RefreshCw,
@@ -21,6 +22,7 @@ import {
 import { desktop, type Repo } from "@/api/desktop";
 import { FileIcon } from "@/components/changes/FileIcon";
 import { labels, useSimple } from "@/lib/mode";
+import { toggleChangesView } from "@/lib/changesView";
 import { hasOpenConflicts, visibleTabs, type Intent } from "@/components/tabs";
 import { useDebounced } from "@/hooks/useDebounced";
 import { fuzzyMatch, rank, segments } from "@/lib/fuzzy";
@@ -204,6 +206,10 @@ export function CommandPalette({ repos, current, initialMode = "all", onClose, o
             ]),
         { key: "lock", icon: icon(Lock), title: translate("commandPalette.lockFile"), run: () => enter("lock") },
         { key: "refresh", icon: icon(RefreshCw), title: translate("commandPalette.refresh"), hint: shortcutHint("refresh"), run: () => go(root, { tab: "", action: "refresh" }) },
+        { key: "changes-tree", icon: icon(ListTree), title: translate("commandPalette.toggleChangesTree"), run: () => {
+            toggleChangesView();
+            go(root, { tab: "changes" });
+          } },
       );
       visibleTabs(hasOpenConflicts(changes.data), simple)
         .forEach((t, i) =>

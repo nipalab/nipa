@@ -59,3 +59,115 @@ describe("FileList", () => {
     expect(props.onUnstage).toHaveBeenCalledWith(["staged/0.txt"]);
   });
 });
+
+describe("FileList tree", () => {
+  const tree: ChangeSet = {
+    staged: [file("src/game/player.go")],
+    unstaged: [file("art/ui/icon.png"), file("art/hero.png"), file("notes.txt")],
+  } as ChangeSet;
+
+  const treeList = (over: Partial<Parameters<typeof FileList>[0]> = {}) => list(tree, { mode: "tree", onToggleFolder: vi.fn(), ...over });
+  const option = (path: string) => screen.getByRole("option", { name: new RegExp(path.split("/").pop()!.replace(".", "\\.")) });
+
+  it("renders folders with counts and indented files without the folder text", () => {
+    treeList();
+    expect(screen.getByRole("button", { name: "Collapse src/game" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Collapse art" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse ui" })).toBeInTheDocument();
+    const hero = screen.getByTitle("art/hero.png");
+    expect(hero.textContent).not.toContain("art");
+    expect(hero.style.paddingLeft).toBe("46px");
+    expect(screen.getByTitle("notes.txt").style.paddingLeft).toBe("34px");
+    expect(screen.getByTitle("art").textContent).toContain("2");
+  });
+
+  it("keeps the folder text in list mode", () => {
+    list(tree);
+    expect(screen.getByTitle("art/hero.png").textContent).toContain("art");
+    expect(screen.queryByRole("button", { name: /Collapse/ })).toBeNull();
+  });
+
+  it("stages and unstages every file of a folder", async () => {
+    const props = treeList();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Stage everything in art" }));
+    expect(props.onStage).toHaveBeenCalledWith(["art/ui/icon.png", "art/hero.png"]);
+    const staged = screen.getByRole("checkbox", { name: "Unstage everything in src/game" });
+    expect(staged).toBeChecked();
+    await userEvent.click(staged);
+    expect(props.onUnstage).toHaveBeenCalledWith(["src/game/player.go"]);
+    expect(props.onToggleFolder).not.toHaveBeenCalled();
+  });
+
+  it("disables folder checkboxes while busy", () => {
+    renderWithProviders(<FileList changes={tree} selected={null} busy mode="tree" onSelect={vi.fn()} onStage={vi.fn()} onUnstage={vi.fn()} onDiscard={vi.fn()} />);
+    expect(screen.getByRole("checkbox", { name: "Stage everything in art" })).toBeDisabled();
+  });
+
+  it("collapses and expands folders from the chevron and the row", async () => {
+    const props = treeList({ collapsed: new Set(["u:art"]) });
+    expect(screen.queryByTitle("art/hero.png")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Expand art" }));
+    expect(props.onToggleFolder).toHaveBeenCalledWith("u:art");
+    await userEvent.click(screen.getByTitle("src/game"));
+    expect(props.onToggleFolder).toHaveBeenLastCalledWith("s:src/game");
+    expect(props.onToggleFolder).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves with the arrow keys over files only, in tree order", async () => {
+    const onSelect = vi.fn();
+    treeList({ selected: { path: "src/game/player.go", staged: true }, onSelect });
+    screen.getByRole("listbox").focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(onSelect).toHaveBeenLastCalledWith({ path: "art/ui/icon.png", staged: false });
+    await userEvent.keyboard("{ArrowUp}");
+    expect(onSelect).toHaveBeenLastCalledWith({ path: "src/game/player.go", staged: true });
+    expect(option("player.go")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("moves past a collapsed folder from a file it hides", async () => {
+    const onSelect = vi.fn();
+    treeList({ selected: { path: "art/hero.png", staged: false }, collapsed: new Set(["u:art"]), onSelect });
+    screen.getByRole("listbox").focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(onSelect).toHaveBeenLastCalledWith({ path: "notes.txt", staged: false });
+  });
+
+  it("collapses the selected file's folder with Left and opens it with Right", async () => {
+    const onToggleFolder = vi.fn();
+    const { unmount } = renderWithProviders(
+      <FileList changes={tree} selected={{ path: "art/hero.png", staged: false }} busy={false} mode="tree" onToggleFolder={onToggleFolder} onSelect={vi.fn()} onStage={vi.fn()} onUnstage={vi.fn()} onDiscard={vi.fn()} />,
+    );
+    screen.getByRole("listbox").focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onToggleFolder).toHaveBeenLastCalledWith("u:art");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(onToggleFolder).toHaveBeenCalledTimes(1);
+    unmount();
+
+    renderWithProviders(
+      <FileList changes={tree} selected={{ path: "art/hero.png", staged: false }} busy={false} mode="tree" collapsed={new Set(["u:art"])} onToggleFolder={onToggleFolder} onSelect={vi.fn()} onStage={vi.fn()} onUnstage={vi.fn()} onDiscard={vi.fn()} />,
+    );
+    screen.getByRole("listbox").focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(onToggleFolder).toHaveBeenLastCalledWith("u:art");
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onToggleFolder).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores Left and Right without a selection or in list mode", async () => {
+    const onToggleFolder = vi.fn();
+    treeList({ onToggleFolder });
+    screen.getByRole("listbox").focus();
+    await userEvent.keyboard("{ArrowLeft}{ArrowRight}");
+    expect(onToggleFolder).not.toHaveBeenCalled();
+  });
+
+  it("pins section headers in tree mode", () => {
+    list({ staged: Array.from({ length: 200 }, (_, i) => file(`dir${i % 3}/${i}.txt`)), unstaged: [file("a.txt")] } as ChangeSet, { mode: "tree" });
+    const box = screen.getByRole("listbox");
+    box.scrollTop = 28 * 150;
+    fireEvent.scroll(box);
+    const header = screen.getByRole("button", { name: "Unstage all" }).closest("[data-pinned]");
+    expect(header).not.toBeNull();
+  });
+});

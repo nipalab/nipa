@@ -92,8 +92,11 @@ Sonar never compile it.
   `SwitchRow`): label and description on the left, control on the right.
 - Changes screen (`frontend/src/components/changes`): staged and unstaged
   groups in a virtualized list (checkbox = stage, discard with confirm,
-  arrow-key navigation), push message + Push with progress/cancel, Update in
-  the header. `FileDiff` turns one `DiffFiles` entry into the viewer model
+  arrow-key navigation; a List/Tree toggle above it, or "Toggle changes tree
+  view" in the command palette, shows collapsible folders with a file count
+  and a checkbox that stages or unstages the whole folder, the choice kept
+  across restarts and collapsed folders per clone), push message + Push with
+  progress/cancel, Update in the header. `FileDiff` turns one `DiffFiles` entry into the viewer model
   (line kinds `added`/`removed`/`context`); an untracked text file is read
   with `ReadBlob` and shown as a full addition. `DiffViewer.viewerFor` is the
   viewer registry: text diffs (unified/split, virtualized, per-line

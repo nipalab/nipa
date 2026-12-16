@@ -67,6 +67,18 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   cached objects, lock pins, "Clean up" with the freed amount as a toast or
   "Repository is busy, try again", and a sparse-editor hint for full
   checkouts over `SPARSE_HINT_BYTES` = 20 GiB),
+  a list/tree toggle on the Changes file list (`lib/changeTree.ts`, pure:
+  `flattenRows(changes, mode, collapsed)` gives header/folder/file rows, list
+  mode equal to `FileList.buildRows`; tree mode sorts folders before files,
+  compresses single-child folder chains into one "a/b/c" row and caches the
+  built tree per section array in a `WeakMap`, so collapsing only re-walks;
+  `nextFile` is the shared J/K and arrow order, stepping from the collapsed
+  folder row that hides a selected file. The mode is global
+  `nipa.changesView` through `lib/changesView.ts` (a `useSyncExternalStore`
+  store the palette's "Toggle changes tree view" flips too); collapsed
+  folders are `s:`/`u:` + folder path in the per-repo
+  `changes.collapsed` setting, default all open. Folder rows stage/unstage
+  every file under them; Left/Right close/open the selected file's folder),
   a Files tab first in the tab list (`components/files`: lazy `FolderTree`,
   virtualized sortable `FileList`/thumbnail `FileGrid` (view kept in
   `localStorage` `nipa.files.view`), `FileDetail` reusing the change viewers

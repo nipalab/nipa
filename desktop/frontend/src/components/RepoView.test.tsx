@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import type { ChangeSet, FileDiff, OpProgress, Repo, RepoChanged } from "@/api/desktop";
 import { setMode } from "@/lib/mode";
+import { readSetting, repoSetting } from "@/lib/settings";
 import { renderWithProviders } from "@/test/render";
 import type { Intent } from "@/components/tabs";
 
@@ -1164,6 +1165,52 @@ describe("palette actions and shortcuts", () => {
 
     fireEvent.keyDown(screen.getByLabelText("Push message"), { key: "j" });
     expect(selected()).toHaveAttribute("title", "src/player.go");
+  });
+
+  it("switches to a folder tree, keeps it and the collapsed folders, and steps in tree order", async () => {
+    api.changes.mockResolvedValue(changeSet({ staged: [], unstaged: [
+      { path: "notes.txt", status: "modified", kind: "text" },
+      { path: "art/hero.png", status: "modified", kind: "image" },
+      { path: "art/a.png", status: "modified", kind: "image" },
+    ] }));
+    const first = view();
+    const list = await fileList();
+    const selected = () => within(list).getByRole("option", { selected: true });
+    const asList = screen.getByRole("button", { name: "View as list" });
+    const asTree = screen.getByRole("button", { name: "View as tree" });
+    expect(asList).toHaveAttribute("aria-pressed", "true");
+    expect(selected()).toHaveAttribute("title", "notes.txt");
+    fireEvent.keyDown(document.body, { key: "j" });
+    expect(selected()).toHaveAttribute("title", "art/hero.png");
+
+    await userEvent.click(asTree);
+    expect(asTree).toHaveAttribute("aria-pressed", "true");
+    expect(readSetting("nipa.changesView")).toBe("tree");
+    expect(within(list).getAllByRole("option").map((o) => o.getAttribute("title"))).toEqual(["art/a.png", "art/hero.png", "notes.txt"]);
+    fireEvent.keyDown(document.body, { key: "j" });
+    expect(selected()).toHaveAttribute("title", "notes.txt");
+    fireEvent.keyDown(document.body, { key: "k" });
+    fireEvent.keyDown(document.body, { key: "k" });
+    expect(selected()).toHaveAttribute("title", "art/a.png");
+
+    await userEvent.click(within(list).getByRole("button", { name: "Collapse art" }));
+    expect(within(list).getAllByRole("option").map((o) => o.getAttribute("title"))).toEqual(["notes.txt"]);
+    expect(readSetting(repoSetting(repo.root, "changes.collapsed"))).toBe('["u:art"]');
+    // The hidden file stays selected and keeps its diff.
+    await waitFor(() => expect(api.fileDiff).toHaveBeenLastCalledWith("/work/game", "art/a.png"));
+    fireEvent.keyDown(document.body, { key: "j" });
+    expect(selected()).toHaveAttribute("title", "notes.txt");
+    first.unmount();
+
+    view();
+    const again = await fileList();
+    expect(screen.getByRole("button", { name: "View as tree" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(again).getByRole("button", { name: "Expand art" }));
+    expect(readSetting(repoSetting(repo.root, "changes.collapsed"))).toBe("[]");
+    expect(within(again).getAllByRole("option")).toHaveLength(3);
+    await userEvent.click(screen.getByRole("button", { name: "View as list" }));
+    expect(readSetting("nipa.changesView")).toBe("list");
+    expect(within(again).getAllByRole("option").map((o) => o.getAttribute("title"))).toEqual(["notes.txt", "art/hero.png", "art/a.png"]);
   });
 
   it("opens search from the header", async () => {
