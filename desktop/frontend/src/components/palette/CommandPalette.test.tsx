@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Commit, FileHit, MergeRequest, Repo } from "@/api/desktop";
 import { setMode } from "@/lib/mode";
+import { readChangesView } from "@/lib/changesView";
 import { renderWithProviders } from "@/test/render";
 
 const api = vi.hoisted(() => ({ changes: vi.fn(), searchFiles: vi.fn(), branches: vi.fn(), tags: vi.fn(), mergeRequests: vi.fn(), history: vi.fn(), searchIssues: vi.fn() }));
@@ -250,6 +251,14 @@ describe("CommandPalette", () => {
     expect(onSettings).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("option", { name: /^Keyboard shortcuts/ }));
     expect(onShortcuts).toHaveBeenCalled();
+  });
+
+  it("toggles the changes tree view and shows the Changes tab", async () => {
+    open();
+    await userEvent.click(screen.getByRole("option", { name: /^Toggle changes tree view/ }));
+    expect(readChangesView()).toBe("tree");
+    expect(onGo).toHaveBeenLastCalledWith("/game", { tab: "changes" });
+    expect(onClose).toHaveBeenCalled();
   });
 
   it("filters actions by the query", async () => {

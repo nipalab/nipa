@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDiff as FileDiffIcon, Loader2, Tag, X } from "lucide-react";
+import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDiff as FileDiffIcon, List, ListTree, Loader2, Tag, X } from "lucide-react";
 import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type Shelf, type ShelveInput } from "@/api/desktop";
 import { CommitBox, type LockIssue } from "@/components/changes/CommitBox";
 import { DiffViewer } from "@/components/changes/DiffViewer";
-import { buildRows, FileList, type Selection } from "@/components/changes/FileList";
+import { FileList, type Selection } from "@/components/changes/FileList";
 import type { DiffLayout } from "@/components/changes/TextDiff";
 import { ReferrerNote, useStageGuard } from "@/components/changes/DeleteSafety";
 import { GitignoreOffer } from "@/components/changes/GitignoreOffer";
@@ -19,7 +19,7 @@ import { useMaintenance } from "@/hooks/useMaintenance";
 import { usePushChecks } from "@/hooks/usePushChecks";
 import { useLLMSettings } from "@/hooks/useGenerate";
 import type { OpState } from "@/hooks/useRepoOperation";
-import { errorMessage, readSetting, writeSetting } from "@/lib/utils";
+import { cn, errorMessage, readSetting, writeSetting } from "@/lib/utils";
 import { PaneResizer } from "@/components/ui/resize-handle";
 import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { useShortcuts } from "@/hooks/useShortcuts";
@@ -28,6 +28,8 @@ import { repoSetting } from "@/lib/settings";
 import { useTranslation } from "react-i18next";
 import { plural, translate } from "@/i18n";
 import { withAbort } from "@/lib/abort";
+import { flattenRows, nextFile, type ChangesViewMode } from "@/lib/changeTree";
+import { setChangesView, useChangesView } from "@/lib/changesView";
 
 const LAYOUT_KEY = "nipa.diffLayout";
 const POLL_MS = 30_000;
@@ -46,6 +48,8 @@ type ChangesViewProps = {
   onOpenFile?: (path: string) => void;
   focusMessage?: number;
 };
+
+const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((k) => typeof k === "string");
 
 const isSelection = (v: unknown): v is Selection | null =>
   v === null || (!!v && typeof v === "object" && typeof (v as Selection).path === "string" && typeof (v as Selection).staged === "boolean");
@@ -78,6 +82,10 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
     setShelfPick(null);
     setPicked(sel);
   };
+  const viewMode = useChangesView();
+  const [collapsedKeys, setCollapsedKeys] = usePersistedState<string[]>(repoSetting(root, "changes.collapsed"), [], { valid: isStringList });
+  const collapsed = useMemo(() => new Set(collapsedKeys), [collapsedKeys]);
+  const toggleFolder = (key: string) => setCollapsedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   const [layout, setLayoutState] = useState<DiffLayout>(() => (readSetting(LAYOUT_KEY) === "split" ? "split" : "unified"));
 
   const changes = useQuery({ queryKey: ["changes", root], queryFn: () => desktop.changes(root), refetchInterval: POLL_MS });
@@ -131,6 +139,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
   const lockBranch = lockStatus.data?.branch ?? "";
   const lockPaths = (paths: string[]) => lock.mutate({ branch: lockBranch, paths });
   const selected = data ? (stillListed(data, picked) ?? firstFile(data)) : null;
+  const rows = useMemo(() => (data ? flattenRows(data, viewMode, collapsed) : []), [data, viewMode, collapsed]);
 
   const diff = useQuery({
     queryKey: ["diff", root, selected?.path],
@@ -145,11 +154,8 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
 
   const working = stage.isPending || unstage.isPending || discard.isPending || !!op;
   const step = (by: number) => {
-    if (!data) return;
-    const files = buildRows(data).flatMap((r) => (r.type === "file" ? [{ path: r.file.path, staged: r.staged }] : []));
-    if (files.length === 0) return;
-    const at = files.findIndex((f) => f.path === selected?.path && f.staged === selected?.staged);
-    pickFile(files[Math.max(0, Math.min(files.length - 1, at < 0 ? 0 : at + by))]);
+    const next = nextFile(rows, selected, by);
+    if (next) pickFile(next);
   };
   const toggle = (sel: Selection) => (sel.staged ? unstage.mutate([sel.path]) : stageGuard.request([sel.path]));
   useShortcuts({
@@ -202,12 +208,15 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
             onSelect={(w) => selectFirst([w.path, w.related])}
           />
         )}
-        {!empty && onShelve && (
-          <div className="flex shrink-0 items-center justify-end border-b border-border px-2 py-1">
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setShelving([])} title={t("changesView.putChangesAsideAndRestore")}>
-              <Archive />
-              {t("changesView.shelve")}
-            </Button>
+        {!empty && (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-2 py-1">
+            <ViewToggle mode={viewMode} onMode={setChangesView} />
+            {onShelve && (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setShelving([])} title={t("changesView.putChangesAsideAndRestore")}>
+                <Archive />
+                {t("changesView.shelve")}
+              </Button>
+            )}
           </div>
         )}
         {empty ? (
@@ -230,6 +239,9 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
             locks={lockStates}
             onLock={lockStatus.data && !maintenance.writes ? (path) => lockPaths([path]) : undefined}
             onShelve={onShelve ? (path) => setShelving([path]) : undefined}
+            mode={viewMode}
+            collapsed={collapsed}
+            onToggleFolder={toggleFolder}
           />
         )}
         {onApplyShelf && <ShelvesPanel root={root} busy={busy} picked={shelfPick} onPick={setShelfPick} onApply={onApplyShelf} onError={onError} />}
@@ -388,6 +400,31 @@ function MetaWarnings({ warnings, onSelect }: { warnings: MetaWarning[]; onSelec
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+function ViewToggle({ mode, onMode }: { mode: ChangesViewMode; onMode: (mode: ChangesViewMode) => void }) {
+  const { t } = useTranslation();
+  const options = [
+    { value: "list" as const, Icon: List, label: t("fileList.viewAsList") },
+    { value: "tree" as const, Icon: ListTree, label: t("fileList.viewAsTree") },
+  ];
+  return (
+    <div role="group" aria-label={t("fileList.changesLayout")} className="flex overflow-hidden rounded-md border border-border">
+      {options.map(({ value, Icon, label }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={mode === value}
+          aria-label={label}
+          title={label}
+          onClick={() => onMode(value)}
+          className={cn("flex size-6 items-center justify-center text-muted-foreground hover:text-foreground", mode === value && "bg-accent-soft text-foreground")}
+        >
+          <Icon className="size-3.5" />
+        </button>
+      ))}
     </div>
   );
 }
