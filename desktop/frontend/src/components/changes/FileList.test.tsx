@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ChangeSet, FileChange } from "@/api/desktop";
@@ -108,7 +108,10 @@ describe("FileList tree", () => {
     expect(screen.queryByTitle("art/hero.png")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Expand art" }));
     expect(props.onToggleFolder).toHaveBeenCalledWith("u:art");
-    await userEvent.click(screen.getByTitle("src/game"));
+    // The toggle button spans the row, so clicking its label toggles too.
+    const row = screen.getByTitle("src/game");
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
+    await userEvent.click(within(row).getByText("src/game"));
     expect(props.onToggleFolder).toHaveBeenLastCalledWith("s:src/game");
     expect(props.onToggleFolder).toHaveBeenCalledTimes(2);
   });
@@ -122,6 +125,15 @@ describe("FileList tree", () => {
     await userEvent.keyboard("{ArrowUp}");
     expect(onSelect).toHaveBeenLastCalledWith({ path: "src/game/player.go", staged: true });
     expect(option("player.go")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps arrow-key navigation while a folder toggle has focus", async () => {
+    const onSelect = vi.fn();
+    const props = treeList({ selected: { path: "src/game/player.go", staged: true }, onSelect });
+    screen.getByRole("button", { name: "Collapse art" }).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(onSelect).toHaveBeenLastCalledWith({ path: "art/ui/icon.png", staged: false });
+    expect(props.onToggleFolder).not.toHaveBeenCalled();
   });
 
   it("moves past a collapsed folder from a file it hides", async () => {

@@ -197,31 +197,28 @@ function FolderRow({ label, path, depth, count, open, staged, busy, onToggleOpen
   const Chevron = open ? ChevronDown : ChevronRight;
   const Icon = open ? FolderOpen : Folder;
   return (
-    <div onClick={onToggleOpen} title={path} className="flex h-full cursor-default items-center gap-2 pr-3 text-[12px] hover:bg-muted" style={{ paddingLeft: PAD + depth * INDENT }}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={translate(open ? "fileList.collapseFolder" : "fileList.expandFolder", { name: label })}
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleOpen();
-        }}
-        className="shrink-0 text-muted-foreground hover:text-foreground"
-      >
-        <Chevron className="size-3.5" />
-      </button>
+    <div title={path} className="flex h-full cursor-default items-center gap-2 text-[12px] hover:bg-muted" style={{ paddingLeft: PAD + depth * INDENT }}>
       <input
         type="checkbox"
         checked={staged}
         disabled={busy}
-        onClick={(e) => e.stopPropagation()}
         onChange={onToggleStage}
         aria-label={translate(staged ? "fileList.unstageFolder" : "fileList.stageFolder", { path })}
         className="size-3.5 shrink-0 accent-[var(--accent)]"
       />
-      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      <span className="shrink-0 text-[11px] text-muted-foreground">{count}</span>
+      {/* One native button spans the rest of the row and toggles the folder. */}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={translate(open ? "fileList.collapseFolder" : "fileList.expandFolder", { name: label })}
+        onClick={onToggleOpen}
+        className="group/folder flex h-full min-w-0 flex-1 cursor-default items-center gap-2 pr-3 text-left"
+      >
+        <Chevron className="size-3.5 shrink-0 text-muted-foreground group-hover/folder:text-foreground" aria-hidden />
+        <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="shrink-0 text-[11px] text-muted-foreground">{count}</span>
+      </button>
     </div>
   );
 }
