@@ -1616,5 +1616,22 @@
   "issues.linkedIssues": "Issue terkait",
   "issues.openInTracker": "Buka {{key}} di issue tracker",
   "locksView.globalHint": "Kunci berlaku di semua branch",
-  "locksView.allBranches": "Semua branch"
+  "locksView.allBranches": "Semua branch",
+  "svgDiff.view": "Tampilan SVG",
+  "svgDiff.preview": "Pratinjau",
+  "svgDiff.source": "Sumber",
+  "svgDiff.reading": "Membaca SVG…",
+  "svgDiff.failed": "SVG tidak dapat dibaca: {{error}}",
+  "svgDiff.nothing": "Tidak ada pratinjau untuk SVG ini.",
+  "svgDiff.sideError": "{{label}}: {{error}}",
+  "svgDiff.tooLarge": "Terlalu besar untuk dipratinjau",
+  "svgDiff.empty": "Tidak ada yang ditampilkan",
+  "svgDiff.background": "Latar belakang",
+  "svgDiff.checkerboard": "Papan catur",
+  "svgDiff.light": "Terang",
+  "svgDiff.dark": "Gelap",
+  "svgDiff.size": "Ukuran tampilan",
+  "svgDiff.widthHeight": "Lebar × tinggi",
+  "svgDiff.viewBox": "viewBox",
+  "svgDiff.details": "Detail SVG"
 }

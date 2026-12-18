@@ -116,6 +116,16 @@ export function spectrogramBytes(seed: number, cols: number, rows: number, brigh
   return b64(levels);
 }
 
+// logoSvg is the demo studio logo: a star in a ring, recoloured between
+// versions so the SVG preview has something to compare.
+export function logoSvg(fill: string, ring: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <circle cx="64" cy="64" r="56" fill="none" stroke="${ring}" stroke-width="8"/>
+  <path d="M64 22 L76 52 L108 54 L83 74 L92 106 L64 88 L36 106 L45 74 L20 54 L52 52 Z" fill="${fill}"/>
+</svg>
+`;
+}
+
 export function glyphSheetSvg(weight: number): string {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&?!@";
   const cells = [...chars]

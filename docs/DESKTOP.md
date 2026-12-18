@@ -59,7 +59,7 @@ Sonar never compile it.
   `RestoreRevision`, `RevealFile`, `FileLink`, `AssetRefs`, `Provenance`,
   `SetProvenance`; Changes screen: `Changes`, `Stage`, `Unstage`,
   `Discard`, `FileDiff`, `ImageDiff`, `ModelDiff`, `AudioDiff`, `VideoDiff`,
-  `OpenMedia`, `HasMedia`, `ReleaseMedia`, `FontDiff`, `TableDiff`, `SceneDiff`, `MetaWarnings`, `PushChecks`, `GenerateCommitMessage`, `Push`, `Update`,
+  `OpenMedia`, `HasMedia`, `ReleaseMedia`, `FontDiff`, `SvgDiff`, `TableDiff`, `SceneDiff`, `MetaWarnings`, `PushChecks`, `GenerateCommitMessage`, `Push`, `Update`,
   `Shelves`, `Shelve`, `ApplyShelf`, `AbortShelfApply`, `DropShelf`, `ShelfFiles`, `SyncPlan`; Details: `DiskUsage`, `CleanUp`; Locks: `LockStatus`, `Lock`, `Unlock`,
   `PickFile`, `OpenFile`; People: `Members`, `AssignMergeRequest`, `RequestReview`, `ProjectActivity`; Clone: `AccountStatus`, `SignIn`, `SignInSSH`,
   `ListProjects`, `RemoteBranches`, `RemoteTree`, `ChooseFolder`, `Clone`,
@@ -201,6 +201,23 @@ Sonar never compile it.
   ranges at most) and the names/metrics that changed; the details table
   shows family, style, version, glyphs, characters, units per em, ascent,
   descent, line gap, cap height and x-height, plus coverage per script.
+- SVG viewer (`SvgDiff.tsx`): `.svg` files stay `text` for the daemon
+  (`preview.Classify` and the wire are unchanged); `viewerFor` routes them
+  by extension (`lib/svg.ts` `isSvgPath`) when a side has content. The
+  service `SvgDiff` reads each side (8 MiB cap, `maxSvgBytes`) and returns
+  the markup plus the root `<svg>` `width`/`height`/`viewBox`, read with
+  `encoding/xml` up to the first element only (no entity expansion); a
+  side that is too large, not XML or not rooted at `<svg>` carries an
+  `error` instead of failing the call. The webview renders the markup
+  natively, only through `<img src=blob:...>` (`useSvgUrl`, revoked on
+  change and unmount), so scripts and external references never run; it
+  is never inlined into the DOM. A Preview/Source toggle (global
+  `nipa.svgView`, Preview by default) switches between the rendered compare
+  (side by side, swipe, onion skin from the image viewer, checkerboard/
+  light/dark background in `nipa.svgBackground`, zoom/fit, rendered size,
+  width × height and viewBox per side) and the text diff with blame and
+  the layout toggle. The Files detail pane, its version thumbnails and the
+  History path strip show SVG the same way (`hooks/useRevisionThumb.ts`).
 - Embedded thumbnails: `.blend`, `.uasset` and `.umap` go through the image
   viewer (`viewerFor` with `lib/files.ts` `hasEmbeddedThumbnail`, also used
   by the Files grid). The daemon `Preview` extracts the thumbnail

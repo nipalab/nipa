@@ -1616,5 +1616,22 @@
   "issues.linkedIssues": "연결된 이슈",
   "issues.openInTracker": "이슈 트래커에서 {{key}} 열기",
   "locksView.globalHint": "잠금은 모든 브랜치에 적용됩니다",
-  "locksView.allBranches": "모든 브랜치"
+  "locksView.allBranches": "모든 브랜치",
+  "svgDiff.view": "SVG 보기",
+  "svgDiff.preview": "미리보기",
+  "svgDiff.source": "소스",
+  "svgDiff.reading": "SVG를 읽는 중…",
+  "svgDiff.failed": "SVG를 읽지 못했습니다: {{error}}",
+  "svgDiff.nothing": "이 SVG에는 미리보기가 없습니다.",
+  "svgDiff.sideError": "{{label}}: {{error}}",
+  "svgDiff.tooLarge": "미리보기에는 너무 큽니다",
+  "svgDiff.empty": "표시할 내용이 없습니다",
+  "svgDiff.background": "배경",
+  "svgDiff.checkerboard": "체크무늬",
+  "svgDiff.light": "밝게",
+  "svgDiff.dark": "어둡게",
+  "svgDiff.size": "렌더링 크기",
+  "svgDiff.widthHeight": "너비 × 높이",
+  "svgDiff.viewBox": "viewBox",
+  "svgDiff.details": "SVG 세부 정보"
 }

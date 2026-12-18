@@ -1616,5 +1616,22 @@
   "issues.linkedIssues": "关联的议题",
   "issues.openInTracker": "在议题跟踪器中打开 {{key}}",
   "locksView.globalHint": "锁适用于所有分支",
-  "locksView.allBranches": "所有分支"
+  "locksView.allBranches": "所有分支",
+  "svgDiff.view": "SVG 视图",
+  "svgDiff.preview": "预览",
+  "svgDiff.source": "源码",
+  "svgDiff.reading": "正在读取 SVG…",
+  "svgDiff.failed": "无法读取 SVG：{{error}}",
+  "svgDiff.nothing": "此 SVG 没有预览。",
+  "svgDiff.sideError": "{{label}}:{{error}}",
+  "svgDiff.tooLarge": "太大，无法预览",
+  "svgDiff.empty": "没有可显示的内容",
+  "svgDiff.background": "背景",
+  "svgDiff.checkerboard": "棋盘格",
+  "svgDiff.light": "浅色",
+  "svgDiff.dark": "深色",
+  "svgDiff.size": "渲染尺寸",
+  "svgDiff.widthHeight": "宽 × 高",
+  "svgDiff.viewBox": "viewBox",
+  "svgDiff.details": "SVG 详情"
 }

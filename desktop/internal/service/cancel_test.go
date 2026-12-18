@@ -38,6 +38,10 @@ func TestService_ViewersStopOnCancel(t *testing.T) {
 			_, err := svc.FontDiff(ctx, "/work/game", old, new)
 			return err
 		},
+		"svg": func(ctx context.Context, svc *Service, old, new *ImageRef) error {
+			_, err := svc.SvgDiff(ctx, "/work/game", old, new)
+			return err
+		},
 	}
 	for name, run := range viewers {
 		for _, when := range []string{"during read", "after read"} {

@@ -1616,5 +1616,22 @@
   "issues.linkedIssues": "関連する課題",
   "issues.openInTracker": "課題トラッカーで {{key}} を開く",
   "locksView.globalHint": "ロックはすべてのブランチに適用されます",
-  "locksView.allBranches": "全ブランチ"
+  "locksView.allBranches": "全ブランチ",
+  "svgDiff.view": "SVG 表示",
+  "svgDiff.preview": "プレビュー",
+  "svgDiff.source": "ソース",
+  "svgDiff.reading": "SVG を読み込み中…",
+  "svgDiff.failed": "SVG を読み込めませんでした：{{error}}",
+  "svgDiff.nothing": "この SVG にはプレビューがありません。",
+  "svgDiff.sideError": "{{label}}: {{error}}",
+  "svgDiff.tooLarge": "大きすぎてプレビューできません",
+  "svgDiff.empty": "表示するものがありません",
+  "svgDiff.background": "背景",
+  "svgDiff.checkerboard": "市松模様",
+  "svgDiff.light": "明るい",
+  "svgDiff.dark": "暗い",
+  "svgDiff.size": "表示サイズ",
+  "svgDiff.widthHeight": "幅 × 高さ",
+  "svgDiff.viewBox": "viewBox",
+  "svgDiff.details": "SVG の詳細"
 }

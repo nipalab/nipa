@@ -1,7 +1,7 @@
 import type { FileDetails, FileDiff, FileEntry, FileListing, FileSearch, ImageInfo } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
-import { BALANCE, commits, HERO, ICON, ITEMS, MODEL, MOVE, MUSIC, ROCK, SCENE, type DemoChanges } from "./data";
+import { BALANCE, commits, HERO, ICON, ITEMS, LOGO, MODEL, MOVE, MUSIC, ROCK, SCENE, type DemoChanges } from "./data";
 import { demoMaterials } from "./insight";
-import { textureSvg } from "./media";
+import { logoSvg, textureSvg } from "./media";
 import { rank } from "@/lib/fuzzy";
 
 const kinds: [RegExp, string][] = [
@@ -42,6 +42,7 @@ const tracked: [string, number][] = [
   ["Assets/Textures/Environment/sand_albedo.png", 1_402_500],
   ["Assets/UI/icon_shield.png", 17_440],
   ["Assets/UI/icon_potion.png", 16_980],
+  [LOGO, 412],
   ["ProjectSettings/ProjectVersion.txt", 82],
   [MOVE, 1_204],
   ["Source/Player/PlayerInput.cs", 2_960],
@@ -86,6 +87,7 @@ export const fileImages: Record<string, ImageInfo> = Object.fromEntries(
 );
 
 const texts: Record<string, string> = {
+  [LOGO]: logoSvg("#facc15", "#7c3aed"),
   "README.md": "# Starfall\n\nAction RPG prototype.\n\n- Unity 6 project under Assets/\n- Gameplay code under Source/\n- Lock binary assets before editing them.\n",
   [MOVE]: "using UnityEngine;\n\npublic class Movement : MonoBehaviour\n{\n    public float speed = 6f;\n    public float dashSpeed = 18f;\n\n    void Update()\n    {\n        var input = new Vector3(Input.GetAxis(\"Horizontal\"), 0, Input.GetAxis(\"Vertical\"));\n        transform.position += input * speed * Time.deltaTime;\n    }\n}\n",
 };

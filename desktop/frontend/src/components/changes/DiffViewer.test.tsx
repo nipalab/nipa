@@ -1,8 +1,14 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { FileDiff, FileSide } from "@/api/desktop";
+import { setSvgView } from "@/lib/svg";
+
+vi.mock("@/api/desktop", () => ({ desktop: { svgDiff: vi.fn(() => new Promise(() => {})) } }));
+
 import { renderWithProviders } from "@/test/render";
-import { DiffViewer } from "./DiffViewer";
+import { DiffViewer, viewerFor } from "./DiffViewer";
+import { SvgDiff } from "./SvgDiff";
+import { TextDiff } from "./TextDiff";
 
 const side = (over: Partial<FileSide> = {}): FileSide => ({ path: "a.txt", mode: 420, size: 10, binary: false, hash: "", ...over });
 
@@ -71,5 +77,23 @@ describe("DiffViewer notices", () => {
   it("omits sizes when both sides are missing", () => {
     show(diff({ kind: "audio", old: null, new: null, contentUnavailable: true }));
     expect(screen.queryByText("Before")).not.toBeInTheDocument();
+  });
+});
+
+describe("DiffViewer SVG routing", () => {
+  const hunks = [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [{ kind: "added", old: 0, new: 1, text: "<svg/>" }] }];
+
+  it("sends .svg files to the SVG viewer instead of the text diff", () => {
+    expect(viewerFor(diff({ path: "logo.svg", hunks }))).toBe(SvgDiff);
+    expect(viewerFor(diff({ path: "logo.xml", hunks }))).toBe(TextDiff);
+  });
+
+  it("shows the text tools only while the SVG source is shown", () => {
+    act(() => setSvgView("source"));
+    show(diff({ path: "logo.svg", hunks, additions: 1 }));
+    expect(screen.getByRole("group", { name: "Diff layout" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "true");
+    act(() => setSvgView("preview"));
+    expect(screen.queryByRole("group", { name: "Diff layout" })).not.toBeInTheDocument();
   });
 });

@@ -937,6 +937,15 @@ export function SubmitReview(root: string, $number: number, state: string, body:
 }
 
 /**
+ * SvgDiff reads the old and/or new version of an SVG file for the preview.
+ * A side that is too large or not an SVG document carries an error instead
+ * of failing the call.
+ */
+export function SvgDiff(root: string, old: $models.ImageRef | null, $new: $models.ImageRef | null): $CancellablePromise<$models.SvgCompare | null> {
+    return $Call.ByID(2317041165, root, old, $new);
+}
+
+/**
  * SwitchBranch moves the clone to another branch.
  */
 export function SwitchBranch(root: string, branch: string): $CancellablePromise<$models.OpOutcome> {
