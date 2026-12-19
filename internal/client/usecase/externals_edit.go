@@ -217,33 +217,43 @@ func (x *Externals) Remove(ctx context.Context, root, path string, keepFiles boo
 		return ExternalResult{}, clientDomain.NewUserError(fmt.Sprintf("%s is not an external of this working copy", norm)).
 			WithHint("list them", "nipa externals")
 	}
-	if err := l.save(ctx); err != nil {
-		return ExternalResult{}, err
-	}
-	state, err := l.lr.LoadExternalsState()
-	if err != nil {
-		return ExternalResult{}, err
-	}
-	delete(state.Entries, norm)
-	if err := l.lr.SaveExternalsState(state); err != nil {
-		return ExternalResult{}, err
-	}
-	result := ExternalResult{Path: norm, Action: ExternalRemoved}
-	if keepFiles {
-		if !hasNestedConfig(filepath.Join(root, filepath.FromSlash(norm))) {
-			return result, nil
-		}
-		result.Action, result.Detail = ExternalKept, "--keep-files; the folder stays as an undeclared working copy"
-		return result, nil
-	}
-	link, err := guardNestedTarget(root, norm, "remove")
+	// The nested copy is checked and deleted before the file and state
+	// change, so a refused or failed deletion leaves the entry declared.
+	result, err := x.removeNested(ctx, root, norm, keepFiles)
 	if err != nil {
 		return result, err
 	}
-	if link == "" && !hasNestedConfig(filepath.Join(root, filepath.FromSlash(norm))) {
+	if err := l.save(ctx); err != nil {
+		return result, err
+	}
+	state, err := l.lr.LoadExternalsState()
+	if err != nil {
+		return result, err
+	}
+	delete(state.Entries, norm)
+	return result, l.lr.SaveExternalsState(state)
+}
+
+// removeNested deletes the nested copy mounted at path for Remove: kept with
+// keepFiles or when it has something to lose, deleted (or only unlinked)
+// otherwise.
+func (x *Externals) removeNested(ctx context.Context, root, path string, keepFiles bool) (ExternalResult, error) {
+	result := ExternalResult{Path: path, Action: ExternalRemoved}
+	target := filepath.Join(root, filepath.FromSlash(path))
+	if keepFiles {
+		if hasNestedConfig(target) {
+			result.Action, result.Detail = ExternalKept, "--keep-files; the folder stays as an undeclared working copy"
+		}
 		return result, nil
 	}
-	reason, err := nestedRemovable(ctx, x.newLocal, root, norm)
+	link, err := guardNestedTarget(root, path, "remove")
+	if err != nil {
+		return result, err
+	}
+	if link == "" && !hasNestedConfig(target) {
+		return result, nil
+	}
+	reason, err := nestedRemovable(ctx, x.newLocal, root, path)
 	if err != nil {
 		return result, err
 	}
@@ -251,7 +261,7 @@ func (x *Externals) Remove(ctx context.Context, root, path string, keepFiles boo
 		result.Action, result.Detail = ExternalKept, "it has "+reason+"; delete the folder when done"
 		return result, nil
 	}
-	return result, deleteNestedCopy(root, norm)
+	return result, deleteNestedCopy(root, path)
 }
 
 // selectEntries returns the entries named by paths (every entry when none),
@@ -326,6 +336,14 @@ func (x *Externals) pinEntry(l *editLevel, e externals.Entry, state *clientDomai
 	if err != nil {
 		return fail(clientDomain.NewUserError(err.Error()))
 	}
+	// Nothing is read (or opened, which writes) through a link.
+	link, err := guardNestedTarget(l.root, e.Path, "pin")
+	if err != nil {
+		return fail(err)
+	}
+	if link != "" {
+		return fail(refusedLinkError("pin", e.Path, e.Path, link))
+	}
 	target := filepath.Join(l.root, filepath.FromSlash(e.Path))
 	nested, err := inspectNested(x.newLocal, target)
 	if err != nil {
@@ -344,8 +362,8 @@ func (x *Externals) pinEntry(l *editLevel, e externals.Entry, state *clientDomai
 	if commit == "" {
 		return fail(clientDomain.NewUserError("no commit checked out"))
 	}
-	if !sameProject(nested.cfg.Url, res) {
-		return fail(clientDomain.NewUserError("holds a working copy of " + describeNested(nested.cfg)))
+	if !sameProject(nested.cfg.Url, res) || nested.cfg.Root != e.Root {
+		return fail(clientDomain.NewUserError(fmt.Sprintf("holds a working copy of %s, not %s", describeNested(nested.cfg), describeWant(res, e.Root))))
 	}
 	result := ExternalResult{Path: e.Path, Action: ExternalAlreadyPinned, Commit: commit}
 	before := externals.Format(e)

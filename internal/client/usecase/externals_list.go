@@ -90,6 +90,15 @@ func (x *Externals) describe(ctx context.Context, lr ExternalsLocalRepo, root st
 		info.State, info.Detail = clientDomain.ExternalStateError, err.Error()
 		return info, ""
 	}
+	// A linked mount point is not read through; a sync refuses it too.
+	link, err := guardNestedTarget(root, e.Path, "sync")
+	if err == nil && link != "" {
+		err = refusedLinkError("sync", e.Path, e.Path, link)
+	}
+	if err != nil {
+		info.State, info.Detail = clientDomain.ExternalStateError, err.Error()
+		return info, ""
+	}
 	target := filepath.Join(root, filepath.FromSlash(e.Path))
 	prev, had := state.Entries[e.Path]
 	nested, err := inspectNested(x.newLocal, target)
@@ -122,6 +131,8 @@ func (x *Externals) describe(ctx context.Context, lr ExternalsLocalRepo, root st
 		info.State, info.Detail = clientDomain.ExternalStateOutOfDate, "the file changed since the last sync; nipa externals sync"
 	case movedFrom(nested, e, prev) || (e.Pinned() && !nested.atCommit(e.Commit)):
 		info.State = clientDomain.ExternalStateMoved
+	case !prev.SameSparse(want):
+		info.State, info.Detail = clientDomain.ExternalStateOutOfDate, "the sparse set changed since the last sync; nipa externals sync"
 	case e.Pinned():
 		info.State = clientDomain.ExternalStateOK
 	default:

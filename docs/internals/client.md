@@ -448,12 +448,17 @@ A pinned entry with `tag=` warns on tag drift only when applied. Failures are
 returns `errExternalsFailed` (wraps `ErrExitCode`, so `main` exits 1
 silently). Recursion syncs each synced external's own file with its own state
 (re-rooted externals have none). `List` reads only configs, commits and the
-state (`describe`), `Status` adds `WorkingCopy.Status` per copy. Edits
+state (`describe`; a sparse-only change vs the state is `out of date`, a
+linked mount point an error), `Status` adds `WorkingCopy.Status` per copy. Edits
 (`Add`/`Remove`/`Pin`/`Bump`, `externals_edit.go`) refuse a detached or
 re-rooted parent, rewrite lines through `externals.File`, write the file
 atomically and stage it with `WorkingCopy.Add`; `Add` then runs `Sync` for
 that path in mode `all`; `Pin` records the new pin as applied in the state so
-the next sync does not call the copy moved. `UnpinnedExternals` feeds the
+the next sync does not call the copy moved (it guards the mount like sync,
+refusing a linked one, and refuses a copy of another project or `root=`).
+`Remove` checks and deletes the nested copy (`removeNested`) before it
+rewrites the file and state, so a refused or failed deletion keeps the entry
+declared. `UnpinnedExternals` feeds the
 `nipa tag -c` warning, `checkStagedExternals` (push) parses a staged root
 `.nipaexternals` before any upload. CLI: `cli/externals.go`
 (`syncExternalsAfter` after clone/update/switch, `--externals` /

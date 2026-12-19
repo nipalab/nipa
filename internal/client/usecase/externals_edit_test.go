@@ -322,6 +322,43 @@ func TestExternalsPin(t *testing.T) {
 	require.ErrorContains(t, err, "not an external")
 }
 
+func TestExternalsRemove_FailedDeletionKeepsEntry(t *testing.T) {
+	fx := newExtFixture(t, "one ../one commit=1\n")
+	fx.mustSync(ExternalsSyncOptions{})
+	// A copy whose status cannot be read fails the removal.
+	require.NoError(t, os.WriteFile(filepath.Join(fx.root, "one", ".nipa", "config"), []byte("{"), 0o644))
+	_, err := fx.x.Remove(context.Background(), fx.root, "one", false)
+	require.Error(t, err)
+	require.Equal(t, "one ../one commit=1\n", fx.file())
+	require.Empty(t, fx.staged())
+	require.Contains(t, fx.state().Entries, "one")
+}
+
+func TestExternalsPin_WrongRoot(t *testing.T) {
+	fx := newExtFixture(t, "ui ../ui commit=1 root=src\n")
+	ctx := context.Background()
+	require.NoError(t, fx.ops.clone(ctx, externalClone{res: externals.Resolved{URL: "http://example.com/org/ui", Project: "ui"}, target: filepath.Join(fx.root, "ui")}))
+	results, err := fx.x.Pin(ctx, fx.root, nil)
+	require.Error(t, err)
+	require.ErrorContains(t, results[0].Err, "holds a working copy of http://example.com/org/ui, not http://example.com/org/ui (root src)")
+	require.Empty(t, fx.state().Entries)
+}
+
+func TestExternalsList_SparseOnlyChangeIsOutOfDate(t *testing.T) {
+	fx := newExtFixture(t, "one ../one commit=1 sparse=a\n")
+	fx.mustSync(ExternalsSyncOptions{})
+	fx.write("one ../one commit=1 sparse=b\n")
+	infos, _, err := fx.x.List(context.Background(), fx.root, ExternalsListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, clientDomain.ExternalStateOutOfDate, infos[0].State)
+	require.Contains(t, infos[0].Detail, "sparse set changed")
+
+	fx.mustSync(ExternalsSyncOptions{})
+	infos, _, err = fx.x.List(context.Background(), fx.root, ExternalsListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, clientDomain.ExternalStateOK, infos[0].State)
+}
+
 func TestExternalsPin_WrongProjectAndNoCommit(t *testing.T) {
 	fx := newExtFixture(t, "a ../a commit=1\nb ../b commit=1\n")
 	ctx := context.Background()

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 )
 
 // moveOutAndLink moves the folder rel of the parent out of the working copy
@@ -40,10 +42,18 @@ func TestExternalsDelete_IntermediateSymlinkRefused(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorContains(t, results[0].Err, `refusing to sync "vendor/one": "vendor" is a symbolic link`)
 
-	// nipa externals remove refuses before touching anything.
+	// nipa externals remove refuses before touching anything: the entry
+	// stays declared and nothing is staged.
 	_, err = fx.x.Remove(context.Background(), fx.root, "vendor/one", false)
 	require.ErrorContains(t, err, `refusing to remove "vendor/one": "vendor" is a symbolic link`)
 	require.FileExists(t, copyConfig, "nothing outside is deleted")
+	require.Equal(t, "vendor/one ../one commit=1\n", fx.file())
+	require.Empty(t, fx.staged())
+
+	// nipa externals pin refuses too, and opens nothing through the link.
+	results, err = fx.x.Pin(context.Background(), fx.root, nil)
+	require.Error(t, err)
+	require.ErrorContains(t, results[0].Err, `refusing to pin "vendor/one": "vendor" is a symbolic link`)
 
 	require.ErrorContains(t, deleteNestedCopy(fx.root, "vendor/one"), "is a symbolic link")
 	_, err = nestedRemovable(context.Background(), newExtLocal, fx.root, "vendor/one")
@@ -134,4 +144,22 @@ func TestExternalsSync_LinkedMountPointRefused(t *testing.T) {
 	require.ErrorContains(t, results[0].Err, `refusing to sync "one": "one" is a symbolic link`)
 	require.Empty(t, fx.ops.calls)
 	require.NoDirExists(t, real1)
+}
+
+func TestExternalsPinAndList_LinkedMountPoint(t *testing.T) {
+	fx := newExtFixture(t, "one ../one commit=1\n")
+	fx.mustSync(ExternalsSyncOptions{})
+	real1 := moveOutAndLink(t, fx.root, "one")
+	fx.moveNested("one", "2")
+
+	results, err := fx.x.Pin(context.Background(), fx.root, nil)
+	require.Error(t, err)
+	require.ErrorContains(t, results[0].Err, `refusing to pin "one": "one" is a symbolic link`)
+	require.Equal(t, "one ../one commit=1\n", fx.file(), "the outside copy's commit is not pinned")
+
+	infos, _, err := fx.x.List(context.Background(), fx.root, ExternalsListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, clientDomain.ExternalStateError, infos[0].State)
+	require.Contains(t, infos[0].Detail, `refusing to sync "one": "one" is a symbolic link`)
+	require.FileExists(t, filepath.Join(real1, ".nipa", "config"))
 }
