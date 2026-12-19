@@ -128,15 +128,21 @@ func (r *Repo) cloneRooted(ctx context.Context, url, host, org, project, branch,
 	if err != nil {
 		return err
 	}
-	branch, headCommitID, err := r.resolveBranchHead(ctx, org, project, branch)
-	if err != nil {
-		return err
-	}
+	var headCommitID string
 	var head *domain.HeadRef
 	if at != nil {
+		// Detached at a known commit: a given branch is only recorded (it
+		// may no longer exist); only an empty one asks for the default.
+		if branch == "" {
+			if branch, _, err = r.resolveBranchHead(ctx, org, project, ""); err != nil {
+				return err
+			}
+		}
 		headCommitID = at.commitID
 		h := at.head
 		head = &h
+	} else if branch, headCommitID, err = r.resolveBranchHead(ctx, org, project, branch); err != nil {
+		return err
 	}
 	span.SetAttributes(attribute.String(obs.AttrBranch, branch))
 	paths, err := normalizeSparsePaths(sparse)

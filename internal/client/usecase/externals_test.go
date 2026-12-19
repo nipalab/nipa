@@ -472,6 +472,30 @@ func TestExternalsSync_SparseChangesOnlyFromTheFile(t *testing.T) {
 	require.Equal(t, ExternalUpdated, results[1].Action)
 }
 
+func TestExternalsSync_SparseChangeWhileMovedIsKept(t *testing.T) {
+	fx := newExtFixture(t, "engine ../engine commit=10 sparse=a\n")
+	fx.mustSync(ExternalsSyncOptions{})
+	target := filepath.Join(fx.root, "engine")
+	require.Equal(t, []string{"a"}, fx.state().Entries["engine"].Sparse)
+
+	// The copy is moved, then the file changes the sparse set: nothing is
+	// applied to the moved copy, and the old sparse set stays recorded.
+	fx.moveNested("engine", "11")
+	fx.write("engine ../engine commit=10 sparse=b\n")
+	fx.ops.reset()
+	results := fx.mustSync(ExternalsSyncOptions{})
+	require.Equal(t, ExternalMoved, results[0].Action)
+	require.Empty(t, fx.ops.calls)
+	require.Equal(t, []string{"a"}, fx.state().Entries["engine"].Sparse)
+
+	// Back at the pin, the next sync applies the pending sparse change.
+	fx.moveNested("engine", "10")
+	results = fx.mustSync(ExternalsSyncOptions{})
+	require.Equal(t, ExternalUpdated, results[0].Action)
+	require.Equal(t, []string{"b"}, fx.ops.sparse[target])
+	require.Equal(t, []string{"b"}, fx.state().Entries["engine"].Sparse)
+}
+
 func TestExternalsSync_AdoptsExistingCopy(t *testing.T) {
 	fx := newExtFixture(t, "engine ../engine commit=5 sparse=a\n")
 	fx.ops.heads["engine"] = "5"

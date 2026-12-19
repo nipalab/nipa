@@ -502,8 +502,15 @@ func (run *externalsRun) entry(ctx context.Context, p *parentLevel, prefix strin
 	if err := checkParentTracks(p.lr, e.Path); err != nil {
 		return fail(err)
 	}
-	if _, err := guardNestedTarget(p.root, e.Path, "sync"); err != nil {
+	link, err := guardNestedTarget(p.root, e.Path, "sync")
+	if err != nil {
 		return fail(err)
+	}
+	// A mount point that is itself a link is never synced through (it may
+	// lead out of the working copy); only a source change replaces it,
+	// unlinking it first.
+	refuseLink := func() string {
+		return fail(refusedLinkError("sync", e.Path, e.Path, link))
 	}
 	if depth+1 > maxExternalsDepth {
 		return fail(clientDomain.NewUserError(fmt.Sprintf("externals nest deeper than %d levels", maxExternalsDepth)))
@@ -527,6 +534,9 @@ func (run *externalsRun) entry(ctx context.Context, p *parentLevel, prefix strin
 			run.report(ExternalResult{Path: full, Action: ExternalSkippedOpt})
 			return ""
 		}
+		if link != "" {
+			return refuseLink()
+		}
 		return run.cloneEntry(ctx, full, target, e, res, want, state, ExternalCloned, "")
 	}
 	if !sameProject(nested.cfg.Url, res) || nested.cfg.Root != e.Root {
@@ -546,6 +556,9 @@ func (run *externalsRun) entry(ctx context.Context, p *parentLevel, prefix strin
 		return fail(clientDomain.NewUserError(fmt.Sprintf("%s holds a working copy of %s, not %s", e.Path, describeNested(nested.cfg), describeWant(res, e.Root))).
 			WithHint("move that folder away, then sync again", "nipa externals sync "+e.Path))
 	}
+	if link != "" {
+		return refuseLink()
+	}
 
 	pinChanged := !had || !prev.SamePin(want)
 	sparseChanged := (had && !prev.SameSparse(want)) || (!had && len(want.Sparse) > 0)
@@ -553,6 +566,9 @@ func (run *externalsRun) entry(ctx context.Context, p *parentLevel, prefix strin
 	if moved {
 		want.CheckedOut = prev.CheckedOut
 		want.AppliedAt = prev.AppliedAt
+		// Nothing is applied to a moved copy: keep the sparse set last
+		// applied, so a sparse= change is still applied by a later sync.
+		want.Sparse = prev.Sparse
 		state.Entries[e.Path] = want
 		run.report(ExternalResult{Path: full, Action: ExternalMoved, Commit: nested.commitID(), Detail: "checked out by you; left alone, nipa externals pin records it"})
 		return target
@@ -714,7 +730,7 @@ func (run *externalsRun) removed(ctx context.Context, p *parentLevel, prefix, pa
 		return
 	}
 	target := filepath.Join(p.root, filepath.FromSlash(path))
-	if !link && !hasNestedConfig(target) {
+	if link == "" && !hasNestedConfig(target) {
 		run.report(ExternalResult{Path: full, Action: ExternalRemoved, Detail: "no longer declared"})
 		return
 	}
@@ -737,27 +753,28 @@ func (run *externalsRun) removed(ctx context.Context, p *parentLevel, prefix, pa
 // guardNestedTarget applies the working-copy write guard to the mount path
 // below root: no folder between root and the mount point may be a symbolic
 // link or junction (wherever it points), so nothing outside the working
-// copy is synced into or deleted. It reports whether the mount point itself
-// is a link: a deletion then unlinks it and never follows it.
-func guardNestedTarget(root, path, verb string) (bool, error) {
+// copy is synced into or deleted. It returns the kind of link the mount
+// point itself is ("" for none): a sync refuses it, a deletion unlinks it and
+// never follows it.
+func guardNestedTarget(root, path, verb string) (string, error) {
 	if err := newDirGuard(root).check(verb, path); err != nil {
-		return false, err
+		return "", err
 	}
 	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	return clientDomain.LinkKind(info.Mode()) != "", nil
+	return clientDomain.LinkKind(info.Mode()), nil
 }
 
 // nestedRemovable says what deleting the nested copy at path would lose ("":
 // nothing). A mount point that is a link loses nothing: only the link goes.
 func nestedRemovable(ctx context.Context, newLocal func() ExternalsLocalRepo, root, path string) (string, error) {
 	link, err := guardNestedTarget(root, path, "remove")
-	if err != nil || link {
+	if err != nil || link != "" {
 		return "", err
 	}
 	return nestedDirty(ctx, newLocal, filepath.Join(root, filepath.FromSlash(path)))
@@ -779,7 +796,7 @@ func deleteNestedCopy(root, path string) error {
 	}
 	defer func() { _ = r.Close() }()
 	name := filepath.FromSlash(path)
-	if link {
+	if link != "" {
 		return r.Remove(name)
 	}
 	return r.RemoveAll(name)

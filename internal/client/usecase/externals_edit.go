@@ -240,7 +240,7 @@ func (x *Externals) Remove(ctx context.Context, root, path string, keepFiles boo
 	if err != nil {
 		return result, err
 	}
-	if !link && !hasNestedConfig(filepath.Join(root, filepath.FromSlash(norm))) {
+	if link == "" && !hasNestedConfig(filepath.Join(root, filepath.FromSlash(norm))) {
 		return result, nil
 	}
 	reason, err := nestedRemovable(ctx, x.newLocal, root, norm)

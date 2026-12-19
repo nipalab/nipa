@@ -164,3 +164,31 @@ func TestRepo_CloneDetached(t *testing.T) {
 	err := repo.CloneDetached(context.Background(), "http://example.com/org/project", "example.com", "org", "project", "main", "", " ", tag, nil, t.TempDir())
 	require.ErrorContains(t, err, "commit is required")
 }
+
+func TestRepo_CloneDetached_BranchOnlyRecorded(t *testing.T) {
+	auth := NewAuth(nil, &stubSecureStorage{loadResult: &clientDomain.LoginResult{AccessToken: signTestToken(t, "secret")}}, nil)
+	pin := clientDomain.HeadRef{Kind: clientDomain.HeadKindCommit, Name: "abc"}
+
+	// A given branch is recorded without asking the server: a pinned
+	// external clones even when its informational branch= was deleted.
+	local := &stubLocalRepo{}
+	remote := &stubRepoInterface{branchErr: errors.New("branch gone"), manifest: &serverDomain.TreeNode{}}
+	repo := NewRepo(auth, remote, local)
+	require.NoError(t, repo.CloneDetached(context.Background(), "http://example.com/org/project", "example.com", "org", "project", "release", "", "abc", pin, nil, t.TempDir()))
+	require.Empty(t, remote.branchName, "no branch lookup")
+	require.Equal(t, "release", local.config.Branch)
+	require.Equal(t, "abc", local.savedCommitID)
+
+	// Without one the default branch is recorded; its lookup failing fails.
+	local = &stubLocalRepo{}
+	remote = &stubRepoInterface{defaultBranch: &serverDomain.Branch{Name: "trunk"}, manifest: &serverDomain.TreeNode{}}
+	repo = NewRepo(auth, remote, local)
+	require.NoError(t, repo.CloneDetached(context.Background(), "http://example.com/org/project", "example.com", "org", "project", "", "", "abc", pin, nil, t.TempDir()))
+	require.Equal(t, "trunk", local.config.Branch)
+	require.Equal(t, "abc", local.savedCommitID)
+
+	remote = &stubRepoInterface{defaultErr: errors.New("no default"), manifest: &serverDomain.TreeNode{}}
+	repo = NewRepo(auth, remote, &stubLocalRepo{})
+	err := repo.CloneDetached(context.Background(), "http://example.com/org/project", "example.com", "org", "project", "", "", "abc", pin, nil, t.TempDir())
+	require.ErrorContains(t, err, "no default")
+}

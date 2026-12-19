@@ -426,7 +426,11 @@ junction; refused with `refusing to remove|sync %q: %q is a symbolic link`,
 also before a sync enters the entry), and the delete runs through an
 `os.Root` on the parent; a mount point that is itself a link is only
 unlinked, and `nestedRemovable` skips `nestedDirty` for it, so nothing the
-link points at is inspected or deleted. Per entry: outside the parent's sparse set → skipped;
+link points at is inspected or deleted. A sync never clones, switches,
+updates or recurses through such a linked mount point (dangling or not): only
+the URL/root replace may unlink it; every other case fails with
+`refusing to sync`. A copy reported moved keeps the previous state's sparse
+set, so a `sparse=` change made meanwhile is applied once it is back. Per entry: outside the parent's sparse set → skipped;
 tracked by the parent at/under the path (`SnapshotFile`/`TracksUnder`) →
 failed; depth > 8 or the target key (`host/org/project/path`) already on the
 chain → failed; no `.nipa/config` → clone (optional ones only in mode `all`,

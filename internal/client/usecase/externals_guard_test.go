@@ -61,9 +61,11 @@ func TestExternalsDelete_LinkedMountPointOnlyUnlinked(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(real2, "edit.txt"), []byte("x"), 0o644))
 
 	fx.write("two ../two commit=2\n")
-	results := fx.mustSync(ExternalsSyncOptions{})
+	results, err := fx.sync(ExternalsSyncOptions{})
+	require.Error(t, err, "the linked two is not synced through")
 	require.Equal(t, ExternalRemoved, actions(results)["one"])
-	_, err := os.Lstat(filepath.Join(fx.root, "one"))
+	require.Equal(t, ExternalFailed, actions(results)["two"])
+	_, err = os.Lstat(filepath.Join(fx.root, "one"))
 	require.True(t, os.IsNotExist(err), "the link is gone")
 	require.FileExists(t, filepath.Join(real1, "edit.txt"))
 	require.FileExists(t, filepath.Join(real1, ".nipa", "config"))
@@ -106,4 +108,30 @@ func TestDeleteNestedCopy_FolderWithLinkInside(t *testing.T) {
 	require.DirExists(t, filepath.Join(root, "lib"))
 	require.FileExists(t, filepath.Join(outside, "precious"), "links inside are unlinked, not followed")
 	require.NoError(t, deleteNestedCopy(root, "missing"), "a missing copy is no error")
+}
+
+func TestExternalsSync_LinkedMountPointRefused(t *testing.T) {
+	fx := newExtFixture(t, "one ../one commit=1\n")
+	fx.mustSync(ExternalsSyncOptions{})
+	real1 := moveOutAndLink(t, fx.root, "one")
+	copyConfig := filepath.Join(real1, ".nipa", "config")
+
+	// The pin changes: the copy behind the link is not switched.
+	fx.write("one ../one commit=2\n")
+	fx.ops.reset()
+	results, err := fx.sync(ExternalsSyncOptions{})
+	require.Error(t, err)
+	require.Equal(t, ExternalFailed, results[0].Action)
+	require.ErrorContains(t, results[0].Err, `refusing to sync "one": "one" is a symbolic link`)
+	require.Empty(t, fx.ops.calls)
+	require.Equal(t, "1", fx.nested("one").commitID())
+	require.FileExists(t, copyConfig)
+
+	// A dangling link is not cloned through.
+	require.NoError(t, os.RemoveAll(real1))
+	results, err = fx.sync(ExternalsSyncOptions{})
+	require.Error(t, err)
+	require.ErrorContains(t, results[0].Err, `refusing to sync "one": "one" is a symbolic link`)
+	require.Empty(t, fx.ops.calls)
+	require.NoDirExists(t, real1)
 }
