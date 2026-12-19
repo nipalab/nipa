@@ -1,0 +1,19 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="Server" field="server">
+    <f:select/>
+  </f:entry>
+  <f:entry title="Organization" field="org">
+    <f:textbox/>
+  </f:entry>
+  <f:entry title="Project" field="project">
+    <f:textbox/>
+  </f:entry>
+  <f:entry title="Events" field="events" description="Comma separated, e.g. push, tag.created, mr.created, mr.synchronized, mr.reopened">
+    <f:textbox default="${descriptor.defaultEvents}"/>
+  </f:entry>
+  <f:entry title="Branch regex" field="branchRegex"
+           description="Optional. Whole-match against the pushed branch (push) or the merge request target branch (mr.*); tag events ignore it.">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+</j:jelly>

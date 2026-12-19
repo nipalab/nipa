@@ -1,0 +1,4 @@
+<?jelly escape-by-default='true'?>
+<div>
+  Triggers jobs from Nipa webhooks and reports merge request checks back to Nipa.
+</div>

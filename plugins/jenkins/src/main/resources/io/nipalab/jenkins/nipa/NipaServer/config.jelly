@@ -1,0 +1,30 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:c="/lib/credentials">
+  <f:entry title="ID" field="id">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="Server URL" field="url">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="Service token" field="credentialsId"
+           description="Secret text credential holding a project service token (nipa_st_...) with read and checks:write">
+    <c:select/>
+  </f:entry>
+  <f:entry title="Webhook secret" field="webhookSecretCredentialsId"
+           description="Secret text credential holding the signing secret of the Nipa webhook">
+    <c:select/>
+  </f:entry>
+  <f:entry title="nipa CLI download URL template" field="cliDownloadUrl"
+           description="Optional. Used by the nipa CLI tool installer (phase 2); placeholders {version}, {os} (linux, darwin, windows) and {arch} (amd64, arm64).">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:advanced>
+    <f:entry title="Skip TLS verification" field="skipTlsVerify">
+      <f:checkbox/>
+    </f:entry>
+  </f:advanced>
+  <f:validateButton title="Test connection" progress="Testing..." method="testConnection" with="url,credentialsId,skipTlsVerify"/>
+  <f:entry>
+    <div align="right"><f:repeatableDeleteButton/></div>
+  </f:entry>
+</j:jelly>

@@ -102,4 +102,34 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   vitest against `test/fakes/vscode.ts` + a fake bridge, 80% gate,
   `NIPA_VSCODE_DAEMON_BIN` runs the real-daemon test; `make vscode-test` /
   `vscode-pack`, `.github/workflows/vscode-extension.yml`.
-
+- **Jenkins plugin** (`plugins/jenkins`, Apache 2.0, user docs in
+  `docs/JENKINS.md`): Java 21 / Maven (wrapper `plugins/jenkins/mvnw`), parent
+  POM `org.jenkins-ci.plugins:plugin` 6.2250.va_d01d559a_209, `jenkins.version`
+  2.580.3 with `bom-2.580.x` 7583.vcc321db_c34c1; package
+  `io.nipalab.jenkins.nipa`, artifact `io.nipalab.jenkins:nipa`, shipped as a
+  private `.hpi` (`make jenkins-build` -> `bin/nipa-jenkins.hpi`). Unlike the
+  editor plugins it never talks to the daemon: it uses the REST API with a
+  project service token and receives webhooks. Phase 1 only (no SCM /
+  SCMSource / tool installer yet):
+  `NipaGlobalConfiguration` (list of `NipaServer`: id, URL, token and webhook
+  secret Secret-text credential ids, skip-TLS, `cliDownloadUrl` template with
+  `{version}`/`{os}`/`{arch}` kept for the phase-2 installer);
+  `NipaApiClient` (`java.net.http`, Jackson records in `NipaModels` mirroring
+  `internal/http/model`; branch head = `GET .../commits?branch=&limit=1`
+  because there is no branch-by-name route; MR head = source branch head;
+  non-2xx -> `NipaApiException` with status, never the token);
+  `NipaWebhookAction` (`UnprotectedRootAction` `nipa-webhook`, crumb-exempt
+  through `NipaWebhookCrumbExclusion` for that path only; POST only, 10 MiB
+  cap, `X-Nipa-Signature` checked against every server's secret or only the
+  `?server=` one before parsing, `DeliveryCache` LRU on server id +
+  `X-Nipa-Delivery`, `ping` -> `pong`, 202 then async dispatch on
+  `jenkins.util.Timer`); `NipaWebhookDispatcher` (jobs whose `NipaTrigger`
+  (`@Symbol("nipa")`) matches server/org/project/event/branch regex; head
+  re-resolved over REST, a 404 ref schedules nothing, other errors forget the
+  delivery so a redelivery retries; `NipaWebhookCause` +
+  `NipaEnvironmentAction` (`NIPA_*`, also a `QueueAction` folding identical
+  event/ref/head)); `NipaReportCheckStep` (`nipaReportCheck`, defaults from
+  `NIPA_*`/`BUILD_URL`, 409 head-moved is a warning). Tests: JUnit 5 +
+  `@WithJenkins` + an in-process `FakeNipa` (`com.sun.net.httpserver`);
+  `make jenkins-test` = `./mvnw -B verify` (tests, SpotBugs, JaCoCo >= 80%
+  line gate). Keep `plugins/jenkins` free of Go files.

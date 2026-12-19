@@ -32,6 +32,10 @@ config.yaml
 # Client e2e harness scratch state (server logs, tokens, sqlite dbs)
 /tests/.tmp/
 
+# Jenkins plugin build output (Maven target, hpi:run work dir)
+/plugins/jenkins/target/
+/plugins/jenkins/work/
+
 # Godot plugin build trees
 /plugins/godot/build*/
 /plugins/godot/addons/nipa/bin/
