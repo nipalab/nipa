@@ -48,6 +48,22 @@ class WebhookUnitTest {
     }
 
     @Test
+    void deliveryCacheAddAllIsAllOrNothing() {
+        DeliveryCache c = new DeliveryCache(3);
+        assertTrue(c.addAll(List.of("bodyA", "d1")));
+        // replays of body A under fresh ids are rejected and record nothing
+        for (int i = 2; i < 10; i++) {
+            assertFalse(c.addAll(List.of("bodyA", "d" + i)));
+        }
+        assertEquals(2, c.count(), "rejected duplicates must not grow (or flush) the LRU");
+        // a reused delivery id on a new body is rejected without marking the body seen
+        assertFalse(c.addAll(List.of("bodyB", "d1")));
+        assertTrue(c.addAll(List.of("bodyB", "d2")), "bodyB's genuine delivery is still accepted");
+        assertTrue(c.addAll(List.of("bodyC")));
+        assertFalse(c.addAll(List.of("bodyC")));
+    }
+
+    @Test
     void parsesPayloads() throws IOException {
         WebhookPayload push = WebhookPayload.parse(b("{\"event\":\"push\",\"actor\":{\"username\":\"alice\"},"
                 + "\"organization\":{\"slug\":\"acme\"},\"project\":{\"slug\":\"game\"},"

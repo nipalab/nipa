@@ -96,17 +96,14 @@ public class NipaWebhookAction implements UnprotectedRootAction {
         // X-Nipa-Delivery is not signed, so a captured body could be replayed
         // with a fresh id. Dedupe on the signed body too: Nipa redelivers the
         // stored payload verbatim, and distinct events always differ in it
-        // (timestamp, ids, webhook_id). Both keys are recorded on every call.
+        // (timestamp, ids, webhook_id). The keys are recorded all-or-nothing:
+        // a rejected duplicate leaves the cache untouched.
         List<String> keys = new ArrayList<>(2);
         keys.add(server.getId() + "#" + bodyDigest(body));
         if (delivery != null) {
             keys.add(server.getId() + "/" + delivery);
         }
-        boolean fresh = true;
-        for (String k : keys) {
-            fresh &= deliveries.add(k);
-        }
-        if (!fresh) {
+        if (!deliveries.addAll(keys)) {
             reply(rsp, 200, "duplicate");
             return;
         }

@@ -113,6 +113,17 @@ class NipaWebhookActionTest {
     }
 
     @Test
+    void rejectedDuplicateDoesNotMarkItsBodySeen() throws Exception {
+        assertEquals(202, send(PUSH, "k1").status());
+        assertEquals(1, awaitDispatch());
+        String other = PUSH.replace("\"c2\"", "\"c4\"");
+        // reused delivery id with a new body: rejected, but the body must stay unseen
+        assertEquals("duplicate", send(other, "k1").body());
+        assertEquals(202, send(other, "k2").status(), "the body's genuine delivery is accepted");
+        assertEquals(1, awaitDispatch());
+    }
+
+    @Test
     void mergeRequestResolvesSourceHead() throws Exception {
         nipa.on("GET " + P + "/merge-requests/3", 200,
                 "{\"id\":\"m\",\"number\":3,\"status\":\"open\",\"source_branch\":\"fix\",\"target_branch\":\"main\"}");
