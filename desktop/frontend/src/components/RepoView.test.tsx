@@ -637,6 +637,13 @@ describe("push and update", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: 1 external not synced: lib: no permission"));
   });
 
+  it("reports an externals step that could not run as a failure", async () => {
+    api.update.mockResolvedValueOnce({ branch: "main", externals: { results: [], warnings: [], failed: 0, error: ".nipaexternals: line 1: bad" } });
+    view();
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: .nipaexternals: line 1: bad"));
+  });
+
   it("syncs, pins and opens externals from the Changes view", async () => {
     const ext = { path: "vendor/lib", url: "u", pin: "commit c1", commit: "c1", checkedOut: "c2", sparse: [], state: "moved" };
     api.externals.mockResolvedValue({ externals: [ext], warnings: [] });
@@ -1410,6 +1417,7 @@ describe("shelves", () => {
     expect(describeExternals({})).toEqual(["No externals to sync", "success"]);
     expect(describeExternals({ externals: { results: [{ path: "a", action: "cloned" }, { path: "b", action: "up to date" }], warnings: [], failed: 0 } })).toEqual(["2 externals synced", "success"]);
     expect(describeExternals({ externals: { results: [], warnings: [], failed: 1, error: "1 external not synced: a: x" } })).toEqual(["1 external not synced: a: x", "error"]);
+    expect(describeExternals({ externals: { results: [], warnings: [], failed: 0, error: "cannot read .nipaexternals" } })).toEqual(["cannot read .nipaexternals", "error"]);
     expect(externalsSummary({ results: [{ path: "a", error: "x" }, { path: "b" }, { path: "c", error: "y" }] })).toBe("a: x; c: y");
     expect(externalsSummary({})).toBe("");
   });

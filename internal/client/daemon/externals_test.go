@@ -290,8 +290,9 @@ func TestServer_AddExternalDeclaredButNotSynced(t *testing.T) {
 func TestServer_BumpExternals(t *testing.T) {
 	var gotPaths []string
 	var gotForce bool
+	var gotMode string
 	x := &stubExternals{bumpFn: func(_ string, paths []string, opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
-		gotPaths, gotForce = paths, opts.Force
+		gotPaths, gotForce, gotMode = paths, opts.Force, opts.Mode
 		if len(paths) == 0 {
 			return nil, clientDomain.NewUserError("HEAD is detached")
 		}
@@ -302,6 +303,7 @@ func TestServer_BumpExternals(t *testing.T) {
 	require.NoError(t, srv.BumpExternals(&daemonpb.BumpExternalsRequest{Root: root, Paths: []string{"lib"}, Force: true}, stream))
 	require.Equal(t, []string{"lib"}, gotPaths)
 	require.True(t, gotForce)
+	require.Equal(t, usecase.ExternalsAll, gotMode, "bumped optional entries are synced, like the CLI")
 	require.Equal(t, "pinned to c2", terminalEvent(t, stream.events()).GetResult().GetExternals().GetResults()[0].GetMessage())
 
 	stream = &opTestStream{ctx: context.Background()}

@@ -172,7 +172,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
       else if (op === "switch") text = tagCheckout.current ? translate("repoView.checkedOutTag", { current: tagCheckout.current }) : translate("repoView.switchedTo", { branch: outcome.branch || repo.branch });
       else text = translate("repoView.upToDateWith", { branch: outcome.branch || repo.branch });
       const ext = outcome.externals;
-      if (ext && ext.failed > 0) notify(translate("repoView.externalsNotSynced", { text, summary: externalsSummary(ext) }));
+      if (ext && externalsFailed(ext)) notify(translate("repoView.externalsNotSynced", { text, summary: externalsSummary(ext) }));
       else notify(text, "success");
     },
     onError: (op, err) => {
@@ -539,9 +539,15 @@ export function externalsSummary(o: { error?: string; results?: { path: string; 
     .join("; ");
 }
 
+// externalsFailed: some externals failed, or the externals step could not run
+// at all (a malformed .nipaexternals: an error summary with no failed result).
+export function externalsFailed(ext: OpOutcome["externals"]): boolean {
+  return !!ext && (ext.failed > 0 || !!ext.error);
+}
+
 export function describeExternals(outcome: OpOutcome): [string, "error" | "success"] {
   const ext = outcome.externals;
-  if (ext && ext.failed > 0) return [externalsSummary(ext), "error"];
+  if (ext && externalsFailed(ext)) return [externalsSummary(ext), "error"];
   const n = ext?.results?.length ?? 0;
   if (n === 0) return [translate("repoView.noExternalsToSync"), "success"];
   return [translate("repoView.externalsSynced", { count: n }), "success"];

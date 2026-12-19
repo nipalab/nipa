@@ -133,7 +133,9 @@ func (s *Server) BumpExternals(req *daemonpb.BumpExternalsRequest, stream daemon
 		}
 		defer s.publishNested(rp.root)
 		outcome, err := runExternals(progress, func(opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
-			opts.Force = req.GetForce()
+			// Like `nipa externals bump`: a bumped optional entry is synced
+			// even when it was not checked out yet.
+			opts.Mode, opts.Force = usecase.ExternalsAll, req.GetForce()
 			return x.Bump(ctx, rp.root, req.GetPaths(), opts)
 		})
 		if err != nil {
