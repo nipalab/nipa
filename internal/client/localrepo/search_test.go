@@ -103,3 +103,31 @@ func TestSubsequencePattern(t *testing.T) {
 	require.Equal(t, "%c%_%", SubsequencePattern("cé"))
 	require.Equal(t, "", SubsequencePattern(" \t"))
 }
+
+func TestSearchPathsUnderMatchesBelowThePrefix(t *testing.T) {
+	l := NewLocalRepo()
+	require.NoError(t, l.Init(t.TempDir()))
+	defer func() { _ = l.Close() }()
+	require.NoError(t, l.SaveTree(testTree(1, map[string]testFile{
+		"src/main.go":    tf(1),
+		"src/sub.go":     tf(2),
+		"src_x/sub.go":   tf(3),
+		"a_b/s.go":       tf(4),
+		"axb/s.go":       tf(5),
+		"other/sound.go": tf(6),
+	})))
+
+	hits, truncated, err := l.SearchPathsUnder("src", "s", 1)
+	require.NoError(t, err)
+	require.False(t, truncated, "rows matching only through the prefix do not count toward max")
+	require.Equal(t, []string{"src/sub.go"}, hitPaths(hits))
+
+	hits, _, err = l.SearchPathsUnder("a_b", "s", 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a_b/s.go"}, hitPaths(hits), "the prefix is literal, not a LIKE pattern")
+
+	all, _, err := l.SearchPaths("s", 10)
+	require.NoError(t, err)
+	require.Len(t, all, 6)
+	require.Equal(t, `a\_b\%\\`, escapeLike(`a_b%\`))
+}

@@ -275,8 +275,9 @@ func commitIDs(ids ...string) []string {
 	return out
 }
 
-// SetSparse persists the sparse path prefixes for the working copy. An empty
-// set means a full checkout.
+// SetSparse persists the sparse path prefixes for the working copy, relative
+// to the working-copy folder. An empty set means a full checkout (of the root,
+// in a re-rooted working copy).
 func (u *Update) SetSparse(root string, paths []string) error {
 	if err := u.localRepo.Init(root); err != nil {
 		return err
@@ -289,7 +290,9 @@ func (u *Update) SetSparse(root string, paths []string) error {
 	if err != nil {
 		return err
 	}
-	cfg.Sparse = normalized
+	// In a re-rooted working copy the prefixes are relative to its root, and
+	// no prefix at all means the whole root.
+	cfg.Sparse = workingRootOf(root).SparseToServer(normalized)
 	return u.localRepo.SaveConfig(*cfg)
 }
 
@@ -542,7 +545,7 @@ func (p *syncPlan) dropBoundaries(root string) {
 func newSyncPlan(pins []string, opts syncOptions, bounds *boundary.Set) *syncPlan {
 	p := &syncPlan{pins: pins, opts: opts, cached: make(map[domain.Hash]struct{})}
 	if bounds != nil {
-		p.bounds = &boundaryFilter{set: bounds}
+		p.bounds = &boundaryFilter{root: bounds.Root(), set: bounds}
 	}
 	return p
 }
@@ -1096,7 +1099,7 @@ func estimateMissingBytes(files []materializedFile, missingSet map[domain.Hash]s
 }
 
 func fileExists(root, path string) bool {
-	fp := filepath.Join(root, filepath.FromSlash(path))
+	fp := diskPath(root, path)
 	_, err := os.Stat(fp)
 	return err == nil
 }
@@ -1127,9 +1130,12 @@ func guardedRemoveCached(root string, base clientDomain.SnapshotFile, statCache 
 	if err := checkRemoveInsideRoot(root, base.Path); err != nil {
 		return false, err
 	}
+	name, err := diskName(root, base.Path)
+	if err != nil {
+		return false, err
+	}
 	wt := acquireWorkTree(root)
 	defer wt.release()
-	name := filepath.FromSlash(base.Path)
 	dir, done, err := wt.dirOf("remove", name, false)
 	if os.IsNotExist(err) || isNotDir(err) {
 		// No folder, or a file where its folder was: the path is gone.

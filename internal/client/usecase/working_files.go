@@ -3,7 +3,8 @@ package usecase
 import "context"
 
 // WorkingFiles lists the clone's working files like status sees them
-// (ignored paths dropped unless tracked or staged) and its sparse prefixes.
+// (ignored paths dropped unless tracked or staged) and its sparse prefixes,
+// relative to the working-copy folder.
 func (d *Diff) WorkingFiles(ctx context.Context, root string) (files, sparse []string, err error) {
 	if err := d.localRepo.Init(root); err != nil {
 		return nil, nil, err
@@ -42,5 +43,7 @@ func (d *Diff) WorkingFiles(ctx context.Context, root string) (files, sparse []s
 	if err != nil {
 		return nil, nil, err
 	}
-	return files, cfg.Sparse, nil
+	// The caller's paths are relative to the working-copy folder, and so are
+	// the sparse prefixes (relative to the root of a re-rooted copy).
+	return displayPaths(root, files), workingRootOf(root).SparseToDisk(cfg.Sparse), nil
 }

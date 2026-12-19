@@ -47,4 +47,7 @@ type Status struct {
 	// Warnings are non-fatal remarks about the working copy (a malformed
 	// .nipaexternals, whose declared paths are then ignored).
 	Warnings []string
+	// Root is the project folder a re-rooted working copy shows as its root
+	// (nipa clone --root), "" for none; the paths above are relative to it.
+	Root string
 }

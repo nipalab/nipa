@@ -1164,3 +1164,24 @@ func (q *Queries) TreeNodeUpsert(ctx context.Context, arg TreeNodeUpsertParams) 
 	)
 	return err
 }
+
+const workingRootGet = `-- name: WorkingRootGet :one
+SELECT prefix FROM working_root WHERE id = 1
+`
+
+func (q *Queries) WorkingRootGet(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, workingRootGet)
+	var prefix string
+	err := row.Scan(&prefix)
+	return prefix, err
+}
+
+const workingRootSet = `-- name: WorkingRootSet :exec
+INSERT INTO working_root (id, prefix) VALUES (1, ?1)
+ON CONFLICT (id) DO UPDATE SET prefix = excluded.prefix
+`
+
+func (q *Queries) WorkingRootSet(ctx context.Context, prefix string) error {
+	_, err := q.db.ExecContext(ctx, workingRootSet, prefix)
+	return err
+}

@@ -158,7 +158,10 @@ func TestUpgrade_V0DatabaseIsUpgradedInPlace(t *testing.T) {
 	require.Equal(t, schemaVersion, userVersion(t, lr.db))
 	require.Equal(t, before, dumpTables(t, lr.db), "every row survives")
 	requireChunkIndexConsistent(t, lr)
-	require.Equal(t, []string{"Upgrading local repository format to version 1 (chunk-to-file index)..."}, notices())
+	require.Equal(t, []string{
+		"Upgrading local repository format to version 1 (chunk-to-file index)...",
+		"Upgrading local repository format to version 2 (working root)...",
+	}, notices())
 
 	// The data reads as before through the usual API.
 	users, err := lr.FilesWithChunk(v0Hash(1, 2))
@@ -179,7 +182,7 @@ func TestUpgrade_V0DatabaseIsUpgradedInPlace(t *testing.T) {
 	require.Equal(t, schemaVersion, userVersion(t, lr.db))
 	require.Equal(t, before, dumpTables(t, lr.db))
 	requireChunkIndexConsistent(t, lr)
-	require.Len(t, notices(), 1, "nothing to upgrade on the second open")
+	require.Len(t, notices(), len(upgradeSteps), "nothing to upgrade on the second open")
 
 	// Writes after the upgrade keep the index.
 	require.NoError(t, lr.SaveTree(manifestTree(map[string]pushSpec{"x.txt": spec(5), "y/z.txt": spec(6)})))
@@ -273,7 +276,7 @@ func TestUpgrade_FailedStepLeavesTheOldVersion(t *testing.T) {
 	require.Equal(t, schemaVersion, userVersion(t, lr.db))
 	require.Equal(t, before, dumpTables(t, lr.db))
 	requireChunkIndexConsistent(t, lr)
-	require.Equal(t, 2, countUpgrades(notices()))
+	require.Equal(t, 1+len(upgradeSteps), countUpgrades(notices()), "the failed step, then every step")
 }
 
 // Several handles of one process open the same old database at once: every
@@ -310,7 +313,7 @@ func TestUpgrade_ConcurrentOpensUpgradeOnce(t *testing.T) {
 		require.Equal(t, schemaVersion, userVersion(t, repos[i].db))
 		t.Cleanup(func() { _ = repos[i].Close() })
 	}
-	require.Equal(t, 1, countUpgrades(notices()))
+	require.Equal(t, len(upgradeSteps), countUpgrades(notices()), "each step once")
 	require.Equal(t, before, dumpTables(t, repos[0].db))
 	requireChunkIndexConsistent(t, repos[0])
 }
@@ -347,7 +350,7 @@ func TestUpgrade_WaitsForAnotherWriter(t *testing.T) {
 	require.Equal(t, schemaVersion, userVersion(t, lr.db))
 	got := notices()
 	require.Equal(t, "Waiting for another nipa process to finish upgrading the local repository...", got[0])
-	require.Equal(t, 1, countUpgrades(got))
+	require.Equal(t, len(upgradeSteps), countUpgrades(got))
 }
 
 func TestUpgrade_NoticeDefaultsToTheLog(t *testing.T) {
@@ -426,7 +429,7 @@ func TestUpgrade_SeparateProcesses(t *testing.T) {
 		require.Contains(t, outs[i].String(), fmt.Sprintf("opened version %d", schemaVersion))
 		upgrades += strings.Count(outs[i].String(), "notice: Upgrading local repository format")
 	}
-	require.Equal(t, 1, upgrades)
+	require.Equal(t, len(upgradeSteps), upgrades, "each step once, by whichever process got there first")
 
 	lr := NewLocalRepo()
 	require.NoError(t, lr.Init(target))

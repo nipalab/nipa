@@ -79,7 +79,7 @@ func TestAdd_StagesWhatAFileFolderSwapDisplaces(t *testing.T) {
 			require.NoError(t, err)
 			toRead, removed, err := classifyStaged(fx.root, tc.want, base)
 			require.NoError(t, err)
-			require.NoError(t, newTestPush(t, fx.lr, nil).checkStagedTree(tc.want, base, toRead, removed))
+			require.NoError(t, newTestPush(t, fx.lr, nil).checkStagedTree(fx.root, tc.want, base, toRead, removed))
 		})
 	}
 
@@ -159,7 +159,7 @@ func TestStagedTreeClashes(t *testing.T) {
 }
 
 func TestStagedClashError(t *testing.T) {
-	err := stagedClashError([]stagedClash{{path: "a/x", staged: true, left: []string{"a/x/one", "a/x/two"}}})
+	err := stagedClashError("", []stagedClash{{path: "a/x", staged: true, left: []string{"a/x/one", "a/x/two"}}})
 	require.ErrorContains(t, err, `cannot push: a path cannot be both a file and a folder`)
 	require.ErrorContains(t, err, `"a/x" is staged as a file, but the tracked files below it are not staged for deletion: a/x/one, a/x/two`)
 	var userErr *domain.Error
@@ -168,12 +168,12 @@ func TestStagedClashError(t *testing.T) {
 	require.Equal(t, "nipa add a/x", userErr.Action)
 	require.Contains(t, userErr.Hint, "stage the deletions")
 
-	err = stagedClashError([]stagedClash{{path: "a/b", below: "a/b/c"}})
+	err = stagedClashError("", []stagedClash{{path: "a/b", below: "a/b/c"}})
 	require.ErrorContains(t, err, `"a/b/c" is staged below "a/b", a tracked file that is not staged for deletion`)
 	require.True(t, errors.As(err, &userErr))
 	require.Equal(t, "nipa add a/b", userErr.Action)
 
-	err = stagedClashError([]stagedClash{{path: "n/p", below: "n/p/q", staged: true}})
+	err = stagedClashError("", []stagedClash{{path: "n/p", below: "n/p/q", staged: true}})
 	require.ErrorContains(t, err, `"n/p" is staged as a file and "n/p/q" is staged below it`)
 	require.True(t, errors.As(err, &userErr))
 	require.Contains(t, userErr.Hint, "unstage")
@@ -184,10 +184,10 @@ func TestStagedClashError(t *testing.T) {
 		many = append(many, stagedClash{path: fmt.Sprintf("d%02d", i), below: fmt.Sprintf("d%02d/f", i)})
 		left = append(left, fmt.Sprintf("big/%02d", i))
 	}
-	err = stagedClashError(many)
+	err = stagedClashError("", many)
 	require.ErrorContains(t, err, "(and 3 more)")
 	require.NotContains(t, err.Error(), `"d20"`)
-	err = stagedClashError([]stagedClash{{path: "big", staged: true, left: left}})
+	err = stagedClashError("", []stagedClash{{path: "big", staged: true, left: left}})
 	require.ErrorContains(t, err, "big/19 (and 3 more)")
 }
 
@@ -287,13 +287,13 @@ func TestMarkKeptTracked(t *testing.T) {
 	require.Equal(t, "untracked or kept file in a folder that becomes a file", got[1].reason)
 	require.Equal(t, damagedTargetReason, got[2].reason)
 	require.Equal(t, "locally changed", got[3].reason)
-	err := swapConflictError(got)
+	err := swapConflictError("", got)
 	require.ErrorContains(t, err, "the target commit is damaged")
 
 	require.Equal(t, blockers(), markKeptTracked(struct{}{}, blockers()), "a repository without by-path reads keeps the reasons")
 	only := []swapBlocker{{"k", "locally changed"}}
 	require.Equal(t, only, markKeptTracked(fx.lr, only))
-	require.NotContains(t, swapConflictError(only).Error(), "damaged")
+	require.NotContains(t, swapConflictError("", only).Error(), "damaged")
 
 	closed := newShelfFixture(t, clashTracked)
 	require.NoError(t, closed.lr.Close())

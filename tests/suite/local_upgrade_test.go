@@ -24,6 +24,7 @@ func downgradeToV0(dir string) {
 	defer func() { _ = conn.Close() }()
 	for _, stmt := range []string{
 		`BEGIN IMMEDIATE`,
+		`DROP TABLE working_root`,
 		`DROP TRIGGER file_chunks_after_insert`,
 		`DROP TRIGGER file_chunks_after_update`,
 		`DROP TRIGGER file_chunks_after_delete`,
@@ -72,7 +73,7 @@ var _ = Describe("local repository format upgrade", func() {
 		}, "seed")
 		dir := cloneRepo(workspace(), repoURLFor(orgSlug, project), "work")
 		version, indexed := localFormat(dir)
-		Expect(version).To(Equal(1))
+		Expect(version).To(Equal(2))
 		Expect(indexed).To(BeTrue())
 
 		downgradeToV0(dir)
@@ -84,8 +85,9 @@ var _ = Describe("local repository format upgrade", func() {
 		res := runNipa(dir, "status")
 		Expect(res.ExitCode).To(Equal(0), res.Stderr)
 		Expect(res.Stderr).To(ContainSubstring("Upgrading local repository format to version 1"))
+		Expect(res.Stderr).To(ContainSubstring("Upgrading local repository format to version 2"))
 		version, indexed = localFormat(dir)
-		Expect(version).To(Equal(1))
+		Expect(version).To(Equal(2))
 		Expect(indexed).To(BeTrue())
 		assertCleanStatus(dir)
 

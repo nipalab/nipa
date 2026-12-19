@@ -56,3 +56,8 @@ type TreeNode struct {
 	Hash       []byte `json:"hash"`
 	Mode       int64  `json:"mode"`
 }
+
+type WorkingRoot struct {
+	ID     int64  `json:"id"`
+	Prefix string `json:"prefix"`
+}

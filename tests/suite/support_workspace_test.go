@@ -78,6 +78,7 @@ type repoConfig struct {
 	URL    string   `json:"url"`
 	Branch string   `json:"branch"`
 	Sparse []string `json:"sparse"`
+	Root   string   `json:"root"`
 	Head   *struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`

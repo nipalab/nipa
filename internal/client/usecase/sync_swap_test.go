@@ -512,7 +512,7 @@ func TestSwapConflictError_ListsAtMostTwenty(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		blockers = append(blockers, swapBlocker{fmt.Sprintf("p%02d", i), "not tracked"})
 	}
-	err := swapConflictError(blockers)
+	err := swapConflictError("", blockers)
 	require.ErrorContains(t, err, "25 path(s)")
 	require.ErrorContains(t, err, "p19 (not tracked)")
 	require.NotContains(t, err.Error(), "p20")

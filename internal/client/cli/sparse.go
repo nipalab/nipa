@@ -43,6 +43,9 @@ func (c *Cli) setupSparseListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if cfg.Root != "" {
+				cmd.Printf("root: %s/ (prefixes are relative to it)\n", cfg.Root)
+			}
 			if len(cfg.Sparse) == 0 {
 				cmd.Println("sparse checkout disabled (full checkout)")
 				return nil
@@ -151,6 +154,10 @@ func (c *Cli) setupSparseDisableCmd() *cobra.Command {
 	}
 }
 
+// sparseRootConfig returns the working copy's root folder and its config with
+// the sparse prefixes relative to the working root: a re-rooted copy (nipa
+// clone --root) keeps server prefixes below its root, shown and edited
+// relative to it ("" when the whole root is checked out).
 func (c *Cli) sparseRootConfig() (string, *domain.Config, error) {
 	root, err := localrepo.FindRepoRoot()
 	if err != nil {
@@ -160,6 +167,13 @@ func (c *Cli) sparseRootConfig() (string, *domain.Config, error) {
 	cfg, err := lr.LoadConfig()
 	if err != nil {
 		return "", nil, err
+	}
+	if cfg.Root != "" {
+		wr, err := domain.NewWorkingRoot(cfg.Root)
+		if err != nil {
+			return "", nil, err
+		}
+		cfg.Sparse = wr.SparseToDisk(cfg.Sparse)
 	}
 	return root, cfg, nil
 }

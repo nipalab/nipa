@@ -22,7 +22,7 @@ import (
 // Every schema change is a new entry at the end of upgradeSteps plus the
 // matching change of schema/schema.sql, and this constant goes up by one.
 // A step that shipped is never edited.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // upgradeStep brings a database from version i (its index in upgradeSteps)
 // to i+1. It runs inside the immediate transaction that also sets the new
@@ -35,6 +35,7 @@ type upgradeStep struct {
 
 var upgradeSteps = []upgradeStep{
 	{name: "chunk-to-file index", run: upgradeToChunkIndex},
+	{name: "working root", run: upgradeToWorkingRoot},
 }
 
 //go:embed upgrades/v0.sql
@@ -247,4 +248,20 @@ END`,
 		}
 	}
 	return nil
+}
+
+// upgradeToWorkingRoot (version 1 to 2) adds the working_root table of
+// re-rooted working copies (nipa clone --root, docs/EXTERNALS.md 4.2.1): at
+// most one row, the project folder the working copy shows as its root. A
+// clone without a root has no row. The step exists as much for its version
+// bump as for the table: an older nipa refuses a version 2 database, so it
+// never misreads a re-rooted copy (it would see every file as missing). The
+// statement is frozen: it must keep producing exactly the version 2 object
+// of schema.sql.
+func upgradeToWorkingRoot(ctx context.Context, conn *sql.Conn) error {
+	_, err := conn.ExecContext(ctx, `CREATE TABLE working_root (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    prefix TEXT NOT NULL
+)`)
+	return err
 }

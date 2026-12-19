@@ -84,7 +84,15 @@ ignored and failures are never cached. Two-sided and larger previews skip
 the disk cache and slots and use `previewCache` instead. `WatchChanges` streams coalesced change
 notices per root (watcher batch paths after the stat refresh; empty = refresh
 all after ops and stage/restore) for the GUI, and `Status` reports `added`
-(staged paths the snapshot does not track). An fsnotify watcher debounces events into
+(staged paths the snapshot does not track) and `root` (the project folder of a
+re-rooted clone, `nipa clone --root`; every path the daemon returns or takes
+is then relative to it, and the handlers that read localrepo rows or forward
+lock paths map them: `ListFiles`, `SearchFiles`, `LockStatus` (`Path` and
+`LockPath`), `ProxyLockFile`/`ProxyUnlockFile`, `SyncPlan`, and the sparse
+prefixes of `RepoInfo`/`DiskUsage` (what `SetSparse` takes back) and the
+`DiskUsage` pinned paths; see client.md "Re-rooted
+working copies"). Watcher paths are disk paths; `RefreshStatEntries` maps
+them to server. An fsnotify watcher debounces events into
 dirty batches and a background reconciler refreshes `stat_cache` through
 `WorkingCopy.RefreshStatEntries`; watcher failure or event loss is harmless
 (read-through status still stat-detects). The fsnotify source never watches a

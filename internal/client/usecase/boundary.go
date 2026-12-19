@@ -40,11 +40,19 @@ func newBoundaryFilter(root string) *boundaryFilter {
 	return &boundaryFilter{root: root}
 }
 
-// covers reports whether p (slash separated, relative to the root) is at or
-// inside a boundary.
+// covers reports whether the tracked (server) path p is at or inside a
+// boundary. The boundary is on disk, so p is asked as its disk path; a path
+// outside the working root is no boundary's (the write guard refuses it).
 func (b *boundaryFilter) covers(p string) bool {
 	if b.set == nil {
 		b.set = boundary.Load(b.root).Memoize()
+	}
+	if b.root != "" {
+		rel, ok := diskRel(b.root, p)
+		if !ok {
+			return false
+		}
+		p = rel
 	}
 	_, inside := b.set.Covering(p)
 	return inside

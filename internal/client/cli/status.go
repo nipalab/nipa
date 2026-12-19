@@ -58,6 +58,9 @@ func writeStatus(cmd *cobra.Command, st *domain.Status) {
 	case st.Branch != "":
 		cmd.Printf("On branch %s\n", st.Branch)
 	}
+	if st.Root != "" {
+		cmd.Printf("Root: %s/\n", st.Root)
+	}
 	for _, p := range st.Staged {
 		cmd.Printf("A  %s\n", p)
 	}

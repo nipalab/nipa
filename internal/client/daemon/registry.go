@@ -117,7 +117,9 @@ func (r *repo) info() *daemonpb.RepoInfo {
 		Root:   r.root,
 		Url:    cfg.Url,
 		Branch: cfg.Branch,
-		Sparse: cfg.Sparse,
+		// Sparse prefixes are relative to the working copy, as SetSparse
+		// takes them (.nipa/config keeps server paths).
+		Sparse: clientDomain.WorkingRootOf(r.root).SparseToDisk(cfg.Sparse),
 	}
 }
 

@@ -25,6 +25,16 @@ func (l *LocalRepo) SaveConfig(cfg domain.Config) error {
 	if l.target == "" {
 		return errors.New("local repo not initialized")
 	}
+	// root is a display copy of the database's working_root row, which
+	// stays authoritative: whatever the caller passes, the file gets that.
+	cfg.Root = ""
+	if l.db != nil {
+		root, err := l.WorkingRoot()
+		if err != nil {
+			return err
+		}
+		cfg.Root = root.Prefix()
+	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
@@ -43,6 +53,14 @@ func (l *LocalRepo) LoadConfig() (*domain.Config, error) {
 	var cfg domain.Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, err
+	}
+	if l.db != nil {
+		// The database wins over the display copy in the file.
+		root, err := l.WorkingRoot()
+		if err != nil {
+			return nil, err
+		}
+		cfg.Root = root.Prefix()
 	}
 	return &cfg, nil
 }

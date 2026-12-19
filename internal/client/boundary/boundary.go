@@ -44,6 +44,12 @@ type Set struct {
 // either (only nested .nipa/config folders count then) and is reported by
 // Warning, so a broken file never fails a status or a walk.
 func Load(root string) *Set {
+	if !domain.WorkingRootOf(root).IsIdentity() {
+		// A re-rooted working copy shows a folder of the project: the file
+		// at its root is that folder's, not the project's root file, so it
+		// declares nothing (nested working copies still count).
+		return FromFile(root, nil, false)
+	}
 	data, err := os.ReadFile(filepath.Join(root, externals.FileName))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -73,6 +79,14 @@ func FromFile(root string, data []byte, present bool) *Set {
 	s.declared = file.Paths()
 	sort.Strings(s.declared)
 	return s
+}
+
+// Root is the working-copy folder the set belongs to.
+func (s *Set) Root() string {
+	if s == nil {
+		return ""
+	}
+	return s.root
 }
 
 // Memoize makes Covering remember the folders it looked at, for callers that

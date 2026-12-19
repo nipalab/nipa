@@ -201,3 +201,21 @@ func TestStagedInsideWarning(t *testing.T) {
 		"5 staged paths are inside an external or nested working copy and cannot be pushed (ext/a, ext/b, ext/c and 2 more); unstage with: nipa remove <path>",
 		stagedInsideWarning([]string{"ext/e", "ext/d", "ext/c", "ext/b", "ext/a"}))
 }
+
+// In a re-rooted clone the warning names the working-copy path that
+// nipa remove takes, not the server path of the staged row.
+func TestBoundary_StagedInsideWarningUsesWorkingCopyPaths(t *testing.T) {
+	root := t.TempDir()
+	wr, err := domain.NewWorkingRoot("src")
+	require.NoError(t, err)
+	domain.SetWorkingRoot(root, wr)
+	t.Cleanup(func() { domain.SetWorkingRoot(root, domain.WorkingRoot{}) })
+	writeTree(t, root, map[string]string{"vendor/.nipa/config": "{}", "vendor/x.txt": "new"})
+	local := &stubLocalRepo{snapshot: &domain.Snapshot{}, statCache: map[string]domain.StatEntry{}, staged: []string{"src/vendor/x.txt"}}
+
+	st, err := newWorkingCopy(t, local, root).Status(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		"1 staged path is inside an external or nested working copy and cannot be pushed (vendor/x.txt); unstage with: nipa remove vendor/x.txt",
+	}, st.Warnings)
+}
