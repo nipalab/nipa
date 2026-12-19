@@ -11,7 +11,7 @@ import (
 )
 
 func (c *Cli) setupStatusCmd() *cobra.Command {
-	var noCache bool
+	var noCache, fullExternals bool
 	cmd := &cobra.Command{
 		Use:           "status",
 		Short:         "Show the working copy status",
@@ -30,8 +30,10 @@ func (c *Cli) setupStatusCmd() *cobra.Command {
 				return err
 			}
 			var windows *domain.MaintenanceStatus
+			var exts []domain.ExternalInfo
 			if root, err := localrepo.FindRepoRoot(); err == nil {
 				windows = c.cloneMaintenance(cmd, root)
+				exts = c.statusExternalsOf(cmd, root, fullExternals)
 			}
 			for _, w := range st.Warnings {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
@@ -39,14 +41,19 @@ func (c *Cli) setupStatusCmd() *cobra.Command {
 			if jsonRequested(cmd) {
 				out := output.NewStatus(st)
 				out.Maintenance = windows
+				if len(exts) > 0 {
+					out.Externals = output.NewExternals(exts)
+				}
 				return output.WriteJSON(cmd.OutOrStdout(), out)
 			}
 			writeStatus(cmd, st)
+			writeExternalsSection(cmd, exts)
 			writeMaintenance(cmd.OutOrStdout(), windows)
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&noCache, "no-cache", false, "Rehash every tracked file instead of trusting the stat cache")
+	cmd.Flags().BoolVar(&fullExternals, "externals", false, "Run a full status inside each external and list every external")
 	addJSONFlag(cmd)
 	return cmd
 }
@@ -79,4 +86,23 @@ func writeStatus(cmd *cobra.Command, st *domain.Status) {
 	for _, p := range st.Conflicts {
 		cmd.Printf("C  %s\n", p)
 	}
+}
+
+// statusExternalsOf lists the externals nipa status shows: the ones not ok
+// from local metadata only, or every one with a full status inside each
+// (--externals). A failure is a warning: status itself still succeeds.
+func (c *Cli) statusExternalsOf(cmd *cobra.Command, root string, full bool) []domain.ExternalInfo {
+	x := c.useCase.Externals()
+	if x == nil {
+		return nil
+	}
+	infos, warnings, err := x.List(cmd.Context(), root, usecase.ExternalsListOptions{Status: full})
+	for _, w := range warnings {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: externals: %s\n", ErrorText(err))
+		return nil
+	}
+	return statusExternals(infos, full)
 }

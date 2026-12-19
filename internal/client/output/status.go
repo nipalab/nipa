@@ -17,6 +17,9 @@ type Status struct {
 	// Warnings are the status warnings the CLI prints to stderr, such as a
 	// malformed .nipaexternals that disables every declared boundary.
 	Warnings []string `json:"warnings,omitempty"`
+	// Externals lists the externals that are not ok (docs/EXTERNALS.md
+	// 4.5), all of them with --externals; omitted when there are none.
+	Externals []External `json:"externals,omitempty"`
 
 	Maintenance *clientDomain.MaintenanceStatus `json:"maintenance,omitempty"`
 }
