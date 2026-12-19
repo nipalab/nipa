@@ -3,17 +3,23 @@
   <f:entry title="Server" field="server">
     <f:select/>
   </f:entry>
-  <f:entry title="Organization" field="org">
-    <f:textbox/>
+  <f:entry title="Organization" field="org"
+           description="Organizations of the projects configured under Manage Jenkins → System → Nipa for the selected server.">
+    <f:select fillDependsOn="server" checkMethod="post"/>
   </f:entry>
-  <f:entry title="Project" field="project">
-    <f:textbox/>
+  <f:entry title="Project" field="project"
+           description="Projects configured for that organization (each holds its service token and webhook secret).">
+    <f:select fillDependsOn="server org" checkMethod="post" checkDependsOn="org server"/>
   </f:entry>
   <f:entry title="Events" field="events" description="Comma separated, e.g. push, tag.created, mr.created, mr.synchronized, mr.reopened">
     <f:textbox default="${descriptor.defaultEvents}"/>
   </f:entry>
   <f:entry title="Branch regex" field="branchRegex"
-           description="Optional. Whole-match against the pushed branch (push) or the merge request target branch (mr.*); tag events ignore it.">
+           description="Optional. Whole-match against the pushed branch (push) or the merge request target branch (mr.*), e.g. main|release/.*. Tag events ignore it.">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="Tag regex" field="tagRegex"
+           description="Optional. Whole-match against the tag name (tag.created, tag.deleted), e.g. v.* or server-v.*. Branch and merge request events ignore it.">
     <f:textbox checkMethod="post"/>
   </f:entry>
 </j:jelly>

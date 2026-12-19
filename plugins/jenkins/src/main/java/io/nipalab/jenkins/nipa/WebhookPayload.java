@@ -1,5 +1,7 @@
 package io.nipalab.jenkins.nipa;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 
@@ -25,6 +27,62 @@ record WebhookPayload(
         TAG,
         MERGE_REQUEST,
         NONE
+    }
+
+    /** The {@code organization.slug} / {@code project.slug} pair a delivery claims to be for. */
+    record Target(String org, String project) {}
+
+    /**
+     * Reads only {@code organization.slug} and {@code project.slug} from a body
+     * that is NOT yet authenticated, or null when either is missing or the body
+     * is not a JSON object. The result is used for one thing only: choosing which
+     * configured project's secret to verify the signature with. A forged value can
+     * at most make the endpoint try another project's secret, which then fails to
+     * verify; nothing else is read or acted on until a signature matches.
+     *
+     * <p>Streaming and shallow on purpose: other top-level members are skipped
+     * without building a tree, and it stops as soon as both slugs are known.
+     */
+    static Target peekTarget(byte[] body) {
+        String org = null;
+        String project = null;
+        try (JsonParser p = NipaApiClient.MAPPER.getFactory().createParser(body)) {
+            if (p.nextToken() != JsonToken.START_OBJECT) {
+                return null;
+            }
+            while ((org == null || project == null) && p.nextToken() == JsonToken.FIELD_NAME) {
+                String name = p.currentName();
+                JsonToken value = p.nextToken();
+                if (value == JsonToken.START_OBJECT && "organization".equals(name) && org == null) {
+                    org = slug(p);
+                } else if (value == JsonToken.START_OBJECT && "project".equals(name) && project == null) {
+                    project = slug(p);
+                } else {
+                    p.skipChildren();
+                }
+            }
+        } catch (IOException e) {
+            return null;
+        }
+        if (org == null || org.isEmpty() || project == null || project.isEmpty()) {
+            return null;
+        }
+        return new Target(org, project);
+    }
+
+    /** The string {@code slug} member of the object the parser is in; consumes the object. */
+    private static String slug(JsonParser p) throws IOException {
+        String slug = null;
+        while (p.nextToken() == JsonToken.FIELD_NAME) {
+            String name = p.currentName();
+            JsonToken value = p.nextToken();
+            if ("slug".equals(name) && value == JsonToken.VALUE_STRING && slug == null) {
+                slug = p.getText();
+            } else {
+                p.skipChildren();
+            }
+        }
+        return slug;
     }
 
     static WebhookPayload parse(byte[] body) throws IOException {

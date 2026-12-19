@@ -13,6 +13,7 @@ import hudson.ExtensionList;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
@@ -180,9 +181,104 @@ class NipaWebhookActionTest {
         TestSupport.Reply ok = post(j, "?server=nipa", body, WebhookSignature.sign(body, SECRET), "x");
         assertEquals(202, ok.status());
         awaitDispatch();
-        // bad signature is rejected before parsing: garbage with a wrong signature is 401, not 400
+        // a body that names no org/project selects no secret: 401 even when "signed"
         assertEquals(401, post(j, "", bytes("garbage"), WebhookSignature.sign(bytes("x"), SECRET), null).status());
-        assertEquals(400, post(j, "", bytes("garbage"), WebhookSignature.sign(bytes("garbage"), SECRET), null).status());
+        assertEquals(401, post(j, "", bytes("garbage"), WebhookSignature.sign(bytes("garbage"), SECRET), null).status());
+        byte[] noProject = bytes("{\"event\":\"push\",\"organization\":{\"slug\":\"acme\"}}");
+        assertEquals(401, post(j, "", noProject, WebhookSignature.sign(noProject, SECRET), null).status());
+        // the slugs are found, the signature verifies, but the rest is not JSON: 400 only after verification
+        byte[] truncated = bytes("{\"organization\":{\"slug\":\"acme\"},\"project\":{\"slug\":\"game\"},\"event\":");
+        assertEquals(401, post(j, "", truncated, WebhookSignature.sign(truncated, "wrong"), null).status());
+        assertEquals(400, post(j, "", truncated, WebhookSignature.sign(truncated, SECRET), null).status());
+        // duplicate keys: the secret was picked by the first project slug, the payload says another
+        byte[] dupKeys = bytes("{\"organization\":{\"slug\":\"acme\"},\"project\":{\"slug\":\"game\"},"
+                + "\"project\":{\"slug\":\"other\"},\"event\":\"push\"}");
+        assertEquals(400, post(j, "", dupKeys, WebhookSignature.sign(dupKeys, SECRET), null).status());
+    }
+
+    @Test
+    void eachProjectIsVerifiedWithItsOwnSecret() throws Exception {
+        TestSupport.addSecret("tools-tok", "nipa_st_tools");
+        TestSupport.addSecret("tools-hook", "tools-secret");
+        NipaServer server = NipaGlobalConfiguration.get().findServer("nipa");
+        server.setProjects(List.of(
+                server.getProjects().get(0),
+                TestSupport.project("acme", "tools", "tools-tok", "tools-hook"),
+                TestSupport.project("acme", "nosecret", "tools-tok", null)));
+        FreeStyleProject toolsJob = j.createFreeStyleProject("tools-ci");
+        toolsJob.addTrigger(new NipaTrigger("acme", "tools"));
+        String tp = "/api/v1/orgs/acme/projects/tools";
+        nipa.on("GET " + tp + "/commits?branch=main&limit=1", 200, "[{\"id\":\"t9\"}]");
+        byte[] tools = bytes(PUSH.replace("\"slug\":\"game\"", "\"slug\":\"tools\""));
+        byte[] game = bytes(PUSH);
+
+        // cross-project secrets are rejected with the same answer as a wrong one
+        TestSupport.Reply cross = post(j, "", tools, WebhookSignature.sign(tools, SECRET), "x1");
+        assertEquals(401, cross.status());
+        assertEquals("invalid signature", cross.body());
+        assertEquals(401, post(j, "", game, WebhookSignature.sign(game, "tools-secret"), "x2").status());
+        // an unknown project, or one without a webhook secret, is indistinguishable
+        byte[] unknown = bytes(PUSH.replace("\"slug\":\"game\"", "\"slug\":\"secret-project\""));
+        TestSupport.Reply u = post(j, "", unknown, WebhookSignature.sign(unknown, SECRET), "x3");
+        assertEquals(401, u.status());
+        assertEquals("invalid signature", u.body());
+        byte[] noSecret = bytes(PUSH.replace("\"slug\":\"game\"", "\"slug\":\"nosecret\""));
+        assertEquals("invalid signature", post(j, "", noSecret, WebhookSignature.sign(noSecret, SECRET), "x4").body());
+        assertTrue(nipa.requests.isEmpty());
+
+        // each project with its own secret; the same delivery id is independent per project
+        assertEquals("accepted for 1 job(s)", post(j, "", tools, WebhookSignature.sign(tools, "tools-secret"), "d1").body());
+        assertEquals(1, awaitDispatch());
+        assertEquals("Bearer nipa_st_tools", nipa.requests.get(0).authorization(), "dispatch uses the tools token");
+        assertEquals(tp + "/commits?branch=main&limit=1", nipa.requests.get(0).target());
+        assertEquals("acme", toolsJob.getLastBuild().getEnvironment(j.createTaskListener()).get("NIPA_ORG"));
+        assertEquals("tools", toolsJob.getLastBuild().getEnvironment(j.createTaskListener()).get("NIPA_PROJECT"));
+        assertNull(job.getLastBuild(), "the game job is not triggered by tools");
+
+        assertEquals("accepted for 1 job(s)", post(j, "", game, WebhookSignature.sign(game, SECRET), "d1").body());
+        assertEquals(1, awaitDispatch());
+        assertEquals("Bearer " + TestSupport.TOKEN, nipa.requests.get(1).authorization(), "dispatch uses the game token");
+        assertEquals("game", env.getEnvVars().get("NIPA_PROJECT"));
+
+        assertEquals("duplicate", post(j, "", tools, WebhookSignature.sign(tools, "tools-secret"), "d9").body());
+    }
+
+    @Test
+    void sameProjectOnTwoServersAndServerNarrowing() throws Exception {
+        try (FakeNipa mirror = new FakeNipa()) {
+            TestSupport.addSecret("mirror-tok", "nipa_st_mirror");
+            TestSupport.addSecret("mirror-hook", "mirror-secret");
+            NipaServer second = new NipaServer("mirror", mirror.url());
+            second.setProjects(List.of(TestSupport.project("acme", "game", "mirror-tok", "mirror-hook")));
+            NipaGlobalConfiguration.get().setServers(List.of(NipaGlobalConfiguration.get().findServer("nipa"), second));
+            mirror.on("GET " + P + "/commits?branch=main&limit=1", 200, "[{\"id\":\"m9\"}]");
+            FreeStyleProject anyServer = j.createFreeStyleProject("any-server");
+            anyServer.addTrigger(new NipaTrigger("acme", "game"));
+            CaptureEnvironmentBuilder anyEnv = new CaptureEnvironmentBuilder();
+            anyServer.getBuildersList().add(anyEnv);
+
+            byte[] body = bytes(PUSH);
+            String mirrorSig = WebhookSignature.sign(body, "mirror-secret");
+            // ?server= narrows the candidates to one server's projects
+            assertEquals(401, post(j, "?server=nipa", body, mirrorSig, "m1").status());
+            assertEquals(401, post(j, "?server=mirror", body, WebhookSignature.sign(body, SECRET), "m2").status());
+            assertEquals(401, post(j, "?server=missing", body, mirrorSig, "m3").status());
+            // the mirror's secret identifies the mirror binding: only the any-server job matches
+            TestSupport.Reply r = post(j, "?server=mirror", body, mirrorSig, "m4");
+            assertEquals("accepted for 1 job(s)", r.body());
+            assertEquals(1, awaitDispatch());
+            assertEquals("mirror", anyEnv.getEnvVars().get("NIPA_SERVER"));
+            assertEquals("m9", anyEnv.getEnvVars().get("NIPA_HEAD_COMMIT"));
+            assertEquals("Bearer nipa_st_mirror", mirror.requests.get(0).authorization());
+            assertTrue(nipa.requests.isEmpty(), "the other server is not called");
+            assertNull(job.getLastBuild(), "a job pinned to server nipa ignores the mirror");
+
+            // without ?server= the same body is signed with the nipa secret and deduped per binding
+            assertEquals("accepted for 2 job(s)", post(j, "", body, WebhookSignature.sign(body, SECRET), "m4").body());
+            assertEquals(2, awaitDispatch());
+            assertEquals("nipa", env.getEnvVars().get("NIPA_SERVER"));
+            assertEquals("duplicate", post(j, "", body, mirrorSig, "m5").body());
+        }
     }
 
     @Test
@@ -200,8 +296,15 @@ class NipaWebhookActionTest {
         assertEquals("pong", ping.body());
         TestSupport.Reply filtered = send(envelope("mr.updated", "\"merge_request\":{\"number\":3}"), "p2");
         assertEquals("no matching jobs", filtered.body());
+        // a configured project no job listens to: verified, but nothing to build
+        TestSupport.addSecret("idle-hook", "idle-secret");
+        NipaServer server = NipaGlobalConfiguration.get().findServer("nipa");
+        server.setProjects(List.of(server.getProjects().get(0), TestSupport.project("acme", "idle", "tok", "idle-hook")));
+        byte[] idle = bytes(PUSH.replace("\"slug\":\"game\"", "\"slug\":\"idle\""));
+        assertEquals("no matching jobs", post(j, "", idle, WebhookSignature.sign(idle, "idle-secret"), "p3").body());
+        // a project that is not configured at all cannot even be verified
         String other = PUSH.replace("\"slug\":\"game\"", "\"slug\":\"unknown\"");
-        assertEquals("no matching jobs", send(other, "p3").body());
+        assertEquals("invalid signature", send(other, "p4").body());
         j.waitUntilNoActivity();
         assertNull(job.getLastBuild());
         assertTrue(nipa.requests.isEmpty(), "nothing is resolved when no job matches");

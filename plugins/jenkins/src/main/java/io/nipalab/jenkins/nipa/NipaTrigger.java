@@ -1,5 +1,6 @@
 package io.nipalab.jenkins.nipa;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.Util;
@@ -9,9 +10,12 @@ import hudson.triggers.Trigger;
 import hudson.triggers.TriggerDescriptor;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import jenkins.model.ParameterizedJobMixIn;
@@ -35,6 +39,7 @@ public class NipaTrigger extends Trigger<Job<?, ?>> {
     private String server;
     private String events = DEFAULT_EVENTS;
     private String branchRegex;
+    private String tagRegex;
 
     @DataBoundConstructor
     public NipaTrigger(String org, String project) {
@@ -84,6 +89,19 @@ public class NipaTrigger extends Trigger<Job<?, ?>> {
         this.branchRegex = Util.fixEmptyAndTrim(branchRegex);
     }
 
+    public String getTagRegex() {
+        return tagRegex;
+    }
+
+    /**
+     * Matched (whole string) against the tag name for {@code tag.*} events;
+     * branch and merge request events ignore it. Blank matches all.
+     */
+    @DataBoundSetter
+    public void setTagRegex(String tagRegex) {
+        this.tagRegex = Util.fixEmptyAndTrim(tagRegex);
+    }
+
     Set<String> eventSet() {
         Set<String> set = new LinkedHashSet<>();
         Arrays.stream(events.split("[,\\s]+")).filter(s -> !s.isBlank()).forEach(set::add);
@@ -97,19 +115,22 @@ public class NipaTrigger extends Trigger<Job<?, ?>> {
         if (!org.equals(p.org()) || !project.equals(p.project()) || !eventSet().contains(p.event())) {
             return false;
         }
-        if (branchRegex == null) {
-            return true;
-        }
-        String branch = switch (p.kind()) {
-            case BRANCH -> p.branch();
-            case MERGE_REQUEST -> p.mrTarget();
-            default -> null;
+        // Branches and tags are separate namespaces, so each has its own filter.
+        return switch (p.kind()) {
+            case BRANCH -> wholeMatch(branchRegex, p.branch());
+            case MERGE_REQUEST -> wholeMatch(branchRegex, p.mrTarget());
+            case TAG -> wholeMatch(tagRegex, p.tag());
+            default -> true;
         };
-        if (branch == null) {
+    }
+
+    /** Blank regex or missing value matches; an invalid regex matches nothing. */
+    private static boolean wholeMatch(String regex, String value) {
+        if (regex == null || value == null) {
             return true;
         }
         try {
-            return Pattern.compile(branchRegex).matcher(branch).matches();
+            return Pattern.compile(regex).matcher(value).matches();
         } catch (PatternSyntaxException e) {
             return false;
         }
@@ -146,8 +167,137 @@ public class NipaTrigger extends Trigger<Job<?, ?>> {
             return m;
         }
 
+        /**
+         * Organizations of the projects configured under the selected server
+         * (every server for "any server"). The job's saved value is kept even
+         * when it is no longer configured, so saving the form never drops it.
+         */
+        @POST
+        public ListBoxModel doFillOrgItems(@AncestorInPath Item item, @QueryParameter String server) {
+            ListBoxModel m = new ListBoxModel();
+            if (item == null || !item.hasPermission(Item.CONFIGURE)) {
+                return m;
+            }
+            Set<String> orgs = new TreeSet<>();
+            for (NipaProject p : configuredProjects(server)) {
+                orgs.add(p.getOrg());
+            }
+            orgs.forEach(o -> m.add(o, o));
+            NipaTrigger current = currentTrigger(item);
+            keepCurrent(m, current == null ? null : current.getOrg());
+            return m;
+        }
+
+        /** Projects configured for the selected server and organization. */
+        @POST
+        public ListBoxModel doFillProjectItems(
+                @AncestorInPath Item item, @QueryParameter String server, @QueryParameter String org) {
+            ListBoxModel m = new ListBoxModel();
+            if (item == null || !item.hasPermission(Item.CONFIGURE)) {
+                return m;
+            }
+            String o = Util.fixEmptyAndTrim(org);
+            if (o == null) {
+                return m;
+            }
+            Set<String> projects = new TreeSet<>();
+            for (NipaProject p : configuredProjects(server)) {
+                if (o.equals(p.getOrg())) {
+                    projects.add(p.getProject());
+                }
+            }
+            projects.forEach(p -> m.add(p, p));
+            NipaTrigger current = currentTrigger(item);
+            if (current != null && o.equals(current.getOrg())) {
+                keepCurrent(m, current.getProject());
+            }
+            return m;
+        }
+
+        /** Projects of the server with this id, or of every server when blank. */
+        static List<NipaProject> configuredProjects(@CheckForNull String server) {
+            String sid = Util.fixEmptyAndTrim(server);
+            List<NipaProject> out = new ArrayList<>();
+            for (NipaServer s : NipaGlobalConfiguration.get().getServers()) {
+                if (sid == null || sid.equals(s.getId())) {
+                    out.addAll(s.getProjects());
+                }
+            }
+            return out;
+        }
+
+        @CheckForNull
+        static NipaTrigger currentTrigger(Item item) {
+            if (item instanceof ParameterizedJobMixIn.ParameterizedJob<?, ?> job) {
+                for (Object t : job.getTriggers().values()) {
+                    if (t instanceof NipaTrigger nt) {
+                        return nt;
+                    }
+                }
+            }
+            return null;
+        }
+
+        /** Appends a saved value that is not (or no longer) configured, labelled as such. */
+        static void keepCurrent(ListBoxModel m, @CheckForNull String value) {
+            if (Util.fixEmpty(value) == null || m.stream().anyMatch(o -> o.value.equals(value))) {
+                return;
+            }
+            m.add(value + " (not configured)", value);
+        }
+
+        @POST
+        public FormValidation doCheckOrg(@AncestorInPath Item item, @QueryParameter String value) {
+            if (item == null || !item.hasPermission(Item.CONFIGURE)) {
+                return FormValidation.ok();
+            }
+            return Util.fixEmptyAndTrim(value) == null
+                    ? FormValidation.error("The organization slug is required")
+                    : FormValidation.ok();
+        }
+
+        /**
+         * Warns when no project binding (service token + webhook secret) exists
+         * for this server/org/project: deliveries for it cannot be verified.
+         */
+        @POST
+        public FormValidation doCheckProject(
+                @AncestorInPath Item item,
+                @QueryParameter String value,
+                @QueryParameter String org,
+                @QueryParameter String server) {
+            if (item == null || !item.hasPermission(Item.CONFIGURE)) {
+                return FormValidation.ok();
+            }
+            String p = Util.fixEmptyAndTrim(value);
+            if (p == null) {
+                return FormValidation.error("The project slug is required");
+            }
+            return checkBinding(Util.fixEmptyAndTrim(server), Util.fixEmptyAndTrim(org), p);
+        }
+
+        static FormValidation checkBinding(String server, String org, String project) {
+            if (org == null) {
+                return FormValidation.ok();
+            }
+            if (!NipaGlobalConfiguration.get().bindings(server, org, project).isEmpty()) {
+                return FormValidation.ok();
+            }
+            return FormValidation.warning("No Nipa project " + org + "/" + project + " is configured"
+                    + (server == null ? "" : " under server '" + server + "'")
+                    + " in Manage Jenkins → System → Nipa; deliveries for it will be rejected.");
+        }
+
         @POST
         public FormValidation doCheckBranchRegex(@AncestorInPath Item item, @QueryParameter String value) {
+            if (item == null || !item.hasPermission(Item.CONFIGURE)) {
+                return FormValidation.ok();
+            }
+            return checkRegex(value);
+        }
+
+        @POST
+        public FormValidation doCheckTagRegex(@AncestorInPath Item item, @QueryParameter String value) {
             if (item == null || !item.hasPermission(Item.CONFIGURE)) {
                 return FormValidation.ok();
             }

@@ -73,19 +73,19 @@ final class NipaWebhookDispatcher {
     }
 
     /**
-     * Resolves and schedules. Returns the number of scheduled builds; throws on a
+     * Resolves with the matched project's token and schedules. Returns the number of scheduled builds; throws on a
      * transient failure (the caller forgets the delivery so a redelivery retries).
      */
-    static int resolveAndSchedule(NipaServer server, String delivery, WebhookPayload p, List<Job<?, ?>> jobs)
+    static int resolveAndSchedule(NipaBinding binding, String delivery, WebhookPayload p, List<Job<?, ?>> jobs)
             throws IOException, InterruptedException {
-        Resolved r = resolve(server.client(), p);
+        Resolved r = resolve(binding.client(), p);
         if (r == null) {
             LOGGER.log(Level.INFO, "Nipa webhook {0} ({1} {2}/{3} {4}): ref not found on the server, nothing scheduled",
                     new Object[] {delivery, p.event(), p.org(), p.project(), p.refLabel()});
             return 0;
         }
         NipaWebhookCause cause = new NipaWebhookCause(p.event(), p.actor(), p.refLabel(), p.org(), p.project());
-        Map<String, String> env = environment(server.getId(), delivery, p, r);
+        Map<String, String> env = environment(binding.serverId(), delivery, p, r);
         int scheduled = 0;
         try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
             for (Job<?, ?> job : jobs) {

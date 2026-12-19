@@ -9,6 +9,7 @@ import hudson.model.Item;
 import hudson.model.TaskListener;
 import hudson.util.ListBoxModel;
 import java.io.Serial;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.jenkinsci.Symbol;
@@ -136,21 +137,20 @@ public class NipaReportCheckStep extends Step {
                 throw new AbortException("nipaReportCheck: state must be pending, success or failed, not '" + step.state + "'");
             }
             String serverId = pick(step.server, env.get("NIPA_SERVER"));
-            NipaServer server = NipaGlobalConfiguration.get().findServer(serverId);
-            if (server == null) {
-                throw new AbortException(serverId == null
-                        ? "nipaReportCheck: set server: (several or no Nipa servers are configured)"
-                        : "nipaReportCheck: no Nipa server with id '" + serverId + "'");
+            NipaGlobalConfiguration config = NipaGlobalConfiguration.get();
+            if (serverId != null && config.findServer(serverId) == null) {
+                throw new AbortException("nipaReportCheck: no Nipa server with id '" + serverId + "'");
             }
             String org = required("org", pick(step.org, env.get("NIPA_ORG")));
             String project = required("project", pick(step.project, env.get("NIPA_PROJECT")));
+            NipaBinding binding = binding(config, serverId, org, project);
             long mr = step.mr > 0 ? step.mr : parseMr(env.get("NIPA_MR_NUMBER"));
             String head = required("headCommit", pick(step.headCommit, env.get("NIPA_HEAD_COMMIT")));
             String details = pick(step.detailsUrl, env.get("BUILD_URL"));
 
             NipaModels.CheckRequest request = new NipaModels.CheckRequest(step.name, step.state, details, head);
             try {
-                server.client().reportCheck(org, project, mr, request);
+                binding.client().reportCheck(org, project, mr, request);
                 listener.getLogger().printf("Nipa: reported check '%s' = %s on %s/%s !%d at %s%n",
                         step.name, step.state, org, project, mr, head);
             } catch (NipaApiException e) {
@@ -163,6 +163,26 @@ public class NipaReportCheckStep extends Step {
                 throw new AbortException(e.getMessage());
             }
             return null;
+        }
+
+        /** The configured project the token comes from; with no server id, it must be unambiguous. */
+        static NipaBinding binding(NipaGlobalConfiguration config, String serverId, String org, String project)
+                throws AbortException {
+            List<NipaBinding> found = config.bindings(serverId, org, project);
+            if (found.isEmpty()) {
+                throw new AbortException("nipaReportCheck: no Nipa project " + org + "/" + project + " is configured"
+                        + (serverId == null ? "" : " under server '" + serverId + "'")
+                        + " (Manage Jenkins → System → Nipa)");
+            }
+            if (found.size() > 1) {
+                StringBuilder ids = new StringBuilder();
+                for (NipaBinding b : found) {
+                    ids.append(ids.length() == 0 ? "" : ", ").append(b.serverId());
+                }
+                throw new AbortException("nipaReportCheck: " + org + "/" + project
+                        + " is configured on several Nipa servers (" + ids + "); set server:");
+            }
+            return found.get(0);
         }
 
         private static String pick(String explicit, String fromEnv) {
@@ -219,7 +239,7 @@ public class NipaReportCheckStep extends Step {
         @POST
         public ListBoxModel doFillServerItems(@AncestorInPath Item item) {
             ListBoxModel m = new ListBoxModel();
-            m.add("(from NIPA_SERVER or the only server)", "");
+            m.add("(from NIPA_SERVER or the only server with this project)", "");
             if (item == null || !item.hasPermission(Item.CONFIGURE)) {
                 return m;
             }

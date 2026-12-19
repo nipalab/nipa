@@ -1,41 +1,37 @@
 package io.nipalab.jenkins.nipa;
 
-import com.cloudbees.plugins.credentials.CredentialsMatchers;
-import com.cloudbees.plugins.credentials.CredentialsProvider;
-import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
-import hudson.AbortException;
 import hudson.Extension;
 import hudson.Util;
 import hudson.model.AbstractDescribableImpl;
 import hudson.model.Descriptor;
-import hudson.security.ACL;
 import hudson.util.FormValidation;
-import hudson.util.ListBoxModel;
-import hudson.util.Secret;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
-import org.jenkinsci.plugins.plaincredentials.StringCredentials;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.verb.POST;
 
-/** One Nipa server known to Jenkins (global configuration). */
+/**
+ * One Nipa server known to Jenkins (global configuration) and the projects on it
+ * Jenkins builds. Tokens and webhook secrets live on the {@link NipaProject}s.
+ */
 public class NipaServer extends AbstractDescribableImpl<NipaServer> {
     static final Pattern ID_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]*");
 
     private final String id;
     private final String url;
-    private String credentialsId;
-    private String webhookSecretCredentialsId;
     private boolean skipTlsVerify;
     private String cliDownloadUrl;
+    private List<NipaProject> projects = new ArrayList<>();
 
     @DataBoundConstructor
     public NipaServer(String id, String url) {
@@ -49,24 +45,6 @@ public class NipaServer extends AbstractDescribableImpl<NipaServer> {
 
     public String getUrl() {
         return url;
-    }
-
-    public String getCredentialsId() {
-        return credentialsId;
-    }
-
-    @DataBoundSetter
-    public void setCredentialsId(String credentialsId) {
-        this.credentialsId = Util.fixEmptyAndTrim(credentialsId);
-    }
-
-    public String getWebhookSecretCredentialsId() {
-        return webhookSecretCredentialsId;
-    }
-
-    @DataBoundSetter
-    public void setWebhookSecretCredentialsId(String webhookSecretCredentialsId) {
-        this.webhookSecretCredentialsId = Util.fixEmptyAndTrim(webhookSecretCredentialsId);
     }
 
     public boolean isSkipTlsVerify() {
@@ -91,34 +69,26 @@ public class NipaServer extends AbstractDescribableImpl<NipaServer> {
         this.cliDownloadUrl = Util.fixEmptyAndTrim(cliDownloadUrl);
     }
 
-    /** The webhook signing secret, or null when none is configured or found. */
-    @CheckForNull
-    Secret webhookSecret() {
-        return lookupSecret(webhookSecretCredentialsId);
-    }
-
-    /** A REST client authenticated with this server's service token. */
+    /** The Nipa projects (token + webhook secret each) Jenkins builds from this server. */
     @NonNull
-    public NipaApiClient client() throws AbortException {
-        Secret token = lookupSecret(credentialsId);
-        if (token == null) {
-            throw new AbortException("Nipa server '" + id + "' has no service token credential (Secret text) configured"
-                    + " or the credential '" + credentialsId + "' was not found");
-        }
-        return new NipaApiClient(url, token.getPlainText(), skipTlsVerify);
+    public List<NipaProject> getProjects() {
+        return projects == null ? Collections.emptyList() : Collections.unmodifiableList(projects);
     }
 
-    /** Looks up a global {@link StringCredentials} by id as SYSTEM. */
+    @DataBoundSetter
+    public void setProjects(@CheckForNull List<NipaProject> projects) {
+        this.projects = projects == null ? new ArrayList<>() : new ArrayList<>(projects);
+    }
+
+    /** The project binding for {@code org/project}, or null. */
     @CheckForNull
-    static Secret lookupSecret(@CheckForNull String credentialsId) {
-        if (Util.fixEmpty(credentialsId) == null) {
-            return null;
+    public NipaProject findProject(@CheckForNull String org, @CheckForNull String project) {
+        for (NipaProject p : getProjects()) {
+            if (p.is(org, project)) {
+                return p;
+            }
         }
-        StringCredentials c = CredentialsMatchers.firstOrNull(
-                CredentialsProvider.lookupCredentialsInItemGroup(
-                        StringCredentials.class, Jenkins.get(), ACL.SYSTEM2, Collections.emptyList()),
-                CredentialsMatchers.withId(credentialsId));
-        return c == null ? null : c.getSecret();
+        return null;
     }
 
     @Extension
@@ -197,55 +167,18 @@ public class NipaServer extends AbstractDescribableImpl<NipaServer> {
             }
         }
 
+        /** {@code GET /version} only; each project's own Test connection checks its token. */
         @POST
-        public ListBoxModel doFillCredentialsIdItems(@QueryParameter String credentialsId) {
-            return secretTextItems(credentialsId);
-        }
-
-        @POST
-        public ListBoxModel doFillWebhookSecretCredentialsIdItems(@QueryParameter String webhookSecretCredentialsId) {
-            return secretTextItems(webhookSecretCredentialsId);
-        }
-
-        private static ListBoxModel secretTextItems(String current) {
-            StandardListBoxModel result = new StandardListBoxModel();
-            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-                return result.includeCurrentValue(current);
-            }
-            return result.includeEmptyValue()
-                    .includeMatchingAs(
-                            ACL.SYSTEM2,
-                            Jenkins.get(),
-                            StringCredentials.class,
-                            Collections.emptyList(),
-                            CredentialsMatchers.always())
-                    .includeCurrentValue(current);
-        }
-
-        @POST
-        public FormValidation doTestConnection(
-                @QueryParameter String url,
-                @QueryParameter String credentialsId,
-                @QueryParameter boolean skipTlsVerify) {
+        public FormValidation doTestConnection(@QueryParameter String url, @QueryParameter boolean skipTlsVerify) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             FormValidation urlCheck = validateUrl(url);
             if (urlCheck.kind == FormValidation.Kind.ERROR) {
                 return urlCheck;
             }
-            Secret token = lookupSecret(credentialsId);
             try {
                 NipaModels.Version v = new NipaApiClient(url, null, skipTlsVerify).getVersion();
-                String found = "Connected to Nipa " + (v.version() == null ? "(unknown version)" : v.version());
-                if (Util.fixEmpty(credentialsId) == null) {
-                    return FormValidation.warning(found + ", but no service token is selected");
-                }
-                if (token == null) {
-                    return FormValidation.error(found + ", but the service token credential was not found");
-                }
-                if (!token.getPlainText().startsWith("nipa_st_")) {
-                    return FormValidation.warning(found + ", but the token does not look like a project service token (nipa_st_...)");
-                }
-                return FormValidation.ok(found);
+                return FormValidation.ok(
+                        "Connected to Nipa " + (v.version() == null ? "(unknown version)" : v.version()));
             } catch (IOException e) {
                 return FormValidation.error("Cannot reach Nipa: " + e.getMessage());
             } catch (InterruptedException e) {

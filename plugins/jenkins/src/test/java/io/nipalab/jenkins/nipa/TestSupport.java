@@ -25,13 +25,20 @@ final class TestSupport {
         SystemCredentialsProvider.getInstance().save();
     }
 
-    /** Registers server "nipa" at {@code url} with token "tok" and webhook secret "hook". */
+    /** A project binding with the given token and webhook secret credential ids. */
+    static NipaProject project(String org, String project, String tokenId, String hookId) {
+        NipaProject p = new NipaProject(org, project);
+        p.setCredentialsId(tokenId);
+        p.setWebhookSecretCredentialsId(hookId);
+        return p;
+    }
+
+    /** Registers server "nipa" at {@code url} with project acme/game (token "tok", webhook secret "hook"). */
     static NipaServer configureServer(String url) throws IOException {
         addSecret("tok", TOKEN);
         addSecret("hook", SECRET);
         NipaServer s = new NipaServer("nipa", url);
-        s.setCredentialsId("tok");
-        s.setWebhookSecretCredentialsId("hook");
+        s.setProjects(List.of(project("acme", "game", "tok", "hook")));
         NipaGlobalConfiguration.get().setServers(List.of(s));
         return s;
     }
@@ -73,8 +80,13 @@ final class TestSupport {
     }
 
     static String envelope(String event, String extra) {
+        return envelope("acme", "game", event, extra);
+    }
+
+    static String envelope(String org, String project, String event, String extra) {
         return "{\"event\":\"" + event + "\",\"actor\":{\"id\":\"u1\",\"username\":\"alice\"},"
-                + "\"organization\":{\"slug\":\"acme\"},\"project\":{\"slug\":\"game\",\"default_branch\":\"main\"},"
+                + "\"organization\":{\"slug\":\"" + org + "\"},\"project\":{\"slug\":\"" + project
+                + "\",\"default_branch\":\"main\"},"
                 + "\"webhook_id\":\"w1\"" + (extra.isEmpty() ? "" : "," + extra) + "}";
     }
 }

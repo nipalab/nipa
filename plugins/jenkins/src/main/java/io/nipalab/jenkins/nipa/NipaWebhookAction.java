@@ -23,15 +23,20 @@ import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 
 /**
- * {@code POST <jenkins>/nipa-webhook/}: receives Nipa webhooks. The signature is
- * checked over the raw body before anything is parsed; matching jobs are
- * resolved and scheduled asynchronously so the sender gets a fast 2xx.
+ * {@code POST <jenkins>/nipa-webhook/}: receives Nipa webhooks. Every Nipa
+ * project webhook has its own signing secret, so the endpoint first reads only
+ * the org/project slugs to pick which configured {@link NipaProject}s' secrets to
+ * try, then verifies the signature over the raw body; the payload is trusted and
+ * used only after a secret matched. Matching jobs are resolved and scheduled
+ * asynchronously so the sender gets a fast 2xx.
  */
 @Extension
 public class NipaWebhookAction implements UnprotectedRootAction {
     public static final String URL_NAME = "nipa-webhook";
     static final int MAX_BODY_BYTES = 10 * 1024 * 1024;
     private static final Logger LOGGER = Logger.getLogger(NipaWebhookAction.class.getName());
+
+    private static final String UNKNOWN_SECRET = "nipa-webhook-unknown-project";
 
     private final DeliveryCache deliveries = new DeliveryCache(2048);
 
@@ -77,19 +82,27 @@ public class NipaWebhookAction implements UnprotectedRootAction {
             reply(rsp, 401, "missing X-Nipa-Signature");
             return;
         }
-        NipaServer server = verify(body, signature, Util.fixEmptyAndTrim(req.getParameter("server")));
-        if (server == null) {
+        NipaBinding binding = verify(body, signature, Util.fixEmptyAndTrim(req.getParameter("server")));
+        if (binding == null) {
+            // Same answer whether the project is unknown, has no secret or the
+            // signature is wrong: no oracle about which projects are configured.
             reply(rsp, 401, "invalid signature");
             return;
         }
-        handle(server, Util.fixEmptyAndTrim(req.getHeader("X-Nipa-Delivery")), body, rsp);
+        handle(binding, Util.fixEmptyAndTrim(req.getHeader("X-Nipa-Delivery")), body, rsp);
     }
 
-    private void handle(NipaServer server, String delivery, byte[] body, StaplerResponse2 rsp) throws IOException {
+    private void handle(NipaBinding binding, String delivery, byte[] body, StaplerResponse2 rsp) throws IOException {
         WebhookPayload payload;
         try {
             payload = WebhookPayload.parse(body);
         } catch (IOException e) {
+            reply(rsp, 400, "invalid payload");
+            return;
+        }
+        // The full parse must agree with the slugs the secret was chosen by (it
+        // could only differ for a body with duplicate keys, which Nipa never signs).
+        if (!binding.project().is(payload.org(), payload.project())) {
             reply(rsp, 400, "invalid payload");
             return;
         }
@@ -99,9 +112,9 @@ public class NipaWebhookAction implements UnprotectedRootAction {
         // (timestamp, ids, webhook_id). The keys are recorded all-or-nothing:
         // a rejected duplicate leaves the cache untouched.
         List<String> keys = new ArrayList<>(2);
-        keys.add(server.getId() + "#" + bodyDigest(body));
+        keys.add(binding.id() + "#" + bodyDigest(body));
         if (delivery != null) {
-            keys.add(server.getId() + "/" + delivery);
+            keys.add(binding.id() + "@" + delivery);
         }
         if (!deliveries.addAll(keys)) {
             reply(rsp, 200, "duplicate");
@@ -111,23 +124,23 @@ public class NipaWebhookAction implements UnprotectedRootAction {
             reply(rsp, 200, "pong");
             return;
         }
-        List<Job<?, ?>> jobs = NipaWebhookDispatcher.matchingJobs(server.getId(), payload);
+        List<Job<?, ?>> jobs = NipaWebhookDispatcher.matchingJobs(binding.serverId(), payload);
         if (jobs.isEmpty()) {
             reply(rsp, 200, "no matching jobs");
             return;
         }
-        lastDispatch = Timer.get().submit(() -> dispatch(server, delivery, keys, payload, jobs));
+        lastDispatch = Timer.get().submit(() -> dispatch(binding, delivery, keys, payload, jobs));
         reply(rsp, 202, "accepted for " + jobs.size() + " job(s)");
     }
 
-    private Integer dispatch(NipaServer server, String delivery, List<String> keys, WebhookPayload p,
+    private Integer dispatch(NipaBinding binding, String delivery, List<String> keys, WebhookPayload p,
             List<Job<?, ?>> jobs) {
         try {
-            return NipaWebhookDispatcher.resolveAndSchedule(server, delivery, p, jobs);
+            return NipaWebhookDispatcher.resolveAndSchedule(binding, delivery, p, jobs);
         } catch (IOException e) {
             forget(keys);
             LOGGER.log(Level.WARNING, "Nipa webhook {0} ({1} {2}/{3}): could not resolve the ref on {4}: {5}",
-                    new Object[] {delivery, p.event(), p.org(), p.project(), server.getId(), e.getMessage()});
+                    new Object[] {delivery, p.event(), p.org(), p.project(), binding.serverId(), e.getMessage()});
         } catch (InterruptedException e) {
             forget(keys);
             Thread.currentThread().interrupt();
@@ -151,26 +164,35 @@ public class NipaWebhookAction implements UnprotectedRootAction {
     }
 
     /**
-     * The server whose webhook secret produced this signature: only the named
-     * one with {@code ?server=}, otherwise every server with a secret is tried.
+     * The project binding whose webhook secret produced this signature, or null.
+     *
+     * <p>Candidates are the configured projects named by the body's
+     * {@code organization.slug}/{@code project.slug} (on every server, or only the
+     * {@code ?server=} one). Reading those two fields before the signature is
+     * checked is safe: they only choose which secrets to try, and a forged value
+     * just selects a secret the attacker does not have, so verification fails.
+     * Nothing else in the body is read until a secret matched.
      */
-    static NipaServer verify(byte[] body, String signature, String serverId) {
-        List<NipaServer> candidates = new ArrayList<>();
-        NipaGlobalConfiguration config = NipaGlobalConfiguration.get();
-        if (serverId != null) {
-            for (NipaServer s : config.getServers()) {
-                if (serverId.equals(s.getId())) {
-                    candidates.add(s);
-                }
+    static NipaBinding verify(byte[] body, String signature, String serverId) {
+        WebhookPayload.Target target = WebhookPayload.peekTarget(body);
+        List<NipaBinding> candidates = target == null
+                ? List.of()
+                : NipaGlobalConfiguration.get().bindings(serverId, target.org(), target.project());
+        boolean tried = false;
+        for (NipaBinding b : candidates) {
+            Secret secret = b.project().webhookSecret();
+            if (secret == null) {
+                continue;
             }
-        } else {
-            candidates.addAll(config.getServers());
+            tried = true;
+            if (WebhookSignature.verify(body, secret.getPlainText(), signature)) {
+                return b;
+            }
         }
-        for (NipaServer s : candidates) {
-            Secret secret = s.webhookSecret();
-            if (secret != null && WebhookSignature.verify(body, secret.getPlainText(), signature)) {
-                return s;
-            }
+        if (!tried) {
+            // Spend one HMAC anyway so an unknown project is not cheaper to probe
+            // than a known one with a wrong signature.
+            WebhookSignature.verify(body, UNKNOWN_SECRET, signature);
         }
         return null;
     }
