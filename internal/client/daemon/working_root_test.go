@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -68,4 +69,25 @@ func TestRootedHits(t *testing.T) {
 func TestStatusToPB_Root(t *testing.T) {
 	require.Equal(t, "src", statusToPB(&clientDomain.Status{Root: "src"}).GetRoot())
 	require.Empty(t, statusToPB(&clientDomain.Status{}).GetRoot())
+}
+
+func TestServer_ProxyUnlockRootedMapsThePathOnce(t *testing.T) {
+	pins := &stubPinRunner{}
+	var sent []string
+	conn := &fakeProxyConn{client: &fakeService{
+		unlockFile: func(_ context.Context, req *pb.UnlockFileRequest) (*pb.UnlockFileResponse, error) {
+			sent = append(sent, req.GetPath())
+			return &pb.UnlockFileResponse{}, nil
+		},
+	}}
+	srv, root := pinnedProxyServer(t, conn, pins)
+	wr, err := clientDomain.NewWorkingRoot("src")
+	require.NoError(t, err)
+	clientDomain.SetWorkingRoot(root, wr)
+	t.Cleanup(func() { clientDomain.SetWorkingRoot(root, clientDomain.WorkingRoot{}) })
+
+	_, err = srv.ProxyUnlockFile(context.Background(), &daemonpb.ProxyUnlockFileRequest{Root: root, Request: &pb.UnlockFileRequest{Path: "a.png"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"src/a.png"}, sent)
+	require.Equal(t, []string{"src/a.png"}, pins.unpinned, "the unpin uses the same server path, not src/src/a.png")
 }

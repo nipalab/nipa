@@ -70,8 +70,25 @@ func LoadProvenance(root string) (*provenance.File, error) {
 	return f, nil
 }
 
-// SaveProvenance writes the provenance file atomically.
+// RefuseRootedProvenance refuses provenance work in a re-rooted working copy
+// (nipa clone --root): the project's .nipaprovenance.yml is at the project
+// root, outside it. The clone must be open (the local repository records its
+// working root), or the folder reads as an ordinary clone.
+func RefuseRootedProvenance(root string) error {
+	wr := workingRootOf(root)
+	if wr.IsIdentity() {
+		return nil
+	}
+	return domain.NewUserError(fmt.Sprintf("provenance is recorded in the project's root %s, outside this re-rooted working copy (root %q)", provenance.FileName, wr.Prefix()+"/")).
+		WithHint("record it from a clone of the whole project", "nipa clone <url> <target>")
+}
+
+// SaveProvenance writes the provenance file atomically; never in a re-rooted
+// working copy, where it would be a file of the root folder.
 func SaveProvenance(root string, f *provenance.File) error {
+	if err := RefuseRootedProvenance(root); err != nil {
+		return err
+	}
 	tmp, err := os.CreateTemp(root, ".nipa-provenance-*")
 	if err != nil {
 		return err

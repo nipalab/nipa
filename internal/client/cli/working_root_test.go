@@ -2,12 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/localrepo"
+	"github.com/nipalab/nipa/internal/provenance"
 )
 
 func TestSetupCloneCmd_RootRefusesAURLPath(t *testing.T) {
@@ -79,4 +82,23 @@ func TestWriteStatus_Root(t *testing.T) {
 	cmd.SetOut(&buf)
 	writeStatus(cmd, &domain.Status{Branch: "main", Root: "src", Modified: []string{"a.go"}})
 	require.Equal(t, "On branch main\nRoot: src/\nM  a.go\n", buf.String())
+}
+
+func TestProvenance_RootedIsRefusedBeforeTheCloneIsOpen(t *testing.T) {
+	root := setupRootedRepo(t, []string{"src"})
+	// A new process: nothing has opened the clone yet.
+	domain.SetWorkingRoot(root, domain.WorkingRoot{})
+	writeFile(t, root, provenance.FileName, "version: 1\n")
+	writeFile(t, root, "a.txt", "a\n")
+
+	_, err := runCmdInDir(t, root, newProvenanceCmd(), "show", "a.txt")
+	require.ErrorContains(t, err, "re-rooted working copy", "a root-folder file is not the project's provenance")
+
+	require.NoError(t, os.Remove(filepath.Join(root, provenance.FileName)))
+	domain.SetWorkingRoot(root, domain.WorkingRoot{})
+	_, err = runCmdInDir(t, root, newProvenanceCmd(), "init")
+	require.ErrorContains(t, err, "re-rooted working copy")
+	_, err = os.Stat(filepath.Join(root, provenance.FileName))
+	require.ErrorIs(t, err, os.ErrNotExist, "init writes nothing into the root folder")
+	require.Empty(t, stagedPaths(t, root))
 }

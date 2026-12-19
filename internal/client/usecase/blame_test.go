@@ -24,12 +24,14 @@ type stubBlameClient struct {
 	logErr      error
 	manifestErr error
 	logRevs     []string
+	logPaths    []string
 	dirs        []string
 	reads       []string
 }
 
-func (s *stubBlameClient) GetPathCommitLog(_ context.Context, _, _, rev, _ string, limit int) ([]*serverDomain.CommitLogEntry, error) {
+func (s *stubBlameClient) GetPathCommitLog(_ context.Context, _, _, rev, path string, limit int) ([]*serverDomain.CommitLogEntry, error) {
 	s.logRevs = append(s.logRevs, rev)
+	s.logPaths = append(s.logPaths, path)
 	if limit != BlameMaxCommits {
 		return nil, fmt.Errorf("unexpected limit %d", limit)
 	}
@@ -183,6 +185,23 @@ func TestBlame_WorkingCopy(t *testing.T) {
 	require.Equal(t, []string{"src", "src", "src"}, fx.client.dirs)
 	require.Equal(t, [2]int{3, 3}, calls[len(calls)-1])
 	require.Equal(t, [2]int{1, 4}, calls[0])
+}
+
+func TestBlame_RootedAsksTheHistoryOfTheServerPath(t *testing.T) {
+	fx := newBlameFixture(t)
+	wr, err := clientDomain.NewWorkingRoot("src")
+	require.NoError(t, err)
+	require.NoError(t, fx.lr.SetWorkingRoot(wr))
+	t.Cleanup(func() { clientDomain.SetWorkingRoot(fx.root, clientDomain.WorkingRoot{}) })
+	threeCommits(t, fx, "src/a.txt")
+	fx.pin(t, 3)
+	writeRepoFile(t, fx.root, "a.txt", "a\nB\nC\nd\n")
+
+	res, err := fx.run(t, "a.txt", "")
+	require.NoError(t, err)
+	require.Equal(t, []string{"a@1", "B@2", "C@3", "d@2"}, blameSummary(res))
+	require.Equal(t, "a.txt", res.Path, "the result names the disk path")
+	require.Equal(t, []string{"src/a.txt"}, fx.client.logPaths, "the history is asked by the server path")
 }
 
 func TestBlame_RevisionTokens(t *testing.T) {

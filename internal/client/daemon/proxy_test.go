@@ -55,6 +55,7 @@ type fakeService struct {
 	reopenMR     func(ctx context.Context, req *pb.ReopenMergeRequestRequest) (*pb.ReopenMergeRequestResponse, error)
 	submitReview func(ctx context.Context, req *pb.SubmitMergeRequestReviewRequest) (*pb.SubmitMergeRequestReviewResponse, error)
 	lockFile     func(ctx context.Context, req *pb.LockFileRequest) (*pb.LockFileResponse, error)
+	unlockFile   func(ctx context.Context, req *pb.UnlockFileRequest) (*pb.UnlockFileResponse, error)
 }
 
 func (f *fakeService) GetListBranch(ctx context.Context, req *pb.GetListBranchRequest, _ ...grpc.CallOption) (*pb.GetListBranchResponse, error) {

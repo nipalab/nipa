@@ -277,13 +277,17 @@ func (s *Server) ProxyLockFile(ctx context.Context, req *daemonpb.ProxyLockFileR
 // ProxyUnlockFile releases a file lock.
 func (s *Server) ProxyUnlockFile(ctx context.Context, req *daemonpb.ProxyUnlockFileRequest) (*daemonpb.ProxyUnlockFileResponse, error) {
 	var res *pb.UnlockFileResponse
+	// The path is mapped once, with the clone open: the request is updated in
+	// place, so mapping it again for the unpin would add the root twice.
+	var path string
 	err := s.withMutation(ctx, req.GetRoot(), func(client pb.NipaServiceClient, project *pb.ProjectContext) error {
 		request := req.GetRequest()
 		if request == nil {
 			request = &pb.UnlockFileRequest{}
 		}
 		request.Context = project
-		request.Path = lockRequestPath(req.GetRoot(), request.GetPath())
+		path = lockRequestPath(req.GetRoot(), request.GetPath())
+		request.Path = path
 		var err error
 		res, err = client.UnlockFile(ctx, request)
 		return err
@@ -291,7 +295,6 @@ func (s *Server) ProxyUnlockFile(ctx context.Context, req *daemonpb.ProxyUnlockF
 	if err != nil {
 		return nil, toStatusError(err)
 	}
-	path := lockRequestPath(req.GetRoot(), req.GetRequest().GetPath())
 	if err := s.withPins(ctx, req.GetRoot(), func(rp *repo) error { return rp.pins.Unpin(ctx, rp.root, path) }); err != nil {
 		slog.Warn("daemon unpin failed", "root", req.GetRoot(), "path", path, "error", err)
 	}

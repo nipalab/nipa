@@ -15,6 +15,7 @@ import (
 	"github.com/nipalab/nipa/internal/client/localrepo"
 	"github.com/nipalab/nipa/internal/diff"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/provenance"
 	"github.com/nipalab/nipa/internal/snow"
 )
 
@@ -443,6 +444,10 @@ func TestRooted_ProvenanceIsOff(t *testing.T) {
 	f, err := LoadProvenance(c.root)
 	require.NoError(t, err)
 	require.Nil(t, f)
+	require.ErrorContains(t, SaveProvenance(c.root, provenance.New()), "re-rooted working copy")
+	_, err = os.Stat(filepath.Join(c.root, provenance.FileName))
+	require.ErrorIs(t, err, os.ErrNotExist, "nothing is written into the root folder")
+	require.NoError(t, RefuseRootedProvenance(t.TempDir()), "an ordinary clone may record provenance")
 }
 
 func TestRooted_ReadBlobUsesThePathOfTheWorkingCopy(t *testing.T) {

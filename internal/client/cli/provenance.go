@@ -45,14 +45,17 @@ func (c *Cli) setupProvenanceInitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := os.Stat(filepath.Join(root, provenance.FileName)); err == nil {
-				return domain.NewUserError(provenance.FileName + " already exists")
-			}
 			wc, cleanup, err := openWorkingCopy()
 			if err != nil {
 				return err
 			}
 			defer cleanup()
+			if err := usecase.RefuseRootedProvenance(root); err != nil {
+				return err
+			}
+			if _, err := os.Stat(filepath.Join(root, provenance.FileName)); err == nil {
+				return domain.NewUserError(provenance.FileName + " already exists")
+			}
 			if err := usecase.SaveProvenance(root, provenance.New()); err != nil {
 				return err
 			}
@@ -94,6 +97,16 @@ func (c *Cli) setupProvenanceShowCmd() *cobra.Command {
 			}
 			p, err := repoPath(args[0])
 			if err != nil {
+				return err
+			}
+			// Opening the clone records its working root, which decides
+			// whether it has a provenance file at all.
+			_, cleanup, err := openWorkingCopy()
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			if err := usecase.RefuseRootedProvenance(root); err != nil {
 				return err
 			}
 			f, err := usecase.LoadProvenance(root)

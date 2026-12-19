@@ -137,7 +137,7 @@ func (b *Blame) Run(ctx context.Context, root, filePath, rev string, progress Bl
 		}
 		return w.attribute(res, working, &blameVersion{}, nil)
 	}
-	log, err := b.client.GetPathCommitLog(ctx, nu.Org, nu.Project, start, p, BlameMaxCommits)
+	log, err := b.client.GetPathCommitLog(ctx, nu.Org, nu.Project, start, w.path, BlameMaxCommits)
 	if err != nil {
 		return nil, err
 	}
