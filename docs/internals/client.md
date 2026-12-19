@@ -351,6 +351,14 @@ while a `filepath.WalkDir` + `Lstat(<dir>/.nipa/config)` per folder took
 `add`/`restore`/`lock` targets (`checkTargetsOutsideBoundaries`), `remove`
 (unless the path is already staged, so a stale staged path can still be
 unstaged) and the push scan (`classifyStaged`, staged paths inside a boundary).
+Tracked paths from before a boundary existed are the exception: a folder
+`add` (`expandAddTargets`) checks each tracked path below the target with a
+memoized `Covering` and returns those inside a boundary as `inside`; they are
+staged as deletions without a stat (`withoutUnchanged` keeps them,
+`recordProvenance` drops their records, `checkAddedNames` counts them gone),
+`Status` lists them staged as `Deleted`, and `classifyStaged` turns a staged
+*tracked* path inside a boundary into a removal (an untracked one is still
+refused). So `nipa add .` + push is how the parent stops tracking them.
 `nipa unlock` is not refused (a stale parent lock must stay releasable). The
 `nipa init` survey (`adoption.insideBoundary`, memoized `Covering`) refuses a
 remote tree with paths inside a nested working copy of the folder.

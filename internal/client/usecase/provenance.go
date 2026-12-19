@@ -119,7 +119,9 @@ func (w *WorkingCopy) workingFileInfo(p string) (os.FileInfo, bool, error) {
 // of files gone from the working copy follow a new path with the same
 // content, new supported files get the metadata they declare, and staged
 // deletions drop what is left. Existing records are never overwritten.
-func (w *WorkingCopy) recordProvenance(scope *trackedScope, paths []string) (ProvenanceReport, bool, error) {
+// Tracked paths inside a parent boundary (inside) count as gone and are never
+// statted: their files belong to the nested working copy.
+func (w *WorkingCopy) recordProvenance(scope *trackedScope, paths []string, inside map[string]bool) (ProvenanceReport, bool, error) {
 	var rep ProvenanceReport
 	f, err := LoadProvenance(w.root)
 	if err != nil || f == nil {
@@ -135,9 +137,14 @@ func (w *WorkingCopy) recordProvenance(scope *trackedScope, paths []string) (Pro
 		if _, ok := tracked[p]; !ok {
 			continue
 		}
-		if _, exists, err := w.workingFileInfo(p); err != nil {
-			return rep, false, err
-		} else if !exists {
+		exists := false
+		if !inside[p] {
+			var err error
+			if _, exists, err = w.workingFileInfo(p); err != nil {
+				return rep, false, err
+			}
+		}
+		if !exists {
 			hash := f.Files[p].ContentHash
 			orphans[hash] = append(orphans[hash], p)
 		}
@@ -145,6 +152,10 @@ func (w *WorkingCopy) recordProvenance(scope *trackedScope, paths []string) (Pro
 	gone := map[string]bool{}
 	for _, p := range paths {
 		if p == provenance.FileName {
+			continue
+		}
+		if inside[p] {
+			gone[p] = true
 			continue
 		}
 		info, exists, err := w.workingFileInfo(p)

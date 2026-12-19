@@ -756,7 +756,10 @@ func (s fileStat) entry(hash serverDomain.Hash) domain.StatEntry {
 
 // classifyStaged splits the staged paths into files to read and removals,
 // checking existence, the .nipa guard and the parent boundary (a declared
-// external or a nested working copy) for each.
+// external or a nested working copy) for each. A tracked path inside a
+// boundary is a removal, decided without looking below the boundary: it is
+// how the parent stops tracking files from before the boundary existed. Any
+// other staged path inside one is refused.
 func classifyStaged(root string, staged []string, baseByPath map[string]domain.SnapshotFile) ([]stagedFile, []string, error) {
 	var toRead []stagedFile
 	var removed []string
@@ -769,6 +772,10 @@ func classifyStaged(root string, staged []string, baseByPath map[string]domain.S
 			bounds = boundary.Load(root).Memoize()
 		}
 		if b, inside := bounds.Covering(path); inside {
+			if _, inBase := baseByPath[path]; inBase {
+				removed = append(removed, path)
+				continue
+			}
 			return nil, nil, domain.NewUserError(fmt.Sprintf("cannot push %s: it is inside external %q", path, b)).
 				WithHint("unstage it; the external is pushed from its own working copy", "nipa remove "+path)
 		}

@@ -97,17 +97,17 @@ func (w *WorkingCopy) AddWithReport(ctx context.Context, targets []string, opts 
 	if err != nil {
 		return rep, err
 	}
-	paths, err := w.expandAddTargets(tracked, targets, opt.Force)
+	paths, inside, err := w.expandAddTargets(tracked, targets, opt.Force)
 	if err != nil {
 		return rep, err
 	}
-	paths, err = w.withoutUnchanged(tracked, paths)
+	paths, err = w.withoutUnchanged(tracked, paths, inside)
 	if err != nil {
 		return rep, err
 	}
 	if !opt.NoProvenance {
 		var changed bool
-		if rep, changed, err = w.recordProvenance(tracked, paths); err != nil {
+		if rep, changed, err = w.recordProvenance(tracked, paths, inside); err != nil {
 			return rep, err
 		}
 		if changed {
@@ -119,7 +119,7 @@ func (w *WorkingCopy) AddWithReport(ctx context.Context, targets []string, opts 
 		return rep, err
 	}
 	rep.Generated = ignore.DetectGenerated(w.root, untracked)
-	if err := w.checkAddedNames(tracked, paths); err != nil {
+	if err := w.checkAddedNames(tracked, paths, inside); err != nil {
 		return rep, err
 	}
 	return rep, w.localRepo.StageAddMany(paths)
@@ -138,8 +138,9 @@ func (w *WorkingCopy) scopedStatEntries(tracked *trackedScope, paths []string) (
 // withoutUnchanged drops tracked paths whose cached fingerprint still matches
 // the snapshot, so adding a large tree only stages new, modified and deleted
 // files. Paths without a trustworthy fingerprint stay staged; Add never hashes
-// content.
-func (w *WorkingCopy) withoutUnchanged(scope *trackedScope, paths []string) ([]string, error) {
+// content. Tracked paths inside a parent boundary (inside) are deletions and
+// always stay, unstatted: their files belong to the nested working copy.
+func (w *WorkingCopy) withoutUnchanged(scope *trackedScope, paths []string, inside map[string]bool) ([]string, error) {
 	if err := scope.prefetch(paths); err != nil {
 		return nil, err
 	}
@@ -160,7 +161,7 @@ func (w *WorkingCopy) withoutUnchanged(scope *trackedScope, paths []string) ([]s
 	kept := paths[:0]
 	for _, path := range paths {
 		base, tracked := baseByPath[path]
-		if !tracked {
+		if !tracked || inside[path] {
 			kept = append(kept, path)
 			continue
 		}
@@ -294,11 +295,20 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 	if warn := bounds.Warning(); warn != nil {
 		st.Warnings = append(st.Warnings, warn.Error())
 	}
+	// Memoized for the staged paths' Covering; the walk below does not use
+	// the memo.
+	bounds.Memoize()
 	for _, p := range staged {
 		var err error
 		if _, tracked := idx.byPath[p]; tracked {
-			// A tracked file that is a folder now is a deletion.
-			_, err = statTracked(w.root, p)
+			if _, inside := bounds.Covering(p); inside {
+				// Push removes a tracked path inside a boundary without
+				// reading the nested working copy (classifyStaged).
+				err = fs.ErrNotExist
+			} else {
+				// A tracked file that is a folder now is a deletion.
+				_, err = statTracked(w.root, p)
+			}
 		} else {
 			_, err = os.Stat(filepath.Join(w.root, filepath.FromSlash(p)))
 		}
@@ -691,12 +701,21 @@ func (w *WorkingCopy) listStagedSet() (map[string]bool, error) {
 	return set, nil
 }
 
-func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, force bool) ([]string, error) {
+// expandAddTargets lists the paths an add of targets stages. inside holds the
+// ones among them that are tracked files at or inside a parent boundary (a
+// declared external or a nested working copy below a folder target, tracked
+// from before the boundary existed): the walk never reaches them, so, as
+// status shows, they are deletions, and nothing below the boundary may be
+// read for them.
+func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, force bool) ([]string, map[string]bool, error) {
 	ignores, err := newLookupIgnoreState(w.root, tracked.protects)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	bounds := boundary.Load(w.root)
+	// Memoized: Covering is asked about every tracked path below a folder
+	// target, mostly in the same few folders.
+	bounds := boundary.Load(w.root).Memoize()
+	inside := map[string]bool{}
 
 	var out []string
 	seen := make(map[string]bool)
@@ -709,13 +728,13 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 	for _, raw := range targets {
 		t, err := normalizeTarget(raw)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if isNipaPath(t) {
-			return nil, fmt.Errorf("cannot operate on path inside %q", nipaDir)
+			return nil, nil, fmt.Errorf("cannot operate on path inside %q", nipaDir)
 		}
 		if err := bounds.Check(t); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		abs := w.root
 		if t != "" {
@@ -724,46 +743,46 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 		info, err := os.Stat(abs)
 		if err != nil {
 			if !isMissing(err) {
-				return nil, err
+				return nil, nil, err
 			}
 			found, err := stageTrackedTarget(tracked, t, add)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if !found {
-				return nil, fmt.Errorf("path %q does not exist", t)
+				return nil, nil, fmt.Errorf("path %q does not exist", t)
 			}
 			continue
 		}
 		if !info.IsDir() {
 			ignored := !force && ignores.skipFile(t)
 			if tracked.err != nil {
-				return nil, tracked.err
+				return nil, nil, tracked.err
 			}
 			if ignored {
-				return nil, ignoredPathError(t)
+				return nil, nil, ignoredPathError(t)
 			}
 			add(t)
 			if err := stageDisplaced(tracked, t, false, add); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			continue
 		}
 		if err := stageDisplaced(tracked, t, true, add); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// Loaded before the walk: the tracked files below the directory are
 		// both the deletions to stage and the walk's ignore exemptions.
 		under, err := tracked.under(t)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ignored := !force && ignores.skipDir(t)
 		if tracked.err != nil {
-			return nil, tracked.err
+			return nil, nil, tracked.err
 		}
 		if ignored {
-			return nil, ignoredPathError(t)
+			return nil, nil, ignoredPathError(t)
 		}
 		err = bounds.WalkDir(abs, func(p string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -799,17 +818,20 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if tracked.err != nil {
-			return nil, tracked.err
+			return nil, nil, tracked.err
 		}
 		for _, p := range under {
+			if _, ok := bounds.Covering(p); ok {
+				inside[p] = true
+			}
 			add(p)
 		}
 	}
 	sort.Strings(out)
-	return out, nil
+	return out, inside, nil
 }
 
 func ignoredPathError(path string) error {

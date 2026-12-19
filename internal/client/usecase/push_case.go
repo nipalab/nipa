@@ -330,8 +330,10 @@ func (p *Push) checkStagedNames(scope *trackedScope, toRead []stagedFile, remove
 
 // checkAddedNames refuses an add after which the staged set would add a name
 // that collides with another entry of its directory, the check push makes
-// again before it uploads. paths are the paths this add stages.
-func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string) error {
+// again before it uploads. paths are the paths this add stages; inside are
+// those of them that are tracked files inside a parent boundary, gone after
+// the push without a look at the nested working copy.
+func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string, inside map[string]bool) error {
 	staged, err := w.localRepo.ListStaged()
 	if err != nil {
 		return err
@@ -356,6 +358,9 @@ func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string) error
 	gone := func(path string) bool {
 		if !stagedSet[path] {
 			return false
+		}
+		if inside[path] {
+			return true
 		}
 		info, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(path)))
 		return (err != nil && isMissing(err)) || (err == nil && info.IsDir())

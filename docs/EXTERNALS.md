@@ -214,8 +214,12 @@ working copy), is opaque to the parent:
   there` (hint: `cd third_party/engine`). As implemented: `remove` still
   unstages a path that was staged before the boundary existed, `unlock` is
   not refused (a parent lock must stay releasable), a push refuses staged
-  paths inside a boundary, and `nipa init` refuses a remote tree with paths
-  inside a nested working copy of the folder;
+  paths inside a boundary that the parent does not track, and `nipa init`
+  refuses a remote tree with paths inside a nested working copy of the
+  folder. Files the parent tracked before the folder became a boundary show
+  as deleted in `status`; `nipa add <dir>` (or `add .`) stages them as
+  deletions without looking inside the boundary, and the push removes them,
+  which is how the parent stops tracking them;
 - the parent may not track files at or below an external path: `nipa
   externals add` refuses when `TracksUnder(path)` is true, and a sync that
   meets such a tree skips that external with an error (phase 2 also makes
