@@ -334,6 +334,36 @@ func TestExternalsRemove_FailedDeletionKeepsEntry(t *testing.T) {
 	require.Contains(t, fx.state().Entries, "one")
 }
 
+func TestExternalsPin_KeepsPendingSparseChange(t *testing.T) {
+	fx := newExtFixture(t, "one ../one commit=1 sparse=a\n")
+	fx.mustSync(ExternalsSyncOptions{})
+	ctx := context.Background()
+	target := filepath.Join(fx.root, "one")
+
+	// sparse= changes, then pin runs before any sync: the state keeps the
+	// applied set, so the change is still pending for list and sync.
+	fx.moveNested("one", "2")
+	fx.write("one ../one commit=1 sparse=b\n")
+	_, err := fx.x.Pin(ctx, fx.root, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a"}, fx.state().Entries["one"].Sparse)
+	infos, _, err := fx.x.List(ctx, fx.root, ExternalsListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, clientDomain.ExternalStateOutOfDate, infos[0].State)
+
+	results := fx.mustSync(ExternalsSyncOptions{})
+	require.Equal(t, ExternalUpdated, results[0].Action)
+	require.Equal(t, []string{"b"}, fx.ops.sparse[target])
+	require.Equal(t, []string{"b"}, fx.state().Entries["one"].Sparse)
+
+	// An entry the state never knew records no sparse set.
+	fx2 := newExtFixture(t, "one ../one commit=1 sparse=a\n")
+	require.NoError(t, fx2.ops.clone(ctx, externalClone{res: externals.Resolved{URL: "http://example.com/org/one", Project: "one"}, target: filepath.Join(fx2.root, "one")}))
+	_, err = fx2.x.Pin(ctx, fx2.root, nil)
+	require.NoError(t, err)
+	require.Empty(t, fx2.state().Entries["one"].Sparse)
+}
+
 func TestExternalsPin_WrongRoot(t *testing.T) {
 	fx := newExtFixture(t, "ui ../ui commit=1 root=src\n")
 	ctx := context.Background()

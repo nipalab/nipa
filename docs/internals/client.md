@@ -409,7 +409,9 @@ nested folder with its own local repository (`hostOps`, `externals_ops.go`:
 and fails that server's externals only). `externalOps` is the seam the tests
 stub (`Externals.newOps`). `Repo.CloneDetached` clones straight at a commit
 (one manifest fetch, `Config.Head` commit or tag, `Config.Branch` = `branch=`
-or the default branch); a hex pin clones the branch (the default one when `branch=` is gone, a 404) and then `SwitchCommit`s.
+or the default branch); a hex pin clones `branch=` (the hash is searched in it) while that branch has a
+commit, else the default branch (`hexPinBranch`: gone with a 404, empty, or
+not given), and then `SwitchCommit`s.
 `Sync` (`externalsRun.level`) opens the parent under its shared lock, reads
 the working `.nipaexternals` (`readExternalsFile`: a tracked file whose hash
 differs warns, a tracked file missing from disk stops the level without
@@ -417,7 +419,8 @@ removing anything, a parse error is one failed result named
 `.nipaexternals`), loads `externals_state` (localrepo meta), syncs each entry
 (`entry`/`apply`/`cloneEntry`), then the entries that left the file
 (`removed`, deleted only when `nestedDirty` finds nothing: status of the copy
-and of every working copy below it, shelves, pending merge/revert/shelf; the
+and of every working copy below it, incl. missing tracked files
+(`statusDirty`), shelves, pending merge/revert/shelf; the
 state forgets the entry only once it is deleted or knowingly kept, so a failed
 removal is retried by the next sync), and saves the state. Every deletion of a nested copy (`removed`, the URL/root
 replace in `entry`, `externals remove`) goes through `deleteNestedCopy`:
@@ -456,7 +459,8 @@ re-rooted parent, rewrite lines through `externals.File`, write the file
 atomically and stage it with `WorkingCopy.Add`; `Add` then runs `Sync` for
 that path in mode `all`; `Pin` records the new pin as applied in the state so
 the next sync does not call the copy moved (it guards the mount like sync,
-refusing a linked one, and refuses a copy of another project or `root=`).
+refusing a linked one, and refuses a copy of another project or `root=`; it
+keeps the sparse set last applied, since it applies no `sparse=` change).
 `Remove` checks and deletes the nested copy (`removeNested`) before it
 rewrites the file and state, so a refused or failed deletion keeps the entry
 declared. `UnpinnedExternals` feeds the

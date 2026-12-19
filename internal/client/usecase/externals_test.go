@@ -38,6 +38,8 @@ type stubExternalOps struct {
 	// upToDate answers update with UpToDate when the head did not move.
 	sparse map[string][]string
 	forced []bool
+	// emptyBranches have no commit yet.
+	emptyBranches map[string]bool
 }
 
 func newStubOps(t *testing.T) *stubExternalOps {
@@ -76,9 +78,6 @@ func (s *stubExternalOps) edit(target string, fn func(cfg *clientDomain.Config) 
 
 func (s *stubExternalOps) clone(_ context.Context, req externalClone) error {
 	if err := s.record("clone", req.res); err != nil {
-		return err
-	}
-	if err := s.fail["clone-branch "+req.branch]; err != nil {
 		return err
 	}
 	require.NoError(s.t, os.MkdirAll(req.target, 0o755))
@@ -171,6 +170,12 @@ func (s *stubExternalOps) setSparse(target string, sparse []string) error {
 func (s *stubExternalOps) branchHead(_ context.Context, res externals.Resolved, branch string) (string, string, error) {
 	if err := s.record("branch-head", res); err != nil {
 		return "", "", err
+	}
+	if err := s.fail["branch-head-of "+branch]; err != nil {
+		return "", "", err
+	}
+	if s.emptyBranches[branch] {
+		return branch, "", nil
 	}
 	if branch == "" {
 		branch = "main"
@@ -416,20 +421,26 @@ func TestExternalsSync_HexPinClonesThenSwitches(t *testing.T) {
 	require.Equal(t, []string{"clone engine", "switch-commit engine"}, fx.ops.calls)
 }
 
-func TestExternalsSync_HexPinWithDeletedBranch(t *testing.T) {
+func TestExternalsSync_HexPinBranchFallsBackToDefault(t *testing.T) {
 	hash := strings.Repeat("ab", 32)
-	fx := newExtFixture(t, "engine ../engine commit="+hash+" branch=gone\nlib ../lib commit="+hash+" branch=broken\n")
-	fx.ops.fail["clone-branch gone"] = &clientDomain.Error{Code: 404, Message: "branch not found"}
-	fx.ops.fail["clone-branch broken"] = errors.New("disk full")
+	fx := newExtFixture(t, "gone ../gone commit="+hash+" branch=gone\nempty ../empty commit="+hash+" branch=empty\nlive ../live commit="+hash+" branch=live\nbroken ../broken commit="+hash+" branch=broken\n")
+	fx.ops.fail["branch-head-of gone"] = &clientDomain.Error{Code: 404, Message: "branch not found"}
+	fx.ops.emptyBranches = map[string]bool{"empty": true}
+	fx.ops.fail["branch-head-of broken"] = errors.New("connection reset")
 	results, err := fx.sync(ExternalsSyncOptions{})
 	require.Error(t, err)
 
-	// A deleted informational branch falls back to the default branch.
-	require.Equal(t, ExternalCloned, actions(results)["engine"])
-	require.Equal(t, "main", fx.nested("engine").cfg.Branch)
-	// Any other failure is not retried.
-	require.Equal(t, ExternalFailed, actions(results)["lib"])
-	require.Equal(t, []string{"clone engine", "clone engine", "switch-commit engine", "clone lib"}, fx.ops.calls)
+	// A deleted or empty informational branch clones the default branch.
+	require.Equal(t, ExternalCloned, actions(results)["gone"])
+	require.Equal(t, "main", fx.nested("gone").cfg.Branch)
+	require.Equal(t, ExternalCloned, actions(results)["empty"])
+	require.Equal(t, "main", fx.nested("empty").cfg.Branch)
+	// A branch with commits is kept, the hash is searched in it.
+	require.Equal(t, ExternalCloned, actions(results)["live"])
+	require.Equal(t, "live", fx.nested("live").cfg.Branch)
+	// Any other lookup failure fails the entry without cloning.
+	require.Equal(t, ExternalFailed, actions(results)["broken"])
+	require.NotContains(t, fx.ops.calls, "clone broken")
 }
 
 func TestExternalsSync_TagDriftAndFloating(t *testing.T) {
@@ -596,6 +607,22 @@ func TestExternalsSync_RemovesCleanKeepsDirty(t *testing.T) {
 			require.Contains(t, r.Message(), "local changes")
 		}
 	}
+}
+
+func TestExternalsSync_MissingTrackedFileKeepsCopy(t *testing.T) {
+	fx := newExtFixture(t, "one ../one commit=1\n")
+	fx.mustSync(ExternalsSyncOptions{})
+	// The copy tracks a.txt, which the user deleted from disk.
+	lr := localrepo.NewLocalRepo()
+	require.NoError(t, lr.Init(filepath.Join(fx.root, "one")))
+	require.NoError(t, lr.SaveTree(encodedTree(t, map[string]string{"a.txt": "a"}, map[serverDomain.Hash][]byte{})))
+	require.NoError(t, lr.Close())
+
+	fx.write("")
+	results := fx.mustSync(ExternalsSyncOptions{})
+	require.Equal(t, ExternalKept, results[0].Action)
+	require.Contains(t, results[0].Message(), "local changes")
+	require.DirExists(t, filepath.Join(fx.root, "one", ".nipa"))
 }
 
 func TestExternalsSync_RemovalChecksNestedCopiesBelow(t *testing.T) {

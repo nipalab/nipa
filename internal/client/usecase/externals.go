@@ -694,14 +694,12 @@ func (run *externalsRun) cloneNested(ctx context.Context, target string, e exter
 			run.warnTagDrift(ctx, res, e, req.commitID)
 		}
 	case e.Pinned():
-		err := run.ops.clone(ctx, req)
-		if err != nil && req.branch != "" && isNotFound(err) {
-			// branch= is informational next to a pin: when it is gone,
-			// clone the default branch and switch to the pin from there.
-			req.branch = ""
-			err = run.ops.clone(ctx, req)
-		}
+		branch, err := run.hexPinBranch(ctx, res, e.Branch)
 		if err != nil {
+			return err
+		}
+		req.branch = branch
+		if err := run.ops.clone(ctx, req); err != nil {
 			return err
 		}
 		return run.ops.switchCommit(ctx, res, target, e.Commit, run.opts.Force)
@@ -714,6 +712,23 @@ func (run *externalsRun) cloneNested(ctx context.Context, target string, e exter
 		req.head = clientDomain.HeadRef{Kind: clientDomain.HeadKindTag, Name: e.Tag}
 	}
 	return run.ops.clone(ctx, req)
+}
+
+// hexPinBranch is the branch a hex pin is cloned on (and its hash searched
+// in): branch= while it has a commit; the default branch ("") when it is
+// empty, gone (404) or not given, since next to a pin it is informational.
+func (run *externalsRun) hexPinBranch(ctx context.Context, res externals.Resolved, branch string) (string, error) {
+	if branch == "" {
+		return "", nil
+	}
+	_, head, err := run.ops.branchHead(ctx, res, branch)
+	switch {
+	case err != nil && !isNotFound(err):
+		return "", err
+	case err != nil || head == "":
+		return "", nil
+	}
+	return branch, nil
 }
 
 // warnTagDrift warns when a pinned entry's informational tag now names
@@ -939,7 +954,7 @@ func copyDirty(ctx context.Context, newLocal func() ExternalsLocalRepo, dir stri
 	if st.Pending != "" {
 		return "a pending " + st.Pending, nil
 	}
-	if len(st.Staged)+len(st.Added)+len(st.Deleted)+len(st.Modified)+len(st.Untracked)+len(st.Conflicts) > 0 {
+	if statusDirty(st) {
 		return "local changes", nil
 	}
 	shelves, err := lr.ListShelves()

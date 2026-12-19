@@ -383,6 +383,12 @@ func (x *Externals) pinEntry(l *editLevel, e externals.Entry, state *clientDomai
 	}
 	want := wantState(e, res, x.now())
 	want.CheckedOut = commit
+	// Pin applies no sparse= change: keep the set last applied, so a
+	// pending change is still applied by the next sync.
+	want.Sparse = nil
+	if prev, had := state.Entries[e.Path]; had {
+		want.Sparse = prev.Sparse
+	}
 	state.Entries[e.Path] = want
 	return result
 }
