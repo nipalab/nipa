@@ -26,6 +26,7 @@ type stubUpdateRunner struct {
 	run         func(ctx context.Context, root string, progress ...usecase.DownloadProgress) error
 	switchFn    func(ctx context.Context, root, branch string, progress ...usecase.DownloadProgress) error
 	switchTagFn func(ctx context.Context, root, tagName string, progress ...usecase.DownloadProgress) error
+	commitFn    func(ctx context.Context, root, commit string, progress ...usecase.DownloadProgress) error
 	sparseFn    func(root string, paths []string) error
 	targetFn    func(ctx context.Context, root string, target usecase.SyncTarget) (*serverDomain.TreeNode, error)
 }
@@ -61,6 +62,13 @@ func (s *stubUpdateRunner) Switch(ctx context.Context, root, branch string, prog
 func (s *stubUpdateRunner) SwitchTag(ctx context.Context, root, tagName string, progress ...usecase.DownloadProgress) error {
 	if s.switchTagFn != nil {
 		return s.switchTagFn(ctx, root, tagName, progress...)
+	}
+	return nil
+}
+
+func (s *stubUpdateRunner) SwitchCommit(ctx context.Context, root, commit string, progress ...usecase.DownloadProgress) error {
+	if s.commitFn != nil {
+		return s.commitFn(ctx, root, commit, progress...)
 	}
 	return nil
 }

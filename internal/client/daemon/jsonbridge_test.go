@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 
+	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/usecase"
 )
 
@@ -341,4 +342,46 @@ func TestJSONBridge_CancelledStreamDoesNotPanic(t *testing.T) {
 	}
 	code, _ = c.call(t, "/v1/Ping", "")
 	assert.Equal(t, http.StatusOK, code)
+}
+
+func TestJSONBridge_Externals(t *testing.T) {
+	root := newTestClone(t)
+	x := &stubExternals{
+		listFn: func(string, usecase.ExternalsListOptions) ([]clientDomain.ExternalInfo, []string, error) {
+			return []clientDomain.ExternalInfo{{Path: "lib", URL: "../lib", Commit: "c1", State: clientDomain.ExternalStateMissing}}, nil, nil
+		},
+		syncFn: func(_ string, opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
+			r := usecase.ExternalResult{Path: "lib", Action: usecase.ExternalCloned, Commit: "c1"}
+			opts.Report(r)
+			return []usecase.ExternalResult{r}, nil
+		},
+	}
+	_, c := newBridgeClient(t, Options{Externals: x})
+	methods := bridgeMethods()
+	assert.True(t, methods["SyncExternals"].stream)
+	assert.False(t, methods["ListExternals"].stream)
+
+	code, _ := c.call(t, "/v1/WatchRepo", fmt.Sprintf(`{"root":%q}`, root))
+	require.Equal(t, http.StatusOK, code)
+	code, out := c.call(t, "/v1/ListExternals", fmt.Sprintf(`{"root":%q}`, root))
+	require.Equal(t, http.StatusOK, code)
+	ext := out["externals"].([]any)[0].(map[string]any)
+	assert.Equal(t, "lib", ext["path"])
+	assert.Equal(t, "commit c1", ext["pin"])
+	assert.Equal(t, "missing", ext["state"])
+
+	resp := c.do(t, context.Background(), http.MethodPost, "/v1/SyncExternals", fmt.Sprintf(`{"root":%q}`, root), nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	lines := ndjsonLines(t, resp)
+	var sawExternal bool
+	for _, l := range lines {
+		if e, ok := l["external"].(map[string]any); ok {
+			sawExternal = true
+			assert.Equal(t, "cloned at c1", e["message"])
+		}
+	}
+	assert.True(t, sawExternal)
+	last := lines[len(lines)-1]
+	results := last["result"].(map[string]any)["externals"].(map[string]any)["results"].([]any)
+	assert.Len(t, results, 1)
 }

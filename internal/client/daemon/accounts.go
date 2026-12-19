@@ -186,6 +186,10 @@ func (s *Server) Clone(req *daemonpb.CloneRequest, stream daemonpb.NipaDaemon_Cl
 			return nil, clientDomain.NewUserError("choose an absolute folder to clone into")
 		}
 		target = filepath.Clean(target)
+		mode, err := usecase.ParseExternalsMode(req.GetExternals())
+		if err != nil {
+			return nil, err
+		}
 		if err := s.accounts.Clone(ctx, req.GetUrl(), req.GetBranch(), req.GetSparse(), target, progress); err != nil {
 			return nil, err
 		}
@@ -202,7 +206,8 @@ func (s *Server) Clone(req *daemonpb.CloneRequest, stream daemonpb.NipaDaemon_Cl
 		if pin, err := lr.LoadCommit(); err == nil && pin != nil {
 			commit = pin.CommitID
 		}
-		return syncResultEvent(cfg.Branch, commit), nil
+		ext := s.externalsStep(ctx, target, mode, progress)
+		return syncResultWithExternals(cfg.Branch, commit, ext), nil
 	})
 }
 

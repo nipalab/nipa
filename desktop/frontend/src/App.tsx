@@ -202,6 +202,7 @@ export default function App() {
                 intent={intent?.root === current.root ? intent : undefined}
                 leading={showSidebar}
                 onSearch={() => setPalette("all")}
+                onOpenRepo={remember}
               />
             ) : (
               <Welcome adding={add.isPending} onAdd={() => add.mutate()} onClone={() => setCloning(true)} leading={showSidebar} />

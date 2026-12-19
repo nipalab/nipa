@@ -39,7 +39,8 @@ func newServeCommand(auth *usecase.Auth, newClient func() *clientgrpc.Client, st
 				Runners: daemon.Runners{New: func(string) daemon.RepoOps {
 					return serveRepoOps(auth, newClient())
 				}},
-				Accounts: serveAccounts(newClient, storage, signers),
+				Accounts:  serveAccounts(newClient, storage, signers),
+				Externals: serveExternals(newClient, storage, signers),
 			})
 			if err != nil {
 				return err
@@ -127,6 +128,15 @@ func serveLogin(newClient func() *clientgrpc.Client, storage tokenStorage) daemo
 		in.Host = ep.Address
 		return daemon.PasswordLogin(usecase.NewAuth(c, storage, daemonInput{}))(ctx, in)
 	}
+}
+
+// serveExternals is the daemon's externals usecase: a connection per
+// external server like the CLI, but logins never prompt (daemonInput), so an
+// external on a host the user is not signed in to fails on its own.
+func serveExternals(newClient func() *clientgrpc.Client, storage tokenStorage, signers func() ([]sshkey.Signer, error)) *usecase.Externals {
+	return newExternals(newClient, func(c *clientgrpc.Client) *usecase.Auth {
+		return usecase.NewAuth(c, storage, daemonInput{}).WithSSHLogin(signers)
+	})
 }
 
 func serveAccounts(newClient func() *clientgrpc.Client, storage tokenStorage, signers func() ([]sshkey.Signer, error)) daemon.Accounts {

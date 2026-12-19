@@ -400,8 +400,10 @@ capability; the server has no hash lookup RPC). `SyncTarget.Commit` lets
 Externals sync and commands (`usecase/externals*.go`, docs/EXTERNALS.md
 4.4-4.7): `usecase.Externals` is built with a fresh-local-repo factory
 (`ExternalsLocalRepo`, a `*localrepo.LocalRepo` in production) and an
-`ExternalsConnector` (`cmd/nipa/main.go` dials a new grpc client + session +
-`Auth` per origin). Every nested operation runs the ordinary usecases on the
+`ExternalsConnector` (`newExternals`/`externalsConnector` in
+`cmd/nipa/externals.go`, shared by the CLI, `nipa serve` and `nipa mcp`:
+a new grpc client + session + `Auth` per origin; the CLI's auth prompts, the
+daemon's and MCP's never do). Every nested operation runs the ordinary usecases on the
 nested folder with its own local repository (`hostOps`, `externals_ops.go`:
 `Repo.CloneRooted` / `Repo.CloneDetached`, `Update.SwitchCommit` /
 `SwitchTag` / `Switch` / `RunResult` / `SetSparse`), one connection and one
@@ -470,7 +472,10 @@ declared. `UnpinnedExternals` feeds the
 `--no-externals`), `nipa status` lists non-ok states (`statusExternals`;
 `outside sparse` counts as ok) and `output.Status.Externals`
 (`output.External`, whose own `ExternalStatus` keeps the type acyclic for the
-MCP schema generator). Daemon and MCP do not sync externals yet (phase 1c).
+MCP schema generator). The daemon runs the same usecase (`ListExternals`,
+`SyncExternals`, the edit RPCs and the externals step of its
+`Update`/`Switch`/`Clone`, see `daemon.md`); MCP only lists (`nipa_externals`)
+and its `nipa_update`/`nipa_switch` do not sync externals.
 
 Parent boundary (`internal/client/boundary`, docs/EXTERNALS.md 4.2): a folder
 below the root is opaque when declared in the root `.nipaexternals` (parsed

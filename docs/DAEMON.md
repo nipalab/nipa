@@ -150,10 +150,10 @@ pb goes to `internal/client/grpc/daemonpb`. `make proto` gains a second
 |-----|-------|-------|
 | `Ping` | unary | readiness + version; discovery handshake |
 | `WatchRepo` / `UnwatchRepo` / `ListRepos` | unary | validate + register; returns config (url, branch, sparse) |
-| `Status` | unary | full `WorkingCopy.Status` result (configured branch + detached `head` marker, staged/deleted/modified/untracked/missing/conflicts, and `added`: the staged paths the snapshot does not track yet); `pending` is `merge` or `revert` while one waits for continue/abort, `pending_remaining` the revert targets left (current one included); `warnings` the non-fatal status warnings (a malformed `.nipaexternals`, staged paths inside an external); `no_cache` passthrough |
+| `Status` | unary | full `WorkingCopy.Status` result (configured branch + detached `head` marker, staged/deleted/modified/untracked/missing/conflicts, and `added`: the staged paths the snapshot does not track yet); `pending` is `merge` or `revert` while one waits for continue/abort, `pending_remaining` the revert targets left (current one included); `warnings` the non-fatal status warnings (a malformed `.nipaexternals`, staged paths inside an external, a locally modified one); `externals` the externals not `ok` as `nipa status` lists them (`outside sparse` left out; local metadata only, one stat when the root has no `.nipaexternals`); `no_cache` passthrough |
 | `Stage` | unary | add/remove path lists → returns fresh status |
 | `Restore` | unary | discard unpushed changes for files/dirs → returns fresh status; staged paths refused |
-| `Update`, `Switch` | **server-streaming** | progress events → terminal result; `Switch` takes an optional `tag` to detach HEAD at a release tag instead of switching branches |
+| `Update`, `Switch` | **server-streaming** | progress events → terminal result; `Switch` takes one of `branch`, `tag` (detach at a release tag) or `commit` (detach at a base36 id or hex hash). Both then run the externals step like the CLI (`externals` = `""`/`default`, `all`, `none`); see "Externals" below |
 | `Push` | **server-streaming** | message → progress → result (commit id/tree hash) |
 | `Merge`, `Revert` | **server-streaming** | incl. continue/skip/abort variants; conflicts returned as terminal event |
 | `Conflicts` | unary | the waiting merge or revert: `op`, the base/ours/theirs revisions with labels (merge: merge base, target branch, source branch; revert: the reverted commit, the branch head, its parent) and each conflicted file's kind (`text`, `binary`, `add_add`, `modify_delete`, `delete_modify`), binary flag, viewer kind and `resolved` flag; empty `op` when nothing waits |
@@ -176,6 +176,10 @@ pb goes to `internal/client/grpc/daemonpb`. `make proto` gains a second
 | `ShelveApply` | **server-streaming** | merges a shelf into the working copy (`keep` keeps it), or with `abort` stops an apply waiting on conflicts; see below |
 | `ShelveList` / `ShelveDrop` / `ShelveFiles` | unary | the clone's shelves (and the one being applied), delete one, a shelf's changes as `DiffFile`s |
 | `SyncPlan` | unary | local changes an update, branch switch or tag checkout would replace; see below |
+| `ListExternals` | unary | `nipa externals list [--status]`: every external (recursively), path, URL, pin, checked-out commit, head, state, detail, and with `status` its file status; see "Externals" |
+| `SyncExternals` | **server-streaming** | `nipa externals sync [paths] [--force]` under the exclusive slot; one `external` event per external, result `externals` (`ExternalsOutcome`) |
+| `AddExternal` / `BumpExternals` | **server-streaming** | `nipa externals add` / `bump` (declare or move pins, stage `.nipaexternals`, check out) under the exclusive slot; result `externals` |
+| `RemoveExternal` / `PinExternals` | unary | `nipa externals remove [--keep-files]` / `pin` under the exclusive slot; one `ExternalResult` / an `ExternalsOutcome` |
 | `Login` | unary | (host, user, password, otp?, mfa_challenge?) → `securestorage`, or `mfa_required` + challenge; **no prompts** in daemon |
 | `Shutdown` | unary | drain + exit |
 
@@ -271,6 +275,7 @@ message OpEvent {
     Progress progress;    // objects done/total, bytes done/total, phase
     Result   result;      // terminal success payload (per-op message)
     Failure  failure;     // terminal domain.Error; a maintenance refusal is code 503 with `maintenance` (the window)
+    ExternalResult external; // one external done (externals operations and the externals step)
   }
 }
 ```
@@ -394,6 +399,33 @@ Notes where the implementation settled details the design left open:
   addition outside `internal/client/daemon`; `localrepo.Init` now closes a
   previous handle and the DSN sets `busy_timeout`, since status and the
   reconciler share a handle.
+- **Externals** (docs/EXTERNALS.md 4.8). `Options.Externals` is the
+  `usecase.Externals` that `cmd/nipa/serve.go` builds with
+  `newExternals` (`cmd/nipa/externals.go`, shared with the CLI and
+  `nipa mcp`): a fresh client per external server and sync run, with the
+  daemon's non-prompting auth, so an external on a host the user is not
+  signed in to fails on its own. `SyncExternals`, `AddExternal`,
+  `BumpExternals` stream like the other operations (queued, started,
+  `download` progress of the nested clones/switches, an `externals` phase
+  that starts with the first `external` event, then the result).
+  `ExternalsOutcome` lists every `ExternalResult` (path, action, commit,
+  detail, `error`, `message` = the CLI line) with `failed` and the summary
+  `error` ("1 external not synced: lib: no permission"): failures of single
+  externals are results, never an `OpFailure`; only a call that cannot run
+  at all (a malformed file, `mode=none`, an `add` that declared nothing,
+  externals not configured = 409) fails. `external` events are coalesced like
+  progress (dropped when the buffer is full); the result has them all.
+  `Update`, `Switch` and `Clone` run the externals step after the parent
+  succeeded (validating `externals` first, invalid = 400 before anything
+  runs) and put its outcome in `SyncResult.externals` (unset when there was
+  nothing to report); the step never fails the operation, a step that could
+  not run reports its reason in `externals.error`. Unlike the parent
+  `Update` (forced, the GUIs preview with `SyncPlan`), the nested syncs of
+  the step do not force: a nested copy with local changes is a failed result,
+  and `SyncExternals{force}` overwrites. After an externals call the daemon
+  publishes a refresh notice to every watched root below the parent (a
+  nested copy opened as its own repository). The nested copies are separate
+  roots for `WatchRepo` (`resolveRoot` stops at the nearest `.nipa/config`).
 - **Tag checkout** rides the existing `Switch` stream: `SwitchRequest.tag`
   routes to `UpdateRunner.SwitchTag`, `Status` carries the detached marker
   (`branch` + `head{kind,name}`), and `Update` while detached re-syncs the

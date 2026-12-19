@@ -484,12 +484,34 @@ Sonar never compile it.
   clone's branch head) and tags (message, age, commit; Check out, Delete,
   "New tag" on the branch head). Check out is the CLI's `switch --tag`: the
   header shows the tag instead of the branch, Update is disabled and a
-  banner offers "Back to <branch>". A revert stopped on conflicts (status
+  banner offers "Back to <branch>". A clone switched to a commit
+  (`nipa switch --commit`, status head kind `commit`) reads "commit
+  <short id>" (first 10 characters) in the header badge, banners and
+  disabled-action hints instead of "tag <name>". A revert stopped on conflicts (status
   `pending` = `revert`, with the conflicting files and the commits left)
   shows a banner with Resolve conflicts, Continue (enabled once every file
   is resolved), Skip and Abort. Each other branch offers "Merge into
   <branch>" (confirmation, then the daemon `Merge`); a merge without
   conflicts is pushed right away.
+- Externals (`docs/EXTERNALS.md` 4.8): when the clone declares externals
+  in `.nipaexternals`, the Changes file list gets a collapsible "Externals"
+  section (hidden otherwise) listing each nested copy's path, pin
+  ("commit x", "tag v1", "branch main (floating)"), checked-out commit and
+  state badge (`ok`, `missing`, `moved`, `modified`, `not pinned`,
+  `optional`, `out of date`, `outside sparse`, `no access`, `error`; the
+  detail as tooltip and second line), the daemon's `.nipaexternals`
+  warnings and an "N need attention" count. "Sync all" and the per-row
+  Sync run the daemon `SyncExternals` as a regular operation (header
+  progress with "Externals: <path> done", cancellable); the result is a
+  toast ("N externals synced" or the failure summary such as "1 external
+  not synced: lib: no permission"). Pin current (rows whose checked-out
+  commit is not the pin) writes it as the entry's pin and stages
+  `.nipaexternals` (daemon `PinExternals`). Open as repository (checked-out
+  rows, not `missing`/`optional`/`outside sparse`/`no access`) adds the
+  nested copy as its own clone and selects it. Update and Switch run the
+  externals step by default; when some externals failed, the success toast
+  becomes an error toast with the summary. The list refreshes after
+  operations, on `repo:changed` and on every status poll.
 - Godot scenes: the daemon's `MergeGodotResource` (see `docs/DAEMON.md`)
   merges a conflicted `.tscn`/`.tres` section by section without markers.
   The Conflicts tab offers it as "Merge scene" above the text editor of a

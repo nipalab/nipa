@@ -38,6 +38,19 @@ describe("demo service", () => {
     expect(some.length).toBeLessThan(all);
   });
 
+  it("lists, syncs and pins the demo externals", async () => {
+    const s = createService("default");
+    const list = await s.Externals(ROOT);
+    expect(list.externals!.map((e) => e.state)).toEqual(["ok", "moved"]);
+    const all = await s.SyncExternals(ROOT, [], false);
+    expect(all.externals!.results).toHaveLength(2);
+    const one = await s.SyncExternals(ROOT, ["ThirdParty/Physics"], false);
+    expect(one.externals!.results).toEqual([{ path: "ThirdParty/Physics", action: "up to date", commit: "9kk20xq1bb" }]);
+    const pinned = await s.PinExternals(ROOT, ["ThirdParty/Physics"]);
+    expect(pinned.results).toEqual([{ path: "ThirdParty/Physics", action: "pinned", commit: "9kk20xq1bb" }]);
+    expect((await s.PinExternals(ROOT, null)).results).toHaveLength(2);
+  });
+
   it("reads the scenario from the query string", () => {
     expect(scenarioFrom("?scenario=conflicts")).toBe("conflicts");
     expect(scenarioFrom("")).toBe("default");

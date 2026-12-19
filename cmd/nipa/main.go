@@ -59,23 +59,18 @@ func main() {
 	lockUsecase := usecase.NewFileLock(authUsecase, grpcClient, localrepo.NewLocalRepo())
 	tagUsecase := usecase.NewTag(authUsecase, grpcClient, localrepo.NewLocalRepo())
 	versionUsecase := usecase.NewVersion(grpcClient)
-	externalsUsecase := usecase.NewExternals(
-		func() usecase.ExternalsLocalRepo { return localrepo.NewLocalRepo() },
-		func(ctx context.Context, origin string) (*usecase.ExternalsConn, error) {
-			// One connection per external server, with its own session and
-			// login (a cross-server external prompts for its host).
-			transport := grpc.NewTransport()
-			session := usecase.NewSession(secureStorage, transport, prompter).
-				WithSSHLogin(resolveSigners(prompter.PromptPassphrase))
-			c := grpc.NewClient(transport, session, clientOpts...)
-			if err := c.Connect(ctx, origin); err != nil {
-				return nil, err
-			}
-			auth := usecase.NewAuth(c, secureStorage, prompter).
-				WithSSHLogin(resolveSigners(prompter.PromptPassphrase)).
-				WithCleartextWarning(os.Stderr)
-			return &usecase.ExternalsConn{Client: c, Auth: auth, Close: c.Close}, nil
-		})
+	// One connection per external server, with its own session and login
+	// (a cross-server external prompts for its host).
+	externalsUsecase := newExternals(func() *grpc.Client {
+		transport := grpc.NewTransport()
+		session := usecase.NewSession(secureStorage, transport, prompter).
+			WithSSHLogin(resolveSigners(prompter.PromptPassphrase))
+		return grpc.NewClient(transport, session, clientOpts...)
+	}, func(c *grpc.Client) *usecase.Auth {
+		return usecase.NewAuth(c, secureStorage, prompter).
+			WithSSHLogin(resolveSigners(prompter.PromptPassphrase)).
+			WithCleartextWarning(os.Stderr)
+	})
 	registry := &Registry{
 		authUsecase:       authUsecase,
 		repoUsecase:       repoUsecase,

@@ -69,10 +69,14 @@ const api = vi.hoisted(() => ({
   syncPlan: vi.fn(),
   issueBranch: vi.fn(),
   createBranch: vi.fn(),
+  externals: vi.fn(),
+  syncExternals: vi.fn(),
+  pinExternals: vi.fn(),
+  addRepo: vi.fn(),
 }));
 vi.mock("@/api/desktop", () => ({ desktop: api }));
 
-import { describeMerge, describeRevert, describeShelve, RepoView } from "./RepoView";
+import { describeExternals, describeMerge, describeRevert, describeShelve, externalsSummary, RepoView } from "./RepoView";
 
 const repo: Repo = { root: "/work/game", name: "game", url: "https://nipa.test/studio/game", branch: "main", sparse: null };
 
@@ -151,6 +155,7 @@ beforeEach(() => {
   api.provenance.mockResolvedValue({ enabled: false, origins: [] });
   api.shelves.mockResolvedValue({ shelves: [], applying: "" });
   api.syncPlan.mockResolvedValue([]);
+  api.externals.mockResolvedValue({ externals: [], warnings: [] });
   api.fileDiff.mockImplementation(async (_root: string, path: string) => (path === "art/hero.png" ? imageDiff : path === "src/player.go" ? textDiff : null));
   repoListeners.clear();
   api.onRepoChanged.mockImplementation((fn: (c: RepoChanged) => void) => {
@@ -163,7 +168,8 @@ beforeEach(() => {
   });
 });
 
-const view = (r: Repo = repo) => renderWithProviders(<RepoView repo={r} removing={false} onRemove={() => {}} notify={notify} />);
+const onOpenRepo = vi.fn();
+const view = (r: Repo = repo) => renderWithProviders(<RepoView repo={r} removing={false} onRemove={() => {}} notify={notify} onOpenRepo={onOpenRepo} />);
 
 const fileList = () => screen.findByRole("listbox", { name: "Changed files" });
 
@@ -624,6 +630,38 @@ describe("push and update", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Update failed: offline"));
   });
 
+  it("reports externals the update could not sync", async () => {
+    api.update.mockResolvedValueOnce({ branch: "main", externals: { results: [{ path: "lib", error: "no permission" }], warnings: [], failed: 1, error: "1 external not synced: lib: no permission" } });
+    view();
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: 1 external not synced: lib: no permission"));
+  });
+
+  it("syncs, pins and opens externals from the Changes view", async () => {
+    const ext = { path: "vendor/lib", url: "u", pin: "commit c1", commit: "c1", checkedOut: "c2", sparse: [], state: "moved" };
+    api.externals.mockResolvedValue({ externals: [ext], warnings: [] });
+    const call = deferred<object>();
+    api.syncExternals.mockReturnValueOnce(call.promise).mockResolvedValueOnce({ externals: { results: [{ path: "vendor/lib", error: "no permission" }], warnings: [], failed: 1, error: "" } });
+    api.addRepo.mockResolvedValue({ root: "/work/game/vendor/lib", name: "lib", url: "", branch: "main", sparse: null });
+    view();
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await userEvent.click(within(region).getByRole("button", { name: /Sync all/ }));
+    expect(api.syncExternals).toHaveBeenCalledWith("/work/game", []);
+    expect(screen.getByText("Syncing externals…")).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Sync vendor/lib" })).toBeDisabled();
+    act(() => progressed({ root: "/work/game", op: "externals", phase: "external", external: { path: "vendor/lib", action: "switched" }, ahead: 0, objectsDone: 0, objectsTotal: 0, bytesDone: 0, bytesTotal: 0 }));
+    expect(screen.getByText("Externals: vendor/lib done")).toBeInTheDocument();
+    call.resolve({ externals: { results: [{ path: "vendor/lib", action: "switched" }], warnings: [], failed: 0 } });
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("1 external synced", "success"));
+
+    await userEvent.click(within(region).getByRole("button", { name: "Sync vendor/lib" }));
+    expect(api.syncExternals).toHaveBeenLastCalledWith("/work/game", ["vendor/lib"]);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("vendor/lib: no permission", "error"));
+
+    await userEvent.click(within(region).getByRole("button", { name: "Open vendor/lib as a repository" }));
+    await waitFor(() => expect(onOpenRepo).toHaveBeenCalledWith(expect.objectContaining({ root: "/work/game/vendor/lib" })));
+  });
+
   it("shows the repository details tab", async () => {
     view({ ...repo, sparse: ["art"] });
     await userEvent.click(await screen.findByRole("tab", { name: /Details/ }));
@@ -740,6 +778,16 @@ describe("history, branches and pending operations", () => {
     expect(screen.getByTitle(/Checked out at tag v1/)).toBeInTheDocument();
     await userEvent.click(within(banner).getByRole("button", { name: /Back to main/ }));
     expect(api.switchBranch).toHaveBeenCalledWith("/work/game", "main");
+  });
+
+  it("names a detached commit by its short id", async () => {
+    api.changes.mockResolvedValue(changeSet({ detached: "4fz1k9q2abcdefgh", detachedKind: "commit" }));
+    view();
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveTextContent("Checked out at commit 4fz1k9q2ab. You can look and build");
+    expect(screen.getByTitle("Checked out at commit 4fz1k9q2ab; the clone's branch is main")).toHaveTextContent("4fz1k9q2ab");
+    expect(screen.getByText("Viewing commit 4fz1k9q2ab")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
   });
 
   it("continues, skips or aborts a waiting revert", async () => {
@@ -1359,6 +1407,11 @@ describe("shelves", () => {
     expect(describeShelve({ shelf: { ...wipShelf, entries: [] } })).toEqual(['Shelved 0 files as "Hero WIP"', "success", false]);
     expect(describeShelve({ shelfApply: { shelfId: "s1", name: "x", conflicts: [], dropped: false, aborted: false } })).toEqual(['Applied "x"', "success", false]);
     expect(describeShelve({})).toEqual(['Applied "the shelf"', "success", false]);
+    expect(describeExternals({})).toEqual(["No externals to sync", "success"]);
+    expect(describeExternals({ externals: { results: [{ path: "a", action: "cloned" }, { path: "b", action: "up to date" }], warnings: [], failed: 0 } })).toEqual(["2 externals synced", "success"]);
+    expect(describeExternals({ externals: { results: [], warnings: [], failed: 1, error: "1 external not synced: a: x" } })).toEqual(["1 external not synced: a: x", "error"]);
+    expect(externalsSummary({ results: [{ path: "a", error: "x" }, { path: "b" }, { path: "c", error: "y" }] })).toBe("a: x; c: y");
+    expect(externalsSummary({})).toBe("");
   });
 });
 
