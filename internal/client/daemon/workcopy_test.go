@@ -314,6 +314,28 @@ func TestStatusToPB_CarriesPendingOperation(t *testing.T) {
 	require.Equal(t, []string{"a.txt"}, res.GetConflicts())
 }
 
+func TestStatusToPB_CarriesWarnings(t *testing.T) {
+	res := statusToPB(&clientDomain.Status{Warnings: []string{"w1", "w2"}})
+	require.Equal(t, []string{"w1", "w2"}, res.GetWarnings())
+	require.Empty(t, statusToPB(&clientDomain.Status{}).GetWarnings())
+}
+
+// A malformed .nipaexternals disables every declared boundary; the daemon
+// reports the warning the CLI prints instead of dropping it.
+func TestServer_StatusCarriesWarnings(t *testing.T) {
+	root := newTestClone(t)
+	writeWorkingFile(t, root, ".nipaexternals", "ext ../ext\n=======\n")
+	srv := startTestServer(t, Options{})
+	ctx := authed(context.Background(), srv.Endpoint().Token)
+
+	_, err := srv.client.WatchRepo(ctx, &daemonpb.WatchRepoRequest{Root: root})
+	require.NoError(t, err)
+	st, err := srv.client.Status(ctx, &daemonpb.StatusRequest{Root: root})
+	require.NoError(t, err)
+	require.Len(t, st.GetWarnings(), 1)
+	require.Contains(t, st.GetWarnings()[0], ".nipaexternals:2")
+}
+
 type stubContentDownloader struct {
 	data  map[serverDomain.Hash][]byte
 	calls int

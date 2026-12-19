@@ -298,18 +298,25 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 	// Memoized for the staged paths' Covering; the walk below does not use
 	// the memo.
 	bounds.Memoize()
+	var stagedInside []string
 	for _, p := range staged {
 		var err error
-		if _, tracked := idx.byPath[p]; tracked {
-			if _, inside := bounds.Covering(p); inside {
-				// Push removes a tracked path inside a boundary without
-				// reading the nested working copy (classifyStaged).
-				err = fs.ErrNotExist
-			} else {
-				// A tracked file that is a folder now is a deletion.
-				_, err = statTracked(w.root, p)
-			}
-		} else {
+		_, tracked := idx.byPath[p]
+		_, inside := bounds.Covering(p)
+		switch {
+		case inside && tracked:
+			// Push removes a tracked path inside a boundary without
+			// reading the nested working copy (classifyStaged).
+			err = fs.ErrNotExist
+		case inside:
+			// Staged before the boundary existed: the parent never looks
+			// inside the nested copy, and push refuses the path until it is
+			// unstaged (classifyStaged), so it stays listed from its row.
+			stagedInside = append(stagedInside, p)
+		case tracked:
+			// A tracked file that is a folder now is a deletion.
+			_, err = statTracked(w.root, p)
+		default:
 			_, err = os.Stat(filepath.Join(w.root, filepath.FromSlash(p)))
 		}
 		switch {
@@ -323,6 +330,9 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 		default:
 			return nil, err
 		}
+	}
+	if warn := stagedInsideWarning(stagedInside); warn != "" {
+		st.Warnings = append(st.Warnings, warn)
 	}
 	mergeState, err := w.localRepo.LoadMergeState()
 	if err != nil {
@@ -1041,4 +1051,32 @@ func isNipaPath(p string) bool {
 		}
 	}
 	return false
+}
+
+// stagedInsideWarningPaths caps how many paths the staged-inside-boundary
+// warning names, so thousands of such rows still give one short line.
+const stagedInsideWarningPaths = 3
+
+// stagedInsideWarning summarises the untracked staged paths that lie inside a
+// boundary in one line: push refuses them until they are unstaged.
+func stagedInsideWarning(paths []string) string {
+	if len(paths) == 0 {
+		return ""
+	}
+	sorted := append([]string(nil), paths...)
+	sort.Strings(sorted)
+	named := sorted
+	if len(named) > stagedInsideWarningPaths {
+		named = named[:stagedInsideWarningPaths]
+	}
+	list := strings.Join(named, ", ")
+	if more := len(sorted) - len(named); more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	noun, target := "path is", sorted[0]
+	if len(sorted) > 1 {
+		noun, target = "paths are", "<path>"
+	}
+	return fmt.Sprintf("%d staged %s inside an external or nested working copy and cannot be pushed (%s); unstage with: nipa remove %s",
+		len(sorted), noun, list, target)
 }

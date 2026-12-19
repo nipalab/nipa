@@ -11,6 +11,9 @@ type Status struct {
 	Untracked []string    `json:"untracked"`
 	Missing   []string    `json:"missing"`
 	Conflicts []string    `json:"conflicts"`
+	// Warnings are the status warnings the CLI prints to stderr, such as a
+	// malformed .nipaexternals that disables every declared boundary.
+	Warnings []string `json:"warnings,omitempty"`
 
 	Maintenance *clientDomain.MaintenanceStatus `json:"maintenance,omitempty"`
 }
@@ -29,6 +32,7 @@ func NewStatus(st *clientDomain.Status) Status {
 		Untracked: paths(st.Untracked),
 		Missing:   paths(st.Missing),
 		Conflicts: paths(st.Conflicts),
+		Warnings:  st.Warnings,
 	}
 	if st.Head != nil {
 		out.Head = &StatusHead{Kind: st.Head.Kind, Name: st.Head.Name}

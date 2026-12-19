@@ -150,7 +150,7 @@ pb goes to `internal/client/grpc/daemonpb`. `make proto` gains a second
 |-----|-------|-------|
 | `Ping` | unary | readiness + version; discovery handshake |
 | `WatchRepo` / `UnwatchRepo` / `ListRepos` | unary | validate + register; returns config (url, branch, sparse) |
-| `Status` | unary | full `WorkingCopy.Status` result (configured branch + detached `head` marker, staged/deleted/modified/untracked/missing/conflicts, and `added`: the staged paths the snapshot does not track yet); `pending` is `merge` or `revert` while one waits for continue/abort, `pending_remaining` the revert targets left (current one included); `no_cache` passthrough |
+| `Status` | unary | full `WorkingCopy.Status` result (configured branch + detached `head` marker, staged/deleted/modified/untracked/missing/conflicts, and `added`: the staged paths the snapshot does not track yet); `pending` is `merge` or `revert` while one waits for continue/abort, `pending_remaining` the revert targets left (current one included); `warnings` the non-fatal status warnings (a malformed `.nipaexternals`, staged paths inside an external); `no_cache` passthrough |
 | `Stage` | unary | add/remove path lists → returns fresh status |
 | `Restore` | unary | discard unpushed changes for files/dirs → returns fresh status; staged paths refused |
 | `Update`, `Switch` | **server-streaming** | progress events → terminal result; `Switch` takes an optional `tag` to detach HEAD at a release tag instead of switching branches |

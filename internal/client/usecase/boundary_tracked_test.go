@@ -163,3 +163,41 @@ func TestBoundary_PushScanRefusesUntrackedStagedPathInside(t *testing.T) {
 	_, _, err := classifyStaged(root, []string{trackedInNested, "sub/nested/lib/new.txt"}, baseByPath)
 	require.ErrorContains(t, err, `cannot push sub/nested/lib/new.txt: it is inside external "sub/nested"`)
 }
+
+// An untracked path staged before the boundary existed is listed from its row
+// without a stat inside the boundary, and status warns that push refuses it.
+func TestBoundary_StatusNeverStatsUntrackedStagedPathInside(t *testing.T) {
+	root, local := trackedBoundaryTree(t, true)
+	staged := []string{"sub/nested/lib/new.txt", "sub/ext/src/new.c"}
+	writeTree(t, root, map[string]string{staged[0]: "new", staged[1]: "new"})
+	local.staged = append([]string(nil), staged...)
+	if os.Geteuid() != 0 {
+		for _, dir := range []string{"sub/ext/src", "sub/nested/lib"} {
+			abs := filepath.Join(root, filepath.FromSlash(dir))
+			require.NoError(t, os.Chmod(abs, 0))
+			t.Cleanup(func() { _ = os.Chmod(abs, 0o755) })
+		}
+		_, err := os.Stat(filepath.Join(root, filepath.FromSlash(staged[0])))
+		require.ErrorIs(t, err, os.ErrPermission)
+	}
+	wc := newWorkingCopy(t, local, root)
+
+	st, err := wc.Status(context.Background())
+	require.NoError(t, err)
+	require.ElementsMatch(t, staged, st.Staged)
+	require.ElementsMatch(t, staged, st.Added)
+	require.Empty(t, st.Deleted)
+	require.Equal(t, []string{
+		"2 staged paths are inside an external or nested working copy and cannot be pushed (sub/ext/src/new.c, sub/nested/lib/new.txt); unstage with: nipa remove <path>",
+	}, st.Warnings)
+}
+
+func TestStagedInsideWarning(t *testing.T) {
+	require.Empty(t, stagedInsideWarning(nil))
+	require.Equal(t,
+		"1 staged path is inside an external or nested working copy and cannot be pushed (ext/a); unstage with: nipa remove ext/a",
+		stagedInsideWarning([]string{"ext/a"}))
+	require.Equal(t,
+		"5 staged paths are inside an external or nested working copy and cannot be pushed (ext/a, ext/b, ext/c and 2 more); unstage with: nipa remove <path>",
+		stagedInsideWarning([]string{"ext/e", "ext/d", "ext/c", "ext/b", "ext/a"}))
+}

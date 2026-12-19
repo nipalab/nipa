@@ -120,6 +120,7 @@ func statusToPB(st *clientDomain.Status) *daemonpb.StatusResponse {
 		Resolved:         st.Resolved,
 		Pending:          st.Pending,
 		PendingRemaining: int32(st.PendingRemaining),
+		Warnings:         st.Warnings,
 	}
 	if st.Head != nil {
 		resp.Head = &daemonpb.StatusHead{Kind: st.Head.Kind, Name: st.Head.Name}

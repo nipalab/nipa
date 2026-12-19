@@ -112,7 +112,9 @@ with teammate `pushed`/`lock_released`/`review_requested` events,
 (`usecase.Conflicts` over the merge/revert state's `conflict_kinds`,
 `conflict_binary` and `resolved` fields, filled by `applyThreeWay`) list and
 settle conflicted files for the GUI, `Status`
-reports a waiting merge/revert as `pending` (+ `pending_remaining`),
+reports a waiting merge/revert as `pending` (+ `pending_remaining`) and
+`Status.Warnings` as `warnings` (e.g. a malformed `.nipaexternals`; desktop
+and the plugins do not show it yet),
 `Clone` streams `OpEvent`s outside any repo slot and `SetSparse` stores the
 prefixes then updates under the exclusive slot; `LockStatus` joins the lock list,
 the project `lock_scope` (new `LockStatusResponse.lock_scope`; global: every lock applies on every branch; branch: default branch = mainline locks, empty from an old server = branch), admin rights and the

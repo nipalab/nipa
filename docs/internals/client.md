@@ -338,8 +338,10 @@ capability; the server has no hash lookup RPC). `SyncTarget.Commit` lets
 Parent boundary (`internal/client/boundary`, docs/EXTERNALS.md 4.2): a folder
 below the root is opaque when declared in the root `.nipaexternals` (parsed
 by the pure `internal/externals`; a parse failure only becomes
-`Set.Warning()`, surfaced as `Status.Warnings` and a `warning:` line on
-stderr, and the declared paths are then ignored) or when it holds
+`Set.Warning()`, surfaced as `Status.Warnings`: a `warning:` line on
+stderr, `warnings` in `nipa status --json` (`output.Status`) and the MCP
+`nipa_status` tool, and `StatusResponse.warnings` over the daemon; the
+declared paths are then ignored) or when it holds
 `.nipa/config`. `Set.WalkDir` is `filepath.WalkDir` that reads a folder's
 entries before calling back for it and leaves boundaries out entirely; it
 finds nested copies in those entries (one Lstat only when a `.nipa` entry is
@@ -358,7 +360,11 @@ staged as deletions without a stat (`withoutUnchanged` keeps them,
 `recordProvenance` drops their records, `checkAddedNames` counts them gone),
 `Status` lists them staged as `Deleted`, and `classifyStaged` turns a staged
 *tracked* path inside a boundary into a removal (an untracked one is still
-refused). So `nipa add .` + push is how the parent stops tracking them.
+refused). An *untracked* staged path inside a boundary (staged before the
+boundary existed) is not stat'ed either: `Status` keeps it in
+`Staged`/`Added` from its row and adds one `Status.Warnings` line (count, the
+first three paths, `nipa remove` hint; `stagedInsideWarning`) because push
+refuses it until it is unstaged. So `nipa add .` + push is how the parent stops tracking them.
 No write path touches a tracked path inside a boundary (`boundaryFilter`
 in `usecase/boundary.go`: `boundary.Load(root).Memoize()` loaded on first
 use, so one Lstat per folder on the asked paths' way and none below a

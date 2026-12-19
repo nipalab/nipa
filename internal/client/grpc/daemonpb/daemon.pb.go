@@ -700,6 +700,7 @@ type StatusResponse struct {
 	Pending          string                 `protobuf:"bytes,10,opt,name=pending,proto3" json:"pending,omitempty"`                                            // merge, revert or shelf while it waits for continue/abort
 	PendingRemaining int32                  `protobuf:"varint,11,opt,name=pending_remaining,json=pendingRemaining,proto3" json:"pending_remaining,omitempty"` // revert targets still to apply, the current one included
 	Resolved         []string               `protobuf:"bytes,12,rep,name=resolved,proto3" json:"resolved,omitempty"`                                          // conflicts already settled through ResolveConflict
+	Warnings         []string               `protobuf:"bytes,13,rep,name=warnings,proto3" json:"warnings,omitempty"`                                          // non-fatal problems, e.g. a malformed .nipaexternals disabling declared externals
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -814,6 +815,13 @@ func (x *StatusResponse) GetPendingRemaining() int32 {
 func (x *StatusResponse) GetResolved() []string {
 	if x != nil {
 		return x.Resolved
+	}
+	return nil
+}
+
+func (x *StatusResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
 	}
 	return nil
 }
@@ -12532,7 +12540,7 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\x05repos\x18\x01 \x03(\v2\x14.nipadaemon.RepoInfoR\x05repos\">\n" +
 	"\rStatusRequest\x12\x12\n" +
 	"\x04root\x18\x01 \x01(\tR\x04root\x12\x19\n" +
-	"\bno_cache\x18\x02 \x01(\bR\anoCache\"\xf1\x02\n" +
+	"\bno_cache\x18\x02 \x01(\bR\anoCache\"\x8d\x03\n" +
 	"\x0eStatusResponse\x12\x16\n" +
 	"\x06staged\x18\x01 \x03(\tR\x06staged\x12\x18\n" +
 	"\adeleted\x18\x02 \x03(\tR\adeleted\x12\x1a\n" +
@@ -12546,7 +12554,8 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\apending\x18\n" +
 	" \x01(\tR\apending\x12+\n" +
 	"\x11pending_remaining\x18\v \x01(\x05R\x10pendingRemaining\x12\x1a\n" +
-	"\bresolved\x18\f \x03(\tR\bresolved\"4\n" +
+	"\bresolved\x18\f \x03(\tR\bresolved\x12\x1a\n" +
+	"\bwarnings\x18\r \x03(\tR\bwarnings\"4\n" +
 	"\n" +
 	"StatusHead\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
