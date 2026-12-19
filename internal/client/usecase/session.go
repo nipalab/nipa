@@ -61,7 +61,15 @@ func (s *Session) WithSSHLogin(resolve signerResolver) *Session {
 
 // AccessToken returns the stored access token for the server address, which
 // may be a bare host or an http(s) origin; tokens are keyed by bare host.
+// A service token in NIPA_SERVICE_TOKEN takes precedence over the stored
+// session.
 func (s *Session) AccessToken(ctx context.Context, address string) (string, error) {
+	if token := envServiceToken(s.getenv); token != "" {
+		if err := checkServiceToken(token); err != nil {
+			return "", err
+		}
+		return token, nil
+	}
 	host := domain.HostForAddress(address)
 	loginResult, err := s.storage.LoadToken(host)
 	if err != nil {
@@ -70,7 +78,13 @@ func (s *Session) AccessToken(ctx context.Context, address string) (string, erro
 	return loginResult.AccessToken, nil
 }
 
+// Refresh renews the stored session after the server rejected its access
+// token. A rejected service token (NIPA_SERVICE_TOKEN) cannot be renewed and
+// never falls back to an interactive login.
 func (s *Session) Refresh(ctx context.Context, address string) (string, error) {
+	if envServiceToken(s.getenv) != "" {
+		return "", serviceTokenRejected()
+	}
 	host := domain.HostForAddress(address)
 	loginResult, err := s.storage.LoadToken(host)
 	if err != nil {

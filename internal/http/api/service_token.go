@@ -29,7 +29,7 @@ func setupServiceTokenRouter(ws *restful.WebService, h *handler.Handler) {
 			Param(ws.PathParameter("org", "organization slug")).
 			Param(ws.PathParameter("project", "project slug")).
 			Reads(model.CreateServiceTokenRequest{}).
-			Doc("Create a service token (scopes: read, checks:write, webhooks:write); the token is returned once (project admin)").
+			Doc("Create a service token (scopes: read, contents:read, checks:write, webhooks:write); the token is returned once (project admin)").
 			Returns(http.StatusOK, "created service token", model.ServiceTokenResponse{}).
 			Operation("createServiceToken").
 			Metadata(restfulspec.KeyOpenAPITags, tags))

@@ -154,7 +154,7 @@ describe('ServiceTokenSettings', () => {
     click(scopeBoxes()[0])
     expect(document.body.textContent).toContain('Choose at least one scope.')
     expect(generate().disabled).toBe(true)
-    click(scopeBoxes()[1])
+    click(scopeBoxes()[2])
     click(scopeBoxes()[0])
     click(generate())
 
@@ -212,6 +212,19 @@ describe('ServiceTokenSettings', () => {
     click(generate())
     await waitFor(() => vi.mocked(endpoints.createServiceToken).mock.calls.length === 1)
     expect(endpoints.createServiceToken).toHaveBeenCalledWith('acme', 'game', { name: 'forever', scopes: ['read'] })
+    act(() => root.unmount())
+  })
+
+  it('creates a contents:read token for CI clones', async () => {
+    vi.mocked(endpoints.createServiceToken).mockResolvedValue(token())
+    const { root } = await openDialog()
+    expect(document.body.textContent).toContain('Clone and update the project with the nipa CLI')
+    type(nameInput(), 'jenkins')
+    await chooseExpiration('No expiration')
+    click(scopeBoxes()[1])
+    click(generate())
+    await waitFor(() => vi.mocked(endpoints.createServiceToken).mock.calls.length === 1)
+    expect(endpoints.createServiceToken).toHaveBeenCalledWith('acme', 'game', { name: 'jenkins', scopes: ['read', 'contents:read'] })
     act(() => root.unmount())
   })
 

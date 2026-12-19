@@ -531,7 +531,7 @@ untouched.
 under `/api/v1/orgs/{org}/projects/{project}/...` and cover browsing,
 branches, tags, merge requests, reviews, checks, file locks, permissions and
 groups. Authenticate with a Bearer access token, or for CI with a project
-service token (`nipa_st_...`, scopes `read`, `checks:write`,
+service token (`nipa_st_...`, scopes `read`, `contents:read`, `checks:write`,
 `webhooks:write`; see `docs/WEBHOOKS.md`).
 
 ## Security and privacy
@@ -572,8 +572,9 @@ Deferred, not implemented:
 - **Reference webhook worker (`nipa-bot`).** An external worker reacting to
   `mr.synchronized` / `mr.check_reported`, running `nipa assets check` and the
   review prompt, and reporting status checks and comments. It needs new
-  service-token scopes for merge request diffs, blob reads and comments
-  (today: `read`, `checks:write`, `webhooks:write`).
+  service-token scopes for merge request diffs and comments (today: `read`,
+  `contents:read` for tree/blob reads and CLI clones, `checks:write`,
+  `webhooks:write`).
 - **Server-side MCP.** Streamable HTTP on `nipad` so agents can query a
   repository without a clone, JWT-authenticated and permission-filtered.
 - **Search.** Full-text search over paths and decoded text (SQLite FTS5

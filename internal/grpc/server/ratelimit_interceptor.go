@@ -16,7 +16,8 @@ import (
 )
 
 // RateLimiter throttles gRPC calls: the public login RPCs per client IP and
-// every authenticated call per user. Chain it after the JWT interceptor.
+// every authenticated call per user (per token for a service token, like the
+// REST API). Chain it after the JWT interceptor.
 type RateLimiter struct {
 	limiter *ratelimit.Limiter
 	proxies []netip.Prefix
@@ -51,7 +52,11 @@ func (r *RateLimiter) check(ctx context.Context, method string) error {
 	if isPublicMethod(method) {
 		res = r.limiter.Allow(ctx, ratelimit.ScopeAuthIP, r.clientIP(ctx))
 	} else if claims, ok := domain.ClaimFromContext(ctx); ok {
-		res = r.limiter.Allow(ctx, ratelimit.ScopeAPIUser, claims.UserID.Base36())
+		key := claims.UserID.Base36()
+		if claims.ServiceTokenID != 0 {
+			key = "token:" + claims.ServiceTokenID.Base36()
+		}
+		res = r.limiter.Allow(ctx, ratelimit.ScopeAPIUser, key)
 	} else {
 		return nil
 	}
