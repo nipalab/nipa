@@ -27,13 +27,23 @@ jobs:
 
       # The upstream anomalyco/opencode/github action was removed and ran
       # `opencode github run`, which current CLI releases no longer have, so
-      # install a pinned CLI and drive `opencode run` directly. Bump the
-      # version deliberately; the install script defaults to latest.
+      # install a pinned CLI and drive `opencode run` directly. The release
+      # tarball is downloaded over HTTPS only and checked against a pinned
+      # sha256 before anything from it is extracted or run.
       - name: Install opencode
         env:
+          # Bump both together: OPENCODE_SHA256 is the opencode-linux-x64.tar.gz
+          # line of the release's SHA256SUMS for OPENCODE_VERSION.
           OPENCODE_VERSION: 2.6.4
+          OPENCODE_SHA256: df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170
         run: |
-          curl -fsSL https://opencode.ai/install | bash -s -- --version "$OPENCODE_VERSION"
+          url="https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz"
+          tarball="$RUNNER_TEMP/opencode-linux-x64.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$tarball" "$url"
+          echo "$OPENCODE_SHA256  $tarball" | sha256sum -c -
+          mkdir -p "$HOME/.opencode/bin"
+          tar -xzf "$tarball" -C "$HOME/.opencode/bin" opencode
+          rm -f "$tarball"
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
       - name: Run opencode

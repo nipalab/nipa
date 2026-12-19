@@ -18,8 +18,11 @@ export function useRevisionThumb(root: string, path: string, commit: string): Re
     staleTime: Infinity,
     retry: false,
   });
+  // "svg-thumb", not "svg": the SVG viewer caches the commit diff (both
+  // sides) under viewerKey(..., "svg"), and this one-sided fetch must not
+  // stand in for it.
   const markup = useQuery({
-    queryKey: ["commit", root, commit, path, "svg"],
+    queryKey: ["commit", root, commit, path, "svg-thumb"],
     queryFn: ({ signal }) => withAbort(signal, desktop.svgDiff(root, null, ref)),
     enabled: svg,
     staleTime: Infinity,

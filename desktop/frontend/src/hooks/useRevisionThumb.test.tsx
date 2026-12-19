@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({ imageDiff: vi.fn(), svgDiff: vi.fn() }));
 vi.mock("@/api/desktop", () => ({ desktop: api }));
 
+import { viewerKey } from "@/components/changes/ImageDiff";
+import type { FileDiff } from "@/api/desktop";
 import { useRevisionThumb } from "./useRevisionThumb";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -44,5 +46,19 @@ describe("useRevisionThumb", () => {
     expect(api.imageDiff).not.toHaveBeenCalled();
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:thumb");
+  });
+
+  it("caches SVG markup apart from the SVG viewer's commit diff", async () => {
+    // The thumbnail fetches only the new side (old=null); the viewer of the
+    // same commit diff must not be served that one-sided result.
+    api.svgDiff.mockResolvedValue({ old: null, new: { path: "ui/logo.svg", size: 6, text: "<svg/>", viewBox: null } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const shared = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useRevisionThumb("/r", "ui/logo.svg", "c2"), { wrapper: shared });
+    await waitFor(() => expect(result.current.src).toBe("blob:thumb"));
+    const diff = { path: "ui/logo.svg", newRevision: "c2" } as FileDiff;
+    expect(viewerKey("/r", diff, "svg")).toEqual(["commit", "/r", "c2", "ui/logo.svg", "svg"]);
+    expect(client.getQueryData(viewerKey("/r", diff, "svg"))).toBeUndefined();
+    expect(client.getQueryData(["commit", "/r", "c2", "ui/logo.svg", "svg-thumb"])).toBeDefined();
   });
 });

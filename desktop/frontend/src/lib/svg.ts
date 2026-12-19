@@ -15,10 +15,10 @@ const UNITS: Record<string, number> = { "": 1, px: 1, pt: 4 / 3, pc: 16, in: 96,
 // svgLength turns a width/height attribute into px. Relative lengths
 // (percentages, em, ex) and anything unparsable give null.
 export function svgLength(value: string | undefined): number | null {
-  const m = /^\s*([+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i.exec(value ?? "");
+  const m = /^([+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)$/i.exec((value ?? "").trim());
   if (!m) return null;
   const unit = UNITS[m[2].toLowerCase()];
-  const n = Number(m[1]) * (unit ?? NaN);
+  const n = Number(m[1]) * (unit ?? Number.NaN);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
