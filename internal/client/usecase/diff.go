@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/nipalab/nipa/internal/chunker"
+	"github.com/nipalab/nipa/internal/client/boundary"
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/diff"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
@@ -667,9 +668,10 @@ func scopedWorkingFiles(root string, oldMap map[string]diff.Entry, staged map[st
 	}
 	sort.Strings(paths)
 	dirs := make(map[string]bool)
+	bounds := boundary.Load(root)
 	out := paths[:0]
 	for _, p := range paths {
-		ok, err := walkReaches(root, p, dirs)
+		ok, err := walkReaches(root, p, bounds, dirs)
 		if err != nil {
 			return nil, err
 		}
@@ -682,9 +684,10 @@ func scopedWorkingFiles(root string, oldMap map[string]diff.Entry, staged map[st
 
 // walkReaches reports whether walkWorkingFiles would list rel: no segment is
 // the metadata folder, every parent is a real folder (the walk does not
-// follow linked ones) and rel itself is a regular file. dirs remembers the
-// parents already checked.
-func walkReaches(root, rel string, dirs map[string]bool) (bool, error) {
+// follow linked ones) that is not a parent boundary of bounds (a declared
+// external or a nested working copy, which the walk never enters) and rel
+// itself is a regular file. dirs remembers the parents already checked.
+func walkReaches(root, rel string, bounds *boundary.Set, dirs map[string]bool) (bool, error) {
 	segs := strings.Split(rel, "/")
 	for _, seg := range segs {
 		if seg == nipaDir || seg == "" {
@@ -698,7 +701,7 @@ func walkReaches(root, rel string, dirs map[string]bool) (bool, error) {
 			info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(dir)))
 			switch {
 			case err == nil:
-				ok = info.IsDir()
+				ok = info.IsDir() && !bounds.SkipDir(dir)
 			case isMissing(err):
 				ok = false
 			default:

@@ -41,7 +41,7 @@ func addWriteTools(srv *mcp.Server, s *server) {
 	if s.allowed(CapSync) {
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "nipa_update",
-			Description: "Bring the working copy up to date with the server head of its branch (or re-sync the pinned tag while detached). Refuses, before changing anything, when a file it would replace has local changes; pass force to discard them.",
+			Description: "Bring the working copy up to date with the server head of its branch (or re-sync the pinned commit while detached). Refuses, before changing anything, when a file it would replace has local changes; pass force to discard them.",
 			Annotations: destructive(),
 		}, s.update)
 		mcp.AddTool(srv, &mcp.Tool{
@@ -158,6 +158,8 @@ type headOutput struct {
 	Branch   string `json:"branch,omitempty"`
 	Tag      string `json:"tag,omitempty"`
 	CommitID string `json:"commit_id,omitempty"`
+	// Detached is the head kind ("tag" or "commit") while HEAD is detached.
+	Detached string `json:"detached,omitempty"`
 }
 
 func currentHead(root string) headOutput {
@@ -165,7 +167,13 @@ func currentHead(root string) headOutput {
 	if cfg, err := loadConfig(root); err == nil {
 		out.Branch = cfg.Branch
 		if cfg.Head != nil {
-			out.Tag = cfg.Head.Name
+			out.Detached = cfg.Head.Kind
+			if cfg.Head.Kind == "" {
+				out.Detached = domain.HeadKindTag
+			}
+			if out.Detached == domain.HeadKindTag {
+				out.Tag = cfg.Head.Name
+			}
 		}
 	}
 	if commit, err := loadPinnedCommit(root); err == nil && commit != nil {

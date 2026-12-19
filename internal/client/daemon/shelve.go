@@ -153,7 +153,7 @@ func shelfToPB(s clientDomain.Shelf) *daemonpb.Shelf {
 		BaseCommitId: s.BaseCommitID,
 		SizeBytes:    s.SizeBytes,
 	}
-	if s.Head != nil {
+	if s.Head != nil && (s.Head.Kind == clientDomain.HeadKindTag || s.Head.Kind == "") {
 		out.Tag = s.Head.Name
 	}
 	for _, e := range s.Entries {

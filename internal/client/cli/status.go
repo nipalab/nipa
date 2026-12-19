@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/localrepo"
 	"github.com/nipalab/nipa/internal/client/output"
@@ -31,6 +33,9 @@ func (c *Cli) setupStatusCmd() *cobra.Command {
 			if root, err := localrepo.FindRepoRoot(); err == nil {
 				windows = c.cloneMaintenance(cmd, root)
 			}
+			for _, w := range st.Warnings {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
+			}
 			if jsonRequested(cmd) {
 				out := output.NewStatus(st)
 				out.Maintenance = windows
@@ -49,7 +54,7 @@ func (c *Cli) setupStatusCmd() *cobra.Command {
 func writeStatus(cmd *cobra.Command, st *domain.Status) {
 	switch {
 	case st.Head != nil:
-		cmd.Printf("HEAD detached at tag %q\n", st.Head.Name)
+		cmd.Printf("HEAD detached at %s\n", st.Head.Describe())
 	case st.Branch != "":
 		cmd.Printf("On branch %s\n", st.Branch)
 	}

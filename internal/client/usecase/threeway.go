@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/client/domain"
@@ -36,7 +37,16 @@ func (r *threeWayResult) conflict(p, kind string, binary bool) {
 // result. A dry-run (write false) computes the exact resulting file map and
 // conflicts in memory, downloading missing content if needed but touching
 // neither the working copy nor the local metadata.
+//
+// A path inside a parent boundary (a declared external or a nested working
+// copy) keeps ours: the nested copy's files are never written, so theirs'
+// change there is not taken, no conflict is raised and nothing is staged.
+// Only a clean deletion there is staged, without touching the disk, like
+// `nipa add` stages a tracked path inside a boundary (classifyStaged pushes
+// it as a removal).
 func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLocalRepo, root string, ours map[string]merge.File, baseByPath map[string]domain.SnapshotFile, res *merge.Result, scope domain.ChunkScope, write bool) (*threeWayResult, error) {
+	bounds := newBoundaryFilter(root)
+	res = withoutBoundaryEntries(res, bounds)
 	var needs []merge.File
 	var writes []string
 	for p, e := range res.Entries {
@@ -58,7 +68,7 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		var removes []string
 		var removals []domain.SnapshotFile
 		for _, p := range res.Deleted {
-			if base, ok := baseByPath[p]; ok {
+			if base, ok := baseByPath[p]; ok && !bounds.covers(p) {
 				removes = append(removes, p)
 				removals = append(removals, base)
 			}
@@ -198,7 +208,9 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 			out.Staged = append(out.Staged, p)
 			continue
 		}
-		removed := swaps.gone(p)
+		// A path inside a boundary leaves the tree without its file being
+		// touched: it is the nested working copy's.
+		removed := swaps.gone(p) || bounds.covers(p)
 		if !removed {
 			var err error
 			if removed, err = guardedRemove(root, base); err != nil {
@@ -225,6 +237,31 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		}
 	}
 	return out, nil
+}
+
+// withoutBoundaryEntries is res without the decisions on paths inside a
+// parent boundary, so the merge keeps ours there (applyThreeWay); res itself
+// when there is none.
+func withoutBoundaryEntries(res *merge.Result, bounds *boundaryFilter) *merge.Result {
+	var drop []string
+	for p := range res.Entries {
+		if bounds.covers(p) {
+			drop = append(drop, p)
+		}
+	}
+	if len(drop) == 0 {
+		return res
+	}
+	out := &merge.Result{Entries: maps.Clone(res.Entries), Deleted: res.Deleted}
+	for _, p := range drop {
+		delete(out.Entries, p)
+	}
+	for _, c := range res.Conflicts {
+		if !bounds.covers(c.Path) {
+			out.Conflicts = append(out.Conflicts, c)
+		}
+	}
+	return out
 }
 
 func encodeMergedFile(path string, data []byte, mode int, isBinary bool) (merge.File, []*serverDomain.ChunkData, error) {

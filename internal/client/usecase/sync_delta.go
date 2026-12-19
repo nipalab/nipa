@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/nipalab/nipa/internal/client/boundary"
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/obs"
 	"github.com/nipalab/nipa/internal/treedelta"
 )
@@ -295,8 +299,18 @@ func syncDeltaWorkingCopy(ctx context.Context, client chunkDownloader, lr workin
 	if err != nil {
 		return nil, err
 	}
+	var snapshot *clientDomain.Snapshot
+	if opts.restoreMissing {
+		if snapshot, err = lr.Snapshot(); err != nil {
+			return nil, err
+		}
+	}
+	bounds, released, err := deltaBoundaries(ctx, client, lr, root, scope, changes, snapshot)
+	if err != nil {
+		return nil, err
+	}
 
-	plan := newSyncPlan(pins, opts)
+	plan := newSyncPlan(pins, opts, bounds)
 	touched := make(map[string]struct{}, len(changes.Written)+len(changes.Removed))
 	for _, w := range changes.Written {
 		touched[w.Path] = struct{}{}
@@ -304,7 +318,7 @@ func syncDeltaWorkingCopy(ctx context.Context, client chunkDownloader, lr workin
 		if w.Base != nil {
 			base = *w.Base
 		}
-		if w.Base != nil && base.Hash == treeFileHash(w.File) && base.Mode == w.File.Mode && fileExists(root, w.Path) {
+		if w.Base != nil && base.Hash == treeFileHash(w.File) && base.Mode == w.File.Mode && (plan.insideBoundary(root, w.Path) || fileExists(root, w.Path)) {
 			// Only what the row records changed (the binary flag, the
 			// encoding label): the working file is already right.
 			continue
@@ -318,22 +332,135 @@ func syncDeltaWorkingCopy(ctx context.Context, client chunkDownloader, lr workin
 	}
 	plan.removals = changes.Removed
 
-	if opts.restoreMissing {
-		snapshot, err := lr.Snapshot()
-		if err != nil {
-			return nil, err
-		}
+	if snapshot != nil {
 		for _, f := range snapshot.Files {
-			if _, done := touched[f.Path]; done || fileExists(root, f.Path) {
+			if _, done := touched[f.Path]; done || plan.insideBoundary(root, f.Path) || fileExists(root, f.Path) {
 				continue
 			}
+			touched[f.Path] = struct{}{}
 			plan.write(materializedFromSnapshot(f), f, true)
 		}
+	}
+	if err := restoreReleased(lr, root, plan, released, touched, snapshot); err != nil {
+		return nil, err
 	}
 	if err := plan.run(ctx, client, lr, root, narrowChunkScope(scope, plan.jobFiles), progress...); err != nil {
 		return nil, err
 	}
 	return plan.jobFiles, nil
+}
+
+// deltaBoundaries is syncBoundaries for a delta sync: the target's
+// .nipaexternals is the one the delta writes, none when the delta removes
+// it, and otherwise the stored one, which the working file holds. Only a
+// forced sync (snapshot non-nil, restoreMissing) writes a missing stored file
+// back, so only then is a missing one fetched from its stored row. released
+// lists the paths the file on disk declares and the target no longer does:
+// the delta does not name their unchanged tracked files, which the parent
+// owns again (restoreReleased).
+func deltaBoundaries(ctx context.Context, client chunkDownloader, lr workingCopyLocalRepo, root string, scope clientDomain.ChunkScope, changes *clientDomain.TreeDeltaChanges, snapshot *clientDomain.Snapshot) (bounds *boundary.Set, released []string, err error) {
+	var ext *materializedFile
+	onDisk, changed := false, false
+	for _, w := range changes.Written {
+		if w.Path != externals.FileName {
+			continue
+		}
+		m := materializedFromTree(w.Path, w.File)
+		var base clientDomain.SnapshotFile
+		if w.Base != nil {
+			base = *w.Base
+		}
+		ext, onDisk, changed = &m, externalsOnDisk(root, &m, base, w.Base != nil), true
+		break
+	}
+	if !changed {
+		for _, f := range changes.Removed {
+			if f.Path == externals.FileName {
+				changed = true
+				break
+			}
+		}
+	}
+	if !changed {
+		if snapshot != nil && !fileExists(root, externals.FileName) {
+			for _, f := range snapshot.Files {
+				if f.Path == externals.FileName {
+					m := materializedFromSnapshot(f)
+					bounds, err = syncBoundaries(ctx, client, lr, root, scope, &m, false)
+					return bounds, nil, err
+				}
+			}
+		}
+		return boundary.Load(root).Memoize(), nil, nil
+	}
+	if bounds, err = syncBoundaries(ctx, client, lr, root, scope, ext, onDisk); err != nil {
+		return nil, nil, err
+	}
+	return bounds, releasedDeclarations(boundary.Load(root).Declared(), bounds.Declared()), nil
+}
+
+// releasedDeclarations lists the paths of before that after does not
+// declare (both sorted).
+func releasedDeclarations(before, after []string) []string {
+	var released []string
+	for _, d := range before {
+		if _, found := slices.BinarySearch(after, d); !found {
+			released = append(released, d)
+		}
+	}
+	return released
+}
+
+// snapshotUnderLister reads the tracked files below one folder with a range
+// scan (localrepo.SnapshotFilesUnder).
+type snapshotUnderLister interface {
+	SnapshotFilesUnder(dir string) ([]clientDomain.SnapshotFile, error)
+}
+
+// restoreReleased plans, for every path a delta sync stops declaring, the
+// write of the tracked files below it that are missing from disk and not
+// already part of the plan (touched): the full sync writes them as every
+// missing tracked file, the delta names only what changed. A path still
+// inside the boundary (a nested working copy) is left alone.
+func restoreReleased(lr workingCopyLocalRepo, root string, plan *syncPlan, released []string, touched map[string]struct{}, snapshot *clientDomain.Snapshot) error {
+	for _, dir := range released {
+		if plan.insideBoundary(root, dir) {
+			continue
+		}
+		rows, err := trackedUnder(lr, dir, snapshot)
+		if err != nil {
+			return err
+		}
+		for _, f := range rows {
+			if _, done := touched[f.Path]; done || plan.insideBoundary(root, f.Path) || fileExists(root, f.Path) {
+				continue
+			}
+			touched[f.Path] = struct{}{}
+			plan.write(materializedFromSnapshot(f), f, true)
+		}
+	}
+	return nil
+}
+
+// trackedUnder lists the tracked files below dir: from snapshot when loaded,
+// with a range scan when the repository has one, else from the snapshot.
+func trackedUnder(lr workingCopyLocalRepo, dir string, snapshot *clientDomain.Snapshot) ([]clientDomain.SnapshotFile, error) {
+	if snapshot == nil {
+		if lister, ok := lr.(snapshotUnderLister); ok {
+			return lister.SnapshotFilesUnder(dir)
+		}
+		var err error
+		if snapshot, err = lr.Snapshot(); err != nil {
+			return nil, err
+		}
+	}
+	var rows []clientDomain.SnapshotFile
+	for _, f := range snapshot.Files {
+		if strings.HasPrefix(f.Path, dir+"/") {
+			rows = append(rows, f)
+		}
+	}
+	return rows, nil
 }
 
 // maxNarrowedScopePaths bounds the file paths a delta sync names as its chunk

@@ -81,6 +81,11 @@ func (r *RevisionRestore) Run(ctx context.Context, root, path, commitID string, 
 	if err := checkWriteInsideRoot(root, p); err != nil {
 		return err
 	}
+	// A file inside a parent boundary belongs to the nested working copy
+	// (checked once links are refused: a link to the root is no boundary).
+	if err := checkTargetsOutsideBoundaries(root, []string{p}); err != nil {
+		return err
+	}
 	// A file where a folder above p is needed is refused, not replaced. The
 	// revision is not the synced commit, so a tracked file in the way is not
 	// a sign of a damaged commit and keeps its plain reason.

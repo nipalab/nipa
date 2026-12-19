@@ -14,8 +14,10 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/nipalab/nipa/internal/client/boundary"
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/obs"
 	"github.com/nipalab/nipa/internal/treedelta"
 )
@@ -156,6 +158,10 @@ func (r *Repo) adoptStreamed(ctx context.Context, streamer manifestStreamer, sav
 	if err := spool.finish(); err != nil {
 		return err
 	}
+	cache, _ := r.localRepo.(chunkCache)
+	if err := a.useTargetBoundaries(ctx, r.repoInterface, cache, in.scope(), spool.externals); err != nil {
+		return err
+	}
 	if err := spool.read(func(rec spoolRecord) error {
 		if rec.file == nil {
 			return a.surveyDir(rec.path)
@@ -192,6 +198,11 @@ func (r *Repo) adoptTree(ctx context.Context, a *adoption, in adoptInput, progre
 		return err
 	}
 	if err := validateSyncTree(root); err != nil {
+		return err
+	}
+	// Nothing exists in .nipa yet: the target's .nipaexternals, if needed, is
+	// fetched without the object cache.
+	if err := a.useTargetBoundaries(ctx, r.repoInterface, nil, in.scope(), rootExternalsInTree(root)); err != nil {
 		return err
 	}
 	if err := walkAdoptTree(root, "", a.surveyDir, func(p string, f *domain.File) error {
@@ -270,10 +281,58 @@ type adoption struct {
 	written []string
 	created []string
 	dirs    map[string]bool
+	// bounds finds the nested working copies (and declared externals) in the
+	// folder; inside collects the ones the remote tree has paths in.
+	bounds *boundary.Set
+	inside map[string]bool
+	// target is the boundary of the files the adoption writes when the
+	// folder has no .nipaexternals and the remote tree declares one: its
+	// declared paths are skipped (never surveyed nor written) without a
+	// refusal. nil when bounds is the whole boundary.
+	target *boundary.Set
+}
+
+// useTargetBoundaries sets the boundary the adoption writes under. A
+// .nipaexternals already in the folder is kept (the adoption never replaces
+// a file), so it stays the boundary; otherwise the remote tree's ext (nil
+// for none) is written and declares it, fetched now, before the survey.
+func (a *adoption) useTargetBoundaries(ctx context.Context, client chunkDownloader, cache chunkCache, scope clientDomain.ChunkScope, ext *materializedFile) error {
+	if ext == nil {
+		return nil
+	}
+	if _, exists, err := a.lstat(externals.FileName); err != nil || exists {
+		return err
+	}
+	set, err := syncBoundaries(ctx, client, cache, a.root, scope, ext, false)
+	if err != nil {
+		return err
+	}
+	a.target = set
+	return nil
+}
+
+// planBounds is the boundary of the adoption's sync plans.
+func (a *adoption) planBounds() *boundary.Set {
+	if a.target != nil {
+		return a.target
+	}
+	return a.bounds
 }
 
 func newAdoption(root string) *adoption {
-	return &adoption{root: root, dirs: map[string]bool{}}
+	return &adoption{root: root, dirs: map[string]bool{}, bounds: boundary.Load(root).Memoize(), inside: map[string]bool{}}
+}
+
+// insideBoundary reports whether p is at or inside a nested working copy (or
+// declared external) of the folder, remembering which.
+func (a *adoption) insideBoundary(p string) bool {
+	b, ok := a.bounds.Covering(p)
+	if ok {
+		a.inside[b] = true
+		return true
+	}
+	_, ok = a.target.DeclaredCovering(p)
+	return ok
 }
 
 func (a *adoption) abs(p string) string {
@@ -300,7 +359,7 @@ func (a *adoption) lstat(p string) (info fs.FileInfo, exists bool, err error) {
 // surveyDir checks a remote folder: anything but a real folder in its place
 // (a file or a link) is a clash.
 func (a *adoption) surveyDir(p string) error {
-	if p == "" {
+	if p == "" || a.insideBoundary(p) {
 		return nil
 	}
 	info, exists, err := a.lstat(p)
@@ -316,6 +375,9 @@ func (a *adoption) surveyDir(p string) error {
 // surveyFile checks a remote file: a folder in its place is a clash, an
 // absent one counts towards the download totals (when f is known).
 func (a *adoption) surveyFile(p string, f *materializedFile) error {
+	if a.insideBoundary(p) {
+		return nil
+	}
 	info, exists, err := a.lstat(p)
 	if err != nil {
 		return err
@@ -347,6 +409,20 @@ func storedBytes(f *materializedFile) int64 {
 
 // refuseClashes is the survey's refusal, nil when nothing clashes.
 func (a *adoption) refuseClashes() error {
+	if len(a.inside) > 0 {
+		inside := make([]string, 0, len(a.inside))
+		for b := range a.inside {
+			inside = append(inside, strconv.Quote(b))
+		}
+		sort.Strings(inside)
+		noun := "the nested working copy"
+		if len(inside) > 1 {
+			noun = "the nested working copies"
+		}
+		return clientDomain.NewUserError(fmt.Sprintf("cannot adopt %q: the project has paths inside %s %s (a folder with its own %s). Nothing was written",
+			a.root, noun, strings.Join(inside, ", "), nipaDir)).
+			WithHint("move the nested working copy out of the way, then run nipa init again", "nipa init <url> [dir]")
+	}
 	if len(a.clashes) == 0 {
 		return nil
 	}
@@ -378,6 +454,9 @@ func pluralVerb(n int) string {
 // skipped, never written and never fingerprinted.
 func (a *adoption) plan(plan *syncPlan, files []materializedFile) error {
 	for _, f := range files {
+		if a.insideBoundary(f.Path) {
+			continue
+		}
 		_, exists, err := a.lstat(f.Path)
 		if err != nil {
 			return err
@@ -440,7 +519,7 @@ func (a *adoption) writeSpooled(ctx context.Context, client chunkDownloader, lr 
 	}
 	var objects cloneObjects
 	err = spool.batches(cloneBatchFiles, cloneBatchChunks, func(batch []materializedFile) error {
-		plan := newSyncPlan(pins, syncOptions{})
+		plan := newSyncPlan(pins, syncOptions{}, a.planBounds())
 		plan.missing = func(want []domain.Hash) ([]domain.Hash, error) {
 			return objects.missing(lr, want)
 		}
@@ -474,7 +553,7 @@ func (a *adoption) writeFiles(ctx context.Context, client chunkDownloader, lr wo
 	if err != nil {
 		return err
 	}
-	plan := newSyncPlan(pins, syncOptions{})
+	plan := newSyncPlan(pins, syncOptions{}, a.planBounds())
 	if err := a.plan(plan, files); err != nil {
 		return err
 	}

@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/nipalab/nipa/internal/chunker"
+	"github.com/nipalab/nipa/internal/client/boundary"
 	"github.com/nipalab/nipa/internal/client/domain"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/obs"
@@ -91,7 +92,7 @@ func (p *Push) Run(ctx context.Context, root, message string, progress ...Upload
 		return err
 	}
 	if cfg.Head != nil {
-		return domain.NewUserError(fmt.Sprintf("HEAD is detached at tag %q; push happens on a branch", cfg.Head.Name)).
+		return domain.NewUserError("HEAD is detached at "+cfg.Head.Describe()+"; push happens on a branch").
 			WithHint("switch to a branch first", "nipa switch <branch>")
 	}
 	nipaUrl, err := domain.ParseNipaUrl(cfg.Url)
@@ -173,7 +174,7 @@ func (p *Push) Plan(ctx context.Context, root string) (*domain.Plan, error) {
 		return nil, err
 	}
 	if cfg.Head != nil {
-		return nil, domain.NewUserError(fmt.Sprintf("HEAD is detached at tag %q; push happens on a branch", cfg.Head.Name)).
+		return nil, domain.NewUserError("HEAD is detached at "+cfg.Head.Describe()+"; push happens on a branch").
 			WithHint("switch to a branch first", "nipa switch <branch>")
 	}
 	if _, err := domain.ParseNipaUrl(cfg.Url); err != nil {
@@ -754,13 +755,29 @@ func (s fileStat) entry(hash serverDomain.Hash) domain.StatEntry {
 }
 
 // classifyStaged splits the staged paths into files to read and removals,
-// checking existence and the .nipa guard for each.
+// checking existence, the .nipa guard and the parent boundary (a declared
+// external or a nested working copy) for each. A tracked path inside a
+// boundary is a removal, decided without looking below the boundary: it is
+// how the parent stops tracking files from before the boundary existed. Any
+// other staged path inside one is refused.
 func classifyStaged(root string, staged []string, baseByPath map[string]domain.SnapshotFile) ([]stagedFile, []string, error) {
 	var toRead []stagedFile
 	var removed []string
+	var bounds *boundary.Set
 	for _, path := range staged {
 		if isNipaPath(path) {
 			return nil, nil, domain.NewUserError(fmt.Sprintf("cannot push path inside %q: %s", nipaDir, path))
+		}
+		if bounds == nil {
+			bounds = boundary.Load(root).Memoize()
+		}
+		if b, inside := bounds.Covering(path); inside {
+			if _, inBase := baseByPath[path]; inBase {
+				removed = append(removed, path)
+				continue
+			}
+			return nil, nil, domain.NewUserError(fmt.Sprintf("cannot push %s: it is inside external %q", path, b)).
+				WithHint("unstage it; the external is pushed from its own working copy", "nipa remove "+path)
 		}
 		abs := filepath.Join(root, filepath.FromSlash(path))
 		info, err := os.Stat(abs)

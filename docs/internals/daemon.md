@@ -87,7 +87,12 @@ all after ops and stage/restore) for the GUI, and `Status` reports `added`
 (staged paths the snapshot does not track). An fsnotify watcher debounces events into
 dirty batches and a background reconciler refreshes `stat_cache` through
 `WorkingCopy.RefreshStatEntries`; watcher failure or event loss is harmless
-(read-through status still stat-detects). `Proxy*` RPCs forward `greet.*`
+(read-through status still stat-detects). The fsnotify source never watches a
+parent boundary (`boundary.Set.WalkDir` in `addRecursive`: declared externals
+and nested working copies) and `outsideParent` drops events with a nested
+`.nipa` segment or inside a boundary (dropping that folder's watches, for a
+working copy created below the root after the watch started); an event on
+`.nipaexternals` reloads the declared paths. `Proxy*` RPCs forward `greet.*`
 messages verbatim over `Client.ServiceClient()`, filling the clone's
 org/project context from `.nipa/config` (`ProxyCommitLog` fills a missing or
 non-positive `limit` with `defaultProxyCommitLogLimit` = 100, so a caller
@@ -107,7 +112,9 @@ with teammate `pushed`/`lock_released`/`review_requested` events,
 (`usecase.Conflicts` over the merge/revert state's `conflict_kinds`,
 `conflict_binary` and `resolved` fields, filled by `applyThreeWay`) list and
 settle conflicted files for the GUI, `Status`
-reports a waiting merge/revert as `pending` (+ `pending_remaining`),
+reports a waiting merge/revert as `pending` (+ `pending_remaining`) and
+`Status.Warnings` as `warnings` (e.g. a malformed `.nipaexternals`; desktop
+and the plugins do not show it yet),
 `Clone` streams `OpEvent`s outside any repo slot and `SetSparse` stores the
 prefixes then updates under the exclusive slot; `LockStatus` joins the lock list,
 the project `lock_scope` (new `LockStatusResponse.lock_scope`; global: every lock applies on every branch; branch: default branch = mainline locks, empty from an old server = branch), admin rights and the

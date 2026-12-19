@@ -100,7 +100,11 @@ func (c *Cli) setupShelveListCmd() *cobra.Command {
 
 func shelfWhere(s domain.Shelf) string {
 	if s.Head != nil {
-		return "tag " + s.Head.Name
+		kind := s.Head.Kind
+		if kind == "" {
+			kind = domain.HeadKindTag
+		}
+		return kind + " " + s.Head.Name
 	}
 	return s.Branch
 }

@@ -111,3 +111,16 @@ func TestSetupStatusCmd_DetachedTag(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"branch":"main","head":{"kind":"tag","name":"v1.0.0"},"staged":[],"deleted":[],"modified":[],"untracked":[],"missing":[],"conflicts":[]}`, jsonOut)
 }
+
+func TestSetupStatusCmd_WarnsOnBrokenExternalsFile(t *testing.T) {
+	root := setupRepo(t, "main")
+	writeFile(t, root, ".nipaexternals", "lib ../lib\n<<<<<<< ours\n")
+	writeFile(t, root, "nested/.nipa/config", "{}")
+	writeFile(t, root, "nested/inner.txt", "not the parent's")
+
+	out, err := runCmdInDir(t, root, newStageCli().setupStatusCmd())
+	require.NoError(t, err)
+	require.Contains(t, out, "warning: ignoring the declared externals: .nipaexternals:2: conflict marker")
+	require.Contains(t, out, "?  .nipaexternals\n")
+	require.NotContains(t, out, "nested/inner.txt")
+}

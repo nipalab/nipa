@@ -156,6 +156,16 @@ func (s *Shelve) Create(ctx context.Context, opts ShelveOptions) (*domain.Shelf,
 		tracked[f.Path] = f
 	}
 	candidates := shelfCandidates(st, tracked)
+	// A tracked path inside a parent boundary (from before the boundary
+	// existed) is the nested working copy's file: the shelf neither reads nor
+	// restores it, and status keeps listing it, so it is not a change to
+	// shelve.
+	bounds := newBoundaryFilter(s.root)
+	for p := range candidates {
+		if bounds.covers(p) {
+			delete(candidates, p)
+		}
+	}
 	selected, err := selectShelfPaths(candidates, opts)
 	if err != nil {
 		return nil, err

@@ -49,6 +49,9 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 	if path == "" {
 		return nil, domain.NewUserError("a path is required")
 	}
+	if err := checkTargetsOutsideBoundaries(root, []string{path}); err != nil {
+		return nil, err
+	}
 	url, cfg, err := f.connect(ctx, root)
 	if err != nil {
 		return nil, err

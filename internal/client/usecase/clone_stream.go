@@ -17,6 +17,7 @@ import (
 
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/obs"
 	"github.com/nipalab/nipa/internal/treedelta"
 )
@@ -144,11 +145,18 @@ func writeSpooledWorkingCopy(ctx context.Context, client chunkDownloader, lr wor
 		whole = &runProgress{inner: progress[0], objects: spool.chunks, bytes: spool.bytes}
 		batchProgress = []DownloadProgress{whole}
 	}
+	// One boundary set for every batch, declared by the cloned tree's
+	// .nipaexternals (fetched first), so no batch order lets a file land in
+	// a declared external.
+	bounds, err := syncBoundaries(ctx, client, lr, root, scope, spool.externals, false)
+	if err != nil {
+		return err
+	}
 	batches := 0
 	var objects cloneObjects
 	err = spool.batches(cloneBatchFiles, cloneBatchChunks, func(batch []materializedFile) error {
 		batches++
-		plan := newSyncPlan(pins, syncOptions{})
+		plan := newSyncPlan(pins, syncOptions{}, bounds)
 		plan.missing = func(want []domain.Hash) ([]domain.Hash, error) {
 			return objects.missing(lr, want)
 		}
@@ -269,6 +277,9 @@ type manifestSpool struct {
 
 	files, chunks int
 	bytes         int64
+	// externals is the root .nipaexternals of the tree, nil when it has
+	// none: the sync's boundary is declared by it (syncBoundaries).
+	externals *materializedFile
 
 	open    []spoolDir
 	clashes []string
@@ -326,6 +337,7 @@ func (s *manifestSpool) Restart() error {
 		return err
 	}
 	s.files, s.chunks, s.bytes = 0, 0, 0
+	s.externals = nil
 	s.open, s.clashes = nil, nil
 	return nil
 }
@@ -364,6 +376,10 @@ func (s *manifestSpool) File(p string, f *domain.File) error {
 		s.clashes = append(s.clashes, p)
 	}
 	top.files[f.Name] = struct{}{}
+	if p == externals.FileName {
+		m := materializedFromTree(p, f)
+		s.externals = &m
+	}
 
 	sized := len(f.Chunks) > 0
 	for i := range f.Chunks {

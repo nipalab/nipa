@@ -87,7 +87,7 @@ func (r *Revert) Run(ctx context.Context, root, target string, opts RevertOption
 		return nil, err
 	}
 	if cfg.Head != nil {
-		return nil, domain.NewUserError(fmt.Sprintf("cannot revert while HEAD is detached at tag %q", cfg.Head.Name)).
+		return nil, domain.NewUserError("cannot revert while HEAD is detached at "+cfg.Head.Describe()).
 			WithHint("switch to a branch first", "nipa switch <branch>")
 	}
 	nipaUrl, err := domain.ParseNipaUrl(cfg.Url)

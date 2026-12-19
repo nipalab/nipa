@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nipalab/nipa/internal/client/boundary"
 	"github.com/nipalab/nipa/internal/client/domain"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
 )
@@ -231,10 +232,11 @@ func (w *WorkingCopy) rehashStatus(ctx context.Context, idx *statusIndex, jobs [
 }
 
 // statusWalk walks the working copy for status: for every regular file that
-// is not ignored (a tracked or staged path never is) fn gets its path, in the
-// walk's order.
-func statusWalk(root string, ignores *ignoreState, fn func(rel string) error) error {
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+// is not ignored (a tracked or staged path never is) and not behind a parent
+// boundary (bounds: a declared external or a nested working copy) fn gets its
+// path, in the walk's order.
+func statusWalk(root string, ignores *ignoreState, bounds *boundary.Set, fn func(rel string) error) error {
+	return bounds.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}

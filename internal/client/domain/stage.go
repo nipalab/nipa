@@ -44,4 +44,7 @@ type Status struct {
 	// revert. PendingRemaining counts the revert targets still to apply.
 	Pending          string
 	PendingRemaining int
+	// Warnings are non-fatal remarks about the working copy (a malformed
+	// .nipaexternals, whose declared paths are then ignored).
+	Warnings []string
 }

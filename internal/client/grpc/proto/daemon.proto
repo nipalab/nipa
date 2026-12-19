@@ -82,6 +82,7 @@ message StatusResponse {
     string pending = 10; // merge, revert or shelf while it waits for continue/abort
     int32 pending_remaining = 11; // revert targets still to apply, the current one included
     repeated string resolved = 12; // conflicts already settled through ResolveConflict
+    repeated string warnings = 13; // non-fatal problems, e.g. a malformed .nipaexternals disabling declared externals
 }
 
 message StatusHead {

@@ -143,3 +143,53 @@ func TestSetupSwitchCmd_ReattachDetachedBranch(t *testing.T) {
 	cfg := loadRepoConfig(t, root)
 	require.Nil(t, cfg.Head)
 }
+
+func TestSetupSwitchCmd_Commit(t *testing.T) {
+	root := setupRepo(t, "main")
+	client := &fakeUpdateClient{commitTree: &serverDomain.TreeNode{Name: "root"}}
+	cli := newUpdateCli(t, client)
+
+	out, err := runCmdInDir(t, root, cli.setupSwitchCmd(), "--commit", "abc123")
+	require.NoError(t, err)
+	require.Contains(t, out, "HEAD detached at commit abc123\n")
+	require.Equal(t, "abc123", client.commitTreeID)
+
+	cfg := loadRepoConfig(t, root)
+	require.Equal(t, "main", cfg.Branch, "the branch identity must stay configured")
+	require.Equal(t, &domain.HeadRef{Kind: domain.HeadKindCommit, Name: "abc123"}, cfg.Head)
+
+	out, err = runCmdInDir(t, root, newStageCli().setupStatusCmd())
+	require.NoError(t, err)
+	require.Equal(t, "HEAD detached at commit abc123\n", out, "status names the commit, not a tag")
+}
+
+func TestSetupSwitchCmd_CommitRejections(t *testing.T) {
+	root := setupRepo(t, "main")
+	cli := newUpdateCli(t, &fakeUpdateClient{})
+
+	_, err := runCmdInDir(t, root, cli.setupSwitchCmd(), "--commit", "abc123", "dev")
+	require.EqualError(t, err, "--commit cannot be combined with a branch name")
+	_, err = runCmdInDir(t, root, cli.setupSwitchCmd(), "--commit", "abc123", "--tag", "v1")
+	require.EqualError(t, err, "--tag and --commit are mutually exclusive")
+	_, err = runCmdInDir(t, root, cli.setupSwitchCmd(), "--commit", "not-a-commit!")
+	require.ErrorContains(t, err, `invalid commit "not-a-commit!"`)
+}
+
+func TestSetupSwitchCmd_ReattachFromCommit(t *testing.T) {
+	root := setupRepo(t, "main")
+	lr := localrepo.NewLocalRepo()
+	require.NoError(t, lr.Init(root))
+	require.NoError(t, lr.SaveConfig(domain.Config{
+		Url: "http://example.com/org/project", Branch: "main",
+		Head: &domain.HeadRef{Kind: domain.HeadKindCommit, Name: "abc123"},
+	}))
+	require.NoError(t, lr.Close())
+
+	client := &fakeUpdateClient{manifest: &serverDomain.TreeNode{Name: "root"}}
+	cli := newUpdateCli(t, client)
+
+	out, err := runCmdInDir(t, root, cli.setupSwitchCmd(), "main")
+	require.NoError(t, err)
+	require.Contains(t, out, `Switched to branch "main"`)
+	require.Nil(t, loadRepoConfig(t, root).Head)
+}

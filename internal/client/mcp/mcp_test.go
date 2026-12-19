@@ -356,6 +356,22 @@ func TestStatus(t *testing.T) {
 	require.Equal(t, []string{"b.txt"}, st.Untracked)
 }
 
+// A malformed .nipaexternals disables every declared boundary; the tool
+// output carries the warning the CLI prints to stderr.
+func TestStatus_Warnings(t *testing.T) {
+	root := setupRepo(t, map[string]string{"a.txt": "one\n"})
+	writeFile(t, root, ".nipaexternals", "ext ../ext\n=======\n")
+	session := connect(t, Options{NewUseCases: offlineUseCases})
+
+	res := call(t, session, "nipa_status", map[string]any{"repo": root})
+	require.False(t, res.IsError)
+
+	var st output.Status
+	require.NoError(t, json.Unmarshal([]byte(toolText(t, res)), &st))
+	require.Len(t, st.Warnings, 1)
+	require.Contains(t, st.Warnings[0], ".nipaexternals:2")
+}
+
 func TestStatus_OutsideRepo(t *testing.T) {
 	session := connect(t, Options{NewUseCases: offlineUseCases})
 	res := call(t, session, "nipa_status", map[string]any{"repo": t.TempDir()})

@@ -46,6 +46,13 @@ func TestNewStatus(t *testing.T) {
 	require.JSONEq(t, `{"staged":["a"],"deleted":[],"modified":[],"untracked":[],"missing":[],"conflicts":["c"]}`, buf.String())
 }
 
+func TestNewStatus_Warnings(t *testing.T) {
+	st := NewStatus(&clientDomain.Status{Warnings: []string{".nipaexternals: line 1: bad"}})
+	var buf bytes.Buffer
+	require.NoError(t, WriteJSON(&buf, st))
+	require.JSONEq(t, `{"staged":[],"deleted":[],"modified":[],"untracked":[],"missing":[],"conflicts":[],"warnings":[".nipaexternals: line 1: bad"]}`, buf.String())
+}
+
 func TestWriteError_Maintenance(t *testing.T) {
 	var buf bytes.Buffer
 	err := &clientDomain.Error{Code: 503, Message: "server is in maintenance (read-only)", Hint: "read-only commands still work",

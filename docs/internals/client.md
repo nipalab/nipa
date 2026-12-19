@@ -5,7 +5,7 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
 - **Client** (`internal/client/`): `cli` (cobra commands: login (password or SSH
   key), clone, init (adopt an existing folder), branch
   (`-a` list, `-c` create+switch, `-d` delete), tag (list, `-c` create, `-d`
-  delete), add, remove, restore, status, push, update, switch (branch or `--tag`),
+  delete), add, remove, restore, status, push, update, switch (branch, `--tag` or `--commit`),
   merge, revert, log, diff, blame, assets check, provenance, acl, group, sparse-checkout, mr, lock, unlock, gc, shelve, ignore import, import git, serve, mcp), `usecase`
   (clone/login, push, update/switch (incl. sparse and detached-tag checkout),
   merge, revert, diff, log, blame (`blame.go`: path log via
@@ -321,6 +321,97 @@ fails to sync with a 400 "refusing to sync unsafe path" error. `isNipaPath`
 update and switch record the branch head commit id locally so `HEAD`/`@` (and
 branch creation via `nipa branch -c`, which forks from the pinned commit)
 resolve offline.
+
+Detached heads: `Config.Head` is `{kind, name}` with `HeadKindTag` (name = tag)
+or `HeadKindCommit` (name = base36 commit id, `nipa switch --commit`);
+`HeadRef.Describe()` (`tag "v1"` / `commit abc`) is the only wording source for
+the status line and the push/merge/revert refusals, the CLI shelf label uses
+the kind, and MCP `headOutput.tag` / the daemon `Shelf.tag` are set for tag
+heads only (`headOutput.detached` carries the kind). `SwitchTag` and
+`SwitchCommit` share `switchDetached` (`usecase/switch_detached.go`).
+`resolveCommit` takes a base36 id as is; a hex hash is the checked-out
+commit's (`LoadCommit`) or found by `WalkCommits` over the last
+`commitHashSearchLimit` (1,000) commits of `cfg.Branch` (an optional client
+capability; the server has no hash lookup RPC). `SyncTarget.Commit` lets
+`TargetTree` preview a commit switch.
+
+Parent boundary (`internal/client/boundary`, docs/EXTERNALS.md 4.2): a folder
+below the root is opaque when declared in the root `.nipaexternals` (parsed
+by the pure `internal/externals`; a parse failure only becomes
+`Set.Warning()`, surfaced as `Status.Warnings`: a `warning:` line on
+stderr, `warnings` in `nipa status --json` (`output.Status`) and the MCP
+`nipa_status` tool, and `StatusResponse.warnings` over the daemon; the
+declared paths are then ignored) or when it holds
+`.nipa/config`. `Set.WalkDir` is `filepath.WalkDir` that reads a folder's
+entries before calling back for it and leaves boundaries out entirely; it
+finds nested copies in those entries (one Lstat only when a `.nipa` entry is
+there), so it costs nothing extra: 10k folders walk in ~66 ms either way,
+while a `filepath.WalkDir` + `Lstat(<dir>/.nipa/config)` per folder took
+~98 ms (`BenchmarkWalk10kFolders`). `statusWalk`, `walkWorkingFiles` and the
+`add` directory walk use it, `sweepMaterializeTemps` (an `os.Root` walk) uses
+`Set.SkipDir` (the Lstat). `Set.Check` / `InsideError` give the refusal for
+`add`/`restore`/`lock` targets (`checkTargetsOutsideBoundaries`), `remove`
+(unless the path is already staged, so a stale staged path can still be
+unstaged) and the push scan (`classifyStaged`, staged paths inside a boundary).
+Tracked paths from before a boundary existed are the exception: a folder
+`add` (`expandAddTargets`) checks each tracked path below the target with a
+memoized `Covering` and returns those inside a boundary as `inside`; they are
+staged as deletions without a stat (`withoutUnchanged` keeps them,
+`recordProvenance` drops their records, `checkAddedNames` counts them gone),
+`Status` lists them staged as `Deleted`, and `classifyStaged` turns a staged
+*tracked* path inside a boundary into a removal (an untracked one is still
+refused). An *untracked* staged path inside a boundary (staged before the
+boundary existed) is not stat'ed either: `Status` keeps it in
+`Staged`/`Added` from its row and adds one `Status.Warnings` line (count, the
+first three paths, `nipa remove` hint; `stagedInsideWarning`) because push
+refuses it until it is unstaged. So `nipa add .` + push is how the parent stops tracking them.
+No write path touches a tracked path inside a boundary (`boundaryFilter`
+in `usecase/boundary.go`: `boundary.Load(root).Memoize()` loaded on first
+use, so one Lstat per folder on the asked paths' way and none below a
+boundary): `Restore` drops them from the expanded folder targets
+(`outsideBoundaries`, before the staged check, so the staged deletions do
+not block it) and `restoreSnapshot` (shelve clear/abort) does too;
+`syncPlan.run` calls `dropBoundaries` first (the one chokepoint of the full
+and delta syncs, clone and `init` batches, merge/revert fast paths and
+aborts), which removes their writes, removals and local-change candidates
+and rebuilds `want`/`cached`, and `syncWorkingCopyOpts`/`syncDeltaWorkingCopy`
+ask `insideBoundary` before the `fileExists` stat of an unchanged file.
+A sync's boundary is the *target* tree's (`sync_boundary.go`): every
+`newSyncPlan` gets the set from `syncBoundaries`, built once per sync before
+anything is planned and shared by every clone/`init` batch, with the declared
+paths from the target's root `.nipaexternals` (`boundary.FromFile`; nested
+copies still found on disk, memoized). No file in the target declares
+nothing; a file tracked with the same hash/mode and present on disk is read
+there (`externalsOnDisk`, `boundary.Load`); otherwise `fetchFileContent`
+reads its chunks from the object cache or downloads them through
+`downloadChunksStream` (hash-verified, then stored in the cache so the plan
+does not fetch them again) and decodes them with `chunker.DecodeAppend`; over
+1 MiB declares nothing. Sources of the target file: `rootExternalsInTree`
+(full sync, tree clone, `adoptTree`), `manifestSpool.externals` (captured in
+`File` for the streamed clone and `adoptStreamed`), `deltaBoundaries` (the
+delta's written row, none when removed, else the disk file, or the stored
+row when a forced delta restores a missing one). A delta that stops
+declaring a path (`releasedDeclarations`: disk-declared minus target) also
+plans the missing tracked files below it (`restoreReleased`, a
+`SnapshotFilesUnder` range scan), which the delta does not name but a full
+sync writes; a nested copy there still keeps them out. `nipa init` keeps a
+`.nipaexternals` already in the folder as the boundary; else the remote
+one declares paths the survey and `adoption.plan` skip without refusing
+(`adoption.target`, `DeclaredCovering`). `applyThreeWay` still uses the
+disk file (ours).
+Skipped writes save no stat entry; the stored tree still takes the commit's
+rows, so status lists them missing (the walk never enters a boundary)
+until `add` stages their deletion, and a removed row just leaves the tree
+(the localrepo drops its stat row). `applyThreeWay` (merge, revert, shelf
+apply) drops the decisions on such paths (`withoutBoundaryEntries`: ours is
+kept, no conflict, nothing staged) and stages a clean deletion there
+without removing the file. `Shelve.Create` leaves them out of the
+candidates (a shelf holding one could never apply: status keeps listing it
+missing), and `RevisionRestore.Run` and `Conflicts.Resolve` refuse a path
+inside a boundary (`checkTargetsOutsideBoundaries`, after the link check).
+`nipa unlock` is not refused (a stale parent lock must stay releasable). The
+`nipa init` survey (`adoption.insideBoundary`, memoized `Covering`) refuses a
+remote tree with paths inside a nested working copy of the folder.
 
 Issue keys: `usecase.Issue` (`issue.go`, `Resolve`/`Search` over the
 `ResolveIssues`/`SearchIssues` RPCs) backs `nipa branch --issue KEY [-c name]`

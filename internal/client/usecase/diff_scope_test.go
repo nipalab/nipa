@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,10 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nipalab/nipa/internal/chunker"
+	"github.com/nipalab/nipa/internal/client/boundary"
 	"github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/localrepo"
 	"github.com/nipalab/nipa/internal/diff"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 )
 
 // countingHash wraps hashWorkingFile and counts the files it reads.
@@ -181,14 +184,75 @@ func TestWalkReaches(t *testing.T) {
 	root := t.TempDir()
 	writeRepoFile(t, root, "a/b.txt", "x")
 	writeRepoFile(t, root, ".nipa/x", "x")
+	writeRepoFile(t, root, externals.FileName, "ext ../engine commit=4fz1k9q2ab\n")
+	writeRepoFile(t, root, "ext/e.txt", "x")
+	writeRepoFile(t, root, "a/nested/.nipa/config", "{}")
+	writeRepoFile(t, root, "a/nested/deep/n.txt", "x")
 	dirs := map[string]bool{}
 	for path, want := range map[string]bool{
 		"a/b.txt": true, "a": false, "a/missing": false, "missing/b.txt": false,
 		".nipa/x": false, "a//b.txt": false, "a/b.txt/c": false,
+		"ext/e.txt": false, "a/nested/deep/n.txt": false,
 	} {
-		got, err := walkReaches(root, path, dirs)
+		got, err := walkReaches(root, path, boundary.Load(root), dirs)
 		require.NoError(t, err, path)
 		require.Equal(t, want, got, path)
+	}
+}
+
+// Tracked and staged paths under a parent boundary (a declared external, a
+// nested working copy, or a folder inside one) are never read from the
+// working tree by a scoped diff, exactly as the unscoped walk never reads
+// them, so both report the same changes.
+func TestDiff_ScopedPaths_SkipsParentBoundariesLikeTheWalk(t *testing.T) {
+	root := t.TempDir()
+	stub := newDiffStub()
+	for _, p := range []string{"ext/e.txt", "ext/deep/d.txt", "nested/n.txt", "nested/lib/l.txt", "plain/p.txt", "extra.txt"} {
+		withSnapshotFile(t, stub, p, "base "+p+"\n")
+	}
+	writeRepoFile(t, root, externals.FileName, "ext ../engine commit=4fz1k9q2ab\n")
+	writeRepoFile(t, root, "ext/e.txt", "changed e\n")
+	writeRepoFile(t, root, "ext/deep/d.txt", "changed d\n")
+	writeRepoFile(t, root, "ext/staged.txt", "staged inside the external\n")
+	writeRepoFile(t, root, "nested/.nipa/config", "{}")
+	writeRepoFile(t, root, "nested/n.txt", "changed n\n")
+	writeRepoFile(t, root, "nested/lib/l.txt", "changed l\n")
+	writeRepoFile(t, root, "plain/p.txt", "changed p\n")
+	writeRepoFile(t, root, "extra.txt", "changed extra\n")
+	stub.staged = []string{"ext/staged.txt", "nested/lib/staged.txt"}
+	writeRepoFile(t, root, "nested/lib/staged.txt", "staged inside the nested copy\n")
+
+	full, err := NewDiff(nil, nil, stub).Run(context.Background(), root, nil, DiffOptions{})
+	require.NoError(t, err)
+	// The walk never reads a file inside a boundary: tracked ones are not
+	// found there (deleted from the parent's view), staged ones never show.
+	var inside []string
+	for _, f := range full {
+		if strings.HasPrefix(f.Change.Path, "ext/") || strings.HasPrefix(f.Change.Path, "nested/") {
+			inside = append(inside, f.Change.Status.String()+" "+f.Change.Path)
+		}
+	}
+	require.ElementsMatch(t, []string{"D ext/e.txt", "D ext/deep/d.txt", "D nested/n.txt", "D nested/lib/l.txt"}, inside)
+
+	for _, filters := range [][]string{
+		{"ext"}, {"ext/e.txt"}, {"ext/deep"}, {"ext/deep/d.txt"}, {"ext/staged.txt"},
+		{"nested"}, {"nested/n.txt"}, {"nested/lib/l.txt"}, {"nested/lib/staged.txt"},
+		{"plain", "ext"}, {"extra.txt", "nested/lib"},
+	} {
+		want := []diff.FileDiff{}
+		for _, f := range full {
+			if pathMatches(f.Change.Path, filters) {
+				want = append(want, f)
+			}
+		}
+		for _, staged := range []bool{false, true} {
+			got, err := NewDiff(nil, nil, stub).Run(context.Background(), root, nil, DiffOptions{Paths: filters, Staged: staged})
+			require.NoError(t, err, filters)
+			if staged {
+				want = slices.DeleteFunc(want, func(f diff.FileDiff) bool { return !slices.Contains(stub.staged, f.Change.Path) })
+			}
+			require.Equal(t, diffSummary(want), diffSummary(got), "filters %v staged %v", filters, staged)
+		}
 	}
 }
 

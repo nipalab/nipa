@@ -17,8 +17,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/nipalab/nipa/internal/chunker"
+	"github.com/nipalab/nipa/internal/client/boundary"
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/obs"
 )
 
@@ -374,62 +376,6 @@ func (u *Update) Switch(ctx context.Context, root, branch string, progress ...Do
 	return u.localRepo.SaveCommit(headCommitID, "")
 }
 
-func (u *Update) SwitchTag(ctx context.Context, root, tagName string, progress ...DownloadProgress) (err error) {
-	ctx, span := obs.StartSpan(ctx, "nipa.switch",
-		attribute.String("nipa.tag", tagName))
-	defer func() { obs.FinishSpan(span, err) }()
-	var effect *pushCacheEffect
-	defer func() { pruneAfterPush(u.localRepo, effect, err) }()
-
-	if err := u.localRepo.Init(root); err != nil {
-		return err
-	}
-	unlock, err := lockShared(u.localRepo)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	cfg, err := u.localRepo.LoadConfig()
-	if err != nil {
-		return err
-	}
-	tagName = strings.TrimSpace(tagName)
-	if tagName == "" {
-		return clientDomain.NewUserError("tag name is required")
-	}
-	nu, err := clientDomain.ParseNipaUrl(cfg.Url)
-	if err != nil {
-		return err
-	}
-	staged, err := u.localRepo.ListStaged()
-	if err != nil {
-		return err
-	}
-	if len(staged) > 0 {
-		return clientDomain.NewUserError("cannot switch to a tag with staged changes; push or reset them first")
-	}
-	if err := u.client.Connect(ctx, nu.Origin); err != nil {
-		return err
-	}
-	if err := u.auth.MakeSureLoggedIn(ctx, nu.Host); err != nil {
-		return err
-	}
-
-	tag, err := u.client.GetTagByName(ctx, nu.Org, nu.Project, tagName)
-	if err != nil {
-		return err
-	}
-	effect, err = u.syncTo(ctx, root, nu, cfg.Sparse, syncGoal{commitID: tag.CommitID, detached: true}, progress...)
-	if err != nil {
-		return err
-	}
-	cfg.Head = &clientDomain.HeadRef{Kind: clientDomain.HeadKindTag, Name: tag.Name}
-	if err := u.localRepo.SaveConfig(*cfg); err != nil {
-		return err
-	}
-	return u.localRepo.SaveCommit(tag.CommitID, "")
-}
-
 // syncedTreeClearer is implemented by repositories that keep a synced-tree
 // record (the update early exit's evidence that the working copy holds a
 // commit's tree).
@@ -490,15 +436,23 @@ func syncWorkingCopyOpts(ctx context.Context, client chunkDownloader, lr working
 	if err != nil {
 		return err
 	}
+	// The boundary is the target tree's: its .nipaexternals is fetched first
+	// when the working copy does not hold it yet.
+	ext := rootExternalsInTree(tree)
+	extBase, extTracked := baseByPath[externals.FileName]
+	bounds, err := syncBoundaries(ctx, client, lr, root, scope, ext, externalsOnDisk(root, ext, extBase, extTracked))
+	if err != nil {
+		return err
+	}
 
 	// Only the files this sync rewrites get their chunk lists copied out of
 	// the tree; an unchanged file costs one hash over its chunk hashes.
-	plan := newSyncPlan(pins, opts)
+	plan := newSyncPlan(pins, opts, bounds)
 	present := make(map[string]struct{}, len(baseByPath))
 	walkTreeFiles(tree, "", func(path string, file *domain.File) {
 		present[path] = struct{}{}
 		base, tracked := baseByPath[path]
-		if base.Hash == treeFileHash(file) && base.Mode == file.Mode && fileExists(root, path) {
+		if base.Hash == treeFileHash(file) && base.Mode == file.Mode && (plan.insideBoundary(root, path) || fileExists(root, path)) {
 			// The file was not rewritten and its content was not verified, so
 			// leave any existing fingerprint untouched and let status hash-verify
 			// it once if it has none.
@@ -530,10 +484,67 @@ type syncPlan struct {
 	// missing answers which wanted chunks the object cache lacks; nil asks
 	// the repository (MissingChunks).
 	missing func(want []domain.Hash) ([]domain.Hash, error)
+	// bounds finds the paths inside a parent boundary, which the plan never
+	// writes or removes (dropBoundaries): the target tree's boundary set
+	// handed to newSyncPlan, or (nil there) the one on disk, loaded on first
+	// use.
+	bounds *boundaryFilter
 }
 
-func newSyncPlan(pins []string, opts syncOptions) *syncPlan {
-	return &syncPlan{pins: pins, opts: opts, cached: make(map[domain.Hash]struct{})}
+// insideBoundary reports whether path lies at or inside a parent boundary of
+// root (a declared external or a nested working copy), memoized per plan.
+func (p *syncPlan) insideBoundary(root, path string) bool {
+	if p.bounds == nil {
+		p.bounds = newBoundaryFilter(root)
+	}
+	return p.bounds.covers(path)
+}
+
+// dropBoundaries takes the writes and removals inside a parent boundary out
+// of the plan before anything looks at them: the nested working copy's files
+// are never statted, written, created or deleted, whatever the commit holds
+// there. No fingerprint is saved for them either. The stored tree still
+// records the commit's rows (status lists such a tracked path as missing,
+// like any tracked path from before the boundary existed, until an add
+// stages its deletion), and a removed path simply leaves the tree.
+func (p *syncPlan) dropBoundaries(root string) {
+	if len(p.jobFiles) == 0 && len(p.removals) == 0 {
+		return
+	}
+	inside := func(path string) bool { return p.insideBoundary(root, path) }
+	jobFiles := slices.DeleteFunc(slices.Clone(p.jobFiles), func(f materializedFile) bool { return inside(f.Path) })
+	removals := slices.DeleteFunc(slices.Clone(p.removals), func(f clientDomain.SnapshotFile) bool { return inside(f.Path) })
+	if len(removals) != len(p.removals) {
+		p.removals = removals
+	}
+	if len(jobFiles) == len(p.jobFiles) {
+		return
+	}
+	p.jobFiles = jobFiles
+	p.jobs = slices.DeleteFunc(p.jobs, func(j materializeJob) bool { return inside(j.file.Path) })
+	p.directJobs = slices.DeleteFunc(p.directJobs, func(j materializeJob) bool { return inside(j.file.Path) })
+	p.replaced = slices.DeleteFunc(p.replaced, func(c overwriteCandidate) bool { return inside(c.target.Path) })
+	p.want = p.want[:0]
+	for _, f := range p.jobFiles {
+		p.want = append(p.want, f.ChunkHashes...)
+	}
+	p.cached = make(map[domain.Hash]struct{})
+	for _, j := range p.jobs {
+		for _, h := range j.file.ChunkHashes {
+			p.cached[h] = struct{}{}
+		}
+	}
+}
+
+// newSyncPlan starts a plan whose boundary is bounds: the set syncBoundaries
+// derived from the sync's target tree, shared by every batch of one sync.
+// A nil bounds falls back to the .nipaexternals on disk.
+func newSyncPlan(pins []string, opts syncOptions, bounds *boundary.Set) *syncPlan {
+	p := &syncPlan{pins: pins, opts: opts, cached: make(map[domain.Hash]struct{})}
+	if bounds != nil {
+		p.bounds = &boundaryFilter{set: bounds}
+	}
+	return p
 }
 
 // write plans the materialization of f over base, the version last synced
@@ -558,6 +569,7 @@ func (p *syncPlan) write(f materializedFile, base clientDomain.SnapshotFile, tra
 // run carries the plan out: the guards first (link targets, local changes),
 // then the downloads, the writes, the removals and the fingerprints.
 func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCopyLocalRepo, root string, scope clientDomain.ChunkScope, progress ...DownloadProgress) error {
+	p.dropBoundaries(root)
 	jobs, directJobs, jobFiles, cached, removals := p.jobs, p.directJobs, p.jobFiles, p.cached, p.removals
 	if err := checkSyncTargets(root, jobFiles, removals); err != nil {
 		return err

@@ -204,3 +204,9 @@ func TestShelfToPB(t *testing.T) {
 	require.Equal(t, "image", pb.GetEntries()[0].GetKind())
 	require.Equal(t, "text", pb.GetEntries()[1].GetKind())
 }
+
+func TestShelfToPB_CommitHeadIsNotATag(t *testing.T) {
+	pb := shelfToPB(clientDomain.Shelf{ID: "x", Branch: "main", Head: &clientDomain.HeadRef{Kind: clientDomain.HeadKindCommit, Name: "abc"}})
+	require.Empty(t, pb.GetTag())
+	require.Equal(t, "main", pb.GetBranch())
+}

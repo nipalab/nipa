@@ -34,10 +34,17 @@ func (w *WorkingCopy) Restore(ctx context.Context, targets []string) (err error)
 	if err != nil {
 		return err
 	}
+	if err := checkTargetsOutsideBoundaries(w.root, targets); err != nil {
+		return err
+	}
 	tracked, paths, err := w.restoreSelection(targets)
 	if err != nil {
 		return err
 	}
+	// A folder target can cover tracked paths from before a boundary inside
+	// it existed: they belong to the nested working copy now and are left
+	// alone (the targets themselves were refused above).
+	paths = outsideBoundaries(w.root, paths)
 	for _, p := range paths {
 		if staged[p] {
 			return fmt.Errorf("cannot restore %q with staged changes; push or reset them first", p)
@@ -124,16 +131,19 @@ func (w *WorkingCopy) restoreStatCache(paths []string) (map[string]domain.StatEn
 var maxSingleRowStatReads = 512
 
 // restoreSnapshot re-materializes the given tracked paths from the synced
-// snapshot, skipping files that already match it. Raw files the object cache
-// does not keep are rebuilt in place from the working file and the server
-// (restoreDirect); everything else is materialized from the cache.
+// snapshot, skipping files that already match it and paths inside a parent
+// boundary (the nested working copy's files are never touched). Raw files
+// the object cache does not keep are rebuilt in place from the working file
+// and the server (restoreDirect); everything else is materialized from the
+// cache.
 func (w *WorkingCopy) restoreSnapshot(ctx context.Context, paths []string, tracked map[string]domain.SnapshotFile) error {
-	_, err := w.restoreSnapshotCached(ctx, paths, tracked)
+	_, err := w.restoreSnapshotCached(ctx, outsideBoundaries(w.root, paths), tracked)
 	return err
 }
 
 // restoreSnapshotCached is restoreSnapshot that also reports whether content
-// was added to the object cache on the way.
+// was added to the object cache on the way. Its callers drop the paths
+// inside a parent boundary first (outsideBoundaries).
 func (w *WorkingCopy) restoreSnapshotCached(ctx context.Context, paths []string, tracked map[string]domain.SnapshotFile) (cached bool, err error) {
 	err = w.restoreFiles(ctx, paths, tracked, &cached)
 	return cached, err
