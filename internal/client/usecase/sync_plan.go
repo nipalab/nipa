@@ -9,11 +9,13 @@ import (
 	"github.com/nipalab/nipa/internal/domain"
 )
 
-// SyncTarget is what an update or switch would check out: a tag, a branch,
-// or with both empty the clone's own branch (or pinned tag commit).
+// SyncTarget is what an update or switch would check out: a commit, a tag, a
+// branch, or with all empty the clone's own branch (or pinned commit).
 type SyncTarget struct {
 	Branch string
 	Tag    string
+	// Commit is a base36 commit id or hex commit hash.
+	Commit string
 }
 
 // TargetTree fetches the manifest a sync to target would materialize,
@@ -43,7 +45,14 @@ func (u *Update) TargetTree(ctx context.Context, root string, target SyncTarget)
 	}
 	tag := strings.TrimSpace(target.Tag)
 	branch := strings.TrimSpace(target.Branch)
+	commit := strings.TrimSpace(target.Commit)
 	switch {
+	case commit != "":
+		id, _, err := u.resolveCommit(ctx, cfg, nu, commit)
+		if err != nil {
+			return nil, err
+		}
+		return u.client.GetCommitTreeManifest(ctx, nu.Org, nu.Project, id, cfg.Sparse)
 	case tag != "":
 		t, err := u.client.GetTagByName(ctx, nu.Org, nu.Project, tag)
 		if err != nil {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nipalab/nipa/internal/chunker"
+	"github.com/nipalab/nipa/internal/client/boundary"
 	"github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/ignore"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
@@ -185,6 +186,7 @@ func (w *WorkingCopy) Remove(ctx context.Context, targets []string) error {
 	if err != nil {
 		return err
 	}
+	bounds := boundary.Load(w.root)
 
 	removed := make(map[string]bool)
 	for _, raw := range targets {
@@ -206,9 +208,18 @@ func (w *WorkingCopy) Remove(ctx context.Context, targets []string) error {
 			continue
 		}
 		prefix := t + "/"
+		matched := false
 		for p := range stagedByPath {
 			if strings.HasPrefix(p, prefix) {
 				removed[p] = true
+				matched = true
+			}
+		}
+		// A path staged before the boundary existed can still be unstaged;
+		// anything else inside a boundary belongs to the nested copy.
+		if !matched {
+			if err := bounds.Check(t); err != nil {
+				return err
 			}
 		}
 	}
@@ -279,6 +290,10 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 	}
 
 	st := &domain.Status{Branch: cfg.Branch, Head: cfg.Head}
+	bounds := boundary.Load(w.root)
+	if warn := bounds.Warning(); warn != nil {
+		st.Warnings = append(st.Warnings, warn.Error())
+	}
 	for _, p := range staged {
 		var err error
 		if _, tracked := idx.byPath[p]; tracked {
@@ -331,7 +346,7 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 
 	observedAt := time.Now().UnixNano()
 	var jobs []statusRehash
-	err = statusWalk(w.root, ignores, func(path string) error {
+	err = statusWalk(w.root, ignores, bounds, func(path string) error {
 		if stagedByPath[path] {
 			return nil
 		}
@@ -618,11 +633,13 @@ func (s *ignoreState) skipFile(rel string) bool {
 }
 
 // walkWorkingFiles returns the repo-relative slash paths of regular files in
-// the working tree, sorted, skipping the .nipa metadata directory and ignored
+// the working tree, sorted, skipping the .nipa metadata directory, parent
+// boundaries (declared externals and nested working copies) and ignored
 // paths that are neither tracked nor staged.
 func walkWorkingFiles(root string, ignores *ignoreState) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+	bounds := boundary.Load(root)
+	err := bounds.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -679,6 +696,7 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 	if err != nil {
 		return nil, err
 	}
+	bounds := boundary.Load(w.root)
 
 	var out []string
 	seen := make(map[string]bool)
@@ -695,6 +713,9 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 		}
 		if isNipaPath(t) {
 			return nil, fmt.Errorf("cannot operate on path inside %q", nipaDir)
+		}
+		if err := bounds.Check(t); err != nil {
+			return nil, err
 		}
 		abs := w.root
 		if t != "" {
@@ -744,7 +765,7 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 		if ignored {
 			return nil, ignoredPathError(t)
 		}
-		err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, walkErr error) error {
+		err = bounds.WalkDir(abs, func(p string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
 			}

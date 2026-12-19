@@ -201,17 +201,30 @@ skips the check (a notice says so) and the branch is still created.
 GAME-7]`; `issue_keys` with their tracker URLs in `--json`); `nipa mr view` lists
 the request's issues with their URLs.
 
-### `nipa switch <branch>` / `nipa switch --tag <name>`
+### `nipa switch <branch>` / `nipa switch --tag <name>` / `nipa switch --commit <id|hash>`
 
-Materializes another branch (or release tag) in the working copy and updates the
-local configuration. Switching is refused while changes are staged, and, like
-`nipa update`, when a file it would replace has local changes (`--force`
-overwrites those). Switching to a branch clears any detached-tag marker.
+Materializes another branch (or release tag, or commit) in the working copy and
+updates the local configuration. Switching is refused while changes are staged,
+and, like `nipa update`, when a file it would replace has local changes
+(`--force` overwrites those). Switching to a branch clears any detached marker.
 
 `nipa switch --tag v1.0.0` checks out the tagged commit in a **detached** state:
 the configured branch stays, `nipa update` re-syncs the tag, `nipa log`,
 `nipa diff` and `nipa status` follow the pinned commit, but `push`, `merge` and
 `revert` refuse until you switch back to a branch.
+
+`nipa switch --commit <id|hash>` does the same for one commit, named by its
+base36 id (as `nipa log` prints it) or its hex hash; `nipa status` then shows
+`HEAD detached at commit <id>`. A hash is matched against the checked-out
+commit, then looked up in the last 1,000 commits of the clone's branch; for an
+older commit pass its id. This is the checkout pinned externals use
+(`docs/EXTERNALS.md`).
+
+A folder holding its own `.nipa/config` (a nested working copy) or declared in
+the root `.nipaexternals` is not part of the working copy around it: `status`,
+`add` and the other walks skip it, and `add`, `remove`, `restore` and `lock` of
+a path inside it fail with `path is inside external "<folder>"; run the command
+there`.
 
 ### `nipa tag`
 

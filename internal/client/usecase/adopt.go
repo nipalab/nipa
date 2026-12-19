@@ -14,6 +14,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/nipalab/nipa/internal/client/boundary"
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/obs"
@@ -270,10 +271,24 @@ type adoption struct {
 	written []string
 	created []string
 	dirs    map[string]bool
+	// bounds finds the nested working copies (and declared externals) in the
+	// folder; inside collects the ones the remote tree has paths in.
+	bounds *boundary.Set
+	inside map[string]bool
 }
 
 func newAdoption(root string) *adoption {
-	return &adoption{root: root, dirs: map[string]bool{}}
+	return &adoption{root: root, dirs: map[string]bool{}, bounds: boundary.Load(root).Memoize(), inside: map[string]bool{}}
+}
+
+// insideBoundary reports whether p is at or inside a nested working copy (or
+// declared external) of the folder, remembering which.
+func (a *adoption) insideBoundary(p string) bool {
+	b, ok := a.bounds.Covering(p)
+	if ok {
+		a.inside[b] = true
+	}
+	return ok
 }
 
 func (a *adoption) abs(p string) string {
@@ -300,7 +315,7 @@ func (a *adoption) lstat(p string) (info fs.FileInfo, exists bool, err error) {
 // surveyDir checks a remote folder: anything but a real folder in its place
 // (a file or a link) is a clash.
 func (a *adoption) surveyDir(p string) error {
-	if p == "" {
+	if p == "" || a.insideBoundary(p) {
 		return nil
 	}
 	info, exists, err := a.lstat(p)
@@ -316,6 +331,9 @@ func (a *adoption) surveyDir(p string) error {
 // surveyFile checks a remote file: a folder in its place is a clash, an
 // absent one counts towards the download totals (when f is known).
 func (a *adoption) surveyFile(p string, f *materializedFile) error {
+	if a.insideBoundary(p) {
+		return nil
+	}
 	info, exists, err := a.lstat(p)
 	if err != nil {
 		return err
@@ -347,6 +365,20 @@ func storedBytes(f *materializedFile) int64 {
 
 // refuseClashes is the survey's refusal, nil when nothing clashes.
 func (a *adoption) refuseClashes() error {
+	if len(a.inside) > 0 {
+		inside := make([]string, 0, len(a.inside))
+		for b := range a.inside {
+			inside = append(inside, strconv.Quote(b))
+		}
+		sort.Strings(inside)
+		noun := "the nested working copy"
+		if len(inside) > 1 {
+			noun = "the nested working copies"
+		}
+		return clientDomain.NewUserError(fmt.Sprintf("cannot adopt %q: the project has paths inside %s %s (a folder with its own %s). Nothing was written",
+			a.root, noun, strings.Join(inside, ", "), nipaDir)).
+			WithHint("move the nested working copy out of the way, then run nipa init again", "nipa init <url> [dir]")
+	}
 	if len(a.clashes) == 0 {
 		return nil
 	}

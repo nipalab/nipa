@@ -8,9 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nipalab/nipa/internal/client/boundary"
 	"github.com/nipalab/nipa/internal/client/localrepo"
+	"github.com/nipalab/nipa/internal/externals"
 )
 
 // fakeSource drives the watcher deterministically in tests.
@@ -253,4 +256,109 @@ func TestFsnotifySource_WatchesRecursivelySkipsNipa(t *testing.T) {
 			break
 		}
 	}
+}
+
+func writeWatchTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+	}
+}
+
+func TestFsnotifySource_SkipsExternalsAndNestedCopies(t *testing.T) {
+	root := t.TempDir()
+	writeWatchTree(t, root, map[string]string{
+		externals.FileName:          "ext ../engine commit=4fz1k9q2ab\n",
+		"ext/src/e.c":               "x",
+		"nested/.nipa/config":       "{}",
+		"nested/lib/l.txt":          "x",
+		"plain/deep/p.txt":          "x",
+		"plain/near-copy/.nipa/foo": "a .nipa without config is not a working copy",
+	})
+
+	src, err := newFsnotifySource(root)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = src.Close() })
+
+	src.mu.Lock()
+	watched := map[string]bool{}
+	for dir := range src.watched {
+		rel, _ := filepath.Rel(root, dir)
+		watched[filepath.ToSlash(rel)] = true
+	}
+	src.mu.Unlock()
+	require.Equal(t, map[string]bool{".": true, "plain": true, "plain/deep": true, "plain/near-copy": true}, watched)
+
+	// Writes inside the external and the nested copy (its nipa.db included)
+	// never reach the parent.
+	writeWatchTree(t, root, map[string]string{
+		"ext/src/e.c":          "changed",
+		"nested/lib/l.txt":     "changed",
+		"nested/.nipa/nipa.db": "db",
+		"plain/deep/p.txt":     "changed",
+	})
+	require.Equal(t, "plain/deep/p.txt", recvEvent(t, src.events()))
+}
+
+// handleOnlySource is an fsnotifySource without its run loop, so a test can
+// feed handle events deterministically.
+func handleOnlySource(t *testing.T, root string) *fsnotifySource {
+	t.Helper()
+	backend, err := fsnotify.NewWatcher()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = backend.Close() })
+	s := &fsnotifySource{root: root, bounds: boundary.Load(root), watcher: backend, eventsC: make(chan string, 64), stop: make(chan struct{}), watched: map[string]bool{}}
+	require.NoError(t, s.addRecursive(root))
+	return s
+}
+
+func drainEvents(s *fsnotifySource) []string {
+	var out []string
+	for {
+		select {
+		case e := <-s.eventsC:
+			out = append(out, e)
+		default:
+			return out
+		}
+	}
+}
+
+func TestFsnotifySource_HandleFiltersBoundaries(t *testing.T) {
+	root := t.TempDir()
+	writeWatchTree(t, root, map[string]string{
+		externals.FileName: "ext ../engine commit=4fz1k9q2ab\n",
+		"ext/e.c":          "x",
+		"late/deep/f.txt":  "x",
+		"later/g.txt":      "x",
+		"plain/p.txt":      "x",
+	})
+	s := handleOnlySource(t, root)
+	abs := func(rel string) string { return filepath.Join(root, filepath.FromSlash(rel)) }
+	require.True(t, s.watched[abs("late/deep")])
+
+	// A working copy created below root after the watch started: its .nipa
+	// events are dropped, and once .nipa/config exists every event inside it
+	// is dropped and its watches go.
+	writeWatchTree(t, root, map[string]string{"late/.nipa/config": "{}"})
+	s.handle(fsnotify.Event{Name: abs("late/.nipa"), Op: fsnotify.Create})
+	s.handle(fsnotify.Event{Name: abs("late/.nipa/nipa.db"), Op: fsnotify.Write})
+	s.handle(fsnotify.Event{Name: abs("late/deep/f.txt"), Op: fsnotify.Write})
+	s.handle(fsnotify.Event{Name: abs("ext/e.c"), Op: fsnotify.Write})
+	s.handle(fsnotify.Event{Name: abs("plain/p.txt"), Op: fsnotify.Write})
+	require.Equal(t, []string{"plain/p.txt"}, drainEvents(s))
+	require.False(t, s.watched[abs("late")])
+	require.False(t, s.watched[abs("late/deep")])
+
+	// Declaring a path in .nipaexternals reloads the boundaries and drops the
+	// watches of the newly declared folder; the file itself is parent content.
+	require.True(t, s.watched[abs("later")])
+	writeWatchTree(t, root, map[string]string{externals.FileName: "ext ../engine commit=4fz1k9q2ab\nlater ../other tag=v1\n"})
+	s.handle(fsnotify.Event{Name: abs(externals.FileName), Op: fsnotify.Write})
+	require.Equal(t, []string{externals.FileName}, drainEvents(s))
+	require.False(t, s.watched[abs("later")])
+	s.handle(fsnotify.Event{Name: abs("later/g.txt"), Op: fsnotify.Write})
+	require.Empty(t, drainEvents(s))
 }

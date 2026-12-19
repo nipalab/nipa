@@ -12,7 +12,9 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/nipalab/nipa/internal/client/boundary"
 	"github.com/nipalab/nipa/internal/client/localrepo"
+	"github.com/nipalab/nipa/internal/externals"
 )
 
 // defaultWatchWindow is the debounce window coalescing watcher events into one
@@ -120,10 +122,14 @@ func (w *watcher) run() {
 	}
 }
 
-// fsnotifySource watches root recursively, skipping .nipa. Watches are added
-// for new directories and dropped for removed or renamed ones.
+// fsnotifySource watches root recursively, skipping .nipa and the parent
+// boundaries (declared externals and nested working copies, see
+// internal/client/boundary). Watches are added for new directories and
+// dropped for removed or renamed ones.
 type fsnotifySource struct {
-	root    string
+	root string
+	// bounds is only used by the constructor and then the run goroutine.
+	bounds  *boundary.Set
 	watcher *fsnotify.Watcher
 	eventsC chan string
 	errsC   chan error
@@ -141,6 +147,7 @@ func newFsnotifySource(root string) (*fsnotifySource, error) {
 	}
 	s := &fsnotifySource{
 		root:    root,
+		bounds:  boundary.Load(root),
 		watcher: backend,
 		eventsC: make(chan string, 256),
 		errsC:   make(chan error, 16),
@@ -210,6 +217,9 @@ func (s *fsnotifySource) handle(event fsnotify.Event) {
 	if rel == localrepo.ConfigDir || strings.HasPrefix(rel, localrepo.ConfigDir+"/") {
 		return
 	}
+	if s.outsideParent(rel) {
+		return
+	}
 
 	switch {
 	case event.Op&fsnotify.Create != 0:
@@ -237,8 +247,43 @@ func (s *fsnotifySource) emit(rel string) {
 	}
 }
 
+// outsideParent filters the events the parent working copy must not see: a
+// nested .nipa folder (a working copy being created below root) and anything
+// at or inside a boundary, whose watches it drops so the nested copy's writes
+// (its nipa.db included) stop arriving. A change of .nipaexternals reloads
+// the declared boundaries.
+func (s *fsnotifySource) outsideParent(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == localrepo.ConfigDir {
+			return true
+		}
+	}
+	if rel == externals.FileName {
+		s.reloadBounds()
+		return false
+	}
+	b, inside := s.bounds.Covering(rel)
+	if !inside {
+		return false
+	}
+	s.dropTree(filepath.Join(s.root, filepath.FromSlash(b)))
+	return true
+}
+
+func (s *fsnotifySource) reloadBounds() {
+	s.bounds = boundary.Load(s.root)
+	for _, b := range s.bounds.Declared() {
+		s.dropTree(filepath.Join(s.root, filepath.FromSlash(b)))
+	}
+}
+
+func (s *fsnotifySource) dropTree(dir string) {
+	s.removeExact(dir)
+	s.pruneDescendants(dir)
+}
+
 func (s *fsnotifySource) addRecursive(dir string) error {
-	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	return s.bounds.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil

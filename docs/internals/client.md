@@ -5,7 +5,7 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
 - **Client** (`internal/client/`): `cli` (cobra commands: login (password or SSH
   key), clone, init (adopt an existing folder), branch
   (`-a` list, `-c` create+switch, `-d` delete), tag (list, `-c` create, `-d`
-  delete), add, remove, restore, status, push, update, switch (branch or `--tag`),
+  delete), add, remove, restore, status, push, update, switch (branch, `--tag` or `--commit`),
   merge, revert, log, diff, blame, assets check, provenance, acl, group, sparse-checkout, mr, lock, unlock, gc, shelve, ignore import, import git, serve, mcp), `usecase`
   (clone/login, push, update/switch (incl. sparse and detached-tag checkout),
   merge, revert, diff, log, blame (`blame.go`: path log via
@@ -321,6 +321,39 @@ fails to sync with a 400 "refusing to sync unsafe path" error. `isNipaPath`
 update and switch record the branch head commit id locally so `HEAD`/`@` (and
 branch creation via `nipa branch -c`, which forks from the pinned commit)
 resolve offline.
+
+Detached heads: `Config.Head` is `{kind, name}` with `HeadKindTag` (name = tag)
+or `HeadKindCommit` (name = base36 commit id, `nipa switch --commit`);
+`HeadRef.Describe()` (`tag "v1"` / `commit abc`) is the only wording source for
+the status line and the push/merge/revert refusals, the CLI shelf label uses
+the kind, and MCP `headOutput.tag` / the daemon `Shelf.tag` are set for tag
+heads only (`headOutput.detached` carries the kind). `SwitchTag` and
+`SwitchCommit` share `switchDetached` (`usecase/switch_detached.go`).
+`resolveCommit` takes a base36 id as is; a hex hash is the checked-out
+commit's (`LoadCommit`) or found by `WalkCommits` over the last
+`commitHashSearchLimit` (1,000) commits of `cfg.Branch` (an optional client
+capability; the server has no hash lookup RPC). `SyncTarget.Commit` lets
+`TargetTree` preview a commit switch.
+
+Parent boundary (`internal/client/boundary`, docs/EXTERNALS.md 4.2): a folder
+below the root is opaque when declared in the root `.nipaexternals` (parsed
+by the pure `internal/externals`; a parse failure only becomes
+`Set.Warning()`, surfaced as `Status.Warnings` and a `warning:` line on
+stderr, and the declared paths are then ignored) or when it holds
+`.nipa/config`. `Set.WalkDir` is `filepath.WalkDir` that reads a folder's
+entries before calling back for it and leaves boundaries out entirely; it
+finds nested copies in those entries (one Lstat only when a `.nipa` entry is
+there), so it costs nothing extra: 10k folders walk in ~66 ms either way,
+while a `filepath.WalkDir` + `Lstat(<dir>/.nipa/config)` per folder took
+~98 ms (`BenchmarkWalk10kFolders`). `statusWalk`, `walkWorkingFiles` and the
+`add` directory walk use it, `sweepMaterializeTemps` (an `os.Root` walk) uses
+`Set.SkipDir` (the Lstat). `Set.Check` / `InsideError` give the refusal for
+`add`/`restore`/`lock` targets (`checkTargetsOutsideBoundaries`), `remove`
+(unless the path is already staged, so a stale staged path can still be
+unstaged) and the push scan (`classifyStaged`, staged paths inside a boundary).
+`nipa unlock` is not refused (a stale parent lock must stay releasable). The
+`nipa init` survey (`adoption.insideBoundary`, memoized `Covering`) refuses a
+remote tree with paths inside a nested working copy of the folder.
 
 Issue keys: `usecase.Issue` (`issue.go`, `Resolve`/`Search` over the
 `ResolveIssues`/`SearchIssues` RPCs) backs `nipa branch --issue KEY [-c name]`

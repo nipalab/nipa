@@ -374,62 +374,6 @@ func (u *Update) Switch(ctx context.Context, root, branch string, progress ...Do
 	return u.localRepo.SaveCommit(headCommitID, "")
 }
 
-func (u *Update) SwitchTag(ctx context.Context, root, tagName string, progress ...DownloadProgress) (err error) {
-	ctx, span := obs.StartSpan(ctx, "nipa.switch",
-		attribute.String("nipa.tag", tagName))
-	defer func() { obs.FinishSpan(span, err) }()
-	var effect *pushCacheEffect
-	defer func() { pruneAfterPush(u.localRepo, effect, err) }()
-
-	if err := u.localRepo.Init(root); err != nil {
-		return err
-	}
-	unlock, err := lockShared(u.localRepo)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	cfg, err := u.localRepo.LoadConfig()
-	if err != nil {
-		return err
-	}
-	tagName = strings.TrimSpace(tagName)
-	if tagName == "" {
-		return clientDomain.NewUserError("tag name is required")
-	}
-	nu, err := clientDomain.ParseNipaUrl(cfg.Url)
-	if err != nil {
-		return err
-	}
-	staged, err := u.localRepo.ListStaged()
-	if err != nil {
-		return err
-	}
-	if len(staged) > 0 {
-		return clientDomain.NewUserError("cannot switch to a tag with staged changes; push or reset them first")
-	}
-	if err := u.client.Connect(ctx, nu.Origin); err != nil {
-		return err
-	}
-	if err := u.auth.MakeSureLoggedIn(ctx, nu.Host); err != nil {
-		return err
-	}
-
-	tag, err := u.client.GetTagByName(ctx, nu.Org, nu.Project, tagName)
-	if err != nil {
-		return err
-	}
-	effect, err = u.syncTo(ctx, root, nu, cfg.Sparse, syncGoal{commitID: tag.CommitID, detached: true}, progress...)
-	if err != nil {
-		return err
-	}
-	cfg.Head = &clientDomain.HeadRef{Kind: clientDomain.HeadKindTag, Name: tag.Name}
-	if err := u.localRepo.SaveConfig(*cfg); err != nil {
-		return err
-	}
-	return u.localRepo.SaveCommit(tag.CommitID, "")
-}
-
 // syncedTreeClearer is implemented by repositories that keep a synced-tree
 // record (the update early exit's evidence that the working copy holds a
 // commit's tree).

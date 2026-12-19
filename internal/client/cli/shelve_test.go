@@ -123,6 +123,7 @@ func TestShelveCmd_OutsideRepo(t *testing.T) {
 func TestShelveHelpers(t *testing.T) {
 	require.Equal(t, "1 file", fileCount(1))
 	require.Equal(t, "tag v1", shelfWhere(domain.Shelf{Head: &domain.HeadRef{Name: "v1"}}))
+	require.Equal(t, "commit abc", shelfWhere(domain.Shelf{Head: &domain.HeadRef{Kind: domain.HeadKindCommit, Name: "abc"}}))
 }
 
 func TestShelveCmd_Resolve(t *testing.T) {

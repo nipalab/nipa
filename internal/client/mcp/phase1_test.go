@@ -663,6 +663,21 @@ func TestSyncTools_RefuseToOverwriteLocalEditsUnlessForced(t *testing.T) {
 	}
 }
 
+func TestCurrentHead_DetachedAtCommit(t *testing.T) {
+	root := setupRepo(t, nil)
+	lr := localrepo.NewLocalRepo()
+	require.NoError(t, lr.Init(root))
+	cfg, err := lr.LoadConfig()
+	require.NoError(t, err)
+	cfg.Head = &domain.HeadRef{Kind: domain.HeadKindCommit, Name: "abc"}
+	require.NoError(t, lr.SaveConfig(*cfg))
+	require.NoError(t, lr.Close())
+
+	head := currentHead(root)
+	require.Empty(t, head.Tag, "a commit id is not reported as a tag")
+	require.Equal(t, "commit", head.Detached)
+}
+
 func TestSyncTools(t *testing.T) {
 	root := setupRepo(t, nil)
 	session := connect(t, Options{Allow: map[string]bool{CapSync: true}, NewUseCases: syncUseCases(fakeSyncClient{})})
@@ -677,6 +692,7 @@ func TestSyncTools(t *testing.T) {
 
 	head = decode[headOutput](t, call(t, session, "nipa_switch", map[string]any{"repo": root, "tag": "v1"}))
 	require.Equal(t, "v1", head.Tag)
+	require.Equal(t, "tag", head.Detached)
 	require.Equal(t, "6y1", head.CommitID)
 
 	for _, args := range []map[string]any{{}, {"branch": "a", "tag": "b"}} {

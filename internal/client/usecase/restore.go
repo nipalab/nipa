@@ -34,6 +34,9 @@ func (w *WorkingCopy) Restore(ctx context.Context, targets []string) (err error)
 	if err != nil {
 		return err
 	}
+	if err := checkTargetsOutsideBoundaries(w.root, targets); err != nil {
+		return err
+	}
 	tracked, paths, err := w.restoreSelection(targets)
 	if err != nil {
 		return err

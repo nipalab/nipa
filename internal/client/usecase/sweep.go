@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/nipalab/nipa/internal/client/boundary"
 )
 
 // materializeTempPrefix names the temp files working files are assembled in,
@@ -72,7 +74,9 @@ func beginWriteMarker(lr any, root string) (func(), error) {
 // sweepMaterializeTemps removes the materialize temp files under root last
 // modified before the cutoff and reports how many it removed and how many
 // younger ones it left. It walks and removes inside the work tree, never
-// through a link, and never descends into the .nipa directory.
+// through a link, and never descends into the .nipa directory or a parent
+// boundary (a declared external or a nested working copy, which sweeps its
+// own temp files).
 func sweepMaterializeTemps(root string, before time.Time) (removed, young int) {
 	wt := acquireWorkTree(root)
 	defer wt.release()
@@ -80,6 +84,7 @@ func sweepMaterializeTemps(root string, before time.Time) (removed, young int) {
 	if err != nil {
 		return 0, 0
 	}
+	bounds := boundary.Load(root)
 	_ = fs.WalkDir(r.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
@@ -88,7 +93,7 @@ func sweepMaterializeTemps(root string, before time.Time) (removed, young int) {
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == nipaDir && path != "." {
+			if path != "." && (d.Name() == nipaDir || bounds.SkipDir(path)) {
 				return fs.SkipDir
 			}
 			return nil
