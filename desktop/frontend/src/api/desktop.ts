@@ -117,6 +117,9 @@ import type {
   IssueBranch,
   IssueKey,
   IssueSearch as RawIssueSearch,
+  SvgCompare,
+  SvgSide,
+  SvgViewBox,
 } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
 import type { NotifySettings, Settings as RawSettings, Tool } from "../../bindings/github.com/nipalab/nipa/desktop/internal/workspace/models";
 
@@ -191,6 +194,7 @@ export type { AudioCompare, AudioSide, AudioStats, MetaWarning, TableColumn, Tab
 export type { GeneratedFolder };
 export type GitignoreImport = { added: number; unsupported: string[] };
 export type { FontChanges, FontCompare, FontInfo, FontSide, VideoCompare, VideoSide, VideoStats };
+export type { SvgCompare, SvgSide, SvgViewBox };
 export type { PropChange, RefChange, SceneChange, SceneCompare, SceneObject };
 export type { Draft, LLMSettings };
 export type Blame = Omit<RawBlame, "lines" | "commits"> & { lines: BlameLine[]; commits: Commit[] };
@@ -251,6 +255,7 @@ export const desktop = {
   audioDiff: (root: string, old: ImageRef | null, next: ImageRef | null): Cancellable<AudioCompare | null> => Service.AudioDiff(root, old, next),
   videoDiff: (root: string, old: ImageRef | null, next: ImageRef | null): Cancellable<VideoCompare | null> => Service.VideoDiff(root, old, next),
   fontDiff: (root: string, old: ImageRef | null, next: ImageRef | null): Cancellable<FontCompare | null> => Service.FontDiff(root, old, next),
+  svgDiff: (root: string, old: ImageRef | null, next: ImageRef | null): Cancellable<SvgCompare | null> => Service.SvgDiff(root, old, next),
   openMedia: (token: string): Promise<void> => Service.OpenMedia(token),
   hasMedia: (token: string): Promise<boolean> => Service.HasMedia(token),
   releaseMedia: (tokens: string[]): Promise<void> => Service.ReleaseMedia(tokens),

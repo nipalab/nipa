@@ -1362,6 +1362,37 @@ export interface SignInResult {
     "expiresIn": number;
 }
 
+export interface SvgCompare {
+    "old": SvgSide | null;
+    "new": SvgSide | null;
+}
+
+/**
+ * SvgSide is one version of an SVG file: the markup the webview renders
+ * through an <img> (never inlined into the DOM) and the root <svg> sizing
+ * attributes, raw as written (they may carry units or percentages).
+ */
+export interface SvgSide {
+    "path": string;
+    "size": number;
+    "text": string;
+    "width"?: string;
+    "height"?: string;
+    "viewBox": SvgViewBox | null;
+    "error"?: string;
+    "tooLarge"?: boolean;
+}
+
+/**
+ * SvgViewBox is the root element's viewBox: min-x, min-y, width, height.
+ */
+export interface SvgViewBox {
+    "minX": number;
+    "minY": number;
+    "width": number;
+    "height": number;
+}
+
 /**
  * SyncPlan lists the local changes an update, switch or tag checkout would
  * replace.

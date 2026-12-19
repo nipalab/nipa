@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { PromptDialog } from "@/components/ui/prompt";
 import type { Notify } from "@/hooks/useLocks";
-import { commitTitle, filterCommits, isImagePath, shortId, tagsByCommit } from "@/lib/history";
+import { commitTitle, filterCommits, hasVersionThumb, shortId, tagsByCommit } from "@/lib/history";
+import { useRevisionThumb } from "@/hooks/useRevisionThumb";
 import { timeAgo } from "@/lib/time";
 import { cn, errorMessage } from "@/lib/utils";
 import { PaneResizer } from "@/components/ui/resize-handle";
@@ -18,7 +19,6 @@ import { useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
 import { ImportedBadge } from "@/components/history/ImportedBadge";
 import { IssueChips } from "@/components/issues/IssueChips";
-import { withAbort } from "@/lib/abort";
 
 type HistoryViewProps = {
   root: string;
@@ -107,7 +107,7 @@ export function HistoryView({ root, branch, detached, busy, notify, onRevert, on
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {path && isImagePath(path) && commits.length > 0 && (
+      {path && hasVersionThumb(path) && commits.length > 0 && (
         <AssetStrip root={root} path={path} commits={commits} selected={selected?.id} onSelect={setSelectedId} />
       )}
       <div className="flex min-h-0 flex-1">
@@ -301,17 +301,11 @@ function AssetStrip({ root, path, commits, selected, onSelect }: { root: string;
 }
 
 function Thumbnail({ root, path, commit }: { root: string; path: string; commit: string }) {
-  const thumb = useQuery({
-    queryKey: ["commit", root, commit, path, "thumb"],
-    queryFn: ({ signal }) => withAbort(signal, desktop.imageDiff(root, null, { source: "revision", revision: commit, path }, { maxSize: 128 })),
-    staleTime: Infinity,
-    retry: false,
-  });
-  const info = thumb.data?.new;
+  const thumb = useRevisionThumb(root, path, commit);
   return (
     <span className="checkerboard flex size-16 items-center justify-center overflow-hidden rounded">
-      {info && !info.hdr && info.src ? (
-        <img src={info.src} alt="" className="max-h-full max-w-full object-contain" />
+      {thumb.src ? (
+        <img src={thumb.src} alt="" className="max-h-full max-w-full object-contain" />
       ) : thumb.isPending ? (
         <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
       ) : (

@@ -17,6 +17,7 @@ import type {
   FileSide,
   FontCompare,
   FontSide,
+  SvgCompare,
   ImageInfo,
   Issue,
   LLMSettings,
@@ -32,7 +33,7 @@ import type {
   VideoCompare,
   VideoSide,
 } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
-import { glyphSheetSvg, spectrogramBytes, textureSvg, waveformPeaks } from "./media";
+import { glyphSheetSvg, logoSvg, spectrogramBytes, textureSvg, waveformPeaks } from "./media";
 
 export const ROOT = "/home/alex/studio/starfall";
 export const SERVER = "nipalab.com";
@@ -64,6 +65,7 @@ export const MOVE = "Source/Player/Movement.cs";
 export const ICON = "Assets/UI/icon_sword.png";
 export const CUTSCENE = "Assets/Video/intro_cutscene.mp4";
 export const FONT = "Assets/UI/Fonts/Starfall-Regular.ttf";
+export const LOGO = "Assets/UI/logo.svg";
 export const SCULPT = "Art/Source/hero_sculpt.blend";
 export const SCENE = "Assets/Levels/Forest.unity";
 export const ROCK = "Assets/Textures/Environment/rock_albedo.png";
@@ -101,6 +103,7 @@ export const changes = (scenario: string): DemoChanges => {
       { path: ICON, status: "untracked", kind: "image" },
       { path: CUTSCENE, status: "modified", kind: "video" },
       { path: FONT, status: "modified", kind: "font" },
+      { path: LOGO, status: "modified", kind: "text" },
       { path: SCULPT, status: "modified", kind: "opaque" },
     ],
     conflicts: [],
@@ -155,6 +158,31 @@ const sceneHunks: DiffHunk[] = [
   },
 ];
 
+const LOGO_OLD = logoSvg("#f59e0b", "#1d4ed8");
+const LOGO_NEW = logoSvg("#facc15", "#7c3aed");
+
+const logoHunks: DiffHunk[] = [
+  {
+    oldStart: 1,
+    oldLines: 4,
+    newStart: 1,
+    newLines: 4,
+    lines: [
+      L("context", 1, 1, LOGO_OLD.split("\n")[0]),
+      L("removed", 2, 0, LOGO_OLD.split("\n")[1]),
+      L("removed", 3, 0, LOGO_OLD.split("\n")[2]),
+      L("added", 0, 2, LOGO_NEW.split("\n")[1]),
+      L("added", 0, 3, LOGO_NEW.split("\n")[2]),
+      L("context", 4, 4, "</svg>"),
+    ],
+  },
+];
+
+export const svg: SvgCompare = {
+  old: { path: LOGO, size: LOGO_OLD.length, text: LOGO_OLD, width: "128", height: "128", viewBox: { minX: 0, minY: 0, width: 128, height: 128 } },
+  new: { path: LOGO, size: LOGO_NEW.length, text: LOGO_NEW, width: "128", height: "128", viewBox: { minX: 0, minY: 0, width: 128, height: 128 } },
+};
+
 const diffOf = (path: string, kind: string, status: string, oldSize: number, newSize: number, hunks: DiffHunk[] | null, extra: Partial<FileDiff> = {}): FileDiff => {
   const binary = kind !== "text" && kind !== "table" && kind !== "scene";
   const lines = hunks?.flatMap((h) => h.lines ?? []) ?? [];
@@ -184,6 +212,7 @@ export const diffs: Record<string, FileDiff> = {
   [DAMAGE]: diffOf(DAMAGE, "text", "modified", 2_204, 2_390, moveHunks),
   [CUTSCENE]: diffOf(CUTSCENE, "video", "modified", 48_210_442, 51_902_118, null),
   [FONT]: diffOf(FONT, "font", "modified", 168_204, 181_996, null),
+  [LOGO]: diffOf(LOGO, "text", "modified", LOGO_OLD.length, LOGO_NEW.length, logoHunks),
   [SCULPT]: diffOf(SCULPT, "opaque", "modified", 84_120_400, 86_004_112, null),
 };
 

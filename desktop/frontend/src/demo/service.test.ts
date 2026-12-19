@@ -73,6 +73,12 @@ describe("demo service", () => {
     const armor = (await s.TableDiff(ROOT, null, ref("Assets/Data/balance.xlsx"), "Armor"))!;
     expect(armor.rowsRemoved).toBe(1);
     expect((await s.TableDiff(ROOT, ref("a.xlsx"), null, "Nope"))!.sheet).toBe("Weapons");
+    const logo = (await s.SvgDiff(ROOT, ref(d.LOGO), ref(d.LOGO)))!;
+    expect(logo.old!.text).toContain("<svg");
+    expect(logo.new!.text).not.toBe(logo.old!.text);
+    expect((await s.SvgDiff(ROOT, null, ref(d.LOGO)))!.old).toBeNull();
+    expect((await s.SvgDiff(ROOT, ref(d.LOGO), null))!.new).toBeNull();
+    expect((await s.FileDiff(ROOT, d.LOGO))!.hunks!.length).toBe(1);
   });
 
   it("blames demo files and merges scenes", async () => {

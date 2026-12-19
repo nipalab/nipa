@@ -86,6 +86,7 @@ export function createService(scenario: string): typeof Real {
     AudioDiff: () => ok({ old: clone(d.audio.old), new: clone(d.audio.new) }),
     VideoDiff: (_root, old, next) => ok({ old: old ? clone(d.video.old) : null, new: next ? clone(d.video.new) : null }),
     FontDiff: (_root, old, next) => ok({ old: old ? clone(d.font.old) : null, new: next ? clone(d.font.new) : null, changes: old && next ? clone(d.font.changes) : null }),
+    SvgDiff: (_root, old, next) => ok({ old: old ? clone(d.svg.old) : null, new: next ? clone(d.svg.new) : null }),
     OpenMedia: () => ok(undefined),
     HasMedia: () => ok(true),
     ReleaseMedia: () => ok(undefined),

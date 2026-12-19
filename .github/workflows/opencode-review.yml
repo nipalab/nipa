@@ -25,19 +25,46 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The upstream anomalyco/opencode/github action was removed and ran
+      # `opencode github run`, which current CLI releases no longer have, so
+      # install a pinned CLI and drive `opencode run` directly. The release
+      # tarball is downloaded over HTTPS only and checked against a pinned
+      # sha256 before anything from it is extracted or run.
+      - name: Install opencode
+        env:
+          # Bump both together: OPENCODE_SHA256 is the opencode-linux-x64.tar.gz
+          # line of the release's SHA256SUMS for OPENCODE_VERSION.
+          OPENCODE_VERSION: 2.6.4
+          OPENCODE_SHA256: df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170
+        run: |
+          url="https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz"
+          tarball="$RUNNER_TEMP/opencode-linux-x64.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$tarball" "$url"
+          echo "$OPENCODE_SHA256  $tarball" | sha256sum -c -
+          mkdir -p "$HOME/.opencode/bin"
+          tar -xzf "$tarball" -C "$HOME/.opencode/bin" opencode
+          rm -f "$tarball"
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
       - name: Run opencode
-        uses: anomalyco/opencode/github@b4a641921559031b53ac9dd782652e3def036d42
         timeout-minutes: 29
+        # --standalone: no background service on the runner; --auto: approve
+        # tool calls non-interactively (edits stay denied by the config).
+        # The prompt goes through the environment, never into the shell text.
+        run: |
+          opencode --version
+          opencode run --standalone --auto --archived \
+            --model "$MODEL" --title "PR #$PR_NUMBER review" "$PROMPT"
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           OPENCODE_CONFIG_CONTENT: '{"permission":{"edit":"deny","external_directory":{"/tmp/*":"allow"}}}'
-        with:
-          model: opencode-go/deepseek-v4.1-flash
-          prompt: |
+          MODEL: opencode-go/deepseek-v4.1-flash
+          PROMPT: |
             You are reviewing pull request #${{ github.event.pull_request.number }}
             in ${{ github.repository }} (head ${{ github.event.pull_request.head.sha }}).
 

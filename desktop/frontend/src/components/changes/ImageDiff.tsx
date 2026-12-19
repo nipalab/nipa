@@ -98,7 +98,7 @@ function usePixels(src: string | undefined): Pixels | null {
   return pixels;
 }
 
-function useBoxSize(ref: RefObject<HTMLElement | null>) {
+export function useBoxSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const el = ref.current;
@@ -139,8 +139,6 @@ export function ImageCompareView({ compare, surface = { level: 0, face: 0 }, onS
   const [storedMode, setStoredMode] = useState<CompareMode>(readMode);
   const mode = both ? storedMode : null;
   const [channels, setChannels] = useState<Channels>(allChannels);
-  const [zoom, setZoom] = useState<number | null>(null);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [swipe, setSwipe] = useState(50);
   const [opacity, setOpacity] = useState(50);
   const [tolerance, setTolerance] = useState(0);
@@ -175,7 +173,7 @@ export function ImageCompareView({ compare, surface = { level: 0, face: 0 }, onS
   const width = Math.max(old?.width ?? 0, next?.width ?? 0);
   const height = Math.max(old?.height ?? 0, next?.height ?? 0);
   const paneBox = mode === "side" ? { width: box.width / 2, height: box.height } : box;
-  const scale = zoom ?? fitZoom(paneBox, { width, height });
+  const { zoom, scale, zoomTo, fit, pan, frame } = useViewport(fitZoom(paneBox, { width, height }), width, height);
 
   const chooseMode = (m: CompareMode) => {
     setStoredMode(m);
@@ -184,36 +182,6 @@ export function ImageCompareView({ compare, surface = { level: 0, face: 0 }, onS
     } catch {
       return;
     }
-  };
-  const zoomTo = (z: number) => {
-    const target = clampZoom(z);
-    setOffset((o) => ({ x: (o.x * target) / scale, y: (o.y * target) / scale }));
-    setZoom(target);
-  };
-  const fit = () => {
-    setZoom(null);
-    setOffset({ x: 0, y: 0 });
-  };
-
-  const drag = useRef<{ x: number; y: number } | null>(null);
-  const pan = {
-    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      drag.current = { x: e.clientX - offset.x, y: e.clientY - offset.y };
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-    },
-    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
-      if (drag.current) setOffset({ x: e.clientX - drag.current.x, y: e.clientY - drag.current.y });
-    },
-    onPointerUp: () => {
-      drag.current = null;
-    },
-    onWheel: (e: WheelEvent<HTMLDivElement>) => zoomTo(scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)),
-  };
-
-  const frame: CSSProperties = {
-    width: width * scale,
-    height: height * scale,
-    transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`,
   };
   const layer = (info: ImageInfo, pixels: Pixels | null, label: string, style?: CSSProperties) => (
     <Layer info={info} pixels={pixels} scale={scale} label={label} style={style} />
@@ -302,21 +270,7 @@ export function ImageCompareView({ compare, surface = { level: 0, face: 0 }, onS
                 {t("imageDiff.percentChanged", { percent: formatPercent(stats.changedRatio) })}
               </span>
             ))}
-          <ToolButton label={t("imageDiff.zoomOut")} onClick={() => zoomTo(stepZoom(scale, -1))}>
-            <ZoomOut className="size-3.5" />
-          </ToolButton>
-          <span className="w-12 text-center font-mono tabular-nums" aria-label={t("imageDiff.zoomLevel")}>
-            {Math.round(scale * 100)}%
-          </span>
-          <ToolButton label={t("imageDiff.zoomIn")} onClick={() => zoomTo(stepZoom(scale, 1))}>
-            <ZoomIn className="size-3.5" />
-          </ToolButton>
-          <ToolButton label={t("imageDiff.actualSize")} onClick={() => zoomTo(1)}>
-            <span className="font-mono text-[11px]">1:1</span>
-          </ToolButton>
-          <ToolButton label={t("imageDiff.fit")} active={zoom === null} onClick={fit}>
-            <Maximize className="size-3.5" />
-          </ToolButton>
+          <ZoomControls zoom={zoom} scale={scale} zoomTo={zoomTo} fit={fit} />
         </div>
       </div>
       {(levels > 1 || faces > 1 || hdr) && (
@@ -371,16 +325,77 @@ export function ImageCompareView({ compare, surface = { level: 0, face: 0 }, onS
   );
 }
 
-type PanHandlers = {
+// useViewport is the shared pan and zoom of the compare stages: the fit
+// scale until the user zooms, wheel zoom, drag to pan, and the frame style
+// that centers content of width × height at the current offset.
+export function useViewport(fitScale: number, width: number, height: number) {
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const scale = zoom ?? fitScale;
+  const zoomTo = (z: number) => {
+    const target = clampZoom(z);
+    setOffset((o) => ({ x: (o.x * target) / scale, y: (o.y * target) / scale }));
+    setZoom(target);
+  };
+  const fit = () => {
+    setZoom(null);
+    setOffset({ x: 0, y: 0 });
+  };
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const pan: PanHandlers = {
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      drag.current = { x: e.clientX - offset.x, y: e.clientY - offset.y };
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      if (drag.current) setOffset({ x: e.clientX - drag.current.x, y: e.clientY - drag.current.y });
+    },
+    onPointerUp: () => {
+      drag.current = null;
+    },
+    onWheel: (e: WheelEvent<HTMLDivElement>) => zoomTo(scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)),
+  };
+  const frame: CSSProperties = {
+    width: width * scale,
+    height: height * scale,
+    transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`,
+  };
+  return { zoom, scale, zoomTo, fit, pan, frame };
+}
+
+export function ZoomControls({ zoom, scale, zoomTo, fit }: { zoom: number | null; scale: number; zoomTo: (z: number) => void; fit: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ToolButton label={t("imageDiff.zoomOut")} onClick={() => zoomTo(stepZoom(scale, -1))}>
+        <ZoomOut className="size-3.5" />
+      </ToolButton>
+      <span className="w-12 text-center font-mono tabular-nums" aria-label={t("imageDiff.zoomLevel")}>
+        {Math.round(scale * 100)}%
+      </span>
+      <ToolButton label={t("imageDiff.zoomIn")} onClick={() => zoomTo(stepZoom(scale, 1))}>
+        <ZoomIn className="size-3.5" />
+      </ToolButton>
+      <ToolButton label={t("imageDiff.actualSize")} onClick={() => zoomTo(1)}>
+        <span className="font-mono text-[11px]">1:1</span>
+      </ToolButton>
+      <ToolButton label={t("imageDiff.fit")} active={zoom === null} onClick={fit}>
+        <Maximize className="size-3.5" />
+      </ToolButton>
+    </>
+  );
+}
+
+export type PanHandlers = {
   onPointerDown: (e: PointerEvent<HTMLDivElement>) => void;
   onPointerMove: (e: PointerEvent<HTMLDivElement>) => void;
   onPointerUp: () => void;
   onWheel: (e: WheelEvent<HTMLDivElement>) => void;
 };
 
-function Pane({ label, frame, pan, children }: { label?: string; frame: CSSProperties; pan: PanHandlers; children: ReactNode }) {
+export function Pane({ label, frame, pan, background = "checkerboard", children }: { label?: string; frame: CSSProperties; pan: PanHandlers; background?: string; children: ReactNode }) {
   return (
-    <div className="checkerboard relative h-full cursor-grab touch-none overflow-hidden active:cursor-grabbing" data-testid="image-pane" {...pan}>
+    <div className={cn(background, "relative h-full cursor-grab touch-none overflow-hidden active:cursor-grabbing")} data-testid="image-pane" {...pan}>
       <div className="absolute left-1/2 top-1/2" style={frame} data-testid="image-frame">
         {children}
       </div>
@@ -419,7 +434,7 @@ function Bounds({ stats, width, height }: { stats: ImageStats; width: number; he
   );
 }
 
-function ToolButton({ active, label, onClick, children }: { active?: boolean; label: string; onClick: () => void; children: ReactNode }) {
+export function ToolButton({ active, label, onClick, children }: { active?: boolean; label: string; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -436,7 +451,7 @@ function ToolButton({ active, label, onClick, children }: { active?: boolean; la
 
 type SliderProps = { label: string; value: number; min?: number; max?: number; step?: number; onChange: (v: number) => void };
 
-function Slider({ label, value, min = 0, max = 100, step = 1, onChange }: SliderProps) {
+export function Slider({ label, value, min = 0, max = 100, step = 1, onChange }: SliderProps) {
   return (
     <label className="flex items-center gap-2 whitespace-nowrap text-muted-foreground">
       {label}

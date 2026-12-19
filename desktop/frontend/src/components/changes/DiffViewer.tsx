@@ -8,11 +8,13 @@ import { FontDiff } from "@/components/changes/FontDiff";
 import { ImageDiff } from "@/components/changes/ImageDiff";
 import { MetaDiff, Notice } from "@/components/changes/Notices";
 import { SceneDiff } from "@/components/changes/SceneDiff";
+import { SvgDiff } from "@/components/changes/SvgDiff";
 import { TableDiff } from "@/components/changes/TableDiff";
 import { TextDiff, type DiffLayout, type LineComments, type LineTools } from "@/components/changes/TextDiff";
 import { VideoDiff } from "@/components/changes/VideoDiff";
 import { useTextTools } from "@/hooks/useTextTools";
 import { hasEmbeddedThumbnail } from "@/lib/files";
+import { isSvgPath, useSvgView } from "@/lib/svg";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 
@@ -24,7 +26,8 @@ const isText = (d: FileDiff) => !d.old?.binary && !d.new?.binary;
 
 // viewerFor picks the viewer for a change: visual viewers for images (and the
 // thumbnails .blend and Unreal files embed), models, audio, video, fonts,
-// tables and scenes, the text diff, or metadata for anything else.
+// SVG (rendered preview with the source diff a toggle away), tables and
+// scenes, the text diff, or metadata for anything else.
 export function viewerFor(diff: FileDiff): ComponentType<ViewerProps> {
   if (diff.contentUnavailable) return Notice;
   if (diff.kind === "image" && (diff.old || diff.new)) return ImageDiff;
@@ -33,12 +36,20 @@ export function viewerFor(diff: FileDiff): ComponentType<ViewerProps> {
   if (diff.kind === "video" && (diff.old || diff.new)) return VideoDiff;
   if (diff.kind === "font" && (diff.old || diff.new)) return FontDiff;
   if (hasEmbeddedThumbnail(diff.path) && (diff.old || diff.new)) return ImageDiff;
+  if (isSvgPath(diff.path) && (diff.old?.size || diff.new?.size)) return SvgDiff;
   if (diff.kind === "table" && (diff.old?.size || diff.new?.size)) return TableDiff;
   if (diff.kind === "scene" && (diff.old?.size || diff.new?.size)) return SceneDiff;
   if (diff.hunksOmitted) return Notice;
   if (isText(diff) && (diff.hunks ?? []).length > 0) return TextDiff;
   if (isText(diff)) return Notice;
   return MetaDiff;
+}
+
+// useShowsText tells whether a viewer currently shows the text diff, which
+// is what the blame toggle and the layout buttons apply to.
+export function useShowsText(Viewer: ComponentType<ViewerProps>): boolean {
+  const svgView = useSvgView();
+  return Viewer === TextDiff || (Viewer === SvgDiff && svgView === "source");
 }
 
 type DiffViewerProps = {
@@ -52,7 +63,8 @@ type DiffViewerProps = {
 export function DiffViewer({ root, diff, layout, onLayout, comments }: DiffViewerProps) {
   const { t } = useTranslation();
   const Viewer = viewerFor(diff);
-  const tools = useTextTools(root, diff, Viewer === TextDiff);
+  const showsText = useShowsText(Viewer);
+  const tools = useTextTools(root, diff, showsText);
   const approx = diff.countsApproximate ? "~" : "";
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -80,7 +92,7 @@ export function DiffViewer({ root, diff, layout, onLayout, comments }: DiffViewe
         )}
         <StatusLetter status={diff.untracked ? "untracked" : diff.status} />
         <BlameToggle tools={tools} />
-        {(Viewer === TextDiff || ((Viewer === TableDiff || Viewer === SceneDiff) && (diff.hunks ?? []).length > 0)) && (
+        {((showsText && (diff.hunks ?? []).length > 0) || ((Viewer === TableDiff || Viewer === SceneDiff) && (diff.hunks ?? []).length > 0)) && (
           <div className="ml-1 flex rounded-md border border-border p-0.5" role="group" aria-label={t("diffViewer.diffLayout")}>
             <LayoutButton active={layout === "unified"} label={t("diffViewer.unified")} onClick={() => onLayout("unified")} Icon={Rows3} />
             <LayoutButton active={layout === "split"} label={t("diffViewer.split")} onClick={() => onLayout("split")} Icon={Columns2} />

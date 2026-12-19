@@ -33,7 +33,18 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   playback error checks `HasMedia` and reloads once; model and audio viewers
   follow the same release/`HasMedia`/reload-once rules with `gcTime` 30 s), font compare via `FontDiff`
   (`preview.DecodeFont`/`RenderFontSheet`/`CompareFonts`; `FontDiff.tsx`
-  glyph sheets, metrics, added/removed code points), embedded `.blend`/
+  glyph sheets, metrics, added/removed code points), SVG preview via
+  `SvgDiff` (`service/svg.go`: markup + root `width`/`height`/`viewBox`
+  through `encoding/xml` up to the root element, 8 MiB cap, per-side
+  `error`; svg stays kind `text` on the wire, `viewerFor` routes `.svg` by
+  extension to `SvgDiff.tsx`, rendered only as `<img src=blob:...>` via
+  `lib/svg.ts` `useSvgUrl` (revoked on change/unmount), never inlined;
+  Preview/Source toggle in the global `nipa.svgView` store, Source is
+  `TextDiff`, and `DiffViewer`/`FileDetail` use `useShowsText` so blame and
+  the layout toggle follow it; side-by-side/swipe/onion, pan/zoom
+  (`ImageDiff` `useViewport`/`ZoomControls`/`Pane`) and a checker/light/
+  dark background; Files version and History strip thumbnails through
+  `hooks/useRevisionThumb.ts`), embedded `.blend`/
   `.uasset`/`.umap` thumbnails in `ImageDiff` and the Files grid
   (`lib/files.ts` `hasEmbeddedThumbnail`, daemon `Preview` sets
   `ImagePreview.thumbnail`, "Thumbnail only" note); every viewer,

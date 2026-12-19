@@ -1,9 +1,13 @@
 import type { Commit, Tag } from "@/api/desktop";
 import { translate } from "@/i18n";
+import { isSvgPath } from "@/lib/svg";
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|bmp|tga|tiff?|webp|dds|ktx2|exr|hdr|psd|psb)$/i;
 
 export const isImagePath = (path: string) => IMAGE_EXT.test(path);
+
+// hasVersionThumb: files whose versions show a thumbnail (images and SVG).
+export const hasVersionThumb = (path: string) => isImagePath(path) || isSvgPath(path);
 
 export function commitTitle(message: string): string {
   return message.split("\n", 1)[0].trim() || translate("history.noMessage");

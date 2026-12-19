@@ -3,22 +3,21 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, History as HistoryIcon, Image as ImageIcon, Loader2, Lock, RotateCcw, X } from "lucide-react";
 import { desktop, type Commit, type FileLock } from "@/api/desktop";
 import { BlameToggle } from "@/components/changes/BlameToggle";
-import { viewerFor } from "@/components/changes/DiffViewer";
-import { TextDiff } from "@/components/changes/TextDiff";
+import { useShowsText, viewerFor } from "@/components/changes/DiffViewer";
 import { useTextTools } from "@/hooks/useTextTools";
 import { FileIcon, StatusLetter } from "@/components/changes/FileIcon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { formatBytes } from "@/lib/diff";
 import { kindName, lockFor, statusName, type Row } from "@/lib/files";
-import { commitTitle, isImagePath, shortId } from "@/lib/history";
+import { commitTitle, hasVersionThumb, shortId } from "@/lib/history";
+import { useRevisionThumb } from "@/hooks/useRevisionThumb";
 import { timeAgo } from "@/lib/time";
 import { errorMessage } from "@/lib/utils";
 import { AssetInsight } from "./AssetInsight";
 import { ActionBar, type FileAction } from "./FileMenu";
 import { useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
-import { withAbort } from "@/lib/abort";
 
 const VERSIONS = 20;
 
@@ -141,7 +140,7 @@ export function FileDetail({ root, branch, row, locks, actions, busy, onRestore,
 
 function Viewer({ root, view }: { root: string; view: NonNullable<Awaited<ReturnType<typeof desktop.fileView>>> }) {
   const Component = viewerFor(view);
-  const tools = useTextTools(root, view, Component === TextDiff);
+  const tools = useTextTools(root, view, useShowsText(Component));
   return (
     <div className="flex h-full flex-col">
       {tools.available && (
@@ -161,7 +160,7 @@ function Viewer({ root, view }: { root: string; view: NonNullable<Awaited<Return
 function Versions({ root, branch, path, busy, onRestore, onShowCommit }: { root: string; branch: string; path: string; busy: boolean; onRestore: (c: Commit) => void; onShowCommit: (id: string) => void }) {
   const { t } = useTranslation();
   const versions = useQuery({ queryKey: ["file", root, path, "versions", branch], queryFn: () => desktop.history(root, { branch, path, limit: VERSIONS }), retry: false });
-  const image = isImagePath(path);
+  const image = hasVersionThumb(path);
   return (
     <section aria-label={t("fileDetail.versions")} className="border-t border-border px-4 py-3">
       <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold">
@@ -199,16 +198,10 @@ function Versions({ root, branch, path, busy, onRestore, onShowCommit }: { root:
 }
 
 function VersionThumb({ root, path, commit }: { root: string; path: string; commit: string }) {
-  const thumb = useQuery({
-    queryKey: ["commit", root, commit, path, "thumb"],
-    queryFn: ({ signal }) => withAbort(signal, desktop.imageDiff(root, null, { source: "revision", revision: commit, path }, { maxSize: 128 })),
-    staleTime: Infinity,
-    retry: false,
-  });
-  const info = thumb.data?.new;
+  const thumb = useRevisionThumb(root, path, commit);
   return (
     <span className="checkerboard flex size-9 shrink-0 items-center justify-center overflow-hidden rounded">
-      {info && !info.hdr && info.src ? <img src={info.src} alt={translate("fileDetail.version", { value: shortId(commit) })} className="max-h-full max-w-full object-contain" /> : <ImageIcon className="size-3.5 text-muted-foreground" />}
+      {thumb.src ? <img src={thumb.src} alt={translate("fileDetail.version", { value: shortId(commit) })} className="max-h-full max-w-full object-contain" /> : <ImageIcon className="size-3.5 text-muted-foreground" />}
     </span>
   );
 }

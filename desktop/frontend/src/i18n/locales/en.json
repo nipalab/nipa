@@ -1669,5 +1669,22 @@
   "issues.linkedIssues": "Linked issues",
   "issues.openInTracker": "Open {{key}} in the issue tracker",
   "locksView.globalHint": "Locks apply on every branch",
-  "locksView.allBranches": "All branches"
+  "locksView.allBranches": "All branches",
+  "svgDiff.view": "SVG view",
+  "svgDiff.preview": "Preview",
+  "svgDiff.source": "Source",
+  "svgDiff.reading": "Reading SVG…",
+  "svgDiff.failed": "The SVG could not be read: {{error}}",
+  "svgDiff.nothing": "There is no preview for this SVG.",
+  "svgDiff.sideError": "{{label}}: {{error}}",
+  "svgDiff.tooLarge": "Too large to preview",
+  "svgDiff.empty": "Nothing to show",
+  "svgDiff.background": "Background",
+  "svgDiff.checkerboard": "Checkerboard",
+  "svgDiff.light": "Light",
+  "svgDiff.dark": "Dark",
+  "svgDiff.size": "Rendered size",
+  "svgDiff.widthHeight": "Width × height",
+  "svgDiff.viewBox": "viewBox",
+  "svgDiff.details": "SVG details"
 }
