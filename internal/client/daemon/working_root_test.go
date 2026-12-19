@@ -49,7 +49,7 @@ func TestLockStatus_RootedPaths(t *testing.T) {
 	require.Equal(t, "new.png", files[0].GetPath())
 	require.Equal(t, "tex.png", files[1].GetPath())
 	require.Equal(t, "mine", files[1].GetState())
-	require.Equal(t, "src/tex.png", files[1].GetLockPath(), "the lock keeps its server path")
+	require.Equal(t, "tex.png", files[1].GetLockPath(), "the lock path is a working-copy path too")
 
 	plain := t.TempDir()
 	require.Same(t, st, rootedLockView(plain, st))
@@ -90,4 +90,61 @@ func TestServer_ProxyUnlockRootedMapsThePathOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"src/a.png"}, sent)
 	require.Equal(t, []string{"src/a.png"}, pins.unpinned, "the unpin uses the same server path, not src/src/a.png")
+}
+
+func TestDisplayLockStates_LockPaths(t *testing.T) {
+	wr, err := clientDomain.NewWorkingRoot("assets/art")
+	require.NoError(t, err)
+	root := t.TempDir()
+	clientDomain.SetWorkingRoot(root, wr)
+	t.Cleanup(func() { clientDomain.SetWorkingRoot(root, clientDomain.WorkingRoot{}) })
+
+	files := []*daemonpb.FileLockState{
+		{Path: "assets/art/a/b.png", LockPath: "assets/art/a"},
+		{Path: "assets/art/c.png", LockPath: "assets/art"},
+		{Path: "assets/art/d.png", LockPath: "assets"},
+		{Path: "assets/art/e.png", LockPath: "assets/"},
+		{Path: "assets/art/f.png", LockPath: "other"},
+		{Path: "assets/art/g.png", LockPath: "assets/artwork"},
+		{Path: "assets/art/h.png"},
+	}
+	displayLockStates(root, files)
+	got := make([]string, len(files))
+	for i, f := range files {
+		got[i] = f.GetLockPath()
+	}
+	require.Equal(t, []string{"a", "", "", "", "/other", "/assets/artwork", ""}, got,
+		"a folder lock above the root covers the whole working copy; unrelated paths stay visibly outside it")
+	require.Equal(t, "a/b.png", files[0].GetPath())
+}
+
+// rootedTestClone is a clone of src/ whose config keeps the server sparse
+// prefixes given.
+func rootedTestClone(t *testing.T, sparse []string) string {
+	t.Helper()
+	root := t.TempDir()
+	lr := localrepo.NewLocalRepoWithTarget(root)
+	require.NoError(t, lr.Init(root))
+	wr, err := clientDomain.NewWorkingRoot("src")
+	require.NoError(t, err)
+	require.NoError(t, lr.SetWorkingRoot(wr))
+	require.NoError(t, lr.SaveConfig(clientDomain.Config{Url: "https://nipa.example.com/default/default", Branch: "main", Sparse: sparse}))
+	require.NoError(t, lr.Close())
+	t.Cleanup(func() { clientDomain.SetWorkingRoot(root, clientDomain.WorkingRoot{}) })
+	return root
+}
+
+func TestRepoInfoAndDiskUsage_RootedSparseIsRelativeToTheRoot(t *testing.T) {
+	root := rootedTestClone(t, []string{"src/lib", "src/art"})
+	srv := newOpServer(t, RepoOps{})
+	rp, err := srv.repos.watch(root)
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"lib", "art"}, rp.info().GetSparse(), "what SetSparse takes back")
+	res, err := srv.DiskUsage(context.Background(), &daemonpb.DiskUsageRequest{Root: root})
+	require.NoError(t, err)
+	require.Equal(t, []string{"lib", "art"}, res.GetSparse())
+
+	require.NoError(t, rp.localRepo.SaveConfig(clientDomain.Config{Url: rp.cfg.Url, Branch: "main", Sparse: []string{"src"}}))
+	require.Empty(t, rp.info().GetSparse(), "the root alone is a full checkout of the working copy")
 }

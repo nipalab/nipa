@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 
+	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
 	"github.com/nipalab/nipa/internal/client/usecase"
 )
@@ -22,7 +23,7 @@ func (s *Server) DiskUsage(ctx context.Context, req *daemonpb.DiskUsageRequest) 
 			CacheObjects: usage.CacheObjects,
 			CacheBytes:   usage.CacheBytes,
 			PinnedPaths:  append([]string{}, usage.Pins...),
-			Sparse:       append([]string{}, rp.config().Sparse...),
+			Sparse:       append([]string{}, clientDomain.WorkingRootOf(rp.root).SparseToDisk(rp.config().Sparse)...),
 		}
 		return nil
 	})

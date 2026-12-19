@@ -301,13 +301,17 @@ working copy), is opaque to the parent:
   - Public usecase results (status, diff, conflicts, push plan, shelf
     entries, blobs) are disk paths; a server path outside the root is shown
     as `/docs/x`. Lock output shows `solver.cpp (src/solver.cpp)` in the
-    CLI; lock JSON, `ProxyListFileLocks` and daemon lock paths
-    (`LockPath`) stay server paths. `log` prints no file paths, so it has
-    no hint.
+    CLI; lock JSON and `ProxyListFileLocks` stay server paths. The
+    daemon's `LockStatus` maps `LockPath` to the working copy like `Path`
+    (clients match folder locks against working-copy paths); a folder lock
+    above the root is `""`, the whole working copy. `log` prints no file
+    paths, so it has no hint.
   - Declared externals are off inside a re-rooted copy (its
     `.nipaexternals` would be the project root's, outside the root), and so
     is provenance (`.nipaprovenance` lives at the project root):
-    `provenance set` refuses, reads see none. Nested `.nipa` folders still
+    `provenance set`/`init`/`show` refuse (the CLI opens the clone first,
+    so its root is known), `SaveProvenance` never writes there, other
+    reads see none. Nested `.nipa` folders still
     bound it.
   - `nipa init` (adopt) has no `--root`: adopting a folder as a re-rooted
     copy is not supported.

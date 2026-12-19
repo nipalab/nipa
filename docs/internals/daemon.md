@@ -87,8 +87,9 @@ all after ops and stage/restore) for the GUI, and `Status` reports `added`
 (staged paths the snapshot does not track) and `root` (the project folder of a
 re-rooted clone, `nipa clone --root`; every path the daemon returns or takes
 is then relative to it, and the handlers that read localrepo rows or forward
-lock paths map them: `ListFiles`, `SearchFiles`, `LockStatus`,
-`ProxyLockFile`/`ProxyUnlockFile`, `SyncPlan`; see client.md "Re-rooted
+lock paths map them: `ListFiles`, `SearchFiles`, `LockStatus` (`Path` and
+`LockPath`), `ProxyLockFile`/`ProxyUnlockFile`, `SyncPlan`, and the sparse
+prefixes of `RepoInfo`/`DiskUsage` (what `SetSparse` takes back); see client.md "Re-rooted
 working copies"). Watcher paths are disk paths; `RefreshStatEntries` maps
 them to server. An fsnotify watcher debounces events into
 dirty batches and a background reconciler refreshes `stat_cache` through

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -91,8 +92,10 @@ func rootedLockView(root string, st *clientDomain.Status) *clientDomain.Status {
 	return &server
 }
 
-// displayLockStates maps the file paths of lock states back to the working
-// copy's (LockPath stays the lock's server path).
+// displayLockStates maps the paths of lock states back to the working
+// copy's, like every path of Status: the file path and the lock's path, which
+// clients match against working-copy paths (folder locks cover the files
+// below them).
 func displayLockStates(root string, files []*daemonpb.FileLockState) {
 	wr := clientDomain.WorkingRootOf(root)
 	if wr.IsIdentity() {
@@ -100,7 +103,24 @@ func displayLockStates(root string, files []*daemonpb.FileLockState) {
 	}
 	for _, f := range files {
 		f.Path = wr.DiskOrServer(f.Path)
+		if f.LockPath != "" {
+			f.LockPath = displayLockPath(wr, f.LockPath)
+		}
 	}
+}
+
+// displayLockPath is the working-copy path of the server lock path p. A
+// folder lock above the working root covers the whole working copy, so it is
+// the working-copy folder itself (""), never a path a client could resolve
+// outside it.
+func displayLockPath(wr clientDomain.WorkingRoot, p string) string {
+	if d, ok := wr.ToDisk(p); ok {
+		return d
+	}
+	if strings.HasPrefix(wr.Prefix(), strings.TrimSuffix(p, "/")+"/") {
+		return ""
+	}
+	return wr.DiskOrServer(p)
 }
 
 func scopeLocks(res *daemonpb.LockStatusResponse) []*pb.FileLockDetail {
