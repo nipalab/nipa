@@ -148,3 +148,15 @@ func TestRepoInfoAndDiskUsage_RootedSparseIsRelativeToTheRoot(t *testing.T) {
 	require.NoError(t, rp.localRepo.SaveConfig(clientDomain.Config{Url: rp.cfg.Url, Branch: "main", Sparse: []string{"src"}}))
 	require.Empty(t, rp.info().GetSparse(), "the root alone is a full checkout of the working copy")
 }
+
+func TestDiskUsage_RootedPinnedPathsAreWorkingCopyPaths(t *testing.T) {
+	root := rootedTestClone(t, nil)
+	srv := newOpServer(t, RepoOps{})
+	rp, err := srv.repos.watch(root)
+	require.NoError(t, err)
+	require.NoError(t, rp.localRepo.PinPaths([]string{"src/art/hero.png", "docs/a.md"}))
+
+	res, err := srv.DiskUsage(context.Background(), &daemonpb.DiskUsageRequest{Root: root})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"art/hero.png", "/docs/a.md"}, res.GetPinnedPaths())
+}

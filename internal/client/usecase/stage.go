@@ -328,7 +328,8 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 		var err error
 		_, tracked := idx.byPath[p]
 		inside := false
-		if d, ok := wr.ToDisk(p); ok {
+		d, ok := wr.ToDisk(p)
+		if ok {
 			_, inside = bounds.Covering(d)
 		}
 		switch {
@@ -340,7 +341,8 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 			// Staged before the boundary existed: the parent never looks
 			// inside the nested copy, and push refuses the path until it is
 			// unstaged (classifyStaged), so it stays listed from its row.
-			stagedInside = append(stagedInside, p)
+			// The warning names the working-copy path nipa remove takes.
+			stagedInside = append(stagedInside, d)
 		case tracked:
 			// A tracked file that is a folder now is a deletion.
 			_, err = statTracked(w.root, p)
