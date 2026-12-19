@@ -195,7 +195,7 @@ func (p *Push) Plan(ctx context.Context, root string) (*domain.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := p.checkStagedTree(staged, baseByPath, toRead, removed); err != nil {
+	if err := p.checkStagedTree(root, staged, baseByPath, toRead, removed); err != nil {
 		return nil, err
 	}
 	collector := newPlanCollector()
@@ -302,7 +302,7 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 	}
 	// A path that would be both a file and a folder is refused by the server;
 	// say so before the upload instead of after it.
-	if err := p.checkStagedTree(staged, baseByPath, toRead, removed); err != nil {
+	if err := p.checkStagedTree(root, staged, baseByPath, toRead, removed); err != nil {
 		return nil, nil, err
 	}
 	pins, err := p.localRepo.ListPins()
@@ -886,8 +886,9 @@ func scanPushFile(sf stagedFile, sink chunkSink) (*serverDomain.PushFile, error)
 		return nil, err
 	}
 	if rawSize != sf.info.size {
-		return nil, domain.NewUserError(fmt.Sprintf("file %q changed while reading", sf.path)).
-			WithHint("re-run nipa add after the write finishes", "nipa add "+sf.path)
+		shown := displayPath(sf.root, sf.path)
+		return nil, domain.NewUserError(fmt.Sprintf("file %q changed while reading", shown)).
+			WithHint("re-run nipa add after the write finishes", "nipa add "+shown)
 	}
 	// The list grew by doubling; a whole tree's lists are kept until the push
 	// lands, so they are kept at their size.

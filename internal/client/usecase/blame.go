@@ -126,7 +126,7 @@ func (b *Blame) Run(ctx context.Context, root, filePath, rev string, progress Bl
 	}
 	// The working file is read by its disk path, the history by its server
 	// path; the result names the path the user gave.
-	w := &blameWalk{b: b, ctx: ctx, nu: nu, path: serverRel(root, p), progress: progress, fetched: &fetched}
+	w := &blameWalk{b: b, ctx: ctx, nu: nu, path: serverRel(root, p), display: p, progress: progress, fetched: &fetched}
 	res = &BlameResult{Path: p}
 	if working == nil {
 		res.Revision = start
@@ -199,10 +199,12 @@ func (b *Blame) startCommit(ctx context.Context, nu *clientDomain.NipaUrl, cfg *
 }
 
 type blameWalk struct {
-	b        *Blame
-	ctx      context.Context
-	nu       *clientDomain.NipaUrl
-	path     string
+	b    *Blame
+	ctx  context.Context
+	nu   *clientDomain.NipaUrl
+	path string
+	// display is the path the user gave, which messages name.
+	display  string
 	progress BlameProgress
 	done     int
 	total    int
@@ -315,10 +317,10 @@ func (w *blameWalk) version(commitID string) (blameVersion, error) {
 		return blameVersion{}, nil
 	}
 	if entry.IsBinary {
-		return blameVersion{}, &blameLimit{notText(w.path)}
+		return blameVersion{}, &blameLimit{notText(w.display)}
 	}
 	if entry.SizeBytes > BlameMaxBytes {
-		return blameVersion{}, &blameLimit{tooLargeToBlame(w.path)}
+		return blameVersion{}, &blameLimit{tooLargeToBlame(w.display)}
 	}
 	missing, err := w.b.repo.MissingChunks(entry.ChunkHashes)
 	if err != nil {

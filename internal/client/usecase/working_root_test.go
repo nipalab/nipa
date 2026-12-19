@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/localrepo"
 	"github.com/nipalab/nipa/internal/diff"
@@ -484,4 +486,123 @@ func TestRepo_CloneRooted_RefusesAFileOutsideTheRoot(t *testing.T) {
 	// file written outside the working copy.
 	err := repo.CloneRooted(context.Background(), "http://example.com/org/project", "example.com", "org", "project", "main", "assets", nil, target)
 	require.ErrorContains(t, err, "outside the working copy root")
+}
+
+func TestRooted_ShelveMessagesNameWorkingCopyPaths(t *testing.T) {
+	c, _ := newRootedClone(t, newDeltaServer(t))
+	sh := NewShelve(c.lr, c.wc(), c.root)
+	ctx := context.Background()
+
+	c.write("main.go", "shelved\n")
+	shelf, err := sh.Create(ctx, ShelveOptions{Name: "wip", Paths: []string{"main.go"}})
+	require.NoError(t, err)
+	c.write("main.go", "dirty\n")
+	_, err = sh.Apply(ctx, shelf.ID, false)
+	require.ErrorContains(t, err, "local changes to main.go would be overwritten")
+	require.NotContains(t, err.Error(), "src/")
+
+	require.NoError(t, c.lr.SaveShelfState(&domain.ShelfState{
+		ShelfID: shelf.ID, ShelfName: "wip", Keep: true,
+		Conflicts: []string{"src/main.go", "src/util.go"}, ConflictBinary: []string{"src/main.go"},
+	}))
+	_, err = sh.Continue()
+	var derr *domain.Error
+	require.ErrorAs(t, err, &derr)
+	require.Equal(t, "main.go is still unresolved; pick a side first", derr.Message)
+	require.Equal(t, "nipa shelve resolve main.go --theirs", derr.Action, "the hint is a command that works here")
+
+	c.write("util.go", "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n")
+	require.NoError(t, c.lr.SaveShelfState(&domain.ShelfState{
+		ShelfID: shelf.ID, ShelfName: "wip", Keep: true,
+		Conflicts: []string{"src/main.go", "src/util.go"}, ConflictBinary: []string{"src/main.go"}, Resolved: []string{"src/main.go"},
+	}))
+	_, err = sh.Continue()
+	require.ErrorContains(t, err, "util.go")
+	require.NotContains(t, err.Error(), "src/util.go")
+}
+
+func TestRooted_BlobErrorsNameWorkingCopyPaths(t *testing.T) {
+	c, _ := newRootedClone(t, newDeltaServer(t))
+	d := NewDiff(nil, nil, c.lr)
+	ctx := context.Background()
+
+	_, err := d.StatBlob(ctx, c.root, BlobRequest{Source: BlobSnapshot, Path: "nope.go"})
+	require.ErrorIs(t, err, ErrFileMissing)
+	require.EqualError(t, err, "nope.go is not tracked")
+
+	c.write("main.go", "shelved\n")
+	shelf, err := NewShelve(c.lr, c.wc(), c.root).Create(ctx, ShelveOptions{Name: "wip", Paths: []string{"main.go"}})
+	require.NoError(t, err)
+	err = d.ReadBlob(ctx, c.root, BlobRequest{Source: BlobShelf, Revision: shelf.ID, Path: "util.go"}, func(diff.Entry, io.Reader) error { return nil })
+	require.ErrorIs(t, err, ErrFileMissing)
+	require.ErrorContains(t, err, "util.go is not in this side of shelf")
+	require.NotContains(t, err.Error(), "src/")
+	_, err = d.StatBlob(ctx, c.root, BlobRequest{Source: BlobShelf, Revision: shelf.ID, Path: "util.go"})
+	require.ErrorContains(t, err, "util.go is not in this side of shelf")
+	require.NotContains(t, err.Error(), "src/")
+}
+
+func TestDisplayMissing(t *testing.T) {
+	missing := missingFile("src/a.go is not tracked")
+	require.EqualError(t, displayMissing(missing, "src/a.go", "a.go"), "a.go is not tracked")
+	require.EqualError(t, missing, "src/a.go is not tracked", "the original error is not changed")
+	require.Same(t, missing, displayMissing(missing, "a.go", "a.go"), "no root, nothing to map")
+	other := errors.New("src/a.go is not tracked")
+	require.Same(t, other, displayMissing(other, "src/a.go", "a.go"), "only missing-file errors are rewritten")
+	unrelated := missingFile("src/b.go is not tracked")
+	require.Same(t, unrelated, displayMissing(unrelated, "src/a.go", "a.go"), "a message about another path stays")
+	require.NoError(t, displayMissing(nil, "src/a.go", "a.go"))
+}
+
+// rootedAt registers root as a re-rooted working copy of src/.
+func rootedAt(t *testing.T, root string) {
+	t.Helper()
+	wr, err := domain.NewWorkingRoot("src")
+	require.NoError(t, err)
+	domain.SetWorkingRoot(root, wr)
+	t.Cleanup(func() { domain.SetWorkingRoot(root, domain.WorkingRoot{}) })
+}
+
+func TestRooted_PushRefusalsNameWorkingCopyPaths(t *testing.T) {
+	root := t.TempDir()
+	rootedAt(t, root)
+
+	err := stagedClashError(root, []stagedClash{{path: "src/a", staged: true, left: []string{"src/a/x", "docs/y"}}})
+	var derr *domain.Error
+	require.ErrorAs(t, err, &derr)
+	require.Contains(t, derr.Message, `"a" is staged as a file, but the tracked files below it are not staged for deletion: a/x, /docs/y`)
+	require.Equal(t, "nipa add a", derr.Action)
+	err = stagedClashError(root, []stagedClash{{path: "src/b", below: "src/b/c"}})
+	require.ErrorContains(t, err, `"b/c" is staged below "b"`)
+
+	err = nameCollisionError("push", root, [][]string{{"src/Foo.png", "src/foo.png"}})
+	require.ErrorAs(t, err, &derr)
+	require.NotContains(t, derr.Message, "src/")
+	require.Equal(t, "nipa add Foo.png", derr.Action)
+
+	writeRepoFile(t, root, "a.txt", "abc")
+	_, err = scanPushFile(stagedFile{path: "src/a.txt", root: root, info: fileStat{size: 99}, cfg: chunker.DefaultConfig}, newPlanCollector())
+	require.ErrorAs(t, err, &derr)
+	require.Equal(t, `file "a.txt" changed while reading`, derr.Message)
+	require.Equal(t, "nipa add a.txt", derr.Action)
+}
+
+func TestRooted_RequestReleaseNamesTheGivenPath(t *testing.T) {
+	c, _ := newRootedClone(t, newDeltaServer(t))
+	client := &stubRequestClient{stubLockClient: &stubLockClient{}}
+	_, _, err := newTestFileLockUsecase(t, c.lr, client).RequestRelease(context.Background(), c.root, "main.go", "", "")
+	require.EqualError(t, err, "main.go is not locked")
+}
+
+func TestRooted_RevisionRestoreMissingNamesTheGivenPath(t *testing.T) {
+	fx := newRevisionFixture(t, map[string]string{}, map[string]string{"src/a.txt": "old\n"})
+	wr, err := domain.NewWorkingRoot("src")
+	require.NoError(t, err)
+	require.NoError(t, fx.lr.SetWorkingRoot(wr))
+	t.Cleanup(func() { domain.SetWorkingRoot(fx.root, domain.WorkingRoot{}) })
+
+	err = fx.run(t, "nope.txt", fx.commit)
+	require.ErrorIs(t, err, ErrFileMissing)
+	require.ErrorContains(t, err, "nope.txt does not exist in")
+	require.NotContains(t, err.Error(), "src/")
 }

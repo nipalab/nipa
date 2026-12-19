@@ -101,4 +101,8 @@ func TestProvenance_RootedIsRefusedBeforeTheCloneIsOpen(t *testing.T) {
 	_, err = os.Stat(filepath.Join(root, provenance.FileName))
 	require.ErrorIs(t, err, os.ErrNotExist, "init writes nothing into the root folder")
 	require.Empty(t, stagedPaths(t, root))
+
+	domain.SetWorkingRoot(root, domain.WorkingRoot{})
+	_, err = runCmdInDir(t, root, newProvenanceCmd(), "report")
+	require.ErrorContains(t, err, "re-rooted working copy", "report refuses like show, set and init")
 }

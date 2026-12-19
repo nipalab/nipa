@@ -109,7 +109,7 @@ func (failingLister) ListDir(string) ([]string, []domain.SnapshotFile, error) {
 }
 
 func TestNameCollisionError(t *testing.T) {
-	err := nameCollisionError("push", [][]string{{"Foo.png", "foo.png"}})
+	err := nameCollisionError("push", "", [][]string{{"Foo.png", "foo.png"}})
 	require.ErrorContains(t, err, "cannot push: "+serverDomain.NameCollisionMessage)
 	require.ErrorContains(t, err, `"Foo.png" and "foo.png"`)
 	var userErr *domain.Error
@@ -122,7 +122,7 @@ func TestNameCollisionError(t *testing.T) {
 	for i := 0; i < stagedClashLimit+2; i++ {
 		many = append(many, []string{fmt.Sprintf("F%02d", i), fmt.Sprintf("f%02d", i)})
 	}
-	err = nameCollisionError("add", many)
+	err = nameCollisionError("add", "", many)
 	require.ErrorContains(t, err, "cannot add: ")
 	require.ErrorContains(t, err, "(and 2 more)")
 	require.NotContains(t, err.Error(), `"F20"`)

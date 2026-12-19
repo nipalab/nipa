@@ -256,6 +256,9 @@ func (c *Cli) setupProvenanceReportCmd() *cobra.Command {
 				return err
 			}
 			defer cleanup()
+			if err := usecase.RefuseRootedProvenance(root); err != nil {
+				return err
+			}
 			d := c.useCase.Diff()
 			if since != "" && d == nil {
 				return domain.NewUserError("diff is not available")

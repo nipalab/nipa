@@ -185,7 +185,16 @@ func joinRepoPath(dir, name string) string {
 
 // nameCollisionError is the client's refusal of names that differ only by
 // letter case or Unicode composition; verb is the command ("push", "add").
-func nameCollisionError(verb string, collisions [][]string) error {
+// The collisions hold server paths; the message and hint name the
+// working-copy paths of root.
+func nameCollisionError(verb, root string, collisions [][]string) error {
+	if !workingRootOf(root).IsIdentity() {
+		mapped := make([][]string, len(collisions))
+		for i, paths := range collisions {
+			mapped[i] = displayPaths(root, paths)
+		}
+		collisions = mapped
+	}
 	shown := collisions
 	more := ""
 	if len(shown) > stagedClashLimit {
@@ -298,7 +307,7 @@ func indexDirs(paths []string) map[string]*dirListing {
 // checkStagedNames refuses a push whose written files add a name that
 // collides with another entry of its directory. It runs before the first
 // chunk is read or uploaded.
-func (p *Push) checkStagedNames(scope *trackedScope, toRead []stagedFile, removed []string) error {
+func (p *Push) checkStagedNames(root string, scope *trackedScope, toRead []stagedFile, removed []string) error {
 	var added []string
 	for _, sf := range toRead {
 		if _, tracked := scope.files[sf.path]; !tracked {
@@ -322,7 +331,7 @@ func (p *Push) checkStagedNames(scope *trackedScope, toRead []stagedFile, remove
 		return err
 	}
 	if len(collisions) > 0 {
-		return nameCollisionError("push", collisions)
+		return nameCollisionError("push", root, collisions)
 	}
 	return nil
 }
@@ -374,7 +383,7 @@ func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string, insid
 		return err
 	}
 	if len(collisions) > 0 {
-		return nameCollisionError("add", collisions)
+		return nameCollisionError("add", w.root, collisions)
 	}
 	return nil
 }

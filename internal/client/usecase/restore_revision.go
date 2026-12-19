@@ -108,7 +108,7 @@ func (r *RevisionRestore) Run(ctx context.Context, root, path, commitID string, 
 	}
 	file, err := r.revisionFile(ctx, nu, commitID, p)
 	if err != nil {
-		return err
+		return displayMissing(err, p, disk)
 	}
 	job := materializeJob{file: file}
 	if tracked, ok, err := r.repo.SnapshotFile(p); err != nil {

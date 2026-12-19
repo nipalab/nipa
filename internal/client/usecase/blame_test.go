@@ -424,3 +424,17 @@ func TestBlameCommit_ImportedAuthor(t *testing.T) {
 	require.Equal(t, "git:default:0123456789abcdef0123456789abcdef01234567", c.Origin)
 	require.Empty(t, c.Hash)
 }
+
+func TestBlame_RootedLimitNamesTheGivenPath(t *testing.T) {
+	fx := newBlameFixture(t)
+	wr, err := clientDomain.NewWorkingRoot("src")
+	require.NoError(t, err)
+	require.NoError(t, fx.lr.SetWorkingRoot(wr))
+	t.Cleanup(func() { clientDomain.SetWorkingRoot(fx.root, clientDomain.WorkingRoot{}) })
+	c1 := fx.commit(t, 1, nil, "Ana", map[string]string{"src/a.bin": "\x00\x01\x02binary"})
+	fx.client.logs[snow.ID(1).Base36()] = []*serverDomain.CommitLogEntry{c1}
+	fx.client.branches["main"] = &serverDomain.Branch{Name: "main", CommitID: ptrID(snow.ID(1))}
+
+	_, err = fx.run(t, "a.bin", "main")
+	require.EqualError(t, err, "a.bin is not a text file; blame works on text files only")
+}

@@ -150,6 +150,7 @@ func (f *FileLock) RequestRelease(ctx context.Context, root, path, branch, messa
 	if err != nil {
 		return nil, nil, err
 	}
+	asked := path
 	path = lockServerPath(root, path)
 	branch = strings.TrimSpace(branch)
 	if branch == "" {
@@ -165,7 +166,7 @@ func (f *FileLock) RequestRelease(ctx context.Context, root, path, branch, messa
 	}
 	lock := coveringLock(locks, path, branch, list.Global())
 	if lock == nil {
-		return nil, nil, domain.NewUserError(fmt.Sprintf("%s is not locked", path))
+		return nil, nil, domain.NewUserError(fmt.Sprintf("%s is not locked", asked))
 	}
 	request, err := requester.RequestFileLockRelease(ctx, url.Org, url.Project, lock.ID, strings.TrimSpace(message))
 	if err != nil {

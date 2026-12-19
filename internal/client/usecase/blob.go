@@ -69,6 +69,11 @@ func (d *Diff) ReadBlob(ctx context.Context, root string, req BlobRequest, fn fu
 			return user(e, r)
 		}
 	}
+	return displayMissing(d.readStoredBlob(ctx, root, req, p, fn), p, display)
+}
+
+// readStoredBlob is ReadBlob of a stored version, by server path p.
+func (d *Diff) readStoredBlob(ctx context.Context, root string, req BlobRequest, p string, fn func(diff.Entry, io.Reader) error) error {
 	switch req.Source {
 	case BlobSnapshot:
 		snapshot, err := d.localRepo.Snapshot()
@@ -77,7 +82,7 @@ func (d *Diff) ReadBlob(ctx context.Context, root string, req BlobRequest, fn fu
 		}
 		entry, ok := snapshotEntries(snapshot, DiffOptions{Paths: []string{p}}, nil)[p]
 		if !ok {
-			return missingFile(fmt.Sprintf("%s is not tracked", display))
+			return missingFile(fmt.Sprintf("%s is not tracked", p))
 		}
 		if err := d.pristine(root).ensureSnapshotContent(ctx, snapshotFilesAt(snapshot, p)); err != nil {
 			return err
@@ -204,7 +209,20 @@ func (d *Diff) StatBlob(ctx context.Context, root string, req BlobRequest) (Blob
 	if st.Entry.Path != "" {
 		st.Entry.Path = display
 	}
-	return st, err
+	return st, displayMissing(err, p, display)
+}
+
+// displayMissing names the user's path in a missing-file error about the
+// server path p (every such message starts with the path), so a re-rooted
+// clone reports the path it was asked for; other errors go through as is.
+func displayMissing(err error, p, display string) error {
+	var e *clientDomain.Error
+	if p == display || !errors.As(err, &e) || !errors.Is(e.Cause, ErrFileMissing) || !strings.HasPrefix(e.Message, p+" ") {
+		return err
+	}
+	out := *e
+	out.Message = display + strings.TrimPrefix(e.Message, p)
+	return &out
 }
 
 // statStoredBlob is StatBlob of a stored version, by server path p.

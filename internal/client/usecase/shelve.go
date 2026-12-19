@@ -384,7 +384,7 @@ func (s *Shelve) shelveWorkingFile(p string, base domain.SnapshotFile, isTracked
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, domain.NewUserError(fmt.Sprintf("%s is not a regular file", p))
+		return nil, domain.NewUserError(fmt.Sprintf("%s is not a regular file", displayPath(s.root, p)))
 	}
 	isBinary, err := chunker.ProbeBinary(f)
 	if err != nil {
@@ -601,7 +601,7 @@ func (s *Shelve) refuseDirty(ctx context.Context, shelf *domain.Shelf, cfg *doma
 		}
 	}
 	if len(outside) > 0 {
-		return domain.NewUserError(fmt.Sprintf("%s is outside this clone's checkout; add its folder to the checkout first", strings.Join(outside, ", ")))
+		return domain.NewUserError(fmt.Sprintf("%s is outside this clone's checkout; add its folder to the checkout first", strings.Join(displayPaths(s.root, outside), ", ")))
 	}
 	st, err := s.wc.status(ctx)
 	if err != nil {
@@ -622,7 +622,7 @@ func (s *Shelve) refuseDirty(ctx context.Context, shelf *domain.Shelf, cfg *doma
 	if len(hits) == 0 {
 		return nil
 	}
-	return domain.NewUserError(fmt.Sprintf("local changes to %s would be overwritten; shelve or discard them first", strings.Join(hits, ", ")))
+	return domain.NewUserError(fmt.Sprintf("local changes to %s would be overwritten; shelve or discard them first", strings.Join(displayPaths(s.root, hits), ", ")))
 }
 
 // Abort stops a shelf apply waiting on conflicts: every path it wrote goes
@@ -692,11 +692,14 @@ func (s *Shelve) Continue() (*domain.ShelfState, error) {
 			continue
 		}
 		kind := state.ConflictKinds[p]
+		// Conflicts are kept by server path; messages and the resolve hint
+		// name the working-copy path nipa shelve resolve takes.
+		shown := displayPath(s.root, p)
 		if binary[p] || (kind != "" && kind != domain.ConflictText) {
-			return nil, domain.NewUserError(fmt.Sprintf("%s is still unresolved; pick a side first", p)).
-				WithHint("keep the synced version or take the shelved one", "nipa shelve resolve "+p+" --theirs")
+			return nil, domain.NewUserError(fmt.Sprintf("%s is still unresolved; pick a side first", shown)).
+				WithHint("keep the synced version or take the shelved one", "nipa shelve resolve "+shown+" --theirs")
 		}
-		if err := checkWorkingMarkers(diskPath(s.root, p), p); err != nil {
+		if err := checkWorkingMarkers(diskPath(s.root, p), shown); err != nil {
 			return nil, err
 		}
 	}
