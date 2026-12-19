@@ -14,6 +14,7 @@ const ServiceTokenPrefix = "nipa_st_"
 // Service token scopes.
 const (
 	ServiceTokenScopeRead          = "read"
+	ServiceTokenScopeContentsRead  = "contents:read"
 	ServiceTokenScopeChecksWrite   = "checks:write"
 	ServiceTokenScopeWebhooksWrite = "webhooks:write"
 )
@@ -21,6 +22,7 @@ const (
 // ServiceTokenScopes lists every scope in display order.
 var ServiceTokenScopes = []string{
 	ServiceTokenScopeRead,
+	ServiceTokenScopeContentsRead,
 	ServiceTokenScopeChecksWrite,
 	ServiceTokenScopeWebhooksWrite,
 }

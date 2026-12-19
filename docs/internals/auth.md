@@ -22,6 +22,22 @@ refresh. `POST /me/password` revokes the caller too and answers with a fresh
 `LoginResponse` + refresh cookie that the SPA installs. Service tokens keep
 their own per-request creator check.
 
+Flow for project service tokens on gRPC and in the CLI (server side and the
+RPC allowlist in `docs/internals/server.md`): the gRPC `Interceptor` routes a
+`Bearer nipa_st_...` to `ServiceToken.Authenticate` (never to
+`ValidateToken`) when `WithServiceTokens` is set; the resulting claims are the
+creator's, tagged with `ServiceTokenID`, so PBAC, audit (`service_token_id`),
+the `token:<id>` rate-limit bucket and the creator-must-still-be-admin check
+apply exactly as on REST. Client: `usecase.ServiceTokenEnv`
+(`NIPA_SERVICE_TOKEN`, `internal/client/usecase/service_token.go`) is read by
+`Session` and `Auth` through their `getenv`. When set (trimmed, non-empty),
+`Session.AccessToken` returns it (a value without the `nipa_st_` prefix is a
+400 user error) without touching the keyring, `Session.Refresh` returns a 401
+"the server rejected NIPA_SERVICE_TOKEN" instead of refreshing, SSH
+re-authentication or prompting, and `Auth.MakeSureLoggedIn` succeeds without a
+stored session. The token is never passed to `SaveToken`. Unset, behaviour is
+unchanged. The daemon (`nipa serve`) account view still reads the keyring.
+
 Flow for refresh sessions (`internal/usecase/auth_refresh.go`, both
 dialects: sqlite migration `000020`, postgres `000004`): one `refresh_tokens`
 row per session, rotated in place. The wire token is

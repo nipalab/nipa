@@ -104,6 +104,8 @@ var serviceTokenRoutes = map[string]string{
 	"GET /api/v1/orgs/{org}/projects/{project}/commits":                                          domain.ServiceTokenScopeRead,
 	"GET /api/v1/orgs/{org}/projects/{project}/commits/{commit}/diff":                            domain.ServiceTokenScopeRead,
 	"GET /api/v1/orgs/{org}/projects/{project}/commits/{commit}/contains":                        domain.ServiceTokenScopeRead,
+	"GET /api/v1/orgs/{org}/projects/{project}/tree":                                             domain.ServiceTokenScopeContentsRead,
+	"GET /api/v1/orgs/{org}/projects/{project}/blob":                                             domain.ServiceTokenScopeContentsRead,
 	"GET /api/v1/orgs/{org}/projects/{project}/tags":                                             domain.ServiceTokenScopeRead,
 	"GET /api/v1/orgs/{org}/projects/{project}/tags/{name}":                                      domain.ServiceTokenScopeRead,
 	"GET /api/v1/orgs/{org}/projects/{project}/merge-requests":                                   domain.ServiceTokenScopeRead,

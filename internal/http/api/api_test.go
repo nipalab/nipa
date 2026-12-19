@@ -2215,6 +2215,21 @@ func TestAPIRoutes(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, status(http.MethodGet, base+"/service-tokens", "", token), "tokens cannot manage tokens")
 		require.Equal(t, http.StatusForbidden, status(http.MethodGet, server.URL+"/api/v1/orgs/default/projects/missing/branches", "", token))
 		require.Equal(t, http.StatusUnauthorized, status(http.MethodGet, base+"/branches", "", domain.ServiceTokenPrefix+"bogus"))
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, base+"/tree?rev=st-line&path=st", "", token), "tree needs contents:read")
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, base+"/blob?rev=st-line&path=st/one.txt", "", token), "blob needs contents:read")
+
+		contents := decodeBody[model.ServiceTokenResponse](t, doMethod(t, http.MethodPost, base+"/service-tokens",
+			`{"name":"CI clone","scopes":["contents:read"]}`, aliceLogin.AccessToken))
+		require.Equal(t, []string{"contents:read"}, contents.Scopes)
+		require.Equal(t, http.StatusOK, status(http.MethodGet, base+"/tree?rev=st-line&path=st", "", contents.Token))
+		blob := doGet(t, base+"/blob?rev=st-line&path=st/one.txt", contents.Token)
+		require.Equal(t, http.StatusOK, blob.StatusCode)
+		blobBody, err := io.ReadAll(blob.Body)
+		require.NoError(t, err)
+		_ = blob.Body.Close()
+		require.Equal(t, "one", string(blobBody))
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, base+"/branches", "", contents.Token), "contents:read does not imply read")
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, server.URL+"/api/v1/orgs/default/projects/missing/tree", "", contents.Token))
 
 		contains := func(commit, ref string) model.CommitContainsResponse {
 			resp := doGet(t, base+"/commits/"+commit+"/contains?ref="+ref, token)

@@ -41,6 +41,7 @@ type tokenValidator interface {
 
 type Interceptor struct {
 	tokenValidator tokenValidator
+	serviceTokens  serviceTokenAuthenticator
 	proxies        []netip.Prefix
 }
 
@@ -48,6 +49,14 @@ func NewInterceptor(tokenValidator tokenValidator) *Interceptor {
 	return &Interceptor{
 		tokenValidator: tokenValidator,
 	}
+}
+
+// WithServiceTokens accepts project service tokens (nipa_st_...) on the
+// read-only RPCs listed in serviceTokenRPCs. Without it a service token is
+// handed to the JWT validator and rejected, as before.
+func (i *Interceptor) WithServiceTokens(st serviceTokenAuthenticator) *Interceptor {
+	i.serviceTokens = st
+	return i
 }
 
 // WithTrustedProxies sets the proxies whose x-forwarded-for is honoured for
@@ -92,9 +101,18 @@ func (i *Interceptor) JWTUnary() func(ctx context.Context, req interface{}, info
 			return nil, status.Error(codes.Unauthenticated, "invalid authorization header")
 		}
 
-		claims, err := i.tokenValidator.ValidateToken(ctx, tokenString)
-		if err != nil {
-			return nil, tokenError(err)
+		var claims *domain.Claims
+		var err error
+		if i.isServiceToken(tokenString) {
+			claims, err = i.serviceTokenClaims(ctx, info.FullMethod, tokenString, req)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			claims, err = i.tokenValidator.ValidateToken(ctx, tokenString)
+			if err != nil {
+				return nil, tokenError(err)
+			}
 		}
 
 		ctx = domain.ContextWithClaim(ctx, *claims)
@@ -134,6 +152,10 @@ func (i *Interceptor) JWTStream() grpc.StreamServerInterceptor {
 		tokenString, ok := bearerToken(authHeader[0])
 		if !ok {
 			return status.Error(codes.Unauthenticated, "invalid authorization header")
+		}
+
+		if i.isServiceToken(tokenString) {
+			return i.serviceTokenStream(srv, ss, info, md, tokenString, handler)
 		}
 
 		claims, err := i.tokenValidator.ValidateToken(ss.Context(), tokenString)

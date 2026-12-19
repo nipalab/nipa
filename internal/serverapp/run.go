@@ -228,7 +228,7 @@ func run(cfg *config.Config, reg *Registry, dispatchers []Dispatcher, signals <-
 		shutdownTimeout = time.Duration(cfg.ShutdownTimeoutSeconds) * time.Second
 	}
 
-	grpcInterceptor := grpcserver.NewInterceptor(reg.Auth()).WithTrustedProxies(ro.proxies)
+	grpcInterceptor := grpcserver.NewInterceptor(reg.Auth()).WithServiceTokens(reg.ServiceToken()).WithTrustedProxies(ro.proxies)
 
 	unaryInterceptors := []grpc.UnaryServerInterceptor{grpcserver.MetricsUnary(ro.metrics), grpcInterceptor.JWTUnary()}
 	streamInterceptors := []grpc.StreamServerInterceptor{grpcserver.MetricsStream(ro.metrics), grpcInterceptor.JWTStream()}

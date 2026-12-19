@@ -98,7 +98,7 @@ web API client (`web/src/api/endpoints.ts`) already exposes
 
 Flow for project service tokens and commit ancestry (payloads and scopes in
 `docs/WEBHOOKS.md`): `project_service_tokens` rows (name, SHA-256 `token_hash`,
-`hint`, comma-joined `scopes` `read`/`checks:write`/`webhooks:write`,
+`hint`, comma-joined `scopes` `read`/`contents:read`/`checks:write`/`webhooks:write`,
 `created_by`, optional `expires_at`, `last_used_at`, `revoked_at`) are managed
 by `usecase.ServiceToken` (project admin, audited as
 `service_token.created`/`revoked`) over `GET/POST
@@ -119,7 +119,28 @@ sqlite immediate tx). `GET .../commits/{commit}/contains?ref=`
 (`Branch.Contains`, `WithTags` for tag refs) resolves `ref` as tag, branch,
 base36 commit id or hash and walks the ref's parents (no id-order pruning,
 capped at 10000 commits, then 400) to answer `{contains}`; read permission
-required. Service tokens are REST only.
+required. `contents:read` (separate from the metadata-only `read`, neither
+implies the other) covers REST `GET .../tree` and `.../blob` and the gRPC
+path: `Interceptor.WithServiceTokens` (wired in `serverapp/run.go` and the
+`internal/e2e` harness) sends a `Bearer nipa_st_...` to
+`ServiceToken.Authenticate` only for the `serviceTokenRPCs` allowlist
+(`internal/grpc/server/interceptor_service_token.go`, method → scope; every
+listed method is a maintenance `read` class, checked by a test), with the
+org/project of the request's `ProjectContext` (missing → PermissionDenied).
+Any other RPC with a service token is PermissionDenied before anything is
+authenticated; Authenticate's 403 maps to PermissionDenied, other client
+errors to Unauthenticated, server errors to Internal. Unary calls authenticate
+from `req`. The allowlisted server-streaming RPC (`StreamTreeManifest`) has no
+request in the interceptor, so `serviceTokenStream` reads the single request
+message itself (`newRequest` factory per method; client-streaming methods are
+never allowlisted), authenticates it and only then calls the downstream
+interceptors and the handler with the claims in the context; `prereadStream`
+hands the buffered message to the handler's first `RecvMsg` (proto reset +
+merge, type checked) and later reads go to the real stream. The maintenance
+stream wrapper and the rate limiter therefore see an authenticated stream; the
+gRPC rate limiter keys service tokens by `token:<id>` like REST. JWT
+authentication is unchanged. The client side (`NIPA_SERVICE_TOKEN`) is in
+`docs/internals/auth.md`.
 
 Flow for the issue tracker integration (plan in `docs/plans/ISSUE_TRACKER.md`;
 both editions): the pure
