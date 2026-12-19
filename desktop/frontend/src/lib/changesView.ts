@@ -3,10 +3,10 @@ import { readSetting, writeSetting } from "@/lib/settings";
 import type { ChangesViewMode } from "@/lib/changeTree";
 
 // A file list shows its files as a flat list or a folder tree. Each choice is
-// global: the Changes tab's is shared by its toggle and the command palette,
-// the merge request Files tab keeps its own.
+// global: the Changes tab's is shared by its toggle and the command palette;
+// the read-only lists of commits (History) and merge requests share another.
 export const CHANGES_VIEW_KEY = "nipa.changesView";
-export const MR_FILES_VIEW_KEY = "nipa.mrFilesView";
+export const REVISION_FILES_VIEW_KEY = "nipa.revisionFilesView";
 
 function viewModeStore(key: string, fallback: ChangesViewMode) {
   const listeners = new Set<() => void>();
@@ -33,9 +33,9 @@ export const setChangesView = changes.set;
 export const toggleChangesView = () => setChangesView(readChangesView() === "tree" ? "list" : "tree");
 export const useChangesView = changes.use;
 
-// The merge request file list defaults to the tree.
-const mrFiles = viewModeStore(MR_FILES_VIEW_KEY, "tree");
+// Commit and merge request file lists default to the tree.
+const revisionFiles = viewModeStore(REVISION_FILES_VIEW_KEY, "tree");
 
-export const readMergeRequestFilesView = mrFiles.read;
-export const setMergeRequestFilesView = mrFiles.set;
-export const useMergeRequestFilesView = mrFiles.use;
+export const readRevisionFilesView = revisionFiles.read;
+export const setRevisionFilesView = revisionFiles.set;
+export const useRevisionFilesView = revisionFiles.use;

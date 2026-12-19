@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, GitBranchPlus, Loader2, Tag as TagIcon, Undo2 } from "lucide-react";
 import { desktop, type Commit, type FileDiff, type Tag } from "@/api/desktop";
 import { DiffViewer } from "@/components/changes/DiffViewer";
-import { FileIcon, StatusLetter } from "@/components/changes/FileIcon";
+import { RevisionFileList } from "@/components/changes/RevisionFileList";
 import type { DiffLayout } from "@/components/changes/TextDiff";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { ImportedBadge } from "@/components/history/ImportedBadge";
 import { IssueChips } from "@/components/issues/IssueChips";
 import { commitBody, commitTitle, shortId } from "@/lib/history";
 import { timeAgo } from "@/lib/time";
-import { cn, errorMessage, readSetting, writeSetting } from "@/lib/utils";
+import { errorMessage, readSetting, writeSetting } from "@/lib/utils";
 import { PaneResizer } from "@/components/ui/resize-handle";
 import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { useMaintenance } from "@/hooks/useMaintenance";
@@ -114,23 +114,7 @@ export function CommitDetail({ root, commit, tags, focusPath, busy, revertBlocke
       ) : (
         <div className="flex min-h-0 flex-1">
           <div className="relative shrink-0" ref={filesSize.ref} style={{ width: filesSize.width }}>
-            <ul className="h-full overflow-auto border-r border-border py-1" aria-label={t("commitDetail.changedFiles")}>
-              {list.map((f) => (
-                <li key={f.path}>
-                  <button
-                    type="button"
-                    aria-current={f === selected}
-                    onClick={() => setPicked({ commit: commit.id, path: f.path })}
-                    title={f.path}
-                    className={cn("flex w-full items-center gap-1.5 px-3 py-1 text-left text-[12px] hover:bg-muted", f === selected && "bg-muted font-medium")}
-                  >
-                    <FileIcon kind={f.kind} />
-                    <span className="min-w-0 flex-1 truncate">{f.path}</span>
-                    <StatusLetter status={f.status} />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <RevisionFileList key={commit.id} files={list} selected={selected} label={t("commitDetail.changedFiles")} onSelect={(f) => setPicked({ commit: commit.id, path: f.path })} />
             <PaneResizer size={filesSize} label={t("commitDetail.resizeFileList")} />
           </div>
           <div className="min-w-0 flex-1">{selected && <DiffViewer root={root} diff={selected} layout={layout} onLayout={setLayout} />}</div>

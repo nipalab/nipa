@@ -1634,5 +1634,5 @@
   "svgDiff.widthHeight": "宽 × 高",
   "svgDiff.viewBox": "viewBox",
   "svgDiff.details": "SVG 详情",
-  "mergeRequestFiles.fileCount_other": "{{count}} 个文件"
+  "fileList.fileCount_other": "{{count}} 个文件"
 }

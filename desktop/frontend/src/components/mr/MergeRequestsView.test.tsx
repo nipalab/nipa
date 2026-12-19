@@ -565,7 +565,7 @@ describe("MergeRequestDetail", () => {
     await userEvent.click(screen.getByRole("button", { name: "View as list" }));
     expect(within(files).queryByRole("button", { name: /Collapse/ })).not.toBeInTheDocument();
     expect(within(files).getByTitle("src/player.go")).toHaveTextContent(/^src\/player\.go/);
-    expect(localStorage.getItem("nipa.mrFilesView")).toBe("list");
+    expect(localStorage.getItem("nipa.revisionFilesView")).toBe("list");
     await userEvent.click(screen.getByRole("button", { name: "View as tree" }));
     expect(within(files).getByRole("button", { name: "Collapse src" })).toBeInTheDocument();
   });

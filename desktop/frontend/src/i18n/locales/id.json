@@ -1634,5 +1634,5 @@
   "svgDiff.widthHeight": "Lebar × tinggi",
   "svgDiff.viewBox": "viewBox",
   "svgDiff.details": "Detail SVG",
-  "mergeRequestFiles.fileCount_other": "{{count}} berkas"
+  "fileList.fileCount_other": "{{count}} berkas"
 }

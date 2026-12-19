@@ -57,7 +57,7 @@ edition.
 | `/:org/:project/tree/:rev/*` | tree browser | branch/commit + directory; per-file last commit, README, go-to-file |
 | `/:org/:project/tree` | tree browser | rev-less form of the tree route (`?path=`) |
 | `/:org/:project/blob`, `/blob/:rev/*` | file viewer | line numbers + syntax highlighting, image preview, raw/copy/download; binary files get a Lock/Unlock button (holder, branch scope and covering directory locks are shown); in the default `global` lock scope it works on any revision (sends `branch: ''`), in `branch` scope only on the default branch or an existing branch |
-| `/:org/:project/commits[/:commit]` | history + diff | commit diff against its parent; `?path=` filters by file/dir; "Load more" pages 50 commits at a time (`start`/`limit`) |
+| `/:org/:project/commits[/:commit]` | history + diff | commit diff against its parent, in the same `ChangesView` as merge request File changes (file sidebar as a folder tree or list, filter, diffstat, Unified/Split; an empty commit says "No file changes."); `?path=` filters by file/dir; "Load more" pages 50 commits at a time (`start`/`limit`) |
 | `/:org/:project/compare` | compare | `?base=&head=` take branches, tags or commit ids; renders the diff of `head` against `base` (`GET …/commits/{commit}/diff?base=`) |
 | `/:org/:project/branches` | branches | "Load more" paging (keyset cursor); default/protect/rename/delete for project admins, delete and unprotect ask for confirmation; links to Compare; issue chips from `issue_keys` |
 | `/:org/:project/branches/new` | new branch | name + optional fork point (branch or commit id) |

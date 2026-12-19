@@ -51,7 +51,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   large to display" `Banner`; `counts_approximate` counts get a `~`),
   branch management, merge requests (list/create; detail tabs for
   overview, commits and file changes, the file sidebar a folder tree via
-  pure `components/repo/fileTree.ts` `fileTreeRows` or a flat list;
+  pure `components/repo/fileTree.ts` `fileTreeRows` or a flat list; the
+  commit page reuses that `ChangesView`;
   merge/reviews with decisions, inline
   floating threads, reviewer requests, activity timeline),
   file locks (list/lock/unlock), project/org settings (protection + ACL,
