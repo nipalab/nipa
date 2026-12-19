@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -182,4 +183,23 @@ func TestSearchFiles_RootedMatchesBelowTheRoot(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, res.GetHits(), 1, "src/ alone is no match")
 	require.Equal(t, "sub.go", res.GetHits()[0].GetPath())
+}
+
+func TestServer_ProxyLockRootedPinWarningNamesTheWorkingCopyPath(t *testing.T) {
+	pins := &stubPinRunner{pinErr: errors.New("offline")}
+	conn := &fakeProxyConn{client: &fakeService{
+		lockFile: func(_ context.Context, req *pb.LockFileRequest) (*pb.LockFileResponse, error) {
+			return &pb.LockFileResponse{Lock: &pb.FileLockDetail{Path: req.GetPath()}}, nil
+		},
+	}}
+	srv, root := pinnedProxyServer(t, conn, pins)
+	wr, err := clientDomain.NewWorkingRoot("src")
+	require.NoError(t, err)
+	clientDomain.SetWorkingRoot(root, wr)
+	t.Cleanup(func() { clientDomain.SetWorkingRoot(root, clientDomain.WorkingRoot{}) })
+
+	res, err := srv.ProxyLockFile(context.Background(), &daemonpb.ProxyLockFileRequest{Root: root, Request: &pb.LockFileRequest{Path: "logo.png"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"src/logo.png"}, pins.pinned, "the pin keeps the server's lock path")
+	require.Contains(t, res.GetWarning(), "the old version of logo.png was not kept locally")
 }

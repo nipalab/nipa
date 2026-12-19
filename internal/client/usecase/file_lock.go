@@ -93,7 +93,7 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 			pinned = lock.Path
 		}
 		if err := pins.Pin(ctx, root, pinned); err != nil && lock != nil {
-			pinWarning := fmt.Sprintf("locked, but the old version of %s was not kept locally: %v", pinned, err)
+			pinWarning := fmt.Sprintf("locked, but the old version of %s was not kept locally: %v", displayPath(root, pinned), err)
 			if lock.Warning != "" {
 				pinWarning = lock.Warning + "; " + pinWarning
 			}

@@ -269,7 +269,8 @@ func (s *Server) ProxyLockFile(ctx context.Context, req *daemonpb.ProxyLockFileR
 	}
 	out := &daemonpb.ProxyLockFileResponse{Response: res}
 	if err := s.withPins(ctx, req.GetRoot(), func(rp *repo) error { return rp.pins.Pin(ctx, rp.root, path) }); err != nil {
-		out.Warning = fmt.Sprintf("locked, but the old version of %s was not kept locally: %v", path, err)
+		// path is the lock's server path; the warning names the working copy's.
+		out.Warning = fmt.Sprintf("locked, but the old version of %s was not kept locally: %v", clientDomain.WorkingRootOf(req.GetRoot()).DiskOrServer(path), err)
 	}
 	return out, nil
 }

@@ -623,3 +623,15 @@ func TestRooted_RestoreShelveAndSwapMessagesNameWorkingCopyPaths(t *testing.T) {
 	err = swapConflictError(c.root, []swapBlocker{{"src/a/x", "untracked or kept file where a folder is needed"}, {"docs/y", "locally changed"}})
 	require.ErrorContains(t, err, "\n  /docs/y (locally changed)\n  a/x (untracked or kept file where a folder is needed)")
 }
+
+func TestRooted_LockPinWarningNamesTheWorkingCopyPath(t *testing.T) {
+	root := t.TempDir()
+	rootedAt(t, root)
+	local := lockTestLocalRepo()
+	local.pinErr = errors.New("disk full")
+	client := &stubLockClient{lockResult: &domain.FileLock{Path: "src/a.bin"}}
+	lock, err := newTestFileLockUsecase(t, local, client).Lock(context.Background(), root, "a.bin", LockOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "src/a.bin", client.lockPath, "the lock and the pin keep the server path")
+	require.Contains(t, lock.Warning, "the old version of a.bin was not kept locally")
+}
