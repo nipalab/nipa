@@ -21,10 +21,14 @@ import { StateBadge } from '../StateBadge'
 import { Timestamp } from '../Timestamp'
 import { ErrorBanner, Mono } from '../ui'
 
-export const WEBHOOK_EVENTS: { value: string; label: string; group: 'Repository' | 'Merge requests' | 'Locks'; short: string }[] = [
+export type WebhookEventGroup = 'Repository' | 'Tags' | 'Merge requests' | 'Locks'
+
+export const WEBHOOK_EVENTS: { value: string; label: string; group: WebhookEventGroup; short: string }[] = [
   { value: 'push', label: 'Push', group: 'Repository', short: 'Push' },
   { value: 'branch.created', label: 'Branch created', group: 'Repository', short: 'Branch created' },
   { value: 'branch.deleted', label: 'Branch deleted', group: 'Repository', short: 'Branch deleted' },
+  { value: 'tag.created', label: 'Tag created', group: 'Tags', short: 'Tag created' },
+  { value: 'tag.deleted', label: 'Tag deleted', group: 'Tags', short: 'Tag deleted' },
   { value: 'lock.release_requested', label: 'Lock release requested', group: 'Locks', short: 'Release requested' },
   { value: 'mr.created', label: 'Merge request created', group: 'Merge requests', short: 'Created' },
   { value: 'mr.updated', label: 'Merge request updated', group: 'Merge requests', short: 'Updated' },
@@ -32,6 +36,12 @@ export const WEBHOOK_EVENTS: { value: string; label: string; group: 'Repository'
   { value: 'mr.merged', label: 'Merge request merged', group: 'Merge requests', short: 'Merged' },
   { value: 'mr.closed', label: 'Merge request closed', group: 'Merge requests', short: 'Closed' },
   { value: 'mr.reopened', label: 'Merge request reopened', group: 'Merge requests', short: 'Reopened' },
+  {
+    value: 'mr.ready_for_review',
+    label: 'Merge request ready for review',
+    group: 'Merge requests',
+    short: 'Ready for review',
+  },
   { value: 'mr.review_submitted', label: 'Merge request review submitted', group: 'Merge requests', short: 'Review submitted' },
   { value: 'mr.review_dismissed', label: 'Merge request review dismissed', group: 'Merge requests', short: 'Review dismissed' },
   { value: 'mr.review_requested', label: 'Merge request review requested', group: 'Merge requests', short: 'Review requested' },
@@ -42,9 +52,15 @@ export const WEBHOOK_EVENTS: { value: string; label: string; group: 'Repository'
     short: 'Review request removed',
   },
   { value: 'mr.comment_created', label: 'Merge request comment created', group: 'Merge requests', short: 'Comment created' },
+  {
+    value: 'mr.check_reported',
+    label: 'Merge request check reported',
+    group: 'Merge requests',
+    short: 'Check reported',
+  },
 ]
 
-const EVENT_GROUPS = ['Repository', 'Merge requests', 'Locks'] as const
+export const EVENT_GROUPS: readonly WebhookEventGroup[] = ['Repository', 'Tags', 'Merge requests', 'Locks']
 
 type EventMode = 'push' | 'all' | 'custom'
 
