@@ -469,7 +469,9 @@ Sonar never compile it.
   image path a thumbnail strip shows each version (`ImageDiff` of that
   revision alone, 128 px). Selecting a commit lists what it changed against
   its first parent (`CommitFiles` = daemon `DiffFiles` with `show`; a root
-  commit compares with an empty tree) and opens the same text, image, model,
+  commit compares with an empty tree), as a collapsible folder tree by
+  default (List/Tree toggle, shared with the merge request file list), and
+  opens the same text, image, model,
   audio and table viewers as the Changes screen: each file carries
   `oldRevision`/`newRevision`, so the viewers read both sides from the server
   (`BlobRef` revision) and cache them under a separate `commit` query key.
@@ -577,7 +579,8 @@ Sonar never compile it.
   `DiffFiles` of the merge base against the source head, or the merge
   commit once merged) in the same viewers as History; the file list is a
   collapsible folder tree by default (List/Tree toggle above it, the choice
-  kept across restarts apart from the Changes tab's); text diffs show
+  kept across restarts and shared with History, apart from the Changes
+  tab's); text diffs show
   threads under their line (`TextDiff` `comments`: removed lines anchor by
   old number, others by new) and a hover button starts a new one, outdated
   threads collapse above the diff, binaries point to the conversation.

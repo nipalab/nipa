@@ -7,7 +7,8 @@ import { ActorAvatar } from '../components/ActorAvatar'
 import { CopyButton } from '../components/CopyButton'
 import { LoadMore } from '../components/LoadMore'
 import { BranchSelector } from '../components/repo/BranchSelector'
-import { DiffView, countPrefix } from '../components/repo/DiffView'
+import { ChangesView } from '../components/repo/ChangesView'
+import { DiffView } from '../components/repo/DiffView'
 import { ImportedLabel } from '../components/repo/ImportedLabel'
 import { IssueChips, collectIssueKeys, useIssues } from '../components/repo/IssueChips'
 import { absoluteTime, commitTitle, relativeTime, shortSha } from '../components/repo/format'
@@ -57,9 +58,6 @@ function CommitDetail({ org, project, id, branch }: { org: string; project: stri
   const body = commit ? commitBody(commit.message) : ''
   const parents = commit ? [commit.parent_1_id, commit.parent_2_id].filter((parent): parent is string => Boolean(parent)) : []
   const files = diff?.files ?? []
-  const additions = files.reduce((total, file) => total + file.additions, 0)
-  const deletions = files.reduce((total, file) => total + file.deletions, 0)
-  const approx = countPrefix(files.some((file) => file.counts_approximate))
 
   return (
     <>
@@ -111,24 +109,9 @@ function CommitDetail({ org, project, id, branch }: { org: string; project: stri
         </div>
       </div>
       {diffLoading && <Loading />}
-      {diff && (
-        <>
-          <Text as="p" className="nipa-diff-summary">
-            Showing <strong>{files.length} changed {files.length === 1 ? 'file' : 'files'}</strong> with{' '}
-            <span style={{ color: 'var(--fgColor-success)' }}>
-              {approx}
-              {additions} additions
-            </span>{' '}
-            and{' '}
-            <span style={{ color: 'var(--fgColor-danger)' }}>
-              {approx}
-              {deletions} deletions
-            </span>
-            .
-          </Text>
-          <DiffView files={files} />
-        </>
-      )}
+      {/* ChangesView carries the file count and diffstat in its toolbar, and
+          the changed files as a folder tree (or list) at the left. */}
+      {diff && (files.length > 0 ? <ChangesView key={id} files={files} /> : <DiffView files={files} />)}
     </>
   )
 }

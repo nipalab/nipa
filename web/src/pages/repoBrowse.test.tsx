@@ -1053,7 +1053,11 @@ describe('CommitsPage', () => {
     expect(container.textContent).toContain('Bob committed')
     expect(container.textContent).toContain('1 parent c1')
     expect(container.textContent).toContain('commit c2')
-    expect(container.textContent).toContain('Showing 1 changed file with 3 additions and 1 deletions.')
+    expect(container.textContent).toContain('1 file changed')
+    expect(container.textContent).toContain('+3 −1')
+    const sidebar = container.querySelector('.nipa-changes-sidebar') as HTMLElement
+    expect(sidebar.querySelector('[aria-label="Collapse folder src"]')).not.toBeNull()
+    expect(sidebar.querySelector('a[href="#file-src/main.ts"]')?.textContent).toContain('main.ts')
     expect(container.querySelector('a[href="/acme/game/tree/c2"]')?.textContent).toContain('Browse files')
     expect(container.querySelector('a[href="/acme/game/commits"]')?.textContent).toContain('Commits')
     act(() => root.unmount())
@@ -1077,7 +1081,7 @@ describe('CommitsPage', () => {
 
     const { container, root } = await renderApp('/acme/game/commits/c3')
     await waitForText(container, 'Diff too large to display')
-    expect(container.textContent).toContain('Showing 1 changed file with ~40 additions and ~9 deletions.')
+    expect(container.textContent).toContain('~+40 ~−9')
     act(() => root.unmount())
   })
 })

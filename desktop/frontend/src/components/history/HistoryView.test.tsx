@@ -151,6 +151,22 @@ describe("HistoryView", () => {
     await waitFor(() => expect(api.imageDiff).toHaveBeenCalledWith("/work/game", { source: "revision", revision: "c1", path: "art/hero.png" }, { source: "revision", revision: "c2", path: "art/hero.png" }, { level: 0, face: 0 }));
   });
 
+  it("lists a commit's files as a folder tree or a flat list", async () => {
+    view();
+    await userEvent.click(within(await commitList()).getByText("Paint hero"));
+    const files = await screen.findByRole("list", { name: "Changed files" });
+    expect(screen.getByText("2 files")).toBeInTheDocument();
+    expect(within(files).getByTitle("art/hero.png")).toHaveTextContent(/^hero\.png/);
+    await userEvent.click(within(files).getByRole("button", { name: "Collapse art" }));
+    expect(within(files).queryByTitle("art/hero.png")).not.toBeInTheDocument();
+    expect(within(files).getByTitle("notes.txt")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "View as list" }));
+    expect(within(files).getByTitle("art/hero.png")).toHaveTextContent(/^art\/hero\.png/);
+    expect(within(files).queryByRole("button", { name: /Expand|Collapse/ })).not.toBeInTheDocument();
+    expect(localStorage.getItem("nipa.revisionFilesView")).toBe("list");
+  });
+
   it("filters by author and message", async () => {
     view();
     const list = await commitList();
