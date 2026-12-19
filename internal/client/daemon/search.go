@@ -32,7 +32,9 @@ func (s *Server) SearchFiles(ctx context.Context, req *daemonpb.SearchFilesReque
 	limit = min(limit, maxSearchLimit)
 	resp := &daemonpb.SearchFilesResponse{}
 	err := s.repos.withRepo(ctx, req.GetRoot(), false, func(rp *repo) error {
-		hits, truncated, err := rp.localRepo.SearchPaths(req.GetQuery(), searchPrefilter)
+		// A re-rooted clone matches the query below its root only.
+		prefix := clientDomain.WorkingRootOf(rp.root).Prefix()
+		hits, truncated, err := rp.localRepo.SearchPathsUnder(prefix, req.GetQuery(), searchPrefilter)
 		if err != nil {
 			return err
 		}

@@ -183,9 +183,11 @@ func (s *Shelve) Create(ctx context.Context, opts ShelveOptions) (*domain.Shelf,
 			delete(candidates, p)
 		}
 	}
-	// The paths the user names are relative to the working-copy folder.
+	// The paths the user names are relative to the working-copy folder;
+	// messages name them as typed.
+	asked := opts.Paths
 	opts.Paths = rootTargets(s.root, opts.Paths)
-	selected, err := selectShelfPaths(candidates, opts)
+	selected, err := selectShelfPaths(candidates, opts, asked)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +298,9 @@ func toSet(paths []string) map[string]bool {
 	return out
 }
 
-func selectShelfPaths(candidates map[string]shelfCandidate, opts ShelveOptions) ([]string, error) {
+// selectShelfPaths picks the candidates opts.Paths (server paths) cover;
+// asked[i], when given, is how the user typed opts.Paths[i].
+func selectShelfPaths(candidates map[string]shelfCandidate, opts ShelveOptions, asked []string) ([]string, error) {
 	seen := map[string]bool{}
 	if len(opts.Paths) == 0 {
 		for p, c := range candidates {
@@ -305,7 +309,7 @@ func selectShelfPaths(candidates map[string]shelfCandidate, opts ShelveOptions) 
 			}
 		}
 	}
-	for _, raw := range opts.Paths {
+	for i, raw := range opts.Paths {
 		target, err := normalizeTarget(raw)
 		if err != nil {
 			return nil, err
@@ -326,6 +330,9 @@ func selectShelfPaths(candidates map[string]shelfCandidate, opts ShelveOptions) 
 			matched = true
 		}
 		if !matched {
+			if i < len(asked) {
+				raw = asked[i]
+			}
 			return nil, domain.NewUserError(fmt.Sprintf("%s has no changes to shelve", raw))
 		}
 	}

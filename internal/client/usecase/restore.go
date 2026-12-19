@@ -80,7 +80,7 @@ func (w *WorkingCopy) restoreSelection(targets []string) (map[string]domain.Snap
 		for _, f := range snapshot.Files {
 			tracked[f.Path] = f
 		}
-		paths, err := restoreTargets(targets, tracked)
+		paths, err := restoreTargets(targets, tracked, w.showTarget)
 		return tracked, paths, err
 	} else {
 		paths := make([]string, 0, len(tracked))
@@ -181,7 +181,7 @@ func (w *WorkingCopy) restoreFiles(ctx context.Context, paths []string, tracked 
 	}
 	statEntries, cachedFiles, err := w.restoreDirect(ctx, changed, layouts)
 	if err != nil {
-		return restoreError(err)
+		return restoreError(w.root, err)
 	}
 	fromCache := w.pristine()
 	fromCache.statCache = statCache
@@ -195,7 +195,7 @@ func (w *WorkingCopy) restoreFiles(ctx context.Context, paths []string, tracked 
 	}
 	materialized, err := materializeAll(ctx, w.root, jobs, w.localRepo.OpenChunk)
 	if err != nil {
-		return restoreError(err)
+		return restoreError(w.root, err)
 	}
 	for path, entry := range materialized {
 		statEntries[path] = entry
@@ -217,12 +217,26 @@ func checkRestoreTargets(root string, changed []domain.SnapshotFile) error {
 }
 
 // restoreError names the file a failed materialization stopped at.
-func restoreError(err error) error {
+// restoreError names the file a materialize failed on by its working-copy
+// path (the failure carries the server path).
+func restoreError(root string, err error) error {
 	var failed *materializeError
 	if errors.As(err, &failed) {
-		return fmt.Errorf("restore %s: %w", failed.path, failed.err)
+		return fmt.Errorf("restore %s: %w", displayPath(root, failed.path), failed.err)
 	}
 	return err
+}
+
+// showTarget is the working-copy name of a target mapped by rootTargets: the
+// working-copy folder itself is ".".
+func (w *WorkingCopy) showTarget(t string) string {
+	if workingRootOf(w.root).IsIdentity() {
+		return t
+	}
+	if d := displayPath(w.root, t); d != "" {
+		return d
+	}
+	return "."
 }
 
 // workingLayout is the chunk layout of a working file as it was when hashed.
@@ -270,7 +284,13 @@ func (w *WorkingCopy) changedFromSnapshot(paths []string, tracked map[string]dom
 // files they cover, matching git's "pathspec" semantics for restore. The
 // tracked paths are sorted once, so a target costs a binary search plus the
 // files it covers instead of a pass over every tracked path.
-func restoreTargets(targets []string, tracked map[string]domain.SnapshotFile) ([]string, error) {
+//
+// show names a target in messages (nil keeps it as given): targets of a
+// re-rooted clone are server paths by now, and the user typed disk paths.
+func restoreTargets(targets []string, tracked map[string]domain.SnapshotFile, show func(string) string) ([]string, error) {
+	if show == nil {
+		show = func(t string) string { return t }
+	}
 	sorted := make([]string, 0, len(tracked))
 	for p := range tracked {
 		sorted = append(sorted, p)
@@ -298,7 +318,7 @@ func restoreTargets(targets []string, tracked map[string]domain.SnapshotFile) ([
 		}
 		if target == "" {
 			if len(sorted) == 0 {
-				return nil, fmt.Errorf("path %q is not tracked", raw)
+				return nil, fmt.Errorf("path %q is not tracked", show(raw))
 			}
 			all = true
 			continue
@@ -316,7 +336,7 @@ func restoreTargets(targets []string, tracked map[string]domain.SnapshotFile) ([
 			add(sorted[i])
 		}
 		if !matched {
-			return nil, fmt.Errorf("path %q is not tracked", raw)
+			return nil, fmt.Errorf("path %q is not tracked", show(raw))
 		}
 	}
 	if all {

@@ -9,6 +9,7 @@ import (
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
 	"github.com/nipalab/nipa/internal/client/localrepo"
+	serverDomain "github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/grpc/pb"
 )
 
@@ -159,4 +160,26 @@ func TestDiskUsage_RootedPinnedPathsAreWorkingCopyPaths(t *testing.T) {
 	res, err := srv.DiskUsage(context.Background(), &daemonpb.DiskUsageRequest{Root: root})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"art/hero.png", "/docs/a.md"}, res.GetPinnedPaths())
+}
+
+func TestSearchFiles_RootedMatchesBelowTheRoot(t *testing.T) {
+	root := rootedTestClone(t, nil)
+	lr := localrepo.NewLocalRepoWithTarget(root)
+	require.NoError(t, lr.Init(root))
+	require.NoError(t, lr.SaveTree(&serverDomain.TreeNode{Name: "root", Hash: serverDomain.Hash{1}, TreeChildren: []*serverDomain.TreeNode{{
+		Name: "src", Hash: serverDomain.Hash{2},
+		FileChildren: []*serverDomain.File{
+			{Name: "main.go", Hash: serverDomain.Hash{3}, Mode: 2},
+			{Name: "sub.go", Hash: serverDomain.Hash{4}, Mode: 2},
+		},
+	}}}))
+	require.NoError(t, lr.Close())
+	srv := newOpServer(t, RepoOps{})
+	_, err := srv.repos.watch(root)
+	require.NoError(t, err)
+
+	res, err := srv.SearchFiles(context.Background(), &daemonpb.SearchFilesRequest{Root: root, Query: "s"})
+	require.NoError(t, err)
+	require.Len(t, res.GetHits(), 1, "src/ alone is no match")
+	require.Equal(t, "sub.go", res.GetHits()[0].GetPath())
 }

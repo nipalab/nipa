@@ -606,3 +606,20 @@ func TestRooted_RevisionRestoreMissingNamesTheGivenPath(t *testing.T) {
 	require.ErrorContains(t, err, "nope.txt does not exist in")
 	require.NotContains(t, err.Error(), "src/")
 }
+
+func TestRooted_RestoreShelveAndSwapMessagesNameWorkingCopyPaths(t *testing.T) {
+	c, _ := newRootedClone(t, newDeltaServer(t))
+	ctx := context.Background()
+
+	err := c.wc().Restore(ctx, []string{"nope.go"})
+	require.EqualError(t, err, `path "nope.go" is not tracked`)
+	err = restoreError(c.root, &materializeError{path: "src/a.bin", err: errors.New("boom")})
+	require.EqualError(t, err, "restore a.bin: boom")
+	require.Equal(t, ".", c.wc().showTarget("src"), "the working-copy folder itself")
+
+	_, err = NewShelve(c.lr, c.wc(), c.root).Create(ctx, ShelveOptions{Name: "wip", Paths: []string{"main.go"}})
+	require.EqualError(t, err, "main.go has no changes to shelve")
+
+	err = swapConflictError(c.root, []swapBlocker{{"src/a/x", "untracked or kept file where a folder is needed"}, {"docs/y", "locally changed"}})
+	require.ErrorContains(t, err, "\n  /docs/y (locally changed)\n  a/x (untracked or kept file where a folder is needed)")
+}

@@ -167,7 +167,7 @@ func planSwapsWith(ctx context.Context, root string, lr any, writes []materializ
 		if markKept {
 			blockers = markKeptTracked(lr, blockers)
 		}
-		return nil, swapConflictError(blockers)
+		return nil, swapConflictError(root, blockers)
 	}
 	// Folders go deepest first, so each is empty when it is removed.
 	sort.Slice(plan.folders, func(i, j int) bool {
@@ -283,7 +283,8 @@ func markKeptTracked(lr any, blockers []swapBlocker) []swapBlocker {
 
 // swapConflictError refuses a sync that would have to delete content to turn
 // a file into a folder or a folder into a file.
-func swapConflictError(blockers []swapBlocker) error {
+// The blockers hold server paths; the message names working-copy paths.
+func swapConflictError(root string, blockers []swapBlocker) error {
 	sort.Slice(blockers, func(i, j int) bool { return blockers[i].path < blockers[j].path })
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d path(s) in the way of a file that becomes a folder or a folder that becomes a file:", len(blockers))
@@ -292,7 +293,7 @@ func swapConflictError(blockers []swapBlocker) error {
 			fmt.Fprintf(&b, "\n  ... and %d more", len(blockers)-i)
 			break
 		}
-		fmt.Fprintf(&b, "\n  %s (%s)", x.path, x.reason)
+		fmt.Fprintf(&b, "\n  %s (%s)", displayPath(root, x.path), x.reason)
 	}
 	for _, x := range blockers {
 		if x.reason == damagedTargetReason {
@@ -349,7 +350,7 @@ func (s *swapPlan) clearFolders(ctx context.Context, root string) error {
 			return err
 		}
 		if err := wt.remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove %s: %w", dir, err)
+			return fmt.Errorf("remove %s: %w", displayPath(root, dir), err)
 		}
 	}
 	return nil
@@ -359,10 +360,10 @@ func (s *swapPlan) removeTracked(ctx context.Context, root string, files []clien
 	return runPool(ctx, files, func(f clientDomain.SnapshotFile) error {
 		removed, err := guardedRemoveCached(root, f, s.statCache)
 		if err != nil {
-			return fmt.Errorf("remove %s: %w", f.Path, err)
+			return fmt.Errorf("remove %s: %w", displayPath(root, f.Path), err)
 		}
 		if !removed {
-			return swapConflictError([]swapBlocker{{f.Path, "changed while the sync ran"}})
+			return swapConflictError(root, []swapBlocker{{f.Path, "changed while the sync ran"}})
 		}
 		return nil
 	})

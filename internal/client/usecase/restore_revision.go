@@ -126,7 +126,7 @@ func (r *RevisionRestore) Run(ctx context.Context, root, path, commitID string, 
 	if directEligible(file, nil) {
 		// The object cache never keeps a past revision, so raw content goes
 		// straight into the working file whether or not the path is pinned.
-		return restoreError(r.writeDirect(ctx, root, job, scope, progress...))
+		return restoreError(root, r.writeDirect(ctx, root, job, scope, progress...))
 	}
 	missing, err := r.repo.MissingChunks(file.ChunkHashes)
 	if err != nil {

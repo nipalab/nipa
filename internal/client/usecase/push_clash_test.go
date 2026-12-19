@@ -287,13 +287,13 @@ func TestMarkKeptTracked(t *testing.T) {
 	require.Equal(t, "untracked or kept file in a folder that becomes a file", got[1].reason)
 	require.Equal(t, damagedTargetReason, got[2].reason)
 	require.Equal(t, "locally changed", got[3].reason)
-	err := swapConflictError(got)
+	err := swapConflictError("", got)
 	require.ErrorContains(t, err, "the target commit is damaged")
 
 	require.Equal(t, blockers(), markKeptTracked(struct{}{}, blockers()), "a repository without by-path reads keeps the reasons")
 	only := []swapBlocker{{"k", "locally changed"}}
 	require.Equal(t, only, markKeptTracked(fx.lr, only))
-	require.NotContains(t, swapConflictError(only).Error(), "damaged")
+	require.NotContains(t, swapConflictError("", only).Error(), "damaged")
 
 	closed := newShelfFixture(t, clashTracked)
 	require.NoError(t, closed.lr.Close())
