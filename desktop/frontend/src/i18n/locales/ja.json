@@ -1633,5 +1633,6 @@
   "svgDiff.size": "表示サイズ",
   "svgDiff.widthHeight": "幅 × 高さ",
   "svgDiff.viewBox": "viewBox",
-  "svgDiff.details": "SVG の詳細"
+  "svgDiff.details": "SVG の詳細",
+  "mergeRequestFiles.fileCount_other": "{{count}} ファイル"
 }

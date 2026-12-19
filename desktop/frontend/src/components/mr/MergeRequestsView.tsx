@@ -69,8 +69,9 @@ export function MergeRequestsView({ root, branch, notify, open, create, onSwitch
   return (
     <div className="flex h-full min-h-0">
       <aside className="relative flex shrink-0 flex-col border-r border-border" ref={listSize.ref} style={{ width: listSize.width }}>
-        <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2">
-          <div className="flex rounded-md border border-border p-0.5 text-[11px]" role="group" aria-label={t("mergeRequestsView.status")}>
+        {/* Wraps the buttons under the status filter when the list is narrow. */}
+        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-2">
+          <div className="flex shrink-0 rounded-md border border-border p-0.5 text-[11px]" role="group" aria-label={t("mergeRequestsView.status")}>
             {filters.map(([id, label]) => (
               <button
                 key={label}
@@ -86,13 +87,15 @@ export function MergeRequestsView({ root, branch, notify, open, create, onSwitch
               </button>
             ))}
           </div>
-          <Button size="sm" variant="ghost" className="ml-auto" aria-label={t("mergeRequestsView.refreshMergeRequests")} disabled={list.isFetching} onClick={() => void list.refetch()}>
-            <RefreshCw className={cn(list.isFetching && "animate-spin")} />
-          </Button>
-          <Button size="sm" variant="primary" onClick={() => setCreating(true)} disabled={!!writes} title={writes}>
-            <Plus />
-            {t("mergeRequestsView.new")}
-          </Button>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <Button size="sm" variant="ghost" aria-label={t("mergeRequestsView.refreshMergeRequests")} disabled={list.isFetching} onClick={() => void list.refetch()}>
+              <RefreshCw className={cn(list.isFetching && "animate-spin")} />
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => setCreating(true)} disabled={!!writes} title={writes}>
+              <Plus />
+              {t("mergeRequestsView.new")}
+            </Button>
+          </div>
         </div>
         <form onSubmit={applySearch} className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2 text-[12px]">
           <Search className="size-3.5 text-muted-foreground" />

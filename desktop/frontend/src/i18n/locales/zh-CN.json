@@ -1633,5 +1633,6 @@
   "svgDiff.size": "渲染尺寸",
   "svgDiff.widthHeight": "宽 × 高",
   "svgDiff.viewBox": "viewBox",
-  "svgDiff.details": "SVG 详情"
+  "svgDiff.details": "SVG 详情",
+  "mergeRequestFiles.fileCount_other": "{{count}} 个文件"
 }

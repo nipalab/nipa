@@ -326,8 +326,10 @@ commit, squash, rebase) and whether to delete the source branch, and with a
 non-fast-forward strategy a diverged source stays mergeable),
 **Commits** (GitHub-style timeline of the source-branch commits, oldest first,
 with author, timestamp, copy-hash and browse-at-commit actions), and
-**File changes** (GitHub-style: file tree sidebar with
-status/counters, filter box, diffstat and Unified/Split toggle, per-file
+**File changes** (GitHub-style: file sidebar as a collapsible folder tree,
+single-child folder chains compressed into one row, or a flat list through
+its Tree/List toggle, remembered in `localStorage` `nipa.changesFileList`;
+a filter opens collapsed folders; with status/counters, filter box, diffstat and Unified/Split toggle, per-file
 collapse and Viewed checkboxes, diff with inline comments). The conversation
 composer can attach inline comments (file/line drafts) to a review decision,
 and the merge box explains review blocks (`blocked_by` = `draft`,

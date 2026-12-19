@@ -543,6 +543,33 @@ describe("MergeRequestDetail", () => {
     expect(await screen.findByText("Binary files take comments in the conversation, not on lines.")).toBeInTheDocument();
   });
 
+  it("lists the changed files as a folder tree or a flat list", async () => {
+    api.revisionFiles.mockResolvedValue([textFile, imageFile, { ...textFile, path: "src/ai/enemy.go", status: "deleted" }]);
+    view();
+    await userEvent.click(await screen.findByRole("tab", { name: /File changes/ }));
+    const files = await screen.findByRole("list", { name: "Changed files" });
+    expect(screen.getByText("3 files")).toBeInTheDocument();
+    const src = within(files).getByRole("button", { name: "Collapse src" });
+    expect(src).toHaveAttribute("aria-expanded", "true");
+    expect(within(src).getByText("2")).toBeInTheDocument();
+    expect(within(files).getByTitle("src/player.go")).toHaveTextContent(/^player\.go/);
+    expect(within(files).getByRole("button", { name: "Collapse src/ai" })).toBeInTheDocument();
+
+    await userEvent.click(src);
+    expect(within(files).queryByTitle("src/player.go")).not.toBeInTheDocument();
+    expect(within(files).getByTitle("art/hero.png")).toBeInTheDocument();
+    await userEvent.click(within(files).getByRole("button", { name: "Expand src" }));
+    await userEvent.click(within(files).getByTitle("src/ai/enemy.go"));
+    expect(await screen.findByRole("table", { name: "Diff of src/ai/enemy.go" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "View as list" }));
+    expect(within(files).queryByRole("button", { name: /Collapse/ })).not.toBeInTheDocument();
+    expect(within(files).getByTitle("src/player.go")).toHaveTextContent(/^src\/player\.go/);
+    expect(localStorage.getItem("nipa.mrFilesView")).toBe("list");
+    await userEvent.click(screen.getByRole("button", { name: "View as tree" }));
+    expect(within(files).getByRole("button", { name: "Collapse src" })).toBeInTheDocument();
+  });
+
   it("comments in the split layout and cancels a draft comment", async () => {
     localStorage.setItem("nipa.diffLayout", "split");
     api.mergeRequestActivity.mockResolvedValue(activity({ threads: [thread({ id: "t8", path: "src/player.go", oldLine: 2 })] }));

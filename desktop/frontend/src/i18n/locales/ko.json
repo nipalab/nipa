@@ -1633,5 +1633,6 @@
   "svgDiff.size": "렌더링 크기",
   "svgDiff.widthHeight": "너비 × 높이",
   "svgDiff.viewBox": "viewBox",
-  "svgDiff.details": "SVG 세부 정보"
+  "svgDiff.details": "SVG 세부 정보",
+  "mergeRequestFiles.fileCount_other": "파일 {{count}}개"
 }

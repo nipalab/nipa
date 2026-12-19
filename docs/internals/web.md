@@ -50,7 +50,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   + diffs (a file the server did not diff, `too_large`, renders a "Diff too
   large to display" `Banner`; `counts_approximate` counts get a `~`),
   branch management, merge requests (list/create; detail tabs for
-  overview, commits and file changes; merge/reviews with decisions, inline
+  overview, commits and file changes, the file sidebar a folder tree via
+  pure `components/repo/fileTree.ts` `fileTreeRows` or a flat list;
+  merge/reviews with decisions, inline
   floating threads, reviewer requests, activity timeline),
   file locks (list/lock/unlock), project/org settings (protection + ACL,
   members/groups), user administration

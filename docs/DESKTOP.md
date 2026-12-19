@@ -575,7 +575,9 @@ Sonar never compile it.
   Mark as draft, Close with confirmation, Reopen for closed requests.
   Commits: the request's commits. File changes: `RevisionFiles` (daemon
   `DiffFiles` of the merge base against the source head, or the merge
-  commit once merged) in the same viewers as History; text diffs show
+  commit once merged) in the same viewers as History; the file list is a
+  collapsible folder tree by default (List/Tree toggle above it, the choice
+  kept across restarts apart from the Changes tab's); text diffs show
   threads under their line (`TextDiff` `comments`: removed lines anchor by
   old number, others by new) and a hover button starts a new one, outdated
   threads collapse above the diff, binaries point to the conversation.

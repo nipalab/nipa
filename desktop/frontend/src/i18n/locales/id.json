@@ -1633,5 +1633,6 @@
   "svgDiff.size": "Ukuran tampilan",
   "svgDiff.widthHeight": "Lebar × tinggi",
   "svgDiff.viewBox": "viewBox",
-  "svgDiff.details": "Detail SVG"
+  "svgDiff.details": "Detail SVG",
+  "mergeRequestFiles.fileCount_other": "{{count}} berkas"
 }
