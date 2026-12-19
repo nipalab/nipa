@@ -375,8 +375,16 @@ func TestBoundary_UpdateNeverWritesOrDeletesInside(t *testing.T) {
 					if kind == "nested" {
 						inside["vendor/engine/.nipa/config"] = nestedConfig
 					}
+					if kind == "declared" {
+						// The cloned commit declares the external: the clone
+						// wrote nothing inside it.
+						require.NoFileExists(t, c.path("vendor/engine/same.c"))
+						require.NoFileExists(t, c.path("vendor/engine/src/a.c"))
+					}
 					writeTree(t, c.root, inside)
-					require.NoError(t, os.Remove(c.path("vendor/engine/same.c")))
+					if kind == "nested" {
+						require.NoError(t, os.Remove(c.path("vendor/engine/same.c")))
+					}
 
 					next := server.commit(nextFiles)
 					server.head("main", next)
@@ -503,7 +511,7 @@ func withFile(files map[string]string, p, content string) map[string]string {
 func TestSyncPlan_DropBoundariesRebuildsTheDownloads(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{"n/.nipa/config": nestedConfig})
-	plan := newSyncPlan(nil, syncOptions{keepLocalChanges: true})
+	plan := newSyncPlan(nil, syncOptions{keepLocalChanges: true}, nil)
 	inText := materializedFile{Path: "n/a.txt", ChunkHashes: []serverDomain.Hash{{1}}}
 	outText := materializedFile{Path: "a.txt", ChunkHashes: []serverDomain.Hash{{2}}}
 	inRaw := materializedFile{Path: "n/b.bin", Encoding: chunker.EncodingRaw, SizeBytes: 1, ChunkSizes: []int64{1}, ChunkHashes: []serverDomain.Hash{{3}}}
@@ -524,7 +532,7 @@ func TestSyncPlan_DropBoundariesRebuildsTheDownloads(t *testing.T) {
 	require.Equal(t, map[serverDomain.Hash]struct{}{{2}: {}}, plan.cached)
 	require.Equal(t, []clientDomain.SnapshotFile{{Path: "gone.txt"}}, plan.removals)
 
-	empty := newSyncPlan(nil, syncOptions{})
+	empty := newSyncPlan(nil, syncOptions{}, nil)
 	empty.dropBoundaries(root)
 	require.Nil(t, empty.bounds, "an empty plan loads no boundary")
 }

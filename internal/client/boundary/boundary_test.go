@@ -123,3 +123,48 @@ func TestIsWorkingCopy(t *testing.T) {
 	write(t, root, ".nipa/config", "{}")
 	require.True(t, IsWorkingCopy(root))
 }
+
+func TestFromFile(t *testing.T) {
+	root := t.TempDir()
+	// The file on disk is ignored: the content given declares the set.
+	write(t, root, externals.FileName, "disk/only ../x commit=4fz1k9q2ab\n")
+	write(t, root, "nested/.nipa/config", "{}")
+
+	s := FromFile(root, []byte("vendor/engine ../engine commit=4fz1k9q2ab\nart/lib ../lib tag=v1\n"), true)
+	require.NoError(t, s.Warning())
+	require.Equal(t, []string{"art/lib", "vendor/engine"}, s.Declared())
+	_, ok := s.Covering("disk/only/a.txt")
+	require.False(t, ok, "the file on disk declares nothing here")
+	b, ok := s.Covering("vendor/engine/file")
+	require.True(t, ok)
+	require.Equal(t, "vendor/engine", b)
+	b, ok = s.Covering("nested/a.txt")
+	require.True(t, ok, "nested copies are still found on disk")
+	require.Equal(t, "nested", b)
+
+	absent := FromFile(root, []byte("ignored ../x\n"), false)
+	require.NoError(t, absent.Warning())
+	require.Empty(t, absent.Declared())
+	require.True(t, absent.SkipDir("nested"))
+
+	broken := FromFile(root, []byte("a ../x\n<<<<<<< ours\n"), true)
+	require.ErrorContains(t, broken.Warning(), "ignoring the declared externals")
+	require.Empty(t, broken.Declared())
+	require.True(t, broken.SkipDir("nested"))
+}
+
+func TestDeclaredCovering(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "nested/.nipa/config", "{}")
+	s := FromFile(root, []byte("vendor/engine ../engine commit=4fz1k9q2ab\n"), true)
+	b, ok := s.DeclaredCovering("/vendor/engine/src/a.c")
+	require.True(t, ok)
+	require.Equal(t, "vendor/engine", b)
+	for _, rel := range []string{"", ".", "vendor", "nested/a.txt"} {
+		_, ok := s.DeclaredCovering(rel)
+		require.False(t, ok, rel)
+	}
+	var none *Set
+	_, ok = none.DeclaredCovering("a")
+	require.False(t, ok)
+}

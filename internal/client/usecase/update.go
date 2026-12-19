@@ -17,8 +17,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/nipalab/nipa/internal/chunker"
+	"github.com/nipalab/nipa/internal/client/boundary"
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/obs"
 )
 
@@ -434,10 +436,18 @@ func syncWorkingCopyOpts(ctx context.Context, client chunkDownloader, lr working
 	if err != nil {
 		return err
 	}
+	// The boundary is the target tree's: its .nipaexternals is fetched first
+	// when the working copy does not hold it yet.
+	ext := rootExternalsInTree(tree)
+	extBase, extTracked := baseByPath[externals.FileName]
+	bounds, err := syncBoundaries(ctx, client, lr, root, scope, ext, externalsOnDisk(root, ext, extBase, extTracked))
+	if err != nil {
+		return err
+	}
 
 	// Only the files this sync rewrites get their chunk lists copied out of
 	// the tree; an unchanged file costs one hash over its chunk hashes.
-	plan := newSyncPlan(pins, opts)
+	plan := newSyncPlan(pins, opts, bounds)
 	present := make(map[string]struct{}, len(baseByPath))
 	walkTreeFiles(tree, "", func(path string, file *domain.File) {
 		present[path] = struct{}{}
@@ -475,7 +485,9 @@ type syncPlan struct {
 	// the repository (MissingChunks).
 	missing func(want []domain.Hash) ([]domain.Hash, error)
 	// bounds finds the paths inside a parent boundary, which the plan never
-	// writes or removes (dropBoundaries); loaded on first use.
+	// writes or removes (dropBoundaries): the target tree's boundary set
+	// handed to newSyncPlan, or (nil there) the one on disk, loaded on first
+	// use.
 	bounds *boundaryFilter
 }
 
@@ -524,8 +536,15 @@ func (p *syncPlan) dropBoundaries(root string) {
 	}
 }
 
-func newSyncPlan(pins []string, opts syncOptions) *syncPlan {
-	return &syncPlan{pins: pins, opts: opts, cached: make(map[domain.Hash]struct{})}
+// newSyncPlan starts a plan whose boundary is bounds: the set syncBoundaries
+// derived from the sync's target tree, shared by every batch of one sync.
+// A nil bounds falls back to the .nipaexternals on disk.
+func newSyncPlan(pins []string, opts syncOptions, bounds *boundary.Set) *syncPlan {
+	p := &syncPlan{pins: pins, opts: opts, cached: make(map[domain.Hash]struct{})}
+	if bounds != nil {
+		p.bounds = &boundaryFilter{set: bounds}
+	}
+	return p
 }
 
 // write plans the materialization of f over base, the version last synced

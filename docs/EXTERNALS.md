@@ -235,7 +235,16 @@ working copy), is opaque to the parent:
   `third_party/engine` deleted) never deletes the nested copy's files on
   another machine. A merge, revert or shelf apply keeps ours on such a
   path (no write, no conflict, nothing staged), except a clean deletion,
-  which is staged without touching the disk;
+  which is staged without touching the disk. A sync (clone, `init`,
+  update, switch, sparse change, merge fast-forward/abort, revert) takes
+  the declared paths from the *target* tree's `.nipaexternals`, not the one
+  on disk (absent on a clone, stale when the incoming commit adds, changes
+  or removes the file): a commit that declares `vendor/engine` and still
+  tracks files there never has them written by a clone, whatever the batch
+  order. A target that stops declaring a path makes it the parent's again:
+  its tracked files are written back unless a nested `.nipa/config` is
+  there. A target file that does not parse declares nothing (a warning,
+  the sync goes on);
 - the parent may not track files at or below an external path: `nipa
   externals add` refuses when `TracksUnder(path)` is true, and a sync that
   meets such a tree skips that external with an error (phase 2 also makes

@@ -370,6 +370,29 @@ and delta syncs, clone and `init` batches, merge/revert fast paths and
 aborts), which removes their writes, removals and local-change candidates
 and rebuilds `want`/`cached`, and `syncWorkingCopyOpts`/`syncDeltaWorkingCopy`
 ask `insideBoundary` before the `fileExists` stat of an unchanged file.
+A sync's boundary is the *target* tree's (`sync_boundary.go`): every
+`newSyncPlan` gets the set from `syncBoundaries`, built once per sync before
+anything is planned and shared by every clone/`init` batch, with the declared
+paths from the target's root `.nipaexternals` (`boundary.FromFile`; nested
+copies still found on disk, memoized). No file in the target declares
+nothing; a file tracked with the same hash/mode and present on disk is read
+there (`externalsOnDisk`, `boundary.Load`); otherwise `fetchFileContent`
+reads its chunks from the object cache or downloads them through
+`downloadChunksStream` (hash-verified, then stored in the cache so the plan
+does not fetch them again) and decodes them with `chunker.DecodeAppend`; over
+1 MiB declares nothing. Sources of the target file: `rootExternalsInTree`
+(full sync, tree clone, `adoptTree`), `manifestSpool.externals` (captured in
+`File` for the streamed clone and `adoptStreamed`), `deltaBoundaries` (the
+delta's written row, none when removed, else the disk file, or the stored
+row when a forced delta restores a missing one). A delta that stops
+declaring a path (`releasedDeclarations`: disk-declared minus target) also
+plans the missing tracked files below it (`restoreReleased`, a
+`SnapshotFilesUnder` range scan), which the delta does not name but a full
+sync writes; a nested copy there still keeps them out. `nipa init` keeps a
+`.nipaexternals` already in the folder as the boundary; else the remote
+one declares paths the survey and `adoption.plan` skip without refusing
+(`adoption.target`, `DeclaredCovering`). `applyThreeWay` still uses the
+disk file (ours).
 Skipped writes save no stat entry; the stored tree still takes the commit's
 rows, so status lists them missing (the walk never enters a boundary)
 until `add` stages their deletion, and a removed row just leaves the tree

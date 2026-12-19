@@ -44,12 +44,25 @@ type Set struct {
 // either (only nested .nipa/config folders count then) and is reported by
 // Warning, so a broken file never fails a status or a walk.
 func Load(root string) *Set {
-	s := &Set{root: root}
 	data, err := os.ReadFile(filepath.Join(root, externals.FileName))
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			s.warning = fmt.Errorf("cannot read %s: %w", externals.FileName, err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return FromFile(root, nil, false)
 		}
+		return &Set{root: root, warning: fmt.Errorf("cannot read %s: %w", externals.FileName, err)}
+	}
+	return FromFile(root, data, true)
+}
+
+// FromFile is Load with the content of the root .nipaexternals given instead
+// of read from disk (present false when there is no such file): the boundary
+// of a sync is declared by the target tree's file, which may not be on disk
+// yet, while nested working copies are still found on disk below root. A
+// missing file declares nothing; one that does not parse declares nothing
+// and is reported by Warning.
+func FromFile(root string, data []byte, present bool) *Set {
+	s := &Set{root: root}
+	if !present {
 		return s
 	}
 	file, err := externals.Parse(data)
@@ -110,10 +123,8 @@ func (s *Set) Covering(rel string) (string, bool) {
 	if rel == "" || rel == "." {
 		return "", false
 	}
-	for _, d := range s.declared {
-		if serverDomain.PrefixCovers(d, rel) {
-			return d, true
-		}
+	if d, ok := s.DeclaredCovering(rel); ok {
+		return d, true
 	}
 	for i := 0; i <= len(rel); i++ {
 		if i < len(rel) && rel[i] != '/' {
@@ -122,6 +133,24 @@ func (s *Set) Covering(rel string) (string, bool) {
 		dir := rel[:i]
 		if s.nested(dir) {
 			return dir, true
+		}
+	}
+	return "", false
+}
+
+// DeclaredCovering returns the declared path at or above rel, ignoring
+// nested working copies (no file system access).
+func (s *Set) DeclaredCovering(rel string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	rel = strings.Trim(rel, "/")
+	if rel == "" || rel == "." {
+		return "", false
+	}
+	for _, d := range s.declared {
+		if serverDomain.PrefixCovers(d, rel) {
+			return d, true
 		}
 	}
 	return "", false
