@@ -54,6 +54,8 @@ type Querier interface {
 	TreeNodeGet(ctx context.Context, path string) (TreeNode, error)
 	TreeNodeList(ctx context.Context) ([]TreeNode, error)
 	TreeNodeUpsert(ctx context.Context, arg TreeNodeUpsertParams) error
+	WorkingRootGet(ctx context.Context) (string, error)
+	WorkingRootSet(ctx context.Context, prefix string) error
 }
 
 var _ Querier = (*Queries)(nil)

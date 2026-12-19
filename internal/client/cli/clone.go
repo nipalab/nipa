@@ -20,12 +20,17 @@ func (c *Cli) setupCloneCmd() *cobra.Command {
 			target := args[1]
 			branch, _ := cmd.Flags().GetString("branch")
 			sparse, _ := cmd.Flags().GetStringSlice("sparse")
+			root, _ := cmd.Flags().GetString("root")
 			nipaUrl, err := domain.ParseNipaUrl(url)
 			if err != nil {
 				return err
 			}
 			paths := append([]string{}, sparse...)
 			if nipaUrl.Path != "" {
+				if root != "" {
+					return domain.NewUserError("--root cannot be combined with a path in the URL").
+						WithHint("a URL path is a sparse prefix; --root mounts a folder as the working copy root", "nipa clone --root <path> <project url> <target>")
+				}
 				paths = append(paths, nipaUrl.Path)
 			}
 			ctx := context.Background()
@@ -33,10 +38,11 @@ func (c *Cli) setupCloneCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return c.useCase.Repo().Clone(ctx, nipaUrl.Url, nipaUrl.Host, nipaUrl.Org, nipaUrl.Project, branch, paths, target, newProgressRenderer(cmd.OutOrStdout()))
+			return c.useCase.Repo().CloneRooted(ctx, nipaUrl.Url, nipaUrl.Host, nipaUrl.Org, nipaUrl.Project, branch, root, paths, target, newProgressRenderer(cmd.OutOrStdout()))
 		},
 	}
 	cmd.Flags().StringP("branch", "b", "", "Branch to clone (default: the project's default branch)")
-	cmd.Flags().StringSlice("sparse", nil, "Directory prefixes to check out (comma separated, repeatable)")
+	cmd.Flags().StringSlice("sparse", nil, "Directory prefixes to check out (comma separated, repeatable; relative to --root when given)")
+	cmd.Flags().String("root", "", "Project folder to check out as the working copy root (fixed for the life of the clone; merge and revert are not available in it)")
 	return cmd
 }

@@ -407,8 +407,8 @@ func TestRestore_LoadChunkAndErrorNaming(t *testing.T) {
 	require.Error(t, err, "a chunk that is not cached cannot be loaded")
 
 	plain := errors.New("plain failure")
-	require.Equal(t, plain, restoreError(plain))
-	named := restoreError(&materializeError{path: "a.bin", err: plain})
+	require.Equal(t, plain, restoreError("", plain))
+	named := restoreError("", &materializeError{path: "a.bin", err: plain})
 	require.EqualError(t, named, "restore a.bin: plain failure")
 	require.ErrorIs(t, named, plain)
 }

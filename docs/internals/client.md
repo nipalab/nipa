@@ -86,6 +86,68 @@ is the collecting form of the same pager, always called with
 `WithCommitLogMax`. The server caps one `GetCommitLog` page at
 `maxCommitLogPage` = 1000 (default 50).
 
+## Re-rooted working copies (`nipa clone --root`)
+
+A re-rooted clone (docs/EXTERNALS.md 4.2.1) shows one project folder as its
+working-copy folder: `nipa clone --root src` puts server `src/solver.cpp` at
+`<target>/solver.cpp`. Server paths stay server paths everywhere (localrepo
+rows, synced tree, manifests, chunk scopes, pushes, locks, pins, shelves, the
+stat cache); only the disk boundary maps them, through one mapper:
+`clientDomain.WorkingRoot` (`ToDisk` / `ToServer` / `DiskOrServer` /
+`SparseToServer` / `SparseToDisk`, identity for the zero value). The root is
+stored in localrepo format v2 (`working_root`, see localrepo.md) and
+registered per folder when `LocalRepo.Init` opens the clone
+(`clientDomain.SetWorkingRoot`/`WorkingRootOf`, keyed by the cleaned and
+absolute folder), so code that has only the root folder asks for it; a
+folder with no entry maps with the identity, which keeps every clone without
+`--root`, and every stub-based test, exactly as before.
+
+- `CloneRooted` (`Clone` is `CloneRooted` with no root) validates the root
+  (`NewWorkingRoot`: no `..`, no `.nipa`, valid local segments), refuses a URL
+  path with a root (also in `cli/clone.go`) and a local repo without
+  `SetWorkingRoot`, asks the manifest with `SparseToServer(sparse)` (`[root]`
+  or `root/<p>`: to the server a re-rooted clone is a sparse checkout), and
+  `initClone` stores the root before anything is written.
+- Usecase helpers (`usecase/working_root.go`): `diskPath(root, p)` for reads
+  and stats (a path outside the root maps below `.nipa/outside-root/`, which
+  never exists, so it reads as missing), `diskName` for work-tree writes and
+  removals (refuses outside the root and the root folder itself),
+  `belowRoot`, `serverRel` (walked or typed path to server), `displayPath(s)`
+  (outside the root shown as `/server/path`), `rootTargets` (command targets
+  to server), `rootFilters` (diff filters; none means the root),
+  `displayDiffs`, `refusePartialCheckout`.
+- Applied at: materialize/direct writes and the swap planner (`sync_swap.go`:
+  parent-folder loop bounded by `belowRoot`, folder clears and prunes through
+  `diskName`), guarded removals in update, every `filepath.Join(root, p)` of a
+  tracked path (`diskPath`), the write guard (`checkGuarded`: path checks on
+  both spaces, the link guard on the disk path), `statusWalk` and
+  `walkWorkingFiles` (walk on disk, report server), the ignore matcher (disk
+  paths; exemption lookups server), boundary checks (disk), add/remove/
+  restore/revision restore/shelve/resolve targets (typed → server),
+  `ReadBlob`/`StatBlob`/blame/provenance hashing (disk join), lock paths
+  (`lockServerPath`), `SetSparse` (`SparseToServer`), `RefreshStatEntries`
+  (watcher paths → server).
+- Public results are disk paths: `WorkingCopy.Status` (wrapping the internal
+  server-path `status`; sets `Status.Root`), `Conflicts.List`, `Diff.Run`,
+  `Diff.WorkingFiles` (and its sparse set), `Push.Plan`, shelf entries
+  (`Create`/`List`/`Show`/`Apply`), `OverwrittenPathsIn`, blob entries. So the
+  CLI, daemon and MCP mostly pass paths through unchanged.
+- Off in a re-rooted copy: declared externals (`boundary.Load` and
+  `syncBoundaries` declare none; nested `.nipa` folders still bound), and
+  provenance (`LoadProvenance` returns nil, `SetProvenance` refuses: the
+  `.nipaprovenance` file lives at the project root). `nipa merge`/`revert`
+  refuse with a message naming the root (`refusePartialCheckout`).
+- CLI: `status` prints `Root: src/` (JSON `root`), `sparse-checkout list`
+  prints `root: src/ (prefixes are relative to it)` and edits prefixes
+  relative to the root (`sparseRootConfig` → `SparseToDisk`), lock output
+  shows `disk (server)` or `/server` outside the root (`lockPathLabel`); lock
+  JSON keeps server paths.
+- Daemon: `StatusResponse.root`; `ListFiles` maps the requested folder to
+  server and the rows back; `SearchFiles` (`rootedHits`) and `LockStatus`
+  (`rootedLockView`/`displayLockStates`) show disk paths; `ProxyLockFile`/
+  `ProxyUnlockFile` map the GUI's path to server (`lockRequestPath`) before
+  the server and the pins see it; `SyncPlan` uses `OverwrittenPathsIn`.
+
 Flow for `nipa clone <url> <target>`: `cli/clone.go` parses the URL →
 `usecase.Repo.Clone` → ensure empty target → login → resolve default branch (or
 `GetBranchByName` when a branch is given) → fetch tree manifest (gRPC

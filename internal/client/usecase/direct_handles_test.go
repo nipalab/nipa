@@ -203,7 +203,7 @@ func TestRestoreTargets(t *testing.T) {
 		"no targets":                {nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := restoreTargets(tc.targets, tracked)
+			got, err := restoreTargets(tc.targets, tracked, nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got)
 		})
@@ -221,11 +221,11 @@ func TestRestoreTargets(t *testing.T) {
 		"unknown after the dot": {[]string{".", "nope"}, `path "nope" is not tracked`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := restoreTargets(tc.targets, tracked)
+			_, err := restoreTargets(tc.targets, tracked, nil)
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
 
-	_, err := restoreTargets([]string{"."}, map[string]domain.SnapshotFile{})
+	_, err := restoreTargets([]string{"."}, map[string]domain.SnapshotFile{}, nil)
 	require.ErrorContains(t, err, `path "." is not tracked`, "nothing tracked, nothing to restore")
 }

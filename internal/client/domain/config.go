@@ -38,4 +38,8 @@ type Config struct {
 	Branch string   `json:"branch"`
 	Sparse []string `json:"sparse,omitempty"`
 	Head   *HeadRef `json:"head,omitempty"`
+	// Root is the project folder the working copy shows as its root (nipa
+	// clone --root), "" for none. A display copy: the local database's
+	// working_root row is authoritative and LoadConfig/SaveConfig use it.
+	Root string `json:"root,omitempty"`
 }

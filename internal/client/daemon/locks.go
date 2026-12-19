@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -71,8 +72,55 @@ func (s *Server) LockStatus(ctx context.Context, req *daemonpb.LockStatusRequest
 	if err != nil {
 		return nil, toStatusError(err)
 	}
-	res.Files = fileLockStates(st, snap, scopeLocks(res), res.GetUserId())
+	res.Files = fileLockStates(rootedLockView(req.GetRoot(), st), snap, scopeLocks(res), res.GetUserId())
+	displayLockStates(req.GetRoot(), res.Files)
 	return res, nil
+}
+
+// rootedLockView is the status of a re-rooted clone (nipa clone --root) with
+// server paths, which the snapshot rows and the locks use; st itself as is
+// without a working root.
+func rootedLockView(root string, st *clientDomain.Status) *clientDomain.Status {
+	wr := clientDomain.WorkingRootOf(root)
+	if wr.IsIdentity() {
+		return st
+	}
+	server := *st
+	for _, list := range []*[]string{&server.Staged, &server.Deleted, &server.Modified, &server.Missing, &server.Untracked} {
+		*list = wr.ToServerAll(*list)
+	}
+	return &server
+}
+
+// displayLockStates maps the paths of lock states back to the working
+// copy's, like every path of Status: the file path and the lock's path, which
+// clients match against working-copy paths (folder locks cover the files
+// below them).
+func displayLockStates(root string, files []*daemonpb.FileLockState) {
+	wr := clientDomain.WorkingRootOf(root)
+	if wr.IsIdentity() {
+		return
+	}
+	for _, f := range files {
+		f.Path = wr.DiskOrServer(f.Path)
+		if f.LockPath != "" {
+			f.LockPath = displayLockPath(wr, f.LockPath)
+		}
+	}
+}
+
+// displayLockPath is the working-copy path of the server lock path p. A
+// folder lock above the working root covers the whole working copy, so it is
+// the working-copy folder itself (""), never a path a client could resolve
+// outside it.
+func displayLockPath(wr clientDomain.WorkingRoot, p string) string {
+	if d, ok := wr.ToDisk(p); ok {
+		return d
+	}
+	if strings.HasPrefix(wr.Prefix(), strings.TrimSuffix(p, "/")+"/") {
+		return ""
+	}
+	return wr.DiskOrServer(p)
 }
 
 func scopeLocks(res *daemonpb.LockStatusResponse) []*pb.FileLockDetail {

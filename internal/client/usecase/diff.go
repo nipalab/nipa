@@ -113,7 +113,11 @@ func (d *Diff) Run(ctx context.Context, root string, revs []string, opts DiffOpt
 	if err != nil {
 		return nil, err
 	}
-	return d.dispatch(ctx, root, revs, cfg, opts)
+	// Filters and the paths of the result are the user's, relative to the
+	// working-copy folder; the comparison runs on server paths.
+	opts.Paths = rootFilters(root, opts.Paths)
+	files, err = d.dispatch(ctx, root, revs, cfg, opts)
+	return displayDiffs(root, files), err
 }
 
 func (d *Diff) dispatch(ctx context.Context, root string, revs []string, cfg *clientDomain.Config, opts DiffOptions) ([]diff.FileDiff, error) {
@@ -387,7 +391,7 @@ func (d *Diff) attachLoader(root string, contents map[string][]byte, loadBinary 
 			if e.IsBinary && !loadBinary {
 				return nil, true
 			}
-			content, err := readFileLimit(filepath.Join(root, filepath.FromSlash(e.Path)), textLimit)
+			content, err := readFileLimit(diskPath(root, e.Path), textLimit)
 			if err != nil {
 				return nil, false
 			}
@@ -688,6 +692,12 @@ func scopedWorkingFiles(root string, oldMap map[string]diff.Entry, staged map[st
 // external or a nested working copy, which the walk never enters) and rel
 // itself is a regular file. dirs remembers the parents already checked.
 func walkReaches(root, rel string, bounds *boundary.Set, dirs map[string]bool) (bool, error) {
+	// The walk sees disk paths: rel (a server path) is asked as its disk
+	// path, and one outside the working root is never reached.
+	rel, inside := diskRel(root, rel)
+	if !inside || rel == "" {
+		return false, nil
+	}
 	segs := strings.Split(rel, "/")
 	for _, seg := range segs {
 		if seg == nipaDir || seg == "" {
@@ -748,7 +758,7 @@ func (d *Diff) workingStatCache(paths []string, opts DiffOptions) (map[string]cl
 // detection (Added/Deleted pairs only) never compares. A modified text file
 // is hashed, as its content is needed for the hunks anyway.
 func (d *Diff) scanFile(root, p string, old diff.Entry, tracked bool, statCache map[string]clientDomain.StatEntry, noCache bool) (diff.Entry, []byte, bool, error) {
-	fp := filepath.Join(root, filepath.FromSlash(p))
+	fp := diskPath(root, p)
 	info, err := os.Stat(fp)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

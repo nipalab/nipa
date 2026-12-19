@@ -32,6 +32,9 @@ type ProvenanceSet struct {
 // the working file's content hash, writes .nipaprovenance.yml (creating it,
 // which opts the repository in) and stages it.
 func (w *WorkingCopy) SetProvenance(ctx context.Context, p string, in ProvenanceInput) (*ProvenanceSet, error) {
+	if err := RefuseRootedProvenance(w.root); err != nil {
+		return nil, err
+	}
 	n, err := provenance.NormalizePath(p)
 	if err != nil {
 		return nil, domain.NewUserError(err.Error())

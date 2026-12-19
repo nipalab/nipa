@@ -55,9 +55,26 @@ func (d *Diff) ReadBlob(ctx context.Context, root string, req BlobRequest, fn fu
 		return err
 	}
 	defer unlock()
-	switch req.Source {
-	case "", BlobWorking:
+	if req.Source == "" || req.Source == BlobWorking {
 		return readWorkingBlob(root, p, fn)
+	}
+	// p is the user's path (relative to the working-copy folder); stored
+	// versions are found by their server path and handed back under p.
+	sp, display := p, p
+	p = serverRel(root, p)
+	if p != sp {
+		user := fn
+		fn = func(e diff.Entry, r io.Reader) error {
+			e.Path = display
+			return user(e, r)
+		}
+	}
+	return displayMissing(d.readStoredBlob(ctx, root, req, p, fn), p, display)
+}
+
+// readStoredBlob is ReadBlob of a stored version, by server path p.
+func (d *Diff) readStoredBlob(ctx context.Context, root string, req BlobRequest, p string, fn func(diff.Entry, io.Reader) error) error {
+	switch req.Source {
 	case BlobSnapshot:
 		snapshot, err := d.localRepo.Snapshot()
 		if err != nil {
@@ -186,6 +203,30 @@ func (d *Diff) StatBlob(ctx context.Context, root string, req BlobRequest) (Blob
 		return BlobStat{}, err
 	}
 	defer unlock()
+	display := p
+	p = serverRel(root, p)
+	st, err := d.statStoredBlob(ctx, req, p)
+	if st.Entry.Path != "" {
+		st.Entry.Path = display
+	}
+	return st, displayMissing(err, p, display)
+}
+
+// displayMissing names the user's path in a missing-file error about the
+// server path p (every such message starts with the path), so a re-rooted
+// clone reports the path it was asked for; other errors go through as is.
+func displayMissing(err error, p, display string) error {
+	var e *clientDomain.Error
+	if p == display || !errors.As(err, &e) || !errors.Is(e.Cause, ErrFileMissing) || !strings.HasPrefix(e.Message, p+" ") {
+		return err
+	}
+	out := *e
+	out.Message = display + strings.TrimPrefix(e.Message, p)
+	return &out
+}
+
+// statStoredBlob is StatBlob of a stored version, by server path p.
+func (d *Diff) statStoredBlob(ctx context.Context, req BlobRequest, p string) (BlobStat, error) {
 	switch req.Source {
 	case BlobSnapshot:
 		snapshot, err := d.localRepo.Snapshot()
@@ -284,8 +325,8 @@ func readWorkingBlob(root, p string, fn func(diff.Entry, io.Reader) error) error
 	return fn(entry, f)
 }
 
-// resolveInsideRoot joins p onto root and refuses results that leave the
-// clone through a symlink.
+// resolveInsideRoot joins p (relative to the working-copy folder) onto root
+// and refuses results that leave the clone through a symlink.
 func resolveInsideRoot(root, p string) (string, error) {
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {

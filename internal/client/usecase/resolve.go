@@ -49,8 +49,21 @@ func NewConflicts(localRepo ConflictRepo, wc *WorkingCopy, root string) *Conflic
 }
 
 // List describes the pending merge or revert and its conflicted files; it
-// returns nil when nothing is pending.
+// returns nil when nothing is pending. File paths are the user's (relative to
+// the working-copy folder, see WorkingCopy.Status).
 func (c *Conflicts) List() (*domain.ConflictSet, error) {
+	set, err := c.list()
+	if err != nil || set == nil || workingRootOf(c.root).IsIdentity() {
+		return set, err
+	}
+	for i := range set.Files {
+		set.Files[i].Path = displayPath(c.root, set.Files[i].Path)
+	}
+	return set, nil
+}
+
+// list is List with server paths.
+func (c *Conflicts) list() (*domain.ConflictSet, error) {
 	cfg, err := c.localRepo.LoadConfig()
 	if err != nil {
 		return nil, err
@@ -139,19 +152,21 @@ func conflictFiles(paths []string, kinds map[string]string, binary, resolved []s
 }
 
 // Resolve settles one conflicted file: it writes or removes the working file,
-// stages the outcome and records the path as resolved.
+// stages the outcome and records the path as resolved. path is the user's
+// (relative to the working-copy folder).
 func (c *Conflicts) Resolve(ctx context.Context, path string, res Resolution) error {
-	p, err := cleanBlobPath(path)
+	disk, err := cleanBlobPath(path)
 	if err != nil {
 		return err
 	}
 	// The merges never raise a conflict inside a parent boundary
 	// (applyThreeWay); one recorded before the boundary existed is not
 	// resolved into the nested working copy's files either.
-	if err := checkTargetsOutsideBoundaries(c.root, []string{p}); err != nil {
+	if err := checkTargetsOutsideBoundaries(c.root, []string{disk}); err != nil {
 		return err
 	}
-	set, err := c.List()
+	p := serverRel(c.root, disk)
+	set, err := c.list()
 	if err != nil {
 		return err
 	}
@@ -160,10 +175,10 @@ func (c *Conflicts) Resolve(ctx context.Context, path string, res Resolution) er
 	}
 	idx := slices.IndexFunc(set.Files, func(f domain.ConflictFile) bool { return f.Path == p })
 	if idx < 0 {
-		return domain.NewUserError(fmt.Sprintf("%s has no conflict to resolve", p))
+		return domain.NewUserError(fmt.Sprintf("%s has no conflict to resolve", disk))
 	}
 	file := set.Files[idx]
-	abs := filepath.Join(c.root, filepath.FromSlash(p))
+	abs := diskPath(c.root, p)
 
 	switch {
 	case res.Delete:
@@ -171,7 +186,7 @@ func (c *Conflicts) Resolve(ctx context.Context, path string, res Resolution) er
 			return err
 		}
 		wt := acquireWorkTree(c.root)
-		err := wt.remove(filepath.FromSlash(p))
+		err := wt.remove(filepath.FromSlash(disk))
 		wt.release()
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -180,24 +195,25 @@ func (c *Conflicts) Resolve(ctx context.Context, path string, res Resolution) er
 		if err := checkWriteInsideRoot(c.root, p); err != nil {
 			return err
 		}
-		if err := c.write(res.Content, !file.Binary && !res.AllowMarkers, p, res.Mode); err != nil {
+		if err := c.write(res.Content, !file.Binary && !res.AllowMarkers, disk, res.Mode); err != nil {
 			return err
 		}
 	case !file.Binary:
-		if err := checkWorkingMarkers(abs, p); err != nil {
+		if err := checkWorkingMarkers(abs, disk); err != nil {
 			return err
 		}
 	}
 	if set.Op != "shelf" {
-		if err := c.stage(ctx, p, abs); err != nil {
+		if err := c.stage(ctx, p, disk, abs); err != nil {
 			return err
 		}
 	}
 	return c.markResolved(p)
 }
 
-// write replaces p's working file with content through a temp file in its
-// folder, inside the work tree.
+// write replaces the working file at disk (relative to the working-copy
+// folder) with content through a temp file in its folder, inside the work
+// tree.
 func (c *Conflicts) write(content io.Reader, checkMarkers bool, p string, mode int) error {
 	if checkMarkers {
 		data, err := io.ReadAll(content)
@@ -270,9 +286,11 @@ func markerError(p string) error {
 	return domain.NewUserError(fmt.Sprintf("%s still has conflict markers; pick a side for every conflict first", p))
 }
 
-func (c *Conflicts) stage(ctx context.Context, p, abs string) error {
+// stage stages the outcome of the server path p (disk on disk, abs its
+// absolute path); the working copy's Add and Remove take the disk path.
+func (c *Conflicts) stage(ctx context.Context, p, disk, abs string) error {
 	if _, err := os.Lstat(abs); err == nil {
-		return c.wc.Add(ctx, []string{p}, AddOptions{Force: true})
+		return c.wc.Add(ctx, []string{disk}, AddOptions{Force: true})
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -281,9 +299,9 @@ func (c *Conflicts) stage(ctx context.Context, p, abs string) error {
 		return err
 	}
 	if slices.ContainsFunc(snapshot.Files, func(f domain.SnapshotFile) bool { return f.Path == p }) {
-		return c.wc.Add(ctx, []string{p}, AddOptions{Force: true})
+		return c.wc.Add(ctx, []string{disk}, AddOptions{Force: true})
 	}
-	return c.wc.Remove(ctx, []string{p})
+	return c.wc.Remove(ctx, []string{disk})
 }
 
 func (c *Conflicts) markResolved(p string) error {

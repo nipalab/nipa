@@ -136,8 +136,10 @@ func (s *trackedScope) tracksUnder(dir string) (bool, error) {
 }
 
 // stagedClashError is the refusal of a push that would make a path both a
-// file and a folder. Nothing was uploaded or changed.
-func stagedClashError(clashes []stagedClash) error {
+// file and a folder. Nothing was uploaded or changed. The clashes hold server
+// paths; the message and hint name the working-copy paths of root.
+func stagedClashError(root string, clashes []stagedClash) error {
+	clashes = displayClashes(root, clashes)
 	shown := clashes
 	more := ""
 	if len(shown) > stagedClashLimit {
@@ -182,7 +184,7 @@ func (c stagedClash) describe() string {
 // baseByPath is what stagedBase read: the rows of the staged paths, or the
 // whole snapshot of a repository that cannot read by path; either way those
 // rows are not read again.
-func (p *Push) checkStagedTree(staged []string, baseByPath map[string]domain.SnapshotFile, toRead []stagedFile, removed []string) error {
+func (p *Push) checkStagedTree(root string, staged []string, baseByPath map[string]domain.SnapshotFile, toRead []stagedFile, removed []string) error {
 	if len(toRead) == 0 {
 		return nil
 	}
@@ -214,7 +216,25 @@ func (p *Push) checkStagedTree(staged []string, baseByPath map[string]domain.Sna
 		return err
 	}
 	if len(clashes) > 0 {
-		return stagedClashError(clashes)
+		return stagedClashError(root, clashes)
 	}
-	return p.checkStagedNames(scope, toRead, removed)
+	return p.checkStagedNames(root, scope, toRead, removed)
+}
+
+// displayClashes is clashes with working-copy paths (clashes itself without
+// a working root).
+func displayClashes(root string, clashes []stagedClash) []stagedClash {
+	if workingRootOf(root).IsIdentity() {
+		return clashes
+	}
+	out := make([]stagedClash, len(clashes))
+	for i, c := range clashes {
+		c.path = displayPath(root, c.path)
+		if c.below != "" {
+			c.below = displayPath(root, c.below)
+		}
+		c.left = displayPaths(root, c.left)
+		out[i] = c
+	}
+	return out
 }

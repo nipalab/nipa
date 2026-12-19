@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
 	"github.com/nipalab/nipa/internal/client/localrepo"
 	"github.com/nipalab/nipa/internal/preview"
@@ -31,12 +32,14 @@ func (s *Server) SearchFiles(ctx context.Context, req *daemonpb.SearchFilesReque
 	limit = min(limit, maxSearchLimit)
 	resp := &daemonpb.SearchFilesResponse{}
 	err := s.repos.withRepo(ctx, req.GetRoot(), false, func(rp *repo) error {
-		hits, truncated, err := rp.localRepo.SearchPaths(req.GetQuery(), searchPrefilter)
+		// A re-rooted clone matches the query below its root only.
+		prefix := clientDomain.WorkingRootOf(rp.root).Prefix()
+		hits, truncated, err := rp.localRepo.SearchPathsUnder(prefix, req.GetQuery(), searchPrefilter)
 		if err != nil {
 			return err
 		}
 		resp.Truncated = truncated
-		for _, h := range rankPaths(req.GetQuery(), hits, limit) {
+		for _, h := range rankPaths(req.GetQuery(), rootedHits(rp.root, hits), limit) {
 			resp.Hits = append(resp.Hits, &daemonpb.SearchFileHit{
 				Path: h.Path, Name: path.Base(h.Path), SizeBytes: h.SizeBytes, IsBinary: h.IsBinary,
 				Kind: string(preview.Classify(h.Path, h.IsBinary)),
@@ -48,6 +51,24 @@ func (s *Server) SearchFiles(ctx context.Context, req *daemonpb.SearchFilesReque
 		return nil, toStatusError(err)
 	}
 	return resp, nil
+}
+
+// rootedHits maps tracked (server) paths to the working copy's: a re-rooted
+// clone (nipa clone --root) shows them relative to its root, and only those
+// below it.
+func rootedHits(root string, hits []localrepo.PathHit) []localrepo.PathHit {
+	wr := clientDomain.WorkingRootOf(root)
+	if wr.IsIdentity() {
+		return hits
+	}
+	kept := hits[:0]
+	for _, h := range hits {
+		if d, ok := wr.ToDisk(h.Path); ok && d != "" {
+			h.Path = d
+			kept = append(kept, h)
+		}
+	}
+	return kept
 }
 
 type pathScore struct {

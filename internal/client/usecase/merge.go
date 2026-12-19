@@ -95,8 +95,8 @@ func (m *Merge) Run(ctx context.Context, root, sourceBranch string, opts MergeOp
 	if err != nil {
 		return nil, err
 	}
-	if nipaUrl.Path != "" || len(cfg.Sparse) > 0 {
-		return nil, domain.NewUserError("merging in a sparse or subdirectory clone is not supported yet")
+	if err := refusePartialCheckout(cfg, nipaUrl, "merging"); err != nil {
+		return nil, err
 	}
 	if opts.DryRun && opts.Abort {
 		return nil, domain.NewUserError("--dry-run cannot be combined with --abort")

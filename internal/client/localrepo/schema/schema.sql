@@ -1,4 +1,4 @@
--- The current local repository schema (version 1, upgrade.go): what a fresh
+-- The current local repository schema (version 2, upgrade.go): what a fresh
 -- clone is created with and what sqlc generates the queries from. An existing
 -- database reaches it through the upgrade steps in upgrade.go; never edit a
 -- step, add one, and keep this file equal to what the steps produce
@@ -94,3 +94,12 @@ BEGIN
         FROM json_each('[' || substr(replace(hex(zeroblob(length(CAST(OLD.chunks AS BLOB)) / 32)), '00', ',0'), 2) || ']')
     );
 END;
+
+-- working_root holds the project folder a re-rooted working copy shows as its
+-- root (nipa clone --root): at most one row (id is always 1), none for a
+-- clone without a root. Paths everywhere else in this database stay project
+-- paths; only the working-copy side maps them (domain.WorkingRoot).
+CREATE TABLE IF NOT EXISTS working_root (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    prefix TEXT NOT NULL
+);

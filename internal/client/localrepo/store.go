@@ -13,6 +13,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/domain"
 	sqlcLocalrepo "github.com/nipalab/nipa/internal/repository/sqlc/localrepo"
 )
@@ -56,8 +57,16 @@ func (l *LocalRepo) Init(target string) error {
 		_ = db.Close()
 		return err
 	}
+	root, err := readWorkingRoot(context.Background(), db)
+	if err != nil {
+		_ = db.Close()
+		return err
+	}
 	l.target = target
 	l.db = db
+	// Code that meets the disk asks for the working root by the folder it
+	// already has (domain.WorkingRootOf), so every open records it.
+	clientDomain.SetWorkingRoot(target, root)
 	return nil
 }
 

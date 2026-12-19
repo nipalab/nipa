@@ -147,22 +147,17 @@ func guardFor(root string) *dirGuard {
 }
 
 // checkWriteInsideRoot guards every write of a tracked path into the working
-// copy: the path must be a safe relative path and no folder below root on the
-// way to it may be a link. The file itself may be a link: writes replace it
-// by renaming over it, never by following it.
+// copy: the path must be a safe relative path inside the working root and no
+// folder below root on the way to its disk path may be a link. The file itself
+// may be a link: writes replace it by renaming over it, never by following
+// it. p is a server path; the guard looks at the disk.
 func checkWriteInsideRoot(root, p string) error {
-	if err := checkWorkingPath(p); err != nil {
-		return err
-	}
-	return guardFor(root).check("write", p)
+	return checkGuarded(root, guardFor(root), "write", p)
 }
 
 // checkRemoveInsideRoot is checkWriteInsideRoot for deleting a working file.
 func checkRemoveInsideRoot(root, p string) error {
-	if err := checkWorkingPath(p); err != nil {
-		return err
-	}
-	return guardFor(root).check("remove", p)
+	return checkGuarded(root, guardFor(root), "remove", p)
 }
 
 // checkTargets checks every path an operation is about to write or remove,
@@ -170,12 +165,27 @@ func checkRemoveInsideRoot(root, p string) error {
 func checkTargets(root, verb string, paths []string) error {
 	g := guardFor(root)
 	for _, p := range paths {
-		if err := checkWorkingPath(p); err != nil {
-			return err
-		}
-		if err := g.check(verb, p); err != nil {
+		if err := checkGuarded(root, g, verb, p); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// checkGuarded checks the server path p and then its disk path through g. A
+// path outside the working root is refused: it has no place on disk.
+func checkGuarded(root string, g *dirGuard, verb, p string) error {
+	if err := checkWorkingPath(p); err != nil {
+		return err
+	}
+	rel, ok := diskRel(root, p)
+	if !ok || rel == "" {
+		return outsideRootError(root, p)
+	}
+	if rel != p {
+		if err := checkWorkingPath(rel); err != nil {
+			return err
+		}
+	}
+	return g.check(verb, rel)
 }

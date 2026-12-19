@@ -49,9 +49,9 @@ var (
 // working files, then the rows with the synced-tree record, then the commit.
 // The manifest is read before anything is written, and a manifest that fails
 // leaves no .nipa behind, as when the clone read it before creating one.
-func (r *Repo) cloneStreamed(ctx context.Context, streamer manifestStreamer, saver streamedTreeSaver, url, org, project, branch, headCommitID string, paths []string, target string, progress ...DownloadProgress) (err error) {
+func (r *Repo) cloneStreamed(ctx context.Context, streamer manifestStreamer, saver streamedTreeSaver, url, org, project, branch, headCommitID string, wr clientDomain.WorkingRoot, paths []string, target string, progress ...DownloadProgress) (err error) {
 	_, existed := os.Stat(target)
-	if err := r.localRepo.Init(target); err != nil {
+	if err := r.initClone(target, wr); err != nil {
 		return err
 	}
 	unlock, err := lockShared(r.localRepo)

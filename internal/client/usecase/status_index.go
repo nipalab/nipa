@@ -234,8 +234,10 @@ func (w *WorkingCopy) rehashStatus(ctx context.Context, idx *statusIndex, jobs [
 // statusWalk walks the working copy for status: for every regular file that
 // is not ignored (a tracked or staged path never is) and not behind a parent
 // boundary (bounds: a declared external or a nested working copy) fn gets its
-// path, in the walk's order.
+// server path, in the walk's order (disk order: the same order in the server
+// space, since a re-rooted copy only adds one prefix to every path).
 func statusWalk(root string, ignores *ignoreState, bounds *boundary.Set, fn func(rel string) error) error {
+	wr := workingRootOf(root)
 	return bounds.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -263,6 +265,6 @@ func statusWalk(root string, ignores *ignoreState, bounds *boundary.Set, fn func
 		if !d.Type().IsRegular() || ignores.skipFile(relSlash) {
 			return nil
 		}
-		return fn(relSlash)
+		return fn(wr.ToServer(relSlash))
 	})
 }

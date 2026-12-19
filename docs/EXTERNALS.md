@@ -289,6 +289,34 @@ working copy), is opaque to the parent:
 - **`nipa clone --root <path>`** exposes the same thing outside externals
   (useful on its own, e.g. checking out only `engine/` of a monorepo as
   the working copy root).
+- **As implemented (phase 1a′, `nipa clone --root`).** Deviations and
+  details:
+  - The mapper is `clientDomain.WorkingRoot` (client domain, not the server
+    one). It is found by folder through a process-wide registry that
+    `LocalRepo.Init` fills from the `working_root` row
+    (`SetWorkingRoot`/`WorkingRootOf`), so the usecases need no new
+    parameter; an unregistered folder maps with the identity.
+  - `working_root` has `id INTEGER PRIMARY KEY CHECK (id = 1)` besides
+    `prefix`, so it can hold one row at most and be upserted.
+  - Public usecase results (status, diff, conflicts, push plan, shelf
+    entries, blobs) are disk paths; a server path outside the root is shown
+    as `/docs/x`. Lock output shows `solver.cpp (src/solver.cpp)` in the
+    CLI; lock JSON and `ProxyListFileLocks` stay server paths. The
+    daemon's `LockStatus` maps `LockPath` to the working copy like `Path`
+    (clients match folder locks against working-copy paths); a folder lock
+    above the root is `""`, the whole working copy. `log` prints no file
+    paths, so it has no hint.
+  - Declared externals are off inside a re-rooted copy (its
+    `.nipaexternals` would be the project root's, outside the root), and so
+    is provenance (`.nipaprovenance` lives at the project root):
+    `provenance set`/`init`/`show` refuse (the CLI opens the clone first,
+    so its root is known), `SaveProvenance` never writes there, other
+    reads see none. Nested `.nipa` folders still
+    bound it.
+  - `nipa init` (adopt) has no `--root`: adopting a folder as a re-rooted
+    copy is not supported.
+  - `StatusResponse.root` (daemon proto, additive field 14) carries the
+    root to GUIs.
 
 ### 4.3 Parent-local state
 

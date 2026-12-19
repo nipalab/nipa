@@ -104,6 +104,9 @@ func TestServer_ProxyLockWithoutPinsFallsBackToRequestPath(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func (f *fakeService) UnlockFile(context.Context, *pb.UnlockFileRequest, ...grpc.CallOption) (*pb.UnlockFileResponse, error) {
+func (f *fakeService) UnlockFile(ctx context.Context, req *pb.UnlockFileRequest, _ ...grpc.CallOption) (*pb.UnlockFileResponse, error) {
+	if f.unlockFile != nil {
+		return f.unlockFile(ctx, req)
+	}
 	return &pb.UnlockFileResponse{}, nil
 }

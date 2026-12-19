@@ -38,6 +38,11 @@ type chunkCache interface {
 // every batch of the sync asks the same set.
 func syncBoundaries(ctx context.Context, client chunkDownloader, cache chunkCache, root string, scope clientDomain.ChunkScope, ext *materializedFile, onDisk bool) (*boundary.Set, error) {
 	var set *boundary.Set
+	if !workingRootOf(root).IsIdentity() {
+		// A re-rooted working copy holds no root .nipaexternals of the
+		// project (boundary.Load): only nested working copies count.
+		ext = nil
+	}
 	switch {
 	case ext == nil:
 		set = boundary.FromFile(root, nil, false)

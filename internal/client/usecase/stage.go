@@ -118,7 +118,7 @@ func (w *WorkingCopy) AddWithReport(ctx context.Context, targets []string, opts 
 	if err != nil {
 		return rep, err
 	}
-	rep.Generated = ignore.DetectGenerated(w.root, untracked)
+	rep.Generated = ignore.DetectGenerated(w.root, displayPaths(w.root, untracked))
 	if err := w.checkAddedNames(tracked, paths, inside); err != nil {
 		return rep, err
 	}
@@ -204,6 +204,8 @@ func (w *WorkingCopy) Remove(ctx context.Context, targets []string) error {
 			}
 			continue
 		}
+		disk := t
+		t = serverRel(w.root, t)
 		if stagedByPath[t] {
 			removed[t] = true
 			continue
@@ -219,7 +221,7 @@ func (w *WorkingCopy) Remove(ctx context.Context, targets []string) error {
 		// A path staged before the boundary existed can still be unstaged;
 		// anything else inside a boundary belongs to the nested copy.
 		if !matched {
-			if err := bounds.Check(t); err != nil {
+			if err := bounds.Check(disk); err != nil {
 				return err
 			}
 		}
@@ -256,7 +258,29 @@ type StatusOptions struct {
 // chunk lists), read a page of rows at a time when the repository can, walks
 // the working copy without listing it, and hashes the files no fingerprint
 // vouches for on a worker pool whose fingerprints are saved as they come.
+//
+// The paths it returns are the user's: relative to the working-copy folder,
+// which in a re-rooted copy (nipa clone --root) is a folder of the project;
+// Root names that folder.
 func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domain.Status, error) {
+	st, err := w.status(ctx, opts...)
+	if err != nil {
+		return nil, err
+	}
+	wr := workingRootOf(w.root)
+	if wr.IsIdentity() {
+		return st, nil
+	}
+	st.Root = wr.Prefix()
+	for _, list := range []*[]string{&st.Staged, &st.Added, &st.Deleted, &st.Modified, &st.Untracked, &st.Missing, &st.Conflicts, &st.Resolved} {
+		*list = displayPaths(w.root, *list)
+	}
+	return st, nil
+}
+
+// status is Status with server paths, for the usecases that go on to use
+// them.
+func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domain.Status, error) {
 	noCache := len(opts) > 0 && opts[0].NoCache
 
 	cfg, err := w.localRepo.LoadConfig()
@@ -299,10 +323,15 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 	// the memo.
 	bounds.Memoize()
 	var stagedInside []string
+	wr := workingRootOf(w.root)
 	for _, p := range staged {
 		var err error
 		_, tracked := idx.byPath[p]
-		_, inside := bounds.Covering(p)
+		inside := false
+		d, ok := wr.ToDisk(p)
+		if ok {
+			_, inside = bounds.Covering(d)
+		}
 		switch {
 		case inside && tracked:
 			// Push removes a tracked path inside a boundary without
@@ -312,12 +341,13 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 			// Staged before the boundary existed: the parent never looks
 			// inside the nested copy, and push refuses the path until it is
 			// unstaged (classifyStaged), so it stays listed from its row.
-			stagedInside = append(stagedInside, p)
+			// The warning names the working-copy path nipa remove takes.
+			stagedInside = append(stagedInside, d)
 		case tracked:
 			// A tracked file that is a folder now is a deletion.
 			_, err = statTracked(w.root, p)
 		default:
-			_, err = os.Stat(filepath.Join(w.root, filepath.FromSlash(p)))
+			_, err = os.Stat(diskPath(w.root, p))
 		}
 		switch {
 		case err == nil:
@@ -430,10 +460,14 @@ func (w *WorkingCopy) Status(ctx context.Context, opts ...StatusOptions) (*domai
 // and files whose fingerprint Status would already trust, are skipped — the
 // trust model stays exactly Status's, so the accelerator never changes an
 // answer.
+//
+// paths are relative to the working-copy folder (the watcher's), mapped to
+// server paths here.
 func (w *WorkingCopy) RefreshStatEntries(paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
+	paths = workingRootOf(w.root).ToServerAll(paths)
 	scope, err := newTrackedScope(w.localRepo)
 	if err != nil {
 		return err
@@ -596,11 +630,17 @@ type ignoreState struct {
 }
 
 // newLookupIgnoreState is newIgnoreState with the exemption answered by
-// lookup, which is only asked about paths the rules ignore.
+// lookup, which is only asked about paths the rules ignore. The rules match
+// disk paths (the .nipaignore files are on disk); lookup is asked about the
+// server path, which is the disk path unless the working copy is re-rooted.
 func newLookupIgnoreState(root string, lookup func(rel string) bool) (*ignoreState, error) {
 	matcher, err := ignore.New(root)
 	if err != nil {
 		return nil, err
+	}
+	if wr := workingRootOf(root); !wr.IsIdentity() {
+		server := lookup
+		lookup = func(rel string) bool { return server(wr.ToServer(rel)) }
 	}
 	return &ignoreState{matcher: matcher, lookup: lookup}, nil
 }
@@ -612,13 +652,22 @@ func (s *ignoreState) exempt(rel string) bool {
 	return s.protected[rel]
 }
 
+// newIgnoreState matches the ignore rules of root's working copy against
+// disk paths; protected are the tracked and staged (server) paths, which
+// are never ignored, and neither are the folders holding them.
 func newIgnoreState(root string, protected []string) (*ignoreState, error) {
 	matcher, err := ignore.New(root)
 	if err != nil {
 		return nil, err
 	}
+	wr := workingRootOf(root)
 	set := make(map[string]bool, len(protected)*2)
 	for _, p := range protected {
+		if d, ok := wr.ToDisk(p); ok {
+			p = d
+		} else {
+			continue
+		}
 		if p == "" {
 			continue
 		}
@@ -652,12 +701,13 @@ func (s *ignoreState) skipFile(rel string) bool {
 	return s.matcher.Ignores(rel, false) && !s.exempt(rel)
 }
 
-// walkWorkingFiles returns the repo-relative slash paths of regular files in
-// the working tree, sorted, skipping the .nipa metadata directory, parent
-// boundaries (declared externals and nested working copies) and ignored
-// paths that are neither tracked nor staged.
+// walkWorkingFiles returns the server paths of regular files in the working
+// tree, sorted, skipping the .nipa metadata directory, parent boundaries
+// (declared externals and nested working copies) and ignored paths that are
+// neither tracked nor staged.
 func walkWorkingFiles(root string, ignores *ignoreState) ([]string, error) {
 	var paths []string
+	wr := workingRootOf(root)
 	bounds := boundary.Load(root)
 	err := bounds.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -689,7 +739,7 @@ func walkWorkingFiles(root string, ignores *ignoreState) ([]string, error) {
 		if ignores.skipFile(relSlash) {
 			return nil
 		}
-		paths = append(paths, relSlash)
+		paths = append(paths, wr.ToServer(relSlash))
 		return nil
 	})
 	if err != nil {
@@ -726,6 +776,9 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 	// target, mostly in the same few folders.
 	bounds := boundary.Load(w.root).Memoize()
 	inside := map[string]bool{}
+	// Targets and the walk are disk paths; what is staged, and the tracked
+	// rows, are server paths.
+	wr := workingRootOf(w.root)
 
 	var out []string
 	seen := make(map[string]bool)
@@ -750,12 +803,16 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 		if t != "" {
 			abs = filepath.Join(w.root, filepath.FromSlash(t))
 		}
+		st := t
+		if !wr.IsIdentity() {
+			st = wr.ToServer(t)
+		}
 		info, err := os.Stat(abs)
 		if err != nil {
 			if !isMissing(err) {
 				return nil, nil, err
 			}
-			found, err := stageTrackedTarget(tracked, t, add)
+			found, err := stageTrackedTarget(tracked, st, add)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -772,18 +829,18 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 			if ignored {
 				return nil, nil, ignoredPathError(t)
 			}
-			add(t)
-			if err := stageDisplaced(tracked, t, false, add); err != nil {
+			add(st)
+			if err := stageDisplaced(tracked, st, false, add); err != nil {
 				return nil, nil, err
 			}
 			continue
 		}
-		if err := stageDisplaced(tracked, t, true, add); err != nil {
+		if err := stageDisplaced(tracked, st, true, add); err != nil {
 			return nil, nil, err
 		}
 		// Loaded before the walk: the tracked files below the directory are
 		// both the deletions to stage and the walk's ignore exemptions.
-		under, err := tracked.under(t)
+		under, err := tracked.under(st)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -824,7 +881,7 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 			if !force && ignores.skipFile(relSlash) {
 				return nil
 			}
-			add(relSlash)
+			add(wr.ToServer(relSlash))
 			return nil
 		})
 		if err != nil {
@@ -834,8 +891,10 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 			return nil, nil, tracked.err
 		}
 		for _, p := range under {
-			if _, ok := bounds.Covering(p); ok {
-				inside[p] = true
+			if d, ok := wr.ToDisk(p); ok {
+				if _, ok := bounds.Covering(d); ok {
+					inside[p] = true
+				}
 			}
 			add(p)
 		}

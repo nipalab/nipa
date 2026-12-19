@@ -226,3 +226,10 @@ FROM files
 WHERE path > sqlc.arg(after)
 ORDER BY path
 LIMIT sqlc.arg(page_size);
+
+-- name: WorkingRootGet :one
+SELECT prefix FROM working_root WHERE id = 1;
+
+-- name: WorkingRootSet :exec
+INSERT INTO working_root (id, prefix) VALUES (1, sqlc.arg(prefix))
+ON CONFLICT (id) DO UPDATE SET prefix = excluded.prefix;

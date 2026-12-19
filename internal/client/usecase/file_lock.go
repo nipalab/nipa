@@ -49,6 +49,11 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 	if path == "" {
 		return nil, domain.NewUserError("a path is required")
 	}
+	// Opened first so the boundary check and the path mapping know the
+	// clone's working root.
+	if err := f.localRepo.Init(root); err != nil {
+		return nil, err
+	}
 	if err := checkTargetsOutsideBoundaries(root, []string{path}); err != nil {
 		return nil, err
 	}
@@ -56,6 +61,7 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 	if err != nil {
 		return nil, err
 	}
+	path = lockServerPath(root, path)
 	branch := strings.TrimSpace(opts.Branch)
 	if branch == "" {
 		branch = cfg.Branch
@@ -87,7 +93,7 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 			pinned = lock.Path
 		}
 		if err := pins.Pin(ctx, root, pinned); err != nil && lock != nil {
-			pinWarning := fmt.Sprintf("locked, but the old version of %s was not kept locally: %v", pinned, err)
+			pinWarning := fmt.Sprintf("locked, but the old version of %s was not kept locally: %v", displayPath(root, pinned), err)
 			if lock.Warning != "" {
 				pinWarning = lock.Warning + "; " + pinWarning
 			}
@@ -106,6 +112,7 @@ func (f *FileLock) Unlock(ctx context.Context, root, path, branch string) error 
 	if err != nil {
 		return err
 	}
+	path = lockServerPath(root, path)
 	branch = strings.TrimSpace(branch)
 	if branch == "" {
 		branch = cfg.Branch
@@ -143,6 +150,8 @@ func (f *FileLock) RequestRelease(ctx context.Context, root, path, branch, messa
 	if err != nil {
 		return nil, nil, err
 	}
+	asked := path
+	path = lockServerPath(root, path)
 	branch = strings.TrimSpace(branch)
 	if branch == "" {
 		branch = cfg.Branch
@@ -157,7 +166,7 @@ func (f *FileLock) RequestRelease(ctx context.Context, root, path, branch, messa
 	}
 	lock := coveringLock(locks, path, branch, list.Global())
 	if lock == nil {
-		return nil, nil, domain.NewUserError(fmt.Sprintf("%s is not locked", path))
+		return nil, nil, domain.NewUserError(fmt.Sprintf("%s is not locked", asked))
 	}
 	request, err := requester.RequestFileLockRelease(ctx, url.Org, url.Project, lock.ID, strings.TrimSpace(message))
 	if err != nil {
@@ -186,6 +195,21 @@ func coveringLock(locks []*domain.FileLock, path, branch string, globalScope boo
 		}
 	}
 	return global
+}
+
+// lockServerPath maps a lock path the user gave (relative to the working-copy
+// folder) to the server path locks are kept by. Without a working root the
+// path goes to the server as typed, as before.
+func lockServerPath(root, path string) string {
+	wr := workingRootOf(root)
+	if wr.IsIdentity() {
+		return path
+	}
+	n, err := serverDomain.NormalizePathPrefix(path)
+	if err != nil {
+		return path
+	}
+	return wr.ToServer(n)
 }
 
 func (f *FileLock) pins() *LockPins {

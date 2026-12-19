@@ -125,7 +125,10 @@ func createSizedTemp(wt *workTree, root string, f materializedFile) (string, err
 	if err := checkWriteInsideRoot(root, f.Path); err != nil {
 		return "", err
 	}
-	name := filepath.FromSlash(f.Path)
+	name, err := diskName(root, f.Path)
+	if err != nil {
+		return "", err
+	}
 	d, done, err := wt.dirOf("write", name, true)
 	if err != nil {
 		return "", err
@@ -301,7 +304,7 @@ func (p *directPlan) complete(df *directFile) error {
 		return &materializeError{path: f.Path, err: err}
 	}
 	mode := materializedMode(f.Mode)
-	if df.job.prevMode != 1 && p.wt.isReadOnly(filepath.FromSlash(f.Path)) {
+	if name, err := diskName(p.root, f.Path); err == nil && df.job.prevMode != 1 && p.wt.isReadOnly(name) {
 		mode &^= 0o222
 	}
 	if err := p.wt.chmod(df.tmp, fsperm.Mask(mode)); err != nil {
@@ -333,7 +336,11 @@ func (p *directPlan) finish(ctx context.Context) error {
 	}
 	return runPool(ctx, p.files, func(df *directFile) error {
 		f := df.job.file
-		if err := p.wt.replace(df.tmp, filepath.FromSlash(f.Path)); err != nil {
+		name, err := diskName(p.root, f.Path)
+		if err == nil {
+			err = p.wt.replace(df.tmp, name)
+		}
+		if err != nil {
 			return &materializeError{path: f.Path, err: err}
 		}
 		df.replaced.Store(true)

@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"path/filepath"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -148,7 +147,7 @@ func needsAny(f clientDomain.SnapshotFile, missing map[domain.Hash]struct{}) boo
 // missing. Chunks are content addressed, so a stored chunk is always correct
 // even when the rest of the file changed.
 func (p pristine) recapture(f clientDomain.SnapshotFile, statCache map[string]clientDomain.StatEntry, missing map[domain.Hash]struct{}) error {
-	abs := filepath.Join(p.root, filepath.FromSlash(f.Path))
+	abs := diskPath(p.root, f.Path)
 	file, err := os.Open(abs)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
