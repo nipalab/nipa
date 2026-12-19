@@ -20,6 +20,7 @@ type Registry struct {
 	lockUsecase       *usecase.FileLock
 	tagUsecase        *usecase.Tag
 	versionUsecase    *usecase.Version
+	externalsUsecase  *usecase.Externals
 	blameUsecase      *usecase.Blame
 	gitImporter       *gitimport.Importer
 }
@@ -74,6 +75,10 @@ func (r *Registry) Tag() *usecase.Tag {
 
 func (r *Registry) Version() *usecase.Version {
 	return r.versionUsecase
+}
+
+func (r *Registry) Externals() *usecase.Externals {
+	return r.externalsUsecase
 }
 
 func (r *Registry) Blame() cli.BlameRunner {

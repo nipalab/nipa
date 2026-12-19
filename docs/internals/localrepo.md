@@ -77,7 +77,12 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
     ~5–7 s.
   - `meta(key PK, value)` — stores `tree_hash`, the pinned `commit_id` /
     `commit_hash`, the pending `merge_state` / `revert_state` /
-    `shelf_state` JSON, and `synced_tree`
+    `shelf_state` JSON, `externals_state` (what the last externals sync
+    applied per mount path: `{"entries":{"<path>":{"url","commit","tag",
+    "branch","float","root","sparse","optional","checked_out","applied_at",
+    "error","no_access"}}}`, `SaveExternalsState`/`LoadExternalsState`,
+    `localrepo/externals.go`; no entries deletes the row; each nested copy
+    keeps its own for its own externals), and `synced_tree`
     (`{"commit":"<base36 id>","sparse":["a","b"],"view":"<base64>"}`, sparse
     sorted and deduped, `[]` for a full checkout, `view` left out when the
     manifest came without a token): which commit's tree the stored rows hold,

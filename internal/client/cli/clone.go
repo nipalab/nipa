@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/nipalab/nipa/internal/client/domain"
 	"github.com/spf13/cobra"
@@ -33,14 +34,26 @@ func (c *Cli) setupCloneCmd() *cobra.Command {
 				}
 				paths = append(paths, nipaUrl.Path)
 			}
+			mode, err := externalsMode(cmd)
+			if err != nil {
+				return err
+			}
 			ctx := context.Background()
 			err = c.connector.Connect(ctx, nipaUrl.Origin)
 			if err != nil {
 				return err
 			}
-			return c.useCase.Repo().CloneRooted(ctx, nipaUrl.Url, nipaUrl.Host, nipaUrl.Org, nipaUrl.Project, branch, root, paths, target, newProgressRenderer(cmd.OutOrStdout()))
+			if err := c.useCase.Repo().CloneRooted(ctx, nipaUrl.Url, nipaUrl.Host, nipaUrl.Org, nipaUrl.Project, branch, root, paths, target, newProgressRenderer(cmd.OutOrStdout())); err != nil {
+				return err
+			}
+			abs, err := filepath.Abs(target)
+			if err != nil {
+				return err
+			}
+			return c.syncExternalsAfter(cmd, abs, mode, false)
 		},
 	}
+	addExternalsModeFlags(cmd)
 	cmd.Flags().StringP("branch", "b", "", "Branch to clone (default: the project's default branch)")
 	cmd.Flags().StringSlice("sparse", nil, "Directory prefixes to check out (comma separated, repeatable; relative to --root when given)")
 	cmd.Flags().String("root", "", "Project folder to check out as the working copy root (fixed for the life of the clone; merge and revert are not available in it)")

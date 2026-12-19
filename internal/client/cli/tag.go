@@ -42,6 +42,7 @@ func (c *Cli) setupTagCmd() *cobra.Command {
 				if len(args) != 1 {
 					return domain.NewUserError("a tag name is required: nipa tag -c <name>")
 				}
+				warnUnpinnedExternals(cmd, root)
 				tag, err := c.useCase.Tag().Create(cmd.Context(), root, args[0], message, usecase.TagTarget{Branch: branch, Commit: commit})
 				if err != nil {
 					return err

@@ -19,6 +19,10 @@ func (c *Cli) setupUpdateCmd() *cobra.Command {
 				return err
 			}
 			force, _ := cmd.Flags().GetBool("force")
+			mode, err := externalsMode(cmd)
+			if err != nil {
+				return err
+			}
 			result, err := c.useCase.Update().WithForce(force).RunResult(cmd.Context(), root, newProgressRenderer(cmd.OutOrStdout()))
 			if err != nil {
 				return err
@@ -26,9 +30,10 @@ func (c *Cli) setupUpdateCmd() *cobra.Command {
 			if result.UpToDate {
 				cmd.Println("Already up to date.")
 			}
-			return nil
+			return c.syncExternalsAfter(cmd, root, mode, force)
 		},
 	}
+	addExternalsModeFlags(cmd)
 	cmd.Flags().Bool("force", false, "Overwrite locally changed files the update replaces instead of refusing, and re-check the working copy even when already up to date")
 	return cmd
 }

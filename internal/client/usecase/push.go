@@ -21,6 +21,7 @@ import (
 	"github.com/nipalab/nipa/internal/client/boundary"
 	"github.com/nipalab/nipa/internal/client/domain"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/obs"
 	"github.com/nipalab/nipa/internal/treedelta"
 )
@@ -195,6 +196,9 @@ func (p *Push) Plan(ctx context.Context, root string) (*domain.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkStagedExternals(root, toRead); err != nil {
+		return nil, err
+	}
 	if err := p.checkStagedTree(root, staged, baseByPath, toRead, removed); err != nil {
 		return nil, err
 	}
@@ -298,6 +302,9 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 
 	toRead, removed, err := classifyStaged(root, staged, baseByPath)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkStagedExternals(root, toRead); err != nil {
 		return nil, nil, err
 	}
 	// A path that would be both a file and a folder is refused by the server;
@@ -762,6 +769,29 @@ func (s fileStat) entry(hash serverDomain.Hash) domain.StatEntry {
 // boundary is a removal, decided without looking below the boundary: it is
 // how the parent stops tracking files from before the boundary existed. Any
 // other staged path inside one is refused.
+// checkStagedExternals refuses a push that writes a malformed root
+// .nipaexternals (docs/EXTERNALS.md 4.5): a hand-edited file is parsed
+// before anything is uploaded. A re-rooted copy has no project root file.
+func checkStagedExternals(root string, toRead []stagedFile) error {
+	if !workingRootOf(root).IsIdentity() {
+		return nil
+	}
+	for _, sf := range toRead {
+		if sf.path != externals.FileName {
+			continue
+		}
+		if err := CheckExternalsFile(root); err != nil {
+			var de *domain.Error
+			if errors.As(err, &de) {
+				return domain.NewUserError("cannot push: "+de.Message).
+					WithHint("fix the file and stage it again", "nipa add "+externals.FileName)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
 func classifyStaged(root string, staged []string, baseByPath map[string]domain.SnapshotFile) ([]stagedFile, []string, error) {
 	var toRead []stagedFile
 	var removed []string

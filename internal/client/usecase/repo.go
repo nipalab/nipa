@@ -76,6 +76,24 @@ type workingRootSetter interface {
 // "root/<prefix>" (just "root" without any). The root is fixed for the life of
 // the clone. An empty root is Clone.
 func (r *Repo) CloneRooted(ctx context.Context, url, host, org, project, branch, workingRoot string, sparse []string, target string, progress ...DownloadProgress) (err error) {
+	return r.cloneRooted(ctx, url, host, org, project, branch, workingRoot, nil, sparse, target, progress...)
+}
+
+// CloneDetached is CloneRooted checked out detached at commitID, with head as
+// the detached marker (HeadKindCommit or HeadKindTag): the manifest of that
+// commit is fetched once, and the config keeps branch (the project's default
+// branch when empty) so `nipa switch <branch>` inside starts editing. The
+// externals sync clones pinned and tag entries with it. commitID must be a
+// base36 commit id.
+func (r *Repo) CloneDetached(ctx context.Context, url, host, org, project, branch, workingRoot, commitID string, head domain.HeadRef, sparse []string, target string, progress ...DownloadProgress) error {
+	if strings.TrimSpace(commitID) == "" {
+		return domain.NewUserError("commit is required")
+	}
+	at := &detachedTarget{commitID: commitID, head: head}
+	return r.cloneRooted(ctx, url, host, org, project, branch, workingRoot, at, sparse, target, progress...)
+}
+
+func (r *Repo) cloneRooted(ctx context.Context, url, host, org, project, branch, workingRoot string, at *detachedTarget, sparse []string, target string, progress ...DownloadProgress) (err error) {
 	wr, err := domain.NewWorkingRoot(workingRoot)
 	if err != nil {
 		return err
@@ -110,8 +128,20 @@ func (r *Repo) CloneRooted(ctx context.Context, url, host, org, project, branch,
 	if err != nil {
 		return err
 	}
-	branch, headCommitID, err := r.resolveBranchHead(ctx, org, project, branch)
-	if err != nil {
+	var headCommitID string
+	var head *domain.HeadRef
+	if at != nil {
+		// Detached at a known commit: a given branch is only recorded (it
+		// may no longer exist); only an empty one asks for the default.
+		if branch == "" {
+			if branch, _, err = r.resolveBranchHead(ctx, org, project, ""); err != nil {
+				return err
+			}
+		}
+		headCommitID = at.commitID
+		h := at.head
+		head = &h
+	} else if branch, headCommitID, err = r.resolveBranchHead(ctx, org, project, branch); err != nil {
 		return err
 	}
 	span.SetAttributes(attribute.String(obs.AttrBranch, branch))
@@ -127,7 +157,7 @@ func (r *Repo) CloneRooted(ctx context.Context, url, host, org, project, branch,
 		if saver, ok := r.localRepo.(streamedTreeSaver); ok {
 			prune = false
 			span.SetAttributes(attribute.Bool("nipa.clone.streamed", true))
-			return r.cloneStreamed(ctx, streamer, saver, url, org, project, branch, headCommitID, wr, paths, target, progress...)
+			return r.cloneStreamed(ctx, streamer, saver, url, org, project, branch, headCommitID, head, wr, paths, target, progress...)
 		}
 	}
 	// Asked by commit when the head is known, so the tree saved under that
@@ -151,7 +181,7 @@ func (r *Repo) CloneRooted(ctx context.Context, url, host, org, project, branch,
 		return err
 	}
 	defer unlock()
-	if err := r.localRepo.SaveConfig(domain.Config{Url: url, Branch: branch, Sparse: paths}); err != nil {
+	if err := r.localRepo.SaveConfig(domain.Config{Url: url, Branch: branch, Sparse: paths, Head: head}); err != nil {
 		return err
 	}
 	scope := domain.ChunkScope{

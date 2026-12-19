@@ -1,6 +1,8 @@
 # Nipa externals (design proposal)
 
-Status: **proposal**, nothing implemented; open questions decided (section 10). Covers what `svn:externals` and
+Status: phase 1a, 1a' and 1b implemented (client: parser, boundary, detached
+commit checkout, re-rooting, externals sync and `nipa externals`); open
+questions decided (section 10). Covers what `svn:externals` and
 `git submodule` do: a working copy of one project brings in another project
 (or a folder of it) at a path, pinned to a known version, such as a shared engine,
 a UI kit used as a Unity package, or an art library used by several games.
@@ -394,6 +396,48 @@ comments and order are kept.
 - **`nipa gc`**: unchanged; each nested copy prunes its own cache.
   `nipa gc --externals` runs it in each.
 - **`nipa tag -c`**: warns about unpinned externals (4.1).
+
+#### 4.5.1 As implemented (phase 1b)
+
+- Source of truth is the working `.nipaexternals` after the parent sync; a
+  tracked file with local changes is used with a warning, a tracked file
+  missing from disk stops that level (nothing is removed), an untracked one
+  is used as is.
+- `externals_state` entries also keep `tag`, `branch`, `float`, `root`,
+  `optional`, `checked_out` (the commit the copy was left at; `moved` means
+  the copy's commit differs from it while the pin did not change) and the
+  last failure (`error`, `no_access`), so a cheap `list` can say `no access`.
+  The pin of a pinned entry is its `commit=` only (`tag=`/`branch=` next to
+  it are informational), of a tag-only one the tag, of a floating one the
+  branch.
+- Extra list states: `out of date` (the file's pin differs from the last
+  applied one, e.g. after a failed sync) and `outside sparse`; `nipa status`
+  lists every state but `ok` and `outside sparse`.
+- Pinned entries are cloned straight at the commit (`Repo.CloneDetached`,
+  one manifest fetch); a hex-hash pin clones the branch, then
+  `switch --commit`s. A tag-only entry costs one `GetTagByName` per sync (it
+  follows the tag if the tag moved), like a floating one costs one
+  `GetBranchByName`; a `tag=` next to `commit=` is checked for drift only
+  when the pin is applied.
+- `add` records `branch=` (the given or default branch) with the resolved
+  head commit so `bump` works out of the box; `add` of an optional entry
+  checks it out (adding is the opt-in); `add` adopts a nested copy already
+  at the path when it is of the same project.
+- Editing commands (`add`, `remove`, `pin`, `bump`) are refused while the
+  parent's HEAD is detached and inside a re-rooted copy. `pin` turns a
+  floating entry into a pinned one (branch kept), fills `branch=` from a copy
+  on a branch, and drops `tag=` when the copy is no longer at that tag;
+  `bump` drops `tag=` too. `remove --keep-line` (4.5) is not implemented:
+  deleting an optional external's folder drops it.
+- Deleting a nested copy checks every working copy below it as well; an
+  untracked file counts as a local change.
+- A copy whose URL or root changed in the file is replaced when clean; one
+  that never was applied and holds another project is refused.
+- `nipa merge`/`revert` do not run the externals step (run `nipa externals
+  sync`); `nipa switch` to the branch already checked out does not either.
+- Exit code: the parent's output and one line per external are printed,
+  then `N externals not synced: ...` on stderr and exit 1.
+- Daemon/MCP are unchanged (phase 1c).
 
 ### 4.6 Recursion and cycles
 

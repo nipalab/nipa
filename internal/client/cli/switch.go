@@ -18,6 +18,10 @@ func (c *Cli) setupSwitchCmd() *cobra.Command {
 			tagName, _ := cmd.Flags().GetString("tag")
 			commit, _ := cmd.Flags().GetString("commit")
 			force, _ := cmd.Flags().GetBool("force")
+			mode, err := externalsMode(cmd)
+			if err != nil {
+				return err
+			}
 			cfg, err := c.loadConfig()
 			if err != nil {
 				return err
@@ -42,7 +46,7 @@ func (c *Cli) setupSwitchCmd() *cobra.Command {
 					head = after.Head.Describe()
 				}
 				cmd.Printf("HEAD detached at %s\n", head)
-				return nil
+				return c.syncExternalsAfter(cmd, root, mode, force)
 			}
 			if tagName != "" {
 				if len(args) != 0 {
@@ -52,7 +56,7 @@ func (c *Cli) setupSwitchCmd() *cobra.Command {
 					return err
 				}
 				cmd.Printf("HEAD detached at tag %q\n", tagName)
-				return nil
+				return c.syncExternalsAfter(cmd, root, mode, force)
 			}
 			if len(args) != 1 {
 				return domain.NewUserError("a branch name is required (or use --tag or --commit)")
@@ -66,11 +70,12 @@ func (c *Cli) setupSwitchCmd() *cobra.Command {
 				return err
 			}
 			cmd.Printf("Switched to branch %q\n", branch)
-			return nil
+			return c.syncExternalsAfter(cmd, root, mode, force)
 		},
 	}
 	cmd.Flags().String("tag", "", "Switch to a tag instead of a branch (detaches HEAD)")
 	cmd.Flags().String("commit", "", "Switch to a commit (base36 id or hex hash) instead of a branch (detaches HEAD)")
 	cmd.Flags().Bool("force", false, "Overwrite locally changed files the switch replaces instead of refusing")
+	addExternalsModeFlags(cmd)
 	return cmd
 }
