@@ -13,6 +13,11 @@ import { ErrorBanner, Mono } from '../ui'
 
 export const SERVICE_TOKEN_SCOPES: { value: string; title: string; label: string }[] = [
   { value: 'read', title: 'Read', label: 'Read commits, tags, branches and merge requests.' },
+  {
+    value: 'contents:read',
+    title: 'Contents',
+    label: 'Clone and update the project with the nipa CLI and read files (read-only), for example from CI.',
+  },
   { value: 'checks:write', title: 'Status checks', label: 'Report merge request status checks, for example from CI.' },
   { value: 'webhooks:write', title: 'Webhooks', label: 'Create, update and delete the project webhooks.' },
 ]

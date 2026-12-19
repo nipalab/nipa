@@ -47,6 +47,31 @@ environments set `NIPA_TOKEN_FILE=/path/to/tokens.json` before any command to
 use a file-backed store instead (the same file is read and written by every
 `nipa` invocation).
 
+### Headless CI with a project service token
+
+For read-only CI checkouts (Jenkins, GitHub Actions, build agents), skip the
+user login entirely: a project admin creates a service token with the
+`contents:read` scope (**Settings → Service tokens**) and the job exports it:
+
+```sh
+export NIPA_SERVICE_TOKEN=nipa_st_...
+nipa clone https://nipa.example.com/acme/game game   # first run
+cd game && nipa update                               # later runs
+nipa switch --tag v1.2.0                             # build a release
+nipa log
+```
+
+While `NIPA_SERVICE_TOKEN` is set every command sends it as the bearer token:
+nothing is prompted, refreshed or stored in the keyring, and the stored
+session (if any) is ignored. The value must start with `nipa_st_`. The token
+works only for its own project and only for reading (clone, update, switch,
+log, diff, branch and tag listing; `status` is local); `push`, tag/branch
+writes, locks and merge-request commands fail with "service tokens are
+read-only and cannot call ...". A revoked or expired token fails with "the
+server rejected NIPA_SERVICE_TOKEN". Unset the variable to go back to your user
+session. See [WEBHOOKS.md](WEBHOOKS.md#cloning-with-a-service-token-ci) for the
+scope, the server allowlist and a Jenkins pipeline.
+
 ## Clone and the daily loop
 
 ```sh

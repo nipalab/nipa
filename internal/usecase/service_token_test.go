@@ -215,6 +215,45 @@ func TestServiceToken_Authenticate(t *testing.T) {
 	require.NoError(t, err, "a paused (frozen) server does not touch the token")
 }
 
+func TestServiceToken_ContentsReadScope(t *testing.T) {
+	require.True(t, domain.IsValidServiceTokenScope(domain.ServiceTokenScopeContentsRead))
+	require.Equal(t, []string{"read", "contents:read", "checks:write", "webhooks:write"}, domain.ServiceTokenScopes)
+	scopes, err := normalizeServiceTokenScopes([]string{"webhooks:write", " contents:read ", "read"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"read", "contents:read", "webhooks:write"}, scopes)
+
+	f := newServiceTokenFixture(t)
+	ctx := context.Background()
+	const plain = "nipa_st_abcdef"
+	code := func(err error) int {
+		var domErr *domain.Error
+		require.ErrorAs(t, err, &domErr)
+		return domErr.Code
+	}
+
+	readOnly := &domain.ServiceToken{ID: 3, ProjectID: 1, CreatedBy: 7, Scopes: []string{"read"}}
+	f.token(plain, readOnly, nil)
+	f.projects.EXPECT().ResolveBySlug(gomock.Any(), "acme", "rocket").Return(&domain.Organization{}, &domain.Project{ID: 1}, nil)
+	_, err = f.uc.Authenticate(ctx, plain, "acme", "rocket", domain.ServiceTokenScopeContentsRead)
+	require.Equal(t, 403, code(err), "read stays metadata-only")
+	require.Contains(t, err.Error(), "contents:read")
+
+	contents := &domain.ServiceToken{ID: 4, ProjectID: 1, CreatedBy: 7, Scopes: []string{"contents:read"}}
+	f.token(plain, contents, nil)
+	f.projects.EXPECT().ResolveBySlug(gomock.Any(), "acme", "rocket").Return(&domain.Organization{}, &domain.Project{ID: 1}, nil)
+	_, err = f.uc.Authenticate(ctx, plain, "acme", "rocket", domain.ServiceTokenScopeRead)
+	require.Equal(t, 403, code(err), "contents:read does not imply read")
+
+	f.token(plain, contents, nil)
+	f.projects.EXPECT().ResolveBySlug(gomock.Any(), "acme", "rocket").Return(&domain.Organization{}, &domain.Project{ID: 1}, nil)
+	f.users.EXPECT().GetByID(gomock.Any(), snow.ID(7)).Return(&domain.User{ID: 7, EmailVerified: true}, nil)
+	f.admin(true)
+	f.repo.EXPECT().TouchLastUsed(gomock.Any(), snow.ID(4), f.now).Return(nil)
+	claims, err := f.uc.Authenticate(ctx, plain, "acme", "rocket", domain.ServiceTokenScopeContentsRead)
+	require.NoError(t, err)
+	require.Equal(t, snow.ID(4), claims.ServiceTokenID)
+}
+
 func TestServiceToken_AuthenticateRejects(t *testing.T) {
 	f := newServiceTokenFixture(t)
 	ctx := context.Background()

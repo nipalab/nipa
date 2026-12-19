@@ -1,8 +1,9 @@
 # Webhooks, service tokens and commit ancestry
 
 Integrations such as issue trackers (BugBase) and CI connect to a project with
-three pieces: webhooks for events, a project service token for REST calls, and
-the commit ancestry endpoint to ask whether a release contains a fix.
+three pieces: webhooks for events, a project service token for REST calls (and,
+with `contents:read`, read-only `nipa clone`/`update` from CI), and the commit
+ancestry endpoint to ask whether a release contains a fix.
 
 ## Webhooks
 
@@ -110,6 +111,7 @@ Project admins create tokens under **Settings → Service tokens** or
 
 ```json
 {"name": "BugBase", "scopes": ["read", "checks:write", "webhooks:write"], "expires_at": "2027-01-01T00:00:00Z"}
+{"name": "Jenkins", "scopes": ["contents:read", "checks:write"]}
 ```
 
 The response carries the plaintext `token` (`nipa_st_...`) once; only its
@@ -125,6 +127,7 @@ else answers 403):
 | Scope | Routes under `/api/v1/orgs/{org}/projects/{project}` |
 | --- | --- |
 | `read` | `GET` the project, `/branches`, `/commits`, `/commits/{commit}/diff`, `/commits/{commit}/contains`, `/tags`, `/tags/{name}`, `/merge-requests`, `/merge-requests/{id}`, `/merge-requests/{id}/commits`, `/merge-requests/{id}/checks` |
+| `contents:read` | `GET /tree`, `GET /blob`, plus the read-only gRPC calls of the `nipa` CLI (clone, update, switch, log; see below) |
 | `checks:write` | `POST /merge-requests/{id}/checks` |
 | `webhooks:write` | `GET`/`POST /webhooks`, `GET`/`PATCH`/`DELETE /webhooks/{id}`, `POST /webhooks/{id}/test`, `GET /webhooks/{id}/deliveries`, `POST /webhooks/{id}/deliveries/{deliveryId}/redeliver` |
 
@@ -135,6 +138,71 @@ reporter; unlike the creator's own session, a token may report checks on the
 creator's merge requests even when the target requires them. Audit entries
 written through a token carry its id (`service_token_id`), and each token has
 its own per-user rate-limit bucket. A project has at most 50 active tokens.
+
+`read` stays metadata-only: it never exposes file contents. `contents:read` is
+separate and does not imply `read`; give a CI token both when it also calls the
+metadata routes.
+
+### Cloning with a service token (CI)
+
+A `contents:read` token lets the `nipa` CLI clone and update its project
+without a user login. The gRPC server accepts `Bearer nipa_st_...` only on this
+allowlist (`serviceTokenRPCs` in `internal/grpc/server`), and only when the
+request's `ProjectContext` names the token's project:
+
+`GetDefaultBranch`, `GetBranchByName`, `GetBranch`, `GetListBranch`,
+`ListTags`, `GetTagByName`, `GetTreeManifest`, `StreamTreeManifest`,
+`GetCommitLog`, `GetCommit`, `WalkCommits`, `GetMergeBase`,
+`GetChunkDownloadUrls`.
+
+Every other RPC (push, branch/tag/lock writes, merge requests, PBAC, chunk
+uploads, `ReportCorruptChunks`, ...) answers `PermissionDenied` ("service
+tokens are read-only and cannot call ..."). Chunk bytes come from the presigned
+`/api/chunks` URLs `GetChunkDownloadUrls` returns and need no token. The
+creator's path permissions (PBAC) still apply, so the token sees exactly what
+its creator may read.
+
+The CLI takes the token from `NIPA_SERVICE_TOKEN` (it must start with
+`nipa_st_`). While it is set, every call sends it as the bearer; `nipa` never
+logs in, prompts, refreshes or writes the keyring, and a rejected token fails
+with "the server rejected NIPA_SERVICE_TOKEN". `nipa status` is local and works
+as usual; `nipa push` fails with the server's read-only error.
+
+```sh
+export NIPA_SERVICE_TOKEN=nipa_st_...   # project token with contents:read
+nipa clone https://nipa.example.com/acme/game game
+cd game && nipa update                  # later builds
+nipa switch --tag v1.2.0                # build a release
+```
+
+Jenkins (declarative pipeline; the token is a *Secret text* credential
+`nipa-game-token`, the `nipa` binary is on the agent's `PATH`):
+
+```groovy
+pipeline {
+  agent any
+  environment { NIPA_SERVICE_TOKEN = credentials('nipa-game-token') }
+  stages {
+    stage('Checkout') {
+      steps {
+        sh '''
+          if [ -d game/.nipa ]; then
+            cd game && nipa update
+          else
+            nipa clone https://nipa.example.com/acme/game game
+          fi
+        '''
+      }
+    }
+    stage('Test') {
+      steps { sh 'godot --headless --path game -s res://tests/run_tests.gd' }
+    }
+  }
+}
+```
+
+Use a token with `contents:read` and `checks:write` to also report the result
+back with `POST .../merge-requests/{id}/checks`.
 
 ## Commit ancestry
 

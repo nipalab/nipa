@@ -177,7 +177,13 @@ func (l *Auth) isLoggedIn(host string) (bool, error) {
 	return true, nil
 }
 
+// MakeSureLoggedIn logs in interactively unless a session is stored for the
+// address. A service token in NIPA_SERVICE_TOKEN stands in for the session:
+// nothing is prompted or stored.
 func (l *Auth) MakeSureLoggedIn(ctx context.Context, address string) error {
+	if token := envServiceToken(l.getenv); token != "" {
+		return checkServiceToken(token)
+	}
 	host := domain.HostForAddress(address)
 	if loggedIn, err := l.isLoggedIn(host); !loggedIn || err != nil {
 		return l.loginInteractively(ctx, host)

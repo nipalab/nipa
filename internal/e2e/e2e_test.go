@@ -215,7 +215,7 @@ func startTestServerWithRepos(t *testing.T, dbConn *sql.DB, wrap func(*serveruse
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	interceptor := servergrpc.NewInterceptor(authUc)
+	interceptor := servergrpc.NewInterceptor(authUc).WithServiceTokens(uc.ServiceToken)
 	maintenanceInterceptor := servergrpc.NewMaintenance(maintenanceSvc, nil)
 	grpcServer := grpc.NewServer(
 		grpc.ChainUnaryInterceptor(interceptor.JWTUnary(), maintenanceInterceptor.Unary()),
