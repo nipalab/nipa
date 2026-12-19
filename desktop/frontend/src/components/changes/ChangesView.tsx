@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDiff as FileDiffIcon, List, ListTree, Loader2, Tag, X } from "lucide-react";
+import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDiff as FileDiffIcon, Loader2, Tag, X } from "lucide-react";
 import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type Shelf, type ShelveInput } from "@/api/desktop";
 import { CommitBox, type LockIssue } from "@/components/changes/CommitBox";
 import { DiffViewer } from "@/components/changes/DiffViewer";
 import { FileList, type Selection } from "@/components/changes/FileList";
+import { ViewToggle } from "@/components/changes/ViewToggle";
 import type { DiffLayout } from "@/components/changes/TextDiff";
 import { ReferrerNote, useStageGuard } from "@/components/changes/DeleteSafety";
 import { GitignoreOffer } from "@/components/changes/GitignoreOffer";
@@ -19,7 +20,7 @@ import { useMaintenance } from "@/hooks/useMaintenance";
 import { usePushChecks } from "@/hooks/usePushChecks";
 import { useLLMSettings } from "@/hooks/useGenerate";
 import type { OpState } from "@/hooks/useRepoOperation";
-import { cn, errorMessage, readSetting, writeSetting } from "@/lib/utils";
+import { errorMessage, readSetting, writeSetting } from "@/lib/utils";
 import { PaneResizer } from "@/components/ui/resize-handle";
 import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { useShortcuts } from "@/hooks/useShortcuts";
@@ -28,7 +29,7 @@ import { repoSetting } from "@/lib/settings";
 import { useTranslation } from "react-i18next";
 import { plural, translate } from "@/i18n";
 import { withAbort } from "@/lib/abort";
-import { flattenRows, nextFile, type ChangesViewMode } from "@/lib/changeTree";
+import { flattenRows, nextFile } from "@/lib/changeTree";
 import { setChangesView, useChangesView } from "@/lib/changesView";
 
 const LAYOUT_KEY = "nipa.diffLayout";
@@ -400,31 +401,6 @@ function MetaWarnings({ warnings, onSelect }: { warnings: MetaWarning[]; onSelec
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-function ViewToggle({ mode, onMode }: { mode: ChangesViewMode; onMode: (mode: ChangesViewMode) => void }) {
-  const { t } = useTranslation();
-  const options = [
-    { value: "list" as const, Icon: List, label: t("fileList.viewAsList") },
-    { value: "tree" as const, Icon: ListTree, label: t("fileList.viewAsTree") },
-  ];
-  return (
-    <div role="group" aria-label={t("fileList.changesLayout")} className="flex overflow-hidden rounded-md border border-border">
-      {options.map(({ value, Icon, label }) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={mode === value}
-          aria-label={label}
-          title={label}
-          onClick={() => onMode(value)}
-          className={cn("flex size-6 items-center justify-center text-muted-foreground hover:text-foreground", mode === value && "bg-accent-soft text-foreground")}
-        >
-          <Icon className="size-3.5" />
-        </button>
-      ))}
     </div>
   );
 }

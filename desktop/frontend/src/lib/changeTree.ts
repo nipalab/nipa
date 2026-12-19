@@ -12,11 +12,11 @@ export type ChangeRow =
   | { type: "folder"; staged: boolean; path: string; label: string; depth: number; count: number; paths: string[]; open: boolean }
   | { type: "file"; staged: boolean; file: FileChange; depth?: number };
 
-export type FolderNode = {
+export type FolderNode<F extends { path: string } = FileChange> = {
   path: string;
   label: string;
-  folders: FolderNode[];
-  files: FileChange[];
+  folders: FolderNode<F>[];
+  files: F[];
   count: number;
   paths: string[];
 };
@@ -27,9 +27,9 @@ const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 // folderKey names a folder of one section in the collapsed set.
 export const folderKey = (staged: boolean, path: string) => `${staged ? "s" : "u"}:${path}`;
 
-type Draft = { name: string; folders: Map<string, Draft>; files: FileChange[] };
+type Draft<F> = { name: string; folders: Map<string, Draft<F>>; files: F[] };
 
-function finish(draft: Draft, parent: string, label: string): FolderNode {
+function finish<F extends { path: string }>(draft: Draft<F>, parent: string, label: string): FolderNode<F> {
   // Merge a folder that holds only one subfolder into it.
   let d = draft;
   let name = label;
@@ -47,10 +47,11 @@ function finish(draft: Draft, parent: string, label: string): FolderNode {
   return { path, label: name, folders, files, count: paths.length, paths };
 }
 
-// buildTree groups one section's files by folder. The returned root has an
-// empty path and label; its folders and files are the top level.
-export function buildTree(files: FileChange[]): FolderNode {
-  const root: Draft = { name: "", folders: new Map(), files: [] };
+// buildTree groups files (one section's, or any list with paths) by folder.
+// The returned root has an empty path and label; its folders and files are
+// the top level.
+export function buildTree<F extends { path: string }>(files: readonly F[]): FolderNode<F> {
+  const root: Draft<F> = { name: "", folders: new Map(), files: [] };
   for (const file of files) {
     const parts = file.path.split("/");
     let at = root;
@@ -160,4 +161,24 @@ export function parentFolder(rows: ChangeRow[], index: number): number {
     if (r.type === "folder" && r.depth === row.depth - 1) return i;
   }
   return -1;
+}
+
+// TreeRow is a row of a plain file tree, with no sections or staging.
+export type TreeRow<F> = { type: "folder"; path: string; label: string; depth: number; count: number; open: boolean } | { type: "file"; file: F; depth: number };
+
+function walkPlain<F extends { path: string }>(node: FolderNode<F>, depth: number, collapsed: ReadonlySet<string>, rows: TreeRow<F>[]) {
+  for (const f of node.folders) {
+    const open = !collapsed.has(f.path);
+    rows.push({ type: "folder", path: f.path, label: f.label, depth, count: f.count, open });
+    if (open) walkPlain(f, depth + 1, collapsed, rows);
+  }
+  for (const file of node.files) rows.push({ type: "file", file, depth });
+}
+
+// treeRows lists files as a folder tree; a folder whose path is in collapsed
+// hides its children.
+export function treeRows<F extends { path: string }>(files: readonly F[], collapsed: ReadonlySet<string> = new Set()): TreeRow<F>[] {
+  const rows: TreeRow<F>[] = [];
+  walkPlain(buildTree(files), 0, collapsed, rows);
+  return rows;
 }

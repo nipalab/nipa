@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeSet, FileChange } from "@/api/desktop";
-import { buildTree, flattenRows, folderKey, hiddenIn, nextFile, parentFolder, rowIndexOf, visibleFiles, type ChangeRow } from "./changeTree";
+import { buildTree, flattenRows, folderKey, hiddenIn, nextFile, parentFolder, rowIndexOf, treeRows, visibleFiles, type ChangeRow } from "./changeTree";
 
 const file = (path: string): FileChange => ({ path, status: "modified", kind: "text" }) as FileChange;
 const set = (staged: string[], unstaged: string[]): ChangeSet => ({ staged: staged.map(file), unstaged: unstaged.map(file) }) as ChangeSet;
@@ -165,5 +165,20 @@ describe("navigation", () => {
     const broken: ChangeRow[] = [{ type: "header", staged: false, count: 1 }, { type: "file", staged: false, file: file("x/y.txt"), depth: 1 }];
     expect(parentFolder(broken, 1)).toBe(-1);
     expect(parentFolder(broken.slice(1), 0)).toBe(-1);
+  });
+});
+
+describe("treeRows", () => {
+  const files = [{ path: "src/b.go" }, { path: "a/b/c/one.txt" }, { path: "a/b/c/d/two.txt" }, { path: "top.txt" }, { path: "src/a.go" }];
+  const show = (rows: ReturnType<typeof treeRows<{ path: string }>>) =>
+    rows.map((r) => (r.type === "folder" ? `${r.depth}${r.open ? "v" : ">"}${r.label}(${r.count})` : `${r.depth}:${r.file.path}`));
+
+  it("lists folders first with compressed chains, then files", () => {
+    expect(show(treeRows(files))).toEqual(["0va/b/c(2)", "1vd(1)", "2:a/b/c/d/two.txt", "1:a/b/c/one.txt", "0vsrc(2)", "1:src/a.go", "1:src/b.go", "0:top.txt"]);
+  });
+
+  it("hides the children of collapsed folders by full path", () => {
+    expect(show(treeRows(files, new Set(["a/b/c/d", "src"])))).toEqual(["0va/b/c(2)", "1>d(1)", "1:a/b/c/one.txt", "0>src(2)", "0:top.txt"]);
+    expect(treeRows([])).toEqual([]);
   });
 });

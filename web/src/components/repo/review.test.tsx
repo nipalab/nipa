@@ -910,6 +910,41 @@ describe('ChangesView', () => {
     expect(container.textContent).toContain('Diff too large to display')
   })
 
+  it('shows the files as a folder tree that collapses and remembers the layout', async () => {
+    localStorage.clear()
+    const nested: DiffFileResponse = { ...addedFile, path: 'docs/guide/intro.md' }
+    const { container } = await render(<ChangesView files={[file, addedFile, nested]} />)
+    const sidebar = container.querySelector('.nipa-changes-sidebar') as HTMLElement
+    const folder = byLabel(sidebar, 'Collapse folder docs')
+    expect(folder?.getAttribute('aria-expanded')).toBe('true')
+    expect(folder?.textContent).toContain('docs2')
+    expect(byLabel(sidebar, 'Collapse folder docs/guide')).not.toBeNull()
+    const readme = sidebar.querySelector('a[href="#file-docs/readme.md"]')
+    expect(readme?.textContent).toContain('readme.md')
+    expect(readme?.textContent).not.toContain('docs/')
+
+    click(folder)
+    expect(sidebar.querySelector('a[href="#file-docs/readme.md"]')).toBeNull()
+    expect(sidebar.querySelector('a[href="#file-code.txt"]')).not.toBeNull()
+    expect(byLabel(sidebar, 'Expand folder docs')?.getAttribute('aria-expanded')).toBe('false')
+
+    typeInput(container.querySelector('[aria-label="Filter files"]'), 'intro')
+    expect(sidebar.querySelector('a[href="#file-docs/guide/intro.md"]')).not.toBeNull()
+    typeInput(container.querySelector('[aria-label="Filter files"]'), '')
+    expect(sidebar.querySelector('a[href="#file-docs/guide/intro.md"]')).toBeNull()
+
+    click(byLabel(sidebar, 'View as list'))
+    expect(sidebar.querySelector('a[href="#file-docs/readme.md"]')?.textContent).toContain('docs/readme.md')
+    expect(byLabel(sidebar, 'Expand folder docs')).toBeNull()
+    expect(localStorage.getItem('nipa.changesFileList')).toBe('list')
+
+    const again = await render(<ChangesView files={[file, addedFile]} />)
+    expect(byLabel(again.container, 'Collapse folder docs')).toBeNull()
+    click(byLabel(again.container, 'View as tree'))
+    expect(byLabel(again.container, 'Collapse folder docs')).not.toBeNull()
+    expect(localStorage.getItem('nipa.changesFileList')).toBe('tree')
+  })
+
   it('marks files as viewed and collapses them', async () => {
     const { container } = await render(<ChangesView files={[file, addedFile]} />)
     click(container.querySelector('[aria-label="Viewed docs/readme.md"]'))

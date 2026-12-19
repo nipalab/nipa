@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { readSetting, writeSetting } from "@/lib/settings";
-import { CHANGES_VIEW_KEY, readChangesView, setChangesView, toggleChangesView, useChangesView } from "./changesView";
+import { CHANGES_VIEW_KEY, MR_FILES_VIEW_KEY, readChangesView, readMergeRequestFilesView, setChangesView, setMergeRequestFilesView, toggleChangesView, useChangesView, useMergeRequestFilesView } from "./changesView";
 
 describe("changes view mode", () => {
   it("defaults to the list and ignores unknown values", () => {
@@ -20,6 +20,18 @@ describe("changes view mode", () => {
     expect(result.current).toBe("list");
     act(() => setChangesView("tree"));
     expect(result.current).toBe("tree");
+    unmount();
+  });
+
+  it("keeps the merge request file list's mode apart, defaulting to the tree", () => {
+    expect(readMergeRequestFilesView()).toBe("tree");
+    writeSetting(MR_FILES_VIEW_KEY, "grid");
+    expect(readMergeRequestFilesView()).toBe("tree");
+    const { result, unmount } = renderHook(() => useMergeRequestFilesView());
+    act(() => setMergeRequestFilesView("list"));
+    expect(result.current).toBe("list");
+    expect(readSetting(MR_FILES_VIEW_KEY)).toBe("list");
+    expect(readChangesView()).toBe("list");
     unmount();
   });
 });

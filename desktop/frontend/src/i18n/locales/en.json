@@ -1686,5 +1686,7 @@
   "svgDiff.size": "Rendered size",
   "svgDiff.widthHeight": "Width × height",
   "svgDiff.viewBox": "viewBox",
-  "svgDiff.details": "SVG details"
+  "svgDiff.details": "SVG details",
+  "mergeRequestFiles.fileCount_one": "{{count}} file",
+  "mergeRequestFiles.fileCount_other": "{{count}} files"
 }
