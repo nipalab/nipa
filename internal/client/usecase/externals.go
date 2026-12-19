@@ -694,7 +694,14 @@ func (run *externalsRun) cloneNested(ctx context.Context, target string, e exter
 			run.warnTagDrift(ctx, res, e, req.commitID)
 		}
 	case e.Pinned():
-		if err := run.ops.clone(ctx, req); err != nil {
+		err := run.ops.clone(ctx, req)
+		if err != nil && req.branch != "" && isNotFound(err) {
+			// branch= is informational next to a pin: when it is gone,
+			// clone the default branch and switch to the pin from there.
+			req.branch = ""
+			err = run.ops.clone(ctx, req)
+		}
+		if err != nil {
 			return err
 		}
 		return run.ops.switchCommit(ctx, res, target, e.Commit, run.opts.Force)
@@ -720,34 +727,38 @@ func (run *externalsRun) warnTagDrift(ctx context.Context, res externals.Resolve
 }
 
 // removed handles an entry that left the file: its nested copy is deleted
-// when clean, kept and reported otherwise.
+// when clean, kept and reported otherwise. The state forgets the entry once
+// it is deleted or knowingly kept; a failure keeps it, so the next sync
+// retries the removal.
 func (run *externalsRun) removed(ctx context.Context, p *parentLevel, prefix, path string, state *clientDomain.ExternalsState) {
 	full := prefix + path
+	result, err := run.removeGone(ctx, p.root, path)
+	if err != nil {
+		run.report(ExternalResult{Path: full, Action: ExternalFailed, Err: err})
+		return
+	}
 	delete(state.Entries, path)
-	link, err := guardNestedTarget(p.root, path, "remove")
+	result.Path = full
+	run.report(result)
+}
+
+func (run *externalsRun) removeGone(ctx context.Context, root, path string) (ExternalResult, error) {
+	removed := ExternalResult{Action: ExternalRemoved, Detail: "no longer declared"}
+	link, err := guardNestedTarget(root, path, "remove")
 	if err != nil {
-		run.report(ExternalResult{Path: full, Action: ExternalFailed, Err: err})
-		return
+		return removed, err
 	}
-	target := filepath.Join(p.root, filepath.FromSlash(path))
-	if link == "" && !hasNestedConfig(target) {
-		run.report(ExternalResult{Path: full, Action: ExternalRemoved, Detail: "no longer declared"})
-		return
+	if link == "" && !hasNestedConfig(filepath.Join(root, filepath.FromSlash(path))) {
+		return removed, nil
 	}
-	reason, err := nestedRemovable(ctx, run.x.newLocal, p.root, path)
+	reason, err := nestedRemovable(ctx, run.x.newLocal, root, path)
 	if err != nil {
-		run.report(ExternalResult{Path: full, Action: ExternalFailed, Err: err})
-		return
+		return removed, err
 	}
 	if reason != "" {
-		run.report(ExternalResult{Path: full, Action: ExternalKept, Detail: "no longer declared, but it has " + reason + "; delete the folder when done"})
-		return
+		return ExternalResult{Action: ExternalKept, Detail: "no longer declared, but it has " + reason + "; delete the folder when done"}, nil
 	}
-	if err := deleteNestedCopy(p.root, path); err != nil {
-		run.report(ExternalResult{Path: full, Action: ExternalFailed, Err: err})
-		return
-	}
-	run.report(ExternalResult{Path: full, Action: ExternalRemoved, Detail: "no longer declared"})
+	return removed, deleteNestedCopy(root, path)
 }
 
 // guardNestedTarget applies the working-copy write guard to the mount path
@@ -1029,6 +1040,14 @@ func isBase36Commit(ref string) bool {
 
 // isNoAccess reports whether err is the external's server refusing the user:
 // not logged in, no permission, or a project they cannot see.
+func isNotFound(err error) bool {
+	var de *clientDomain.Error
+	if errors.As(err, &de) {
+		return de.Code == 404
+	}
+	return domain.IsErrorNotFound(err)
+}
+
 func isNoAccess(err error) bool {
 	var de *clientDomain.Error
 	if errors.As(err, &de) {

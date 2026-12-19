@@ -78,6 +78,9 @@ func (s *stubExternalOps) clone(_ context.Context, req externalClone) error {
 	if err := s.record("clone", req.res); err != nil {
 		return err
 	}
+	if err := s.fail["clone-branch "+req.branch]; err != nil {
+		return err
+	}
 	require.NoError(s.t, os.MkdirAll(req.target, 0o755))
 	lr := localrepo.NewLocalRepo()
 	defer func() { _ = lr.Close() }()
@@ -411,6 +414,22 @@ func TestExternalsSync_HexPinClonesThenSwitches(t *testing.T) {
 	results := fx.mustSync(ExternalsSyncOptions{})
 	require.Equal(t, ExternalCloned, results[0].Action)
 	require.Equal(t, []string{"clone engine", "switch-commit engine"}, fx.ops.calls)
+}
+
+func TestExternalsSync_HexPinWithDeletedBranch(t *testing.T) {
+	hash := strings.Repeat("ab", 32)
+	fx := newExtFixture(t, "engine ../engine commit="+hash+" branch=gone\nlib ../lib commit="+hash+" branch=broken\n")
+	fx.ops.fail["clone-branch gone"] = &clientDomain.Error{Code: 404, Message: "branch not found"}
+	fx.ops.fail["clone-branch broken"] = errors.New("disk full")
+	results, err := fx.sync(ExternalsSyncOptions{})
+	require.Error(t, err)
+
+	// A deleted informational branch falls back to the default branch.
+	require.Equal(t, ExternalCloned, actions(results)["engine"])
+	require.Equal(t, "main", fx.nested("engine").cfg.Branch)
+	// Any other failure is not retried.
+	require.Equal(t, ExternalFailed, actions(results)["lib"])
+	require.Equal(t, []string{"clone engine", "clone engine", "switch-commit engine", "clone lib"}, fx.ops.calls)
 }
 
 func TestExternalsSync_TagDriftAndFloating(t *testing.T) {

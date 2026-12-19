@@ -163,3 +163,26 @@ func TestExternalsPinAndList_LinkedMountPoint(t *testing.T) {
 	require.Contains(t, infos[0].Detail, `refusing to sync "one": "one" is a symbolic link`)
 	require.FileExists(t, filepath.Join(real1, ".nipa", "config"))
 }
+
+func TestExternalsSync_FailedRemovalIsRetried(t *testing.T) {
+	fx := newExtFixture(t, "vendor/one ../one commit=1\n")
+	fx.mustSync(ExternalsSyncOptions{})
+	outside := moveOutAndLink(t, fx.root, "vendor")
+
+	// A refused removal keeps the state entry: the next sync retries it.
+	fx.write("")
+	for range 2 {
+		results, err := fx.sync(ExternalsSyncOptions{})
+		require.Error(t, err)
+		require.Equal(t, ExternalFailed, actions(results)["vendor/one"])
+		require.Contains(t, fx.state().Entries, "vendor/one")
+	}
+
+	// Once the link is gone the removal succeeds and the state forgets it.
+	require.NoError(t, os.Remove(filepath.Join(fx.root, "vendor")))
+	require.NoError(t, os.Mkdir(filepath.Join(fx.root, "vendor"), 0o755))
+	results := fx.mustSync(ExternalsSyncOptions{})
+	require.Equal(t, ExternalRemoved, actions(results)["vendor/one"])
+	require.NotContains(t, fx.state().Entries, "vendor/one")
+	require.FileExists(t, filepath.Join(outside, "one", ".nipa", "config"))
+}

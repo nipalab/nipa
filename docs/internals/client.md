@@ -409,7 +409,7 @@ nested folder with its own local repository (`hostOps`, `externals_ops.go`:
 and fails that server's externals only). `externalOps` is the seam the tests
 stub (`Externals.newOps`). `Repo.CloneDetached` clones straight at a commit
 (one manifest fetch, `Config.Head` commit or tag, `Config.Branch` = `branch=`
-or the default branch); a hex pin clones the branch and then `SwitchCommit`s.
+or the default branch); a hex pin clones the branch (the default one when `branch=` is gone, a 404) and then `SwitchCommit`s.
 `Sync` (`externalsRun.level`) opens the parent under its shared lock, reads
 the working `.nipaexternals` (`readExternalsFile`: a tracked file whose hash
 differs warns, a tracked file missing from disk stops the level without
@@ -417,8 +417,9 @@ removing anything, a parse error is one failed result named
 `.nipaexternals`), loads `externals_state` (localrepo meta), syncs each entry
 (`entry`/`apply`/`cloneEntry`), then the entries that left the file
 (`removed`, deleted only when `nestedDirty` finds nothing: status of the copy
-and of every working copy below it, shelves, pending merge/revert/shelf), and
-saves the state. Every deletion of a nested copy (`removed`, the URL/root
+and of every working copy below it, shelves, pending merge/revert/shelf; the
+state forgets the entry only once it is deleted or knowingly kept, so a failed
+removal is retried by the next sync), and saves the state. Every deletion of a nested copy (`removed`, the URL/root
 replace in `entry`, `externals remove`) goes through `deleteNestedCopy`:
 `guardNestedTarget` applies the working-copy write guard (`dirGuard.check`, no
 folder between the parent root and the mount point may be a symlink or
