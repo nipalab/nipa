@@ -2,7 +2,7 @@ import { act } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WEBHOOK_EVENTS, WebhookSettings, isPayloadURL } from './WebhookSettings'
+import { EVENT_GROUPS, WEBHOOK_EVENTS, WebhookSettings, isPayloadURL, webhookEventLabel } from './WebhookSettings'
 import type { WebhookDeliveryResponse, WebhookResponse } from '../../api/models'
 
 vi.mock('../../api/endpoints', async (importOriginal) => {
@@ -137,6 +137,38 @@ describe('WebhookSettings', () => {
   const radio = (value: string) => dialog().querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`)
   const submit = () => button(dialog(), 'Add webhook') as HTMLButtonElement
 
+  it('covers every server event and groups tags separately', () => {
+    expect(WEBHOOK_EVENTS.map((entry) => entry.value)).toEqual([
+      'push',
+      'branch.created',
+      'branch.deleted',
+      'tag.created',
+      'tag.deleted',
+      'lock.release_requested',
+      'mr.created',
+      'mr.updated',
+      'mr.synchronized',
+      'mr.merged',
+      'mr.closed',
+      'mr.reopened',
+      'mr.ready_for_review',
+      'mr.review_submitted',
+      'mr.review_dismissed',
+      'mr.review_requested',
+      'mr.review_request_removed',
+      'mr.comment_created',
+      'mr.check_reported',
+    ])
+    expect(EVENT_GROUPS).toEqual(['Repository', 'Tags', 'Merge requests', 'Locks'])
+    expect(WEBHOOK_EVENTS.filter((entry) => entry.group === 'Tags').map((entry) => entry.value)).toEqual(['tag.created', 'tag.deleted'])
+    for (const entry of WEBHOOK_EVENTS) expect(EVENT_GROUPS).toContain(entry.group)
+    expect(webhookEventLabel('tag.created')).toBe('Tag created')
+    expect(webhookEventLabel('tag.deleted')).toBe('Tag deleted')
+    expect(webhookEventLabel('mr.ready_for_review')).toBe('Merge request ready for review')
+    expect(webhookEventLabel('mr.check_reported')).toBe('Merge request check reported')
+    expect(webhookEventLabel('unknown.event')).toBe('unknown.event')
+  })
+
   it('validates the payload url', () => {
     expect(isPayloadURL('https://ci.example.com/hook')).toBe(true)
     expect(isPayloadURL(' http://10.0.0.1:8080/x ')).toBe(true)
@@ -194,7 +226,10 @@ describe('WebhookSettings', () => {
     expect(dialog().querySelector('input[placeholder="e.g. assets"]')).not.toBeNull()
     click(submit())
     await waitFor(() => vi.mocked(endpoints.createWebhook).mock.calls.length === 1)
-    expect(vi.mocked(endpoints.createWebhook).mock.calls[0][2].events).toHaveLength(WEBHOOK_EVENTS.length)
+    expect(vi.mocked(endpoints.createWebhook).mock.calls[0][2].events).toEqual(WEBHOOK_EVENTS.map((entry) => entry.value))
+    expect(vi.mocked(endpoints.createWebhook).mock.calls[0][2].events).toEqual(
+      expect.arrayContaining(['tag.created', 'tag.deleted', 'mr.ready_for_review', 'mr.check_reported']),
+    )
     act(() => root.unmount())
     document.body.innerHTML = ''
 
@@ -203,6 +238,7 @@ describe('WebhookSettings', () => {
     type(dialog().querySelector('input[placeholder="e.g. assets"]'), 'docs')
     click(radio('custom'))
     expect(document.body.textContent).toContain('Merge requests')
+    expect(document.body.textContent).toContain('Tags')
     const box = (value: string) => dialog().querySelector<HTMLInputElement>(`input[type="checkbox"][value="${value}"]`)
     click(box('push'))
     expect(document.body.textContent).toContain('Choose at least one event.')
@@ -210,6 +246,8 @@ describe('WebhookSettings', () => {
     expect(dialog().querySelector('input[placeholder="e.g. assets"]')).toBeNull()
     click(box('mr.merged'))
     click(box('mr.created'))
+    click(box('tag.created'))
+    click(box('mr.check_reported'))
     const activeLabel = [...dialog().querySelectorAll('label')].find((label) => label.textContent === 'Active') as HTMLLabelElement
     click(document.getElementById(activeLabel.htmlFor))
     click(submit())
@@ -217,7 +255,7 @@ describe('WebhookSettings', () => {
     expect(vi.mocked(endpoints.createWebhook).mock.calls[1][2]).toEqual({
       name: '',
       url: 'https://ci.example.com/mr',
-      events: ['mr.created', 'mr.merged'],
+      events: ['tag.created', 'mr.created', 'mr.merged', 'mr.check_reported'],
       path_prefix: '',
       is_active: false,
       insecure_tls: false,
