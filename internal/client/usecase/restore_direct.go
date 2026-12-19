@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 
 	"github.com/nipalab/nipa/internal/chunker"
@@ -232,7 +231,7 @@ func (w *WorkingCopy) layoutFor(path string, layouts map[string]workingLayout) w
 	if w.hashFile != nil {
 		return workingLayout{}
 	}
-	info, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(path)))
+	info, err := os.Stat(diskPath(w.root, path))
 	if err != nil || !info.Mode().IsRegular() {
 		return workingLayout{}
 	}
@@ -252,7 +251,7 @@ func (p *directPlan) salvage(root, path string, layout workingLayout, missing ma
 	if len(layout.chunks) == 0 || layout.info == nil {
 		return nil
 	}
-	src, err := os.Open(filepath.Join(root, filepath.FromSlash(path)))
+	src, err := os.Open(diskPath(root, path))
 	if err != nil {
 		return nil
 	}

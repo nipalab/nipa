@@ -69,6 +69,19 @@ nipa update
 - `--sparse <prefix,...>` checks out only the given directory prefixes
   (repeatable, comma separated). A URL path (`.../project/assets`) also acts as
   a sparse prefix.
+- `--root <folder>` checks out one folder of the project as the working-copy
+  root: `nipa clone --root src <url> lib` puts the project's
+  `src/solver.cpp` at `lib/solver.cpp`. Every command then takes and shows
+  paths relative to that folder (`nipa add solver.cpp`), while pushes, locks
+  and the server keep the project paths (`src/solver.cpp`); `nipa status`
+  prints `Root: src/` (JSON: `"root": "src"`). `--sparse` prefixes are
+  relative to the root, and a URL path cannot be combined with `--root`. The
+  root is fixed for the life of the clone. `nipa merge` and `nipa revert`
+  are refused in a re-rooted clone (they need a full checkout), and so is
+  `nipa provenance set` (provenance lives at the project root); lock lists
+  show `solver.cpp (src/solver.cpp)`, and a lock outside the root as
+  `/docs/x.png`. A re-rooted clone uses local format version 2, so older
+  nipa versions refuse to open it.
 - The target must be empty or not exist yet; to adopt a folder that already
   has files, use `nipa init` (see "Start from an existing folder").
 
@@ -153,7 +166,8 @@ Shows the working copy state, using these markers:
 
 Flags: `--no-cache` rehashes every tracked file instead of trusting the stat
 cache, `--json` prints the machine-readable form. The header shows the current
-branch, or `HEAD detached at tag "..."` while a release tag is checked out.
+branch, or `HEAD detached at tag "..."` while a release tag is checked out, and
+`Root: <folder>/` in a clone made with `nipa clone --root`.
 
 ### `nipa add <path> [...]`
 
@@ -450,6 +464,10 @@ what is missing. Push and update work with the sparse set, and pushes use the
 pinned head commit as the base so the server applies the delta to the full tree.
 `merge` and `revert` require a full checkout; run `nipa sparse-checkout disable`
 first.
+
+In a clone made with `nipa clone --root <folder>` the prefixes are relative to
+that folder (`list` prints `root: <folder>/` first), and `disable` checks out
+the whole root, never the rest of the project.
 
 ## Migrating from Git
 

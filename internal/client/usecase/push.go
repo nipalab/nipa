@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -218,6 +217,9 @@ func (p *Push) Plan(ctx context.Context, root string) (*domain.Plan, error) {
 		changes = append(changes, domain.PlanChange{Path: path, Status: "D", SizeBytes: baseByPath[path].SizeBytes})
 	}
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
+	for i := range changes {
+		changes[i].Path = displayPath(root, changes[i].Path)
+	}
 
 	missing, err := p.localRepo.MissingChunks(collector.order)
 	if err != nil {
@@ -729,7 +731,7 @@ type stagedFile struct {
 
 // abs is the file's absolute path.
 func (sf stagedFile) abs() string {
-	return filepath.Join(sf.root, filepath.FromSlash(sf.path))
+	return diskPath(sf.root, sf.path)
 }
 
 // fileStat is what a push and status keep of a file's stat.
@@ -771,15 +773,19 @@ func classifyStaged(root string, staged []string, baseByPath map[string]domain.S
 		if bounds == nil {
 			bounds = boundary.Load(root).Memoize()
 		}
-		if b, inside := bounds.Covering(path); inside {
+		disk, ok := diskRel(root, path)
+		if !ok {
+			return nil, nil, outsideRootError(root, path)
+		}
+		if b, inside := bounds.Covering(disk); inside {
 			if _, inBase := baseByPath[path]; inBase {
 				removed = append(removed, path)
 				continue
 			}
-			return nil, nil, domain.NewUserError(fmt.Sprintf("cannot push %s: it is inside external %q", path, b)).
-				WithHint("unstage it; the external is pushed from its own working copy", "nipa remove "+path)
+			return nil, nil, domain.NewUserError(fmt.Sprintf("cannot push %s: it is inside external %q", disk, b)).
+				WithHint("unstage it; the external is pushed from its own working copy", "nipa remove "+disk)
 		}
-		abs := filepath.Join(root, filepath.FromSlash(path))
+		abs := diskPath(root, path)
 		info, err := os.Stat(abs)
 		if _, inBase := baseByPath[path]; err == nil && inBase && info.IsDir() {
 			// The tracked file became a folder: its row goes.

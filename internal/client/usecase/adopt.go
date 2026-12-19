@@ -336,7 +336,7 @@ func (a *adoption) insideBoundary(p string) bool {
 }
 
 func (a *adoption) abs(p string) string {
-	return filepath.Join(a.root, filepath.FromSlash(p))
+	return diskPath(a.root, p)
 }
 
 // lstat looks p up in the folder: exists false when it is missing or below a

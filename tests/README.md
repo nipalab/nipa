@@ -9,7 +9,8 @@ Coverage (412 specs, counted as the `It(`/`PIt(` calls in the
 non-support spec files): every in-repo command and flag — `login` (SSH key:
 key-only sign-in, lazy sign-in for clone through `NIPA_SSH_KEY`,
 unregistered-key rejection, username binding, deleted keys, default
-`~/.ssh` key discovery and ssh-agent), `clone`, `init` (adopting an existing
+`~/.ssh` key discovery and ssh-agent), `clone` (incl. `--root` re-rooted clones:
+edit/push/update/sparse relative to the root, merge/revert refused), `init` (adopting an existing
 folder: first commit into an empty project, merge with a project's files that
 never overwrites local ones, file/folder clash and sub-path refusals),
 `branch`,

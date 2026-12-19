@@ -60,6 +60,35 @@ func NewRepo(auth *Auth, repoInterface repoInterface, localRepo localRepo) *Repo
 }
 
 func (r *Repo) Clone(ctx context.Context, url, host, org, project, branch string, sparse []string, target string, progress ...DownloadProgress) (err error) {
+	return r.CloneRooted(ctx, url, host, org, project, branch, "", sparse, target, progress...)
+}
+
+// workingRootSetter is a local repository that records the working root of a
+// re-rooted clone (localrepo format version 2).
+type workingRootSetter interface {
+	SetWorkingRoot(root domain.WorkingRoot) error
+}
+
+// CloneRooted is Clone with a working root (nipa clone --root,
+// docs/EXTERNALS.md 4.2.1): the project folder root is the working copy's
+// root, so server "root/a.txt" is "<target>/a.txt". To the server the clone is
+// a sparse checkout of root: sparse prefixes are relative to root and become
+// "root/<prefix>" (just "root" without any). The root is fixed for the life of
+// the clone. An empty root is Clone.
+func (r *Repo) CloneRooted(ctx context.Context, url, host, org, project, branch, workingRoot string, sparse []string, target string, progress ...DownloadProgress) (err error) {
+	wr, err := domain.NewWorkingRoot(workingRoot)
+	if err != nil {
+		return err
+	}
+	if !wr.IsIdentity() {
+		if parsed, perr := domain.ParseNipaUrl(url); perr == nil && parsed.Path != "" {
+			return domain.NewUserError("--root cannot be combined with a path in the URL").
+				WithHint("a URL path is a sparse prefix; --root mounts a folder as the working copy root", "use --root <path> with the project URL, and --sparse for prefixes below the root")
+		}
+		if _, ok := r.localRepo.(workingRootSetter); !ok {
+			return domain.NewUserError("this local repository cannot hold a working root")
+		}
+	}
 	ctx, span := obs.StartSpan(ctx, "nipa.clone",
 		attribute.String(obs.AttrOrg, org),
 		attribute.String(obs.AttrProject, project),
@@ -90,11 +119,15 @@ func (r *Repo) Clone(ctx context.Context, url, host, org, project, branch string
 	if err != nil {
 		return err
 	}
+	paths = wr.SparseToServer(paths)
+	if !wr.IsIdentity() {
+		span.SetAttributes(attribute.String("nipa.clone.root", wr.Prefix()))
+	}
 	if streamer, ok := r.repoInterface.(manifestStreamer); ok {
 		if saver, ok := r.localRepo.(streamedTreeSaver); ok {
 			prune = false
 			span.SetAttributes(attribute.Bool("nipa.clone.streamed", true))
-			return r.cloneStreamed(ctx, streamer, saver, url, org, project, branch, headCommitID, paths, target, progress...)
+			return r.cloneStreamed(ctx, streamer, saver, url, org, project, branch, headCommitID, wr, paths, target, progress...)
 		}
 	}
 	// Asked by commit when the head is known, so the tree saved under that
@@ -110,7 +143,7 @@ func (r *Repo) Clone(ctx context.Context, url, host, org, project, branch string
 	if err != nil {
 		return err
 	}
-	if err := r.localRepo.Init(target); err != nil {
+	if err := r.initClone(target, wr); err != nil {
 		return err
 	}
 	unlock, err := lockShared(r.localRepo)
@@ -137,6 +170,19 @@ func (r *Repo) Clone(ctx context.Context, url, host, org, project, branch string
 		return r.localRepo.SaveCommit(headCommitID, "")
 	}
 	return nil
+}
+
+// initClone opens the new clone's local repository and records its working
+// root before anything is written, so every write of the clone maps through
+// it.
+func (r *Repo) initClone(target string, wr domain.WorkingRoot) error {
+	if err := r.localRepo.Init(target); err != nil {
+		return err
+	}
+	if wr.IsIdentity() {
+		return nil
+	}
+	return r.localRepo.(workingRootSetter).SetWorkingRoot(wr)
 }
 
 func (r *Repo) ListBranches(ctx context.Context, host, org, project string) ([]*serverDomain.Branch, error) {

@@ -109,7 +109,10 @@ func materializeFile(root string, f materializedFile, prevMode int, openChunk fu
 	}
 	wt := acquireWorkTree(root)
 	defer wt.release()
-	name := filepath.FromSlash(f.Path)
+	name, err := diskName(root, f.Path)
+	if err != nil {
+		return err
+	}
 	dir, done, err := wt.dirOf("write", name, true)
 	if err != nil {
 		return err

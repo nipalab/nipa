@@ -70,8 +70,25 @@ type shelfCandidate struct {
 	untracked bool
 }
 
+// List returns the shelves, their entry paths relative to the working-copy
+// folder (see displayShelf).
 func (s *Shelve) List() ([]domain.Shelf, error) {
-	return s.repo.ListShelves()
+	shelves, err := s.repo.ListShelves()
+	for i := range shelves {
+		displayShelf(s.root, &shelves[i])
+	}
+	return shelves, err
+}
+
+// displayShelf maps the entry paths of a shelf about to be handed out to the
+// user's (displayPath); shelves keep server paths.
+func displayShelf(root string, shelf *domain.Shelf) {
+	if shelf == nil || workingRootOf(root).IsIdentity() {
+		return
+	}
+	for i := range shelf.Entries {
+		shelf.Entries[i].Path = displayPath(root, shelf.Entries[i].Path)
+	}
 }
 
 func (s *Shelve) Drop(id string) error {
@@ -143,7 +160,7 @@ func (s *Shelve) Create(ctx context.Context, opts ShelveOptions) (*domain.Shelf,
 	if err := s.refusePending(); err != nil {
 		return nil, err
 	}
-	st, err := s.wc.Status(ctx)
+	st, err := s.wc.status(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +183,8 @@ func (s *Shelve) Create(ctx context.Context, opts ShelveOptions) (*domain.Shelf,
 			delete(candidates, p)
 		}
 	}
+	// The paths the user names are relative to the working-copy folder.
+	opts.Paths = rootTargets(s.root, opts.Paths)
 	selected, err := selectShelfPaths(candidates, opts)
 	if err != nil {
 		return nil, err
@@ -223,8 +242,10 @@ func (s *Shelve) Create(ctx context.Context, opts ShelveOptions) (*domain.Shelf,
 		return nil, err
 	}
 	if err := s.clearShelved(ctx, shelf, restore, tracked); err != nil {
+		displayShelf(s.root, shelf)
 		return shelf, fmt.Errorf("shelf %q was saved, but the working copy was not fully put back: %w", shelf.Name, err)
 	}
+	displayShelf(s.root, shelf)
 	return shelf, nil
 }
 
@@ -353,7 +374,7 @@ func (s *Shelve) copyChunks(hashes []serverDomain.Hash, put func(serverDomain.Ha
 }
 
 func (s *Shelve) shelveWorkingFile(p string, base domain.SnapshotFile, isTracked bool, put func(serverDomain.Hash, []byte) error) (*domain.ShelfFile, error) {
-	f, err := os.Open(filepath.Join(s.root, filepath.FromSlash(p)))
+	f, err := os.Open(diskPath(s.root, p))
 	if err != nil {
 		return nil, err
 	}
@@ -429,9 +450,12 @@ func removeWorkingFile(root, p string) error {
 	if err := checkRemoveInsideRoot(root, p); err != nil {
 		return err
 	}
+	name, err := diskName(root, p)
+	if err != nil {
+		return err
+	}
 	wt := acquireWorkTree(root)
 	defer wt.release()
-	name := filepath.FromSlash(p)
 	if err := wt.remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -525,7 +549,7 @@ func (s *Shelve) Apply(ctx context.Context, id string, keep bool) (*ShelfApplyRe
 		}
 	}
 
-	out := &ShelfApplyResult{Shelf: shelf, Conflicts: applied.Conflicted}
+	out := &ShelfApplyResult{Shelf: shelf, Conflicts: displayPaths(s.root, applied.Conflicted)}
 	if len(applied.Conflicted) > 0 {
 		state := &domain.ShelfState{
 			ShelfID:        shelf.ID,
@@ -543,6 +567,7 @@ func (s *Shelve) Apply(ctx context.Context, id string, keep bool) (*ShelfApplyRe
 		if err := s.repo.SaveShelfState(state); err != nil {
 			return nil, err
 		}
+		displayShelf(s.root, shelf)
 		return out, nil
 	}
 	if !keep {
@@ -551,6 +576,7 @@ func (s *Shelve) Apply(ctx context.Context, id string, keep bool) (*ShelfApplyRe
 		}
 		out.Dropped = true
 	}
+	displayShelf(s.root, shelf)
 	return out, nil
 }
 
@@ -577,7 +603,7 @@ func (s *Shelve) refuseDirty(ctx context.Context, shelf *domain.Shelf, cfg *doma
 	if len(outside) > 0 {
 		return domain.NewUserError(fmt.Sprintf("%s is outside this clone's checkout; add its folder to the checkout first", strings.Join(outside, ", ")))
 	}
-	st, err := s.wc.Status(ctx)
+	st, err := s.wc.status(ctx)
 	if err != nil {
 		return err
 	}
@@ -670,7 +696,7 @@ func (s *Shelve) Continue() (*domain.ShelfState, error) {
 			return nil, domain.NewUserError(fmt.Sprintf("%s is still unresolved; pick a side first", p)).
 				WithHint("keep the synced version or take the shelved one", "nipa shelve resolve "+p+" --theirs")
 		}
-		if err := checkWorkingMarkers(filepath.Join(s.root, filepath.FromSlash(p)), p); err != nil {
+		if err := checkWorkingMarkers(diskPath(s.root, p), p); err != nil {
 			return nil, err
 		}
 	}
@@ -714,7 +740,7 @@ func (s *Shelve) Resolve(ctx context.Context, path string, side ShelfSide) error
 	if err != nil {
 		return err
 	}
-	res, err := s.resolution(ctx, state.ShelfID, p, side)
+	res, err := s.resolution(ctx, state.ShelfID, serverRel(s.root, p), side)
 	if err != nil {
 		return err
 	}
@@ -803,7 +829,8 @@ func (s *Shelve) Show(id string) (*domain.Shelf, []diff.FileDiff, error) {
 		}
 		out = append(out, fd)
 	}
-	return shelf, out, nil
+	displayShelf(s.root, shelf)
+	return shelf, displayDiffs(s.root, out), nil
 }
 
 func (s *Shelve) shelfContent(id string, e diff.Entry) ([]byte, error) {

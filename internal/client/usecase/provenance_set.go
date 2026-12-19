@@ -32,6 +32,10 @@ type ProvenanceSet struct {
 // the working file's content hash, writes .nipaprovenance.yml (creating it,
 // which opts the repository in) and stages it.
 func (w *WorkingCopy) SetProvenance(ctx context.Context, p string, in ProvenanceInput) (*ProvenanceSet, error) {
+	if wr := workingRootOf(w.root); !wr.IsIdentity() {
+		return nil, domain.NewUserError(fmt.Sprintf("provenance is recorded in the project's root %s, outside this re-rooted working copy (root %q)", provenance.FileName, wr.Prefix()+"/")).
+			WithHint("record it from a clone of the whole project", "nipa clone <url> <target>")
+	}
 	n, err := provenance.NormalizePath(p)
 	if err != nil {
 		return nil, domain.NewUserError(err.Error())

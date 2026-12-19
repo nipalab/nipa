@@ -69,9 +69,18 @@ func (s *Server) ListFiles(ctx context.Context, req *daemonpb.ListFilesRequest) 
 	}
 	var resp *daemonpb.ListFilesResponse
 	err = s.repos.withRepo(ctx, req.GetRoot(), false, func(rp *repo) error {
-		dirs, files, err := rp.localRepo.ListDir(dir)
+		// dir and the entries are relative to the working-copy folder; the
+		// snapshot rows hold server paths (a re-rooted copy, nipa clone
+		// --root, adds its root to them).
+		wr := clientDomain.WorkingRootOf(rp.root)
+		dirs, files, err := rp.localRepo.ListDir(wr.ToServer(dir))
 		if err != nil {
 			return err
+		}
+		for i := range files {
+			if d, ok := wr.ToDisk(files[i].Path); ok {
+				files[i].Path = d
+			}
 		}
 		st, err := rp.cachedStatus(ctx)
 		if err != nil {

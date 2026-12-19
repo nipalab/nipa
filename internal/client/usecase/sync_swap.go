@@ -96,7 +96,7 @@ func planSwapsWith(ctx context.Context, root string, lr any, writes []materializ
 		// The folders above the file, from the top: the first one that is
 		// not a real folder is in the way, and nothing exists below it.
 		var dirs []string
-		for d := parentDir(w.Path); d != ""; d = parentDir(d) {
+		for d := parentDir(w.Path); d != "" && belowRoot(root, d); d = parentDir(d) {
 			dirs = append(dirs, d)
 		}
 		for i := len(dirs) - 1; i >= 0; i-- {
@@ -105,7 +105,7 @@ func planSwapsWith(ctx context.Context, root string, lr any, writes []materializ
 				continue
 			}
 			seen[d] = true
-			info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(d)))
+			info, err := os.Lstat(diskPath(root, d))
 			if errors.Is(err, fs.ErrNotExist) || isNotDir(err) {
 				// Missing, or below a file already found in the way.
 				break
@@ -123,7 +123,7 @@ func planSwapsWith(ctx context.Context, root string, lr any, writes []materializ
 			}
 			break
 		}
-		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(w.Path)))
+		info, err := os.Lstat(diskPath(root, w.Path))
 		if err != nil || !info.IsDir() {
 			// A missing file is written, a file or link is replaced as before.
 			continue
@@ -192,7 +192,7 @@ type swapFolderScan struct {
 // followed.
 func scanSwapFolder(root, dir string, removed map[string]clientDomain.SnapshotFile) (swapFolderScan, error) {
 	var out swapFolderScan
-	base := filepath.Join(root, filepath.FromSlash(dir))
+	base := diskPath(root, dir)
 	err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -201,7 +201,7 @@ func scanSwapFolder(root, dir string, removed map[string]clientDomain.SnapshotFi
 		if err != nil {
 			return err
 		}
-		rel = filepath.ToSlash(rel)
+		rel = serverRel(root, filepath.ToSlash(rel))
 		switch {
 		case d.IsDir():
 			out.folders = append(out.folders, rel)
@@ -224,7 +224,7 @@ func scanSwapFolder(root, dir string, removed map[string]clientDomain.SnapshotFi
 // to keep a file: a missing file holds nothing, a folder or link in its
 // place and an unreadable file count as changed.
 func trackedFileChanged(root string, f clientDomain.SnapshotFile, statCache map[string]clientDomain.StatEntry) bool {
-	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f.Path)))
+	info, err := os.Lstat(diskPath(root, f.Path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false
 	}
@@ -326,7 +326,10 @@ func (s *swapPlan) clearFolders(ctx context.Context, root string) error {
 		if err := checkRemoveInsideRoot(root, dir); err != nil {
 			return err
 		}
-		name := filepath.FromSlash(dir)
+		name, err := diskName(root, dir)
+		if err != nil {
+			return err
+		}
 		info, err := os.Lstat(filepath.Join(root, name))
 		if err != nil {
 			return err
@@ -341,7 +344,11 @@ func (s *swapPlan) clearFolders(ctx context.Context, root string) error {
 		return err
 	}
 	for _, dir := range s.folders {
-		if err := wt.remove(filepath.FromSlash(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		name, err := diskName(root, dir)
+		if err != nil {
+			return err
+		}
+		if err := wt.remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("remove %s: %w", dir, err)
 		}
 	}
@@ -447,12 +454,16 @@ func pruneEmptiedFolders(root string, paths []string) {
 		if checkRemoveInsideRoot(root, d) != nil {
 			continue
 		}
-		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(d)))
+		name, err := diskName(root, d)
+		if err != nil {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(root, name))
 		if err != nil || !info.IsDir() {
 			continue
 		}
 		// Remove fails on a folder that is not empty; that is the check.
-		_ = wt.remove(filepath.FromSlash(d))
+		_ = wt.remove(name)
 	}
 }
 
@@ -466,7 +477,7 @@ func isMissing(err error) bool {
 // file became a directory) reads as missing, like a file the tracked path
 // cannot be below.
 func statTracked(root, p string) (os.FileInfo, error) {
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(p)))
+	info, err := os.Stat(diskPath(root, p))
 	if err == nil && info.IsDir() {
 		return nil, &fs.PathError{Op: "stat", Path: p, Err: fs.ErrNotExist}
 	}

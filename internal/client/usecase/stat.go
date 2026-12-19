@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/nipalab/nipa/internal/client/domain"
@@ -13,7 +12,7 @@ import (
 // (materialized from chunks, or scanned while pushing), so the next status can
 // trust it without rehashing.
 func statEntryFor(root, path string, hash serverDomain.Hash) (domain.StatEntry, error) {
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(path)))
+	info, err := os.Stat(diskPath(root, path))
 	if err != nil {
 		return domain.StatEntry{}, err
 	}

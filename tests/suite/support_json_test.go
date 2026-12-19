@@ -25,6 +25,7 @@ func runJSONIntoAs(id *identity, cwd string, out any, args ...string) commandRes
 
 type statusJSON struct {
 	Branch string `json:"branch"`
+	Root   string `json:"root"`
 	Head   *struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`

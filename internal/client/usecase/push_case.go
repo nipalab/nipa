@@ -3,7 +3,6 @@ package usecase
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -362,7 +361,7 @@ func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string, insid
 		if inside[path] {
 			return true
 		}
-		info, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(path)))
+		info, err := os.Stat(diskPath(w.root, path))
 		return (err != nil && isMissing(err)) || (err == nil && info.IsDir())
 	}
 	lister, _ := w.localRepo.(dirLister)

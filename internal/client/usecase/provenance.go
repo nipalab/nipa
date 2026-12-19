@@ -40,8 +40,14 @@ func (r ProvenanceReport) String() string {
 const MaxProvenanceFileBytes = 16 << 20
 
 // LoadProvenance reads the clone's .nipaprovenance.yml; nil when absent,
-// which means the repository has not opted in.
+// which means the repository has not opted in. A re-rooted working copy
+// (nipa clone --root) never has one: the project's file is at the project
+// root, outside the working copy, and a file at the working-copy root is
+// just a file of the root folder.
 func LoadProvenance(root string) (*provenance.File, error) {
+	if !workingRootOf(root).IsIdentity() {
+		return nil, nil
+	}
 	file, err := os.Open(filepath.Join(root, provenance.FileName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -90,7 +96,8 @@ func SaveProvenance(root string, f *provenance.File) error {
 	return replaceFile(name, target)
 }
 
-// HashWorkingFile returns the provenance content hash of a working file.
+// HashWorkingFile returns the provenance content hash of a working file (p
+// relative to the working-copy folder).
 func HashWorkingFile(root, p string) (string, error) {
 	file, err := os.Open(filepath.Join(root, filepath.FromSlash(p)))
 	if err != nil {
@@ -105,7 +112,7 @@ func provenanceNow() time.Time {
 }
 
 func (w *WorkingCopy) workingFileInfo(p string) (os.FileInfo, bool, error) {
-	info, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(p)))
+	info, err := os.Stat(diskPath(w.root, p))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
@@ -206,7 +213,7 @@ func (w *WorkingCopy) extractRecord(p string) *provenance.Record {
 	if !provenance.Supported(p) {
 		return nil
 	}
-	file, err := os.Open(filepath.Join(w.root, filepath.FromSlash(p)))
+	file, err := os.Open(diskPath(w.root, p))
 	if err != nil {
 		return nil
 	}
@@ -248,22 +255,26 @@ func (w *WorkingCopy) forgetProvenance(paths []string) (ProvenanceReport, bool, 
 	return rep, true, SaveProvenance(w.root, f)
 }
 
-// SnapshotPathSet returns the paths of the pinned snapshot. In a sparse or
-// read-filtered clone it holds only the materialized set.
+// SnapshotPathSet returns the paths of the pinned snapshot, relative to the
+// working-copy folder. In a sparse or read-filtered clone it holds only the
+// materialized set.
 func (w *WorkingCopy) SnapshotPathSet() (map[string]bool, error) {
 	snapshot, err := w.localRepo.Snapshot()
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]bool{}
+	wr := workingRootOf(w.root)
 	for _, p := range snapshotPaths(snapshot) {
-		out[p] = true
+		if d, ok := wr.ToDisk(p); ok {
+			out[d] = true
+		}
 	}
 	return out, nil
 }
 
 // TrackedPaths lists the tracked and staged files present in the working
-// copy, sorted.
+// copy, sorted, relative to the working-copy folder.
 func (w *WorkingCopy) TrackedPaths() ([]string, error) {
 	snapshot, err := w.localRepo.Snapshot()
 	if err != nil {
@@ -285,7 +296,7 @@ func (w *WorkingCopy) TrackedPaths() ([]string, error) {
 			return nil, err
 		}
 		if exists && info.Mode().IsRegular() {
-			out = append(out, p)
+			out = append(out, displayPath(w.root, p))
 		}
 	}
 	sort.Strings(out)

@@ -75,10 +75,25 @@ func (u *Update) TargetTree(ctx context.Context, root string, target SyncTarget)
 	}
 }
 
+// OverwrittenPathsIn is OverwrittenPaths for the working copy at root, whose
+// status (WorkingCopy.Status) and result hold the user's paths, relative to
+// the working-copy folder, while the snapshot and tree hold server paths.
+func OverwrittenPathsIn(root string, snapshot *clientDomain.Snapshot, tree *domain.TreeNode, st *clientDomain.Status, switching bool) []string {
+	wr := workingRootOf(root)
+	if wr.IsIdentity() {
+		return OverwrittenPaths(snapshot, tree, st, switching)
+	}
+	server := *st
+	for _, list := range []*[]string{&server.Modified, &server.Missing, &server.Untracked, &server.Staged, &server.Deleted} {
+		*list = wr.ToServerAll(*list)
+	}
+	return displayPaths(root, OverwrittenPaths(snapshot, tree, &server, switching))
+}
+
 // OverwrittenPaths lists local changes a sync to tree would replace: edited,
 // deleted or new files whose path the target writes with a version other
 // than the synced one. When switching, staged paths are listed too, since a
-// switch refuses to run with them.
+// switch refuses to run with them. Every path is a server path.
 func OverwrittenPaths(snapshot *clientDomain.Snapshot, tree *domain.TreeNode, st *clientDomain.Status, switching bool) []string {
 	base := make(map[string]clientDomain.SnapshotFile, len(snapshot.Files))
 	for _, f := range snapshot.Files {

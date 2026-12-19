@@ -124,7 +124,9 @@ func (b *Blame) Run(ctx context.Context, root, filePath, rev string, progress Bl
 	if err != nil {
 		return nil, err
 	}
-	w := &blameWalk{b: b, ctx: ctx, nu: nu, path: p, progress: progress, fetched: &fetched}
+	// The working file is read by its disk path, the history by its server
+	// path; the result names the path the user gave.
+	w := &blameWalk{b: b, ctx: ctx, nu: nu, path: serverRel(root, p), progress: progress, fetched: &fetched}
 	res = &BlameResult{Path: p}
 	if working == nil {
 		res.Revision = start

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
@@ -72,18 +71,22 @@ func (r *RevisionRestore) Run(ctx context.Context, root, path, commitID string, 
 	if err != nil {
 		return err
 	}
+	// The path is the user's, relative to the working-copy folder; the
+	// commit and the snapshot know it by its server path.
+	disk := p
+	p = serverRel(root, p)
 	if !sparseCovers(cfg.Sparse, p) {
-		return clientDomain.NewUserError(fmt.Sprintf("%s is outside this clone's checkout; add its folder to the checkout first", p))
+		return clientDomain.NewUserError(fmt.Sprintf("%s is outside this clone's checkout; add its folder to the checkout first", disk))
 	}
-	if info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err == nil && info.IsDir() {
-		return clientDomain.NewUserError(fmt.Sprintf("%s is a folder", p))
+	if info, err := os.Lstat(diskPath(root, p)); err == nil && info.IsDir() {
+		return clientDomain.NewUserError(fmt.Sprintf("%s is a folder", disk))
 	}
 	if err := checkWriteInsideRoot(root, p); err != nil {
 		return err
 	}
 	// A file inside a parent boundary belongs to the nested working copy
 	// (checked once links are refused: a link to the root is no boundary).
-	if err := checkTargetsOutsideBoundaries(root, []string{p}); err != nil {
+	if err := checkTargetsOutsideBoundaries(root, []string{disk}); err != nil {
 		return err
 	}
 	// A file where a folder above p is needed is refused, not replaced. The

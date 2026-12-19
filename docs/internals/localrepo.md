@@ -23,8 +23,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   open it). Object and marker *creation* stays path-based below the folders
   `Init` verified.
 - `.nipa/` inside the clone target: `config` (json `{url, branch, sparse?,
-  head?}`; `head` is the detached marker `{"kind":"tag","name":"v1.0.0"}` and
-  is absent while on a branch) written
+  head?, root?}`; `head` is the detached marker `{"kind":"tag","name":"v1.0.0"}` and
+  is absent while on a branch; `root` is a display copy of the `working_root`
+  row, see below) written
   atomically via `atomicWrite`, `nipa.db` (SQLite, `modernc.org/sqlite`,
   `_pragma=foreign_keys(ON)` in the DSN — cascades silently don't fire otherwise),
   `objects/` with Git-style loose chunk objects, and `shelves/` (one folder
@@ -329,7 +330,7 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   missing ones and linked fan-out folders, and returns the count and bytes
   freed.
 - Format version and upgrades (`upgrade.go`). The schema version lives in
-  `PRAGMA user_version` (`schemaVersion`, now 1): an integer in the database
+  `PRAGMA user_version` (`schemaVersion`, now 2): an integer in the database
   header, written in the same transaction as the schema change, readable
   before any table exists, and out of reach of the `meta` key/value code. A
   database with tables and version 0 has the pre-versioning schema (frozen
@@ -359,12 +360,33 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `INSERT ... SELECT` and creates the triggers. An old nipa can still open
   an upgraded clone (its `CREATE ... IF NOT EXISTS` are no-ops, its queries
   name columns, and the triggers keep the index on its writes).
+  Step 2 ("working root") creates `working_root`, see below; a version-1
+  nipa refuses an upgraded clone as newer, which is what a re-rooted clone
+  needs (an old client would read its server paths as disk paths).
   *Adding a step*: append an `upgradeStep` (frozen SQL; never edit a step
   that shipped), bump `schemaVersion`, change `schema.sql` to the result and
   run `make sqlc`; `TestUpgrade_FreshSchemaEqualsUpgradedSchema` fails until
   a fresh database and an upgraded one have the same `sqlite_master`, and
   `TestUpgrade_*` cover the old-data, idempotence, concurrency, crash and
   newer-version cases. Old clones are never re-cloned.
+- Working root (format version 2, `working_root.go`, docs/EXTERNALS.md
+  4.2.1). `working_root(id INTEGER PRIMARY KEY CHECK (id = 1), prefix TEXT
+  NOT NULL)` holds at most one row: the project folder a re-rooted clone
+  (`nipa clone --root src`) shows as its working-copy folder. No row is the
+  identity, every clone without `--root`. The database is authoritative;
+  `SaveConfig` writes the prefix into `.nipa/config` `root` as a display
+  copy and `LoadConfig` overrides `root` from the database when it is open.
+  `WorkingRoot()` reads it (`WorkingRootGet`); `SetWorkingRoot(root)`
+  writes it (`WorkingRootSet`, upsert) and is a no-op for the same root, but
+  refuses with a user error ("the working copy root is fixed when cloning")
+  a different root once one is stored, or any root on a clone that already
+  has tracked rows. `Init` reads the row after `ensureSchema` and registers
+  it with `clientDomain.SetWorkingRoot(target, root)`, the process-wide map
+  the usecases ask through `clientDomain.WorkingRootOf(dir)` (a malformed
+  row fails the open). Every other table keeps server paths: `files`,
+  `tree_nodes`, `staged`, `stat_cache`, `pins`, shelves, the synced tree and
+  its sparse prefixes (a re-rooted clone's sparse set is `[root]` or
+  `root/<prefix>`).
 - `stmtCache` (`stmtcache.go`): `saveTree`, `ApplyPush` and `ApplyTreeDelta`
   run their queries through statements prepared once per transaction.
   Preparing a `files` write compiles the three triggers with it, which costs

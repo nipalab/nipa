@@ -83,6 +83,7 @@ message StatusResponse {
     int32 pending_remaining = 11; // revert targets still to apply, the current one included
     repeated string resolved = 12; // conflicts already settled through ResolveConflict
     repeated string warnings = 13; // non-fatal problems, e.g. a malformed .nipaexternals disabling declared externals
+    string root = 14; // project folder a re-rooted clone (nipa clone --root) shows as its root; the paths above are relative to it
 }
 
 message StatusHead {

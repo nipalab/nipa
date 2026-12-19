@@ -71,8 +71,36 @@ func (s *Server) LockStatus(ctx context.Context, req *daemonpb.LockStatusRequest
 	if err != nil {
 		return nil, toStatusError(err)
 	}
-	res.Files = fileLockStates(st, snap, scopeLocks(res), res.GetUserId())
+	res.Files = fileLockStates(rootedLockView(req.GetRoot(), st), snap, scopeLocks(res), res.GetUserId())
+	displayLockStates(req.GetRoot(), res.Files)
 	return res, nil
+}
+
+// rootedLockView is the status of a re-rooted clone (nipa clone --root) with
+// server paths, which the snapshot rows and the locks use; st itself as is
+// without a working root.
+func rootedLockView(root string, st *clientDomain.Status) *clientDomain.Status {
+	wr := clientDomain.WorkingRootOf(root)
+	if wr.IsIdentity() {
+		return st
+	}
+	server := *st
+	for _, list := range []*[]string{&server.Staged, &server.Deleted, &server.Modified, &server.Missing, &server.Untracked} {
+		*list = wr.ToServerAll(*list)
+	}
+	return &server
+}
+
+// displayLockStates maps the file paths of lock states back to the working
+// copy's (LockPath stays the lock's server path).
+func displayLockStates(root string, files []*daemonpb.FileLockState) {
+	wr := clientDomain.WorkingRootOf(root)
+	if wr.IsIdentity() {
+		return
+	}
+	for _, f := range files {
+		f.Path = wr.DiskOrServer(f.Path)
+	}
 }
 
 func scopeLocks(res *daemonpb.LockStatusResponse) []*pb.FileLockDetail {

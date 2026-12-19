@@ -38,7 +38,7 @@ func (c *Cli) setupLockCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cmd.Printf("Locked %s (%s%s).\n", lock.Path, describeLockScopeIn(lock, lock.LockScope == domain.LockScopeGlobal), describeLockExpiry(lock, time.Now()))
+			cmd.Printf("Locked %s (%s%s).\n", lockPathLabel(root, lock.Path), describeLockScopeIn(lock, lock.LockScope == domain.LockScopeGlobal), describeLockExpiry(lock, time.Now()))
 			if lock.BranchIgnored {
 				cmd.PrintErrf("note: --branch is ignored in global lock scope; the lock applies on every branch\n")
 			}
@@ -94,7 +94,7 @@ func (c *Cli) setupLockListCmd() *cobra.Command {
 					via += fmt.Sprintf("  (%d release request(s))", n)
 				}
 				cmd.Printf("%-40s  %-24s  %-20s  %-20s  %s%s\n",
-					lock.Path, describeLockScopeIn(lock, global), lockHolder(lock), lock.AcquiredAt.UTC().Format(time.RFC3339), expires, via)
+					lockPathLabel(root, lock.Path), describeLockScopeIn(lock, global), lockHolder(lock), lock.AcquiredAt.UTC().Format(time.RFC3339), expires, via)
 			}
 			return nil
 		},
@@ -122,7 +122,7 @@ func (c *Cli) setupLockRequestCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cmd.Printf("Asked %s to release %s.\n", lockHolder(lock), lock.Path)
+			cmd.Printf("Asked %s to release %s.\n", lockHolder(lock), lockPathLabel(root, lock.Path))
 			return nil
 		},
 	}
@@ -153,6 +153,25 @@ func (c *Cli) setupUnlockCmd() *cobra.Command {
 	}
 	cmd.Flags().String("branch", "", "Branch scope (defaults to the current branch); ignored in the global lock scope, where locks apply on every branch")
 	return cmd
+}
+
+// lockPathLabel shows a lock's server path the way the working copy at root
+// sees it: as is without a working root; in a re-rooted copy (nipa clone
+// --root) the disk path with the server path as a hint, or the server path
+// with a leading slash for a lock outside the root.
+func lockPathLabel(root, server string) string {
+	wr := domain.WorkingRootOf(root)
+	if wr.IsIdentity() {
+		return server
+	}
+	disk, ok := wr.ToDisk(server)
+	if !ok {
+		return "/" + server
+	}
+	if disk == "" {
+		disk = "."
+	}
+	return fmt.Sprintf("%s (%s)", disk, server)
 }
 
 func describeLockScopeIn(lock *domain.FileLock, global bool) string {

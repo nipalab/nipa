@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -37,6 +36,9 @@ func (w *WorkingCopy) Restore(ctx context.Context, targets []string) (err error)
 	if err := checkTargetsOutsideBoundaries(w.root, targets); err != nil {
 		return err
 	}
+	// Targets are relative to the working-copy folder; the snapshot holds
+	// server paths.
+	targets = rootTargets(w.root, targets)
 	tracked, paths, err := w.restoreSelection(targets)
 	if err != nil {
 		return err
@@ -47,7 +49,7 @@ func (w *WorkingCopy) Restore(ctx context.Context, targets []string) (err error)
 	paths = outsideBoundaries(w.root, paths)
 	for _, p := range paths {
 		if staged[p] {
-			return fmt.Errorf("cannot restore %q with staged changes; push or reset them first", p)
+			return fmt.Errorf("cannot restore %q with staged changes; push or reset them first", displayPath(w.root, p))
 		}
 	}
 
@@ -241,7 +243,7 @@ func (w *WorkingCopy) changedFromSnapshot(paths []string, tracked map[string]dom
 	var hashJobs []statusHashJob
 	for _, p := range paths {
 		f := tracked[p]
-		info, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(p)))
+		info, err := os.Stat(diskPath(w.root, p))
 		if err != nil || trackedModeFromPerm(info.Mode(), f.Mode) != normalizedMode(f.Mode) {
 			changed = append(changed, f)
 			continue

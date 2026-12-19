@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/nipalab/nipa/internal/client/domain"
@@ -94,8 +93,8 @@ func (r *Revert) Run(ctx context.Context, root, target string, opts RevertOption
 	if err != nil {
 		return nil, err
 	}
-	if nipaUrl.Path != "" || len(cfg.Sparse) > 0 {
-		return nil, domain.NewUserError("reverting in a sparse or subdirectory clone is not supported yet")
+	if err := refusePartialCheckout(cfg, nipaUrl, "reverting"); err != nil {
+		return nil, err
 	}
 	if opts.Mainline != 0 && opts.Mainline != 1 && opts.Mainline != 2 {
 		return nil, domain.NewUserError("--mainline must be 1 or 2")
@@ -626,7 +625,7 @@ func (r *Revert) workingTreeFiles(root string) (map[string]merge.File, error) {
 	}
 	out := make(map[string]merge.File, len(snapshot.Files))
 	for _, f := range snapshot.Files {
-		abs := filepath.Join(root, filepath.FromSlash(f.Path))
+		abs := diskPath(root, f.Path)
 		info, err := os.Stat(abs)
 		if errors.Is(err, os.ErrNotExist) {
 			continue

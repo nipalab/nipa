@@ -55,9 +55,21 @@ func (d *Diff) ReadBlob(ctx context.Context, root string, req BlobRequest, fn fu
 		return err
 	}
 	defer unlock()
-	switch req.Source {
-	case "", BlobWorking:
+	if req.Source == "" || req.Source == BlobWorking {
 		return readWorkingBlob(root, p, fn)
+	}
+	// p is the user's path (relative to the working-copy folder); stored
+	// versions are found by their server path and handed back under p.
+	sp, display := p, p
+	p = serverRel(root, p)
+	if p != sp {
+		user := fn
+		fn = func(e diff.Entry, r io.Reader) error {
+			e.Path = display
+			return user(e, r)
+		}
+	}
+	switch req.Source {
 	case BlobSnapshot:
 		snapshot, err := d.localRepo.Snapshot()
 		if err != nil {
@@ -65,7 +77,7 @@ func (d *Diff) ReadBlob(ctx context.Context, root string, req BlobRequest, fn fu
 		}
 		entry, ok := snapshotEntries(snapshot, DiffOptions{Paths: []string{p}}, nil)[p]
 		if !ok {
-			return missingFile(fmt.Sprintf("%s is not tracked", p))
+			return missingFile(fmt.Sprintf("%s is not tracked", display))
 		}
 		if err := d.pristine(root).ensureSnapshotContent(ctx, snapshotFilesAt(snapshot, p)); err != nil {
 			return err
@@ -186,6 +198,17 @@ func (d *Diff) StatBlob(ctx context.Context, root string, req BlobRequest) (Blob
 		return BlobStat{}, err
 	}
 	defer unlock()
+	display := p
+	p = serverRel(root, p)
+	st, err := d.statStoredBlob(ctx, req, p)
+	if st.Entry.Path != "" {
+		st.Entry.Path = display
+	}
+	return st, err
+}
+
+// statStoredBlob is StatBlob of a stored version, by server path p.
+func (d *Diff) statStoredBlob(ctx context.Context, req BlobRequest, p string) (BlobStat, error) {
 	switch req.Source {
 	case BlobSnapshot:
 		snapshot, err := d.localRepo.Snapshot()
@@ -284,8 +307,8 @@ func readWorkingBlob(root, p string, fn func(diff.Entry, io.Reader) error) error
 	return fn(entry, f)
 }
 
-// resolveInsideRoot joins p onto root and refuses results that leave the
-// clone through a symlink.
+// resolveInsideRoot joins p (relative to the working-copy folder) onto root
+// and refuses results that leave the clone through a symlink.
 func resolveInsideRoot(root, p string) (string, error) {
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {

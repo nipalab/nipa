@@ -135,7 +135,7 @@ func (s *Server) SyncPlan(ctx context.Context, req *daemonpb.SyncPlanRequest) (*
 		if err != nil {
 			return err
 		}
-		resp.Overwritten = usecase.OverwrittenPaths(snapshot, tree, st, target.Branch != "" || target.Tag != "")
+		resp.Overwritten = usecase.OverwrittenPathsIn(rp.root, snapshot, tree, st, target.Branch != "" || target.Tag != "")
 		return nil
 	})
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
+	serverDomain "github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/grpc/pb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -254,6 +255,7 @@ func (s *Server) ProxyLockFile(ctx context.Context, req *daemonpb.ProxyLockFileR
 			request = &pb.LockFileRequest{}
 		}
 		request.Context = project
+		request.Path = lockRequestPath(req.GetRoot(), request.GetPath())
 		var err error
 		res, err = client.LockFile(ctx, request)
 		return err
@@ -281,6 +283,7 @@ func (s *Server) ProxyUnlockFile(ctx context.Context, req *daemonpb.ProxyUnlockF
 			request = &pb.UnlockFileRequest{}
 		}
 		request.Context = project
+		request.Path = lockRequestPath(req.GetRoot(), request.GetPath())
 		var err error
 		res, err = client.UnlockFile(ctx, request)
 		return err
@@ -288,11 +291,27 @@ func (s *Server) ProxyUnlockFile(ctx context.Context, req *daemonpb.ProxyUnlockF
 	if err != nil {
 		return nil, toStatusError(err)
 	}
-	path := req.GetRequest().GetPath()
+	path := lockRequestPath(req.GetRoot(), req.GetRequest().GetPath())
 	if err := s.withPins(ctx, req.GetRoot(), func(rp *repo) error { return rp.pins.Unpin(ctx, rp.root, path) }); err != nil {
 		slog.Warn("daemon unpin failed", "root", req.GetRoot(), "path", path, "error", err)
 	}
 	return &daemonpb.ProxyUnlockFileResponse{Response: res}, nil
+}
+
+// lockRequestPath maps a lock path the GUI gives (relative to the working
+// copy, like every path of Status) to the server path locks are kept by: in a
+// re-rooted clone (nipa clone --root) the root is added; otherwise the path
+// goes through as given.
+func lockRequestPath(root, p string) string {
+	wr := clientDomain.WorkingRootOf(root)
+	if wr.IsIdentity() || p == "" {
+		return p
+	}
+	n, err := serverDomain.NormalizePathPrefix(p)
+	if err != nil {
+		return p
+	}
+	return wr.ToServer(n)
 }
 
 func (s *Server) withPins(ctx context.Context, root string, fn func(*repo) error) error {

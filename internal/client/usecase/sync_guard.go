@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -71,7 +70,7 @@ func localChangeConflicts(ctx context.Context, root string, lr any, candidates [
 
 func localChangeLost(root string, c overwriteCandidate, statCache map[string]clientDomain.StatEntry) bool {
 	path := c.target.Path
-	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+	info, err := os.Lstat(diskPath(root, path))
 	if err != nil || !info.Mode().IsRegular() {
 		// Nothing readable to lose; materialization reports what it cannot replace.
 		return false
@@ -106,7 +105,7 @@ func hashWorkingPath(root, path, encoding string) (domain.Hash, error) {
 // hashWorkingLayout is hashWorkingPath that also returns the file's chunks
 // (hash and stored size, in file order).
 func hashWorkingLayout(root, path, encoding string) (domain.Hash, []domain.Chunk, error) {
-	f, err := os.Open(filepath.Join(root, filepath.FromSlash(path)))
+	f, err := os.Open(diskPath(root, path))
 	if err != nil {
 		return domain.Hash{}, nil, err
 	}
