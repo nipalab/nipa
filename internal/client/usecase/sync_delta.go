@@ -304,7 +304,7 @@ func syncDeltaWorkingCopy(ctx context.Context, client chunkDownloader, lr workin
 		if w.Base != nil {
 			base = *w.Base
 		}
-		if w.Base != nil && base.Hash == treeFileHash(w.File) && base.Mode == w.File.Mode && fileExists(root, w.Path) {
+		if w.Base != nil && base.Hash == treeFileHash(w.File) && base.Mode == w.File.Mode && (plan.insideBoundary(root, w.Path) || fileExists(root, w.Path)) {
 			// Only what the row records changed (the binary flag, the
 			// encoding label): the working file is already right.
 			continue
@@ -324,7 +324,7 @@ func syncDeltaWorkingCopy(ctx context.Context, client chunkDownloader, lr workin
 			return nil, err
 		}
 		for _, f := range snapshot.Files {
-			if _, done := touched[f.Path]; done || fileExists(root, f.Path) {
+			if _, done := touched[f.Path]; done || plan.insideBoundary(root, f.Path) || fileExists(root, f.Path) {
 				continue
 			}
 			plan.write(materializedFromSnapshot(f), f, true)

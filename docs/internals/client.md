@@ -359,6 +359,27 @@ staged as deletions without a stat (`withoutUnchanged` keeps them,
 `Status` lists them staged as `Deleted`, and `classifyStaged` turns a staged
 *tracked* path inside a boundary into a removal (an untracked one is still
 refused). So `nipa add .` + push is how the parent stops tracking them.
+No write path touches a tracked path inside a boundary (`boundaryFilter`
+in `usecase/boundary.go`: `boundary.Load(root).Memoize()` loaded on first
+use, so one Lstat per folder on the asked paths' way and none below a
+boundary): `Restore` drops them from the expanded folder targets
+(`outsideBoundaries`, before the staged check, so the staged deletions do
+not block it) and `restoreSnapshot` (shelve clear/abort) does too;
+`syncPlan.run` calls `dropBoundaries` first (the one chokepoint of the full
+and delta syncs, clone and `init` batches, merge/revert fast paths and
+aborts), which removes their writes, removals and local-change candidates
+and rebuilds `want`/`cached`, and `syncWorkingCopyOpts`/`syncDeltaWorkingCopy`
+ask `insideBoundary` before the `fileExists` stat of an unchanged file.
+Skipped writes save no stat entry; the stored tree still takes the commit's
+rows, so status lists them missing (the walk never enters a boundary)
+until `add` stages their deletion, and a removed row just leaves the tree
+(the localrepo drops its stat row). `applyThreeWay` (merge, revert, shelf
+apply) drops the decisions on such paths (`withoutBoundaryEntries`: ours is
+kept, no conflict, nothing staged) and stages a clean deletion there
+without removing the file. `Shelve.Create` leaves them out of the
+candidates (a shelf holding one could never apply: status keeps listing it
+missing), and `RevisionRestore.Run` and `Conflicts.Resolve` refuse a path
+inside a boundary (`checkTargetsOutsideBoundaries`, after the link check).
 `nipa unlock` is not refused (a stale parent lock must stay releasable). The
 `nipa init` survey (`adoption.insideBoundary`, memoized `Covering`) refuses a
 remote tree with paths inside a nested working copy of the folder.

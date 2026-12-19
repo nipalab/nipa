@@ -220,6 +220,22 @@ working copy), is opaque to the parent:
   as deleted in `status`; `nipa add <dir>` (or `add .`) stages them as
   deletions without looking inside the boundary, and the push removes them,
   which is how the parent stops tracking them;
+- no parent command writes, creates, deletes or stats a file inside a
+  boundary, whatever its snapshot or an incoming commit holds there (as
+  implemented): `restore` of a folder (or `.`), `nipa restore --source`,
+  `shelve`/unshelve, `update`/`switch`/sparse changes (full and delta
+  syncs, clone and `init` batches), merge, revert, shelf apply and conflict
+  resolution skip (or refuse, for an explicit path) the tracked paths there.
+  An update that modifies, adds or deletes such a path still records the
+  commit's rows in the parent's snapshot, but leaves the nested copy's
+  files alone and saves no fingerprint for them; `status` keeps listing a
+  tracked path inside a boundary as missing until `nipa add <dir>` stages
+  its deletion, and a deleted one simply leaves the snapshot. So the
+  commit a parent's `add` + push produces (the paths under
+  `third_party/engine` deleted) never deletes the nested copy's files on
+  another machine. A merge, revert or shelf apply keeps ours on such a
+  path (no write, no conflict, nothing staged), except a clean deletion,
+  which is staged without touching the disk;
 - the parent may not track files at or below an external path: `nipa
   externals add` refuses when `TracksUnder(path)` is true, and a sync that
   meets such a tree skips that external with an error (phase 2 also makes

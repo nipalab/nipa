@@ -145,6 +145,12 @@ func (c *Conflicts) Resolve(ctx context.Context, path string, res Resolution) er
 	if err != nil {
 		return err
 	}
+	// The merges never raise a conflict inside a parent boundary
+	// (applyThreeWay); one recorded before the boundary existed is not
+	// resolved into the nested working copy's files either.
+	if err := checkTargetsOutsideBoundaries(c.root, []string{p}); err != nil {
+		return err
+	}
 	set, err := c.List()
 	if err != nil {
 		return err
