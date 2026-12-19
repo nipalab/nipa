@@ -8,7 +8,10 @@ import hudson.util.Secret;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.Future;
 import java.util.logging.Level;
@@ -90,8 +93,20 @@ public class NipaWebhookAction implements UnprotectedRootAction {
             reply(rsp, 400, "invalid payload");
             return;
         }
-        String key = server.getId() + "/" + delivery;
-        if (delivery != null && !deliveries.add(key)) {
+        // X-Nipa-Delivery is not signed, so a captured body could be replayed
+        // with a fresh id. Dedupe on the signed body too: Nipa redelivers the
+        // stored payload verbatim, and distinct events always differ in it
+        // (timestamp, ids, webhook_id). Both keys are recorded on every call.
+        List<String> keys = new ArrayList<>(2);
+        keys.add(server.getId() + "#" + bodyDigest(body));
+        if (delivery != null) {
+            keys.add(server.getId() + "/" + delivery);
+        }
+        boolean fresh = true;
+        for (String k : keys) {
+            fresh &= deliveries.add(k);
+        }
+        if (!fresh) {
             reply(rsp, 200, "duplicate");
             return;
         }
@@ -104,22 +119,38 @@ public class NipaWebhookAction implements UnprotectedRootAction {
             reply(rsp, 200, "no matching jobs");
             return;
         }
-        lastDispatch = Timer.get().submit(() -> dispatch(server, delivery, key, payload, jobs));
+        lastDispatch = Timer.get().submit(() -> dispatch(server, delivery, keys, payload, jobs));
         reply(rsp, 202, "accepted for " + jobs.size() + " job(s)");
     }
 
-    private Integer dispatch(NipaServer server, String delivery, String key, WebhookPayload p, List<Job<?, ?>> jobs) {
+    private Integer dispatch(NipaServer server, String delivery, List<String> keys, WebhookPayload p,
+            List<Job<?, ?>> jobs) {
         try {
             return NipaWebhookDispatcher.resolveAndSchedule(server, delivery, p, jobs);
         } catch (IOException e) {
-            deliveries.remove(key);
+            forget(keys);
             LOGGER.log(Level.WARNING, "Nipa webhook {0} ({1} {2}/{3}): could not resolve the ref on {4}: {5}",
                     new Object[] {delivery, p.event(), p.org(), p.project(), server.getId(), e.getMessage()});
         } catch (InterruptedException e) {
-            deliveries.remove(key);
+            forget(keys);
             Thread.currentThread().interrupt();
         }
         return 0;
+    }
+
+    /** Lets Nipa's redelivery of a delivery that failed transiently be processed again. */
+    private void forget(List<String> keys) {
+        for (String k : keys) {
+            deliveries.remove(k);
+        }
+    }
+
+    static String bodyDigest(byte[] body) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
     }
 
     /**

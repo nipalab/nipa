@@ -96,6 +96,23 @@ class NipaWebhookActionTest {
     }
 
     @Test
+    void replayedBodyWithFreshDeliveryIdIsDuplicate() throws Exception {
+        assertEquals(202, send(PUSH, "r1").status());
+        assertEquals(1, awaitDispatch());
+        // the delivery header is unsigned: a captured body resent under a new id must not rebuild
+        TestSupport.Reply replay = send(PUSH, "r2");
+        assertEquals(200, replay.status());
+        assertEquals("duplicate", replay.body());
+        TestSupport.Reply noId = send(PUSH, null);
+        assertEquals("duplicate", noId.body());
+        j.waitUntilNoActivity();
+        assertEquals(1, job.getBuilds().size());
+        // a different signed body (another event) is still accepted
+        assertEquals(202, send(PUSH.replace("\"c2\"", "\"c3\""), "r3").status());
+        assertEquals(1, awaitDispatch());
+    }
+
+    @Test
     void mergeRequestResolvesSourceHead() throws Exception {
         nipa.on("GET " + P + "/merge-requests/3", 200,
                 "{\"id\":\"m\",\"number\":3,\"status\":\"open\",\"source_branch\":\"fix\",\"target_branch\":\"main\"}");

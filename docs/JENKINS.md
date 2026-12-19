@@ -96,8 +96,9 @@ delivers a `ping`, answered with `200 pong`.
 1. Accepts `POST` only (405 otherwise) and bodies up to 10 MiB (413).
 2. Verifies `X-Nipa-Signature` (`sha256=` + hex HMAC-SHA256 of the raw body)
    in constant time before parsing; a missing or wrong signature is 401.
-3. Answers `200 duplicate` for an `X-Nipa-Delivery` it has already seen (an
-   in-memory LRU of 2048 ids per Jenkins restart).
+3. Answers `200 duplicate` for an `X-Nipa-Delivery` it has already seen, or
+   for a signed body it has already seen under any delivery id (an in-memory
+   LRU of 2048 entries, cleared when Jenkins restarts).
 4. Finds the jobs whose Nipa trigger matches and answers `202` (or
    `200 no matching jobs`) right away.
 5. In the background, resolves the revision through the REST API with the
@@ -206,7 +207,11 @@ more commits landed after the webhook, the check report for the older
 - The endpoint is unauthenticated by Jenkins (`UnprotectedRootAction`) and
   exempt from CSRF crumbs only for `/nipa-webhook/`; the HMAC signature is the
   authentication. Only `X-Nipa-Signature` covers the body; the delivery id
-  header is not signed, so dedupe protects against redeliveries, not against a
-  replay of a captured body (which can at most rebuild the current head).
+  header is not signed, so dedupe also keys on a SHA-256 of the body: a
+  captured body resent under a fresh delivery id is a duplicate. Nipa
+  redelivers the stored payload verbatim, and distinct events always differ in
+  the body. A replay still works after the LRU evicts the entry or Jenkins
+  restarts, and can at most rebuild the current head. There is no time window,
+  because a manual redelivery from Nipa carries the original timestamp.
 - Secrets and tokens are read from Jenkins credentials as SYSTEM and never
   logged; API errors carry the status and Nipa's message only.

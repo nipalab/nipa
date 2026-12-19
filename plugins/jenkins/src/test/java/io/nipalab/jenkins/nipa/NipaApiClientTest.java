@@ -30,6 +30,17 @@ class NipaApiClientTest {
     }
 
     @Test
+    void clientsShareOneHttpClientPerTlsMode() {
+        NipaApiClient a = new NipaApiClient("http://a.example", "nipa_st_a", false);
+        NipaApiClient b = new NipaApiClient("http://b.example", "nipa_st_b", false);
+        NipaApiClient insecure = new NipaApiClient("https://c.example", "nipa_st_c", true);
+        NipaApiClient insecure2 = new NipaApiClient("https://d.example", null, true);
+        assertTrue(a.httpClient() == b.httpClient(), "no HttpClient per call");
+        assertTrue(insecure.httpClient() == insecure2.httpClient());
+        assertFalse(a.httpClient() == insecure.httpClient(), "trust-all never leaks into verified TLS");
+    }
+
+    @Test
     void parsesVersionAndProject() throws Exception {
         nipa.on("GET /version", 200, "{\"version\":\"v1.2.3\",\"revision\":\"abc\",\"go_version\":\"go1.25\"}");
         nipa.on("GET " + P, 200, "{\"id\":\"p1\",\"org_id\":\"o1\",\"slug\":\"game\",\"name\":\"Game\",\"lock_scope\":\"global\"}");

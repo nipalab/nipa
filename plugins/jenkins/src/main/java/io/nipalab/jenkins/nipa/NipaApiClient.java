@@ -47,13 +47,36 @@ public class NipaApiClient {
     public NipaApiClient(String baseUrl, @CheckForNull String token, boolean skipTlsVerify) {
         this.baseUrl = stripTrailingSlash(baseUrl);
         this.token = token;
+        this.http = sharedClient(skipTlsVerify);
+    }
+
+    // HttpClient owns a selector thread and a connection pool, so every
+    // NipaApiClient shares one of two process-wide clients instead of building
+    // (and leaking) one per webhook dispatch or step. Settings carry no
+    // per-server state; the token travels per request.
+    private static final HttpClient DEFAULT_HTTP = newHttpClient(false);
+
+    /** Built on first use only, so the trust-all context exists only when a server opts in. */
+    private static final class TrustAllHttp {
+        static final HttpClient CLIENT = newHttpClient(true);
+    }
+
+    static HttpClient sharedClient(boolean skipTlsVerify) {
+        return skipTlsVerify ? TrustAllHttp.CLIENT : DEFAULT_HTTP;
+    }
+
+    private static HttpClient newHttpClient(boolean skipTlsVerify) {
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NEVER);
         if (skipTlsVerify) {
             builder.sslContext(trustAllContext());
         }
-        this.http = builder.build();
+        return builder.build();
+    }
+
+    HttpClient httpClient() {
+        return http;
     }
 
     public String getBaseUrl() {
