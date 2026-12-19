@@ -121,9 +121,23 @@ func (u *Update) switchDetached(ctx context.Context, root string, empty bool, em
 	return u.localRepo.SaveCommit(target.commitID, target.commitHash)
 }
 
+// checkedOutHashIs reports whether the checked-out commit id has the hash
+// want. Clone, update and a switch by commit id record the checked-out commit
+// without its hash, so a hash naming it is resolved with one single-entry
+// walk from it (the walk starts at, and includes, that commit). A failed walk only means "no match": the branch lookup that
+// follows reports its own errors.
+func checkedOutHashIs(ctx context.Context, walker commitWalker, nu *clientDomain.NipaUrl, commitID, want string) bool {
+	entries, err := walker.WalkCommits(ctx, nu.Org, nu.Project, commitID, "", 1)
+	if err != nil || len(entries) == 0 || entries[0] == nil {
+		return false
+	}
+	return strings.EqualFold(entries[0].Hash, want)
+}
+
 // resolveCommit turns a base36 commit id or a hex commit hash into the commit
 // id (and the hash, when the input was one). A hash is matched against the
-// checked-out commit first, then looked up in the last commitHashSearchLimit
+// checked-out commit first (its recorded hash, or one walk from its id when
+// none was recorded), then looked up in the last commitHashSearchLimit
 // commits of the clone's branch.
 func (u *Update) resolveCommit(ctx context.Context, cfg *clientDomain.Config, nu *clientDomain.NipaUrl, ref string) (string, string, error) {
 	hash, err := domain.ParseHashHex(ref)
@@ -135,13 +149,23 @@ func (u *Update) resolveCommit(ctx context.Context, cfg *clientDomain.Config, nu
 		return id.Base36(), "", nil
 	}
 	want := hash.String()
-	if local, err := u.localRepo.LoadCommit(); err == nil && local != nil && local.CommitID != "" && local.CommitHash == want {
+	local, err := u.localRepo.LoadCommit()
+	if err != nil || local == nil {
+		local = &clientDomain.LocalCommit{}
+	}
+	if local.CommitID != "" && local.CommitHash == want {
 		return local.CommitID, want, nil
 	}
 	notFound := clientDomain.NewUserError(fmt.Sprintf("commit %s not found in the last %d commits of branch %q", want, commitHashSearchLimit, cfg.Branch)).
 		WithHint("pass the base36 commit id instead", "nipa log")
 	walker, ok := u.client.(commitWalker)
-	if !ok || cfg.Branch == "" {
+	if !ok {
+		return "", "", notFound
+	}
+	if local.CommitID != "" && local.CommitHash == "" && checkedOutHashIs(ctx, walker, nu, local.CommitID, want) {
+		return local.CommitID, want, nil
+	}
+	if cfg.Branch == "" {
 		return "", "", notFound
 	}
 	head, err := u.branchHead(ctx, nu, cfg.Branch)

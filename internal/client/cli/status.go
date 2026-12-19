@@ -34,7 +34,7 @@ func (c *Cli) setupStatusCmd() *cobra.Command {
 				windows = c.cloneMaintenance(cmd, root)
 			}
 			for _, w := range st.Warnings {
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
 			}
 			if jsonRequested(cmd) {
 				out := output.NewStatus(st)

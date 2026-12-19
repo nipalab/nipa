@@ -362,3 +362,59 @@ func TestFsnotifySource_HandleFiltersBoundaries(t *testing.T) {
 	s.handle(fsnotify.Event{Name: abs("later/g.txt"), Op: fsnotify.Write})
 	require.Empty(t, drainEvents(s))
 }
+
+func TestFsnotifySource_UndeclaredExternalIsWatchedAgain(t *testing.T) {
+	root := t.TempDir()
+	writeWatchTree(t, root, map[string]string{
+		externals.FileName:   "ext ../engine commit=4fz1k9q2ab\nother ../o tag=v1\n",
+		"ext/deep/e.c":       "x",
+		"other/.nipa/config": "{}",
+		"other/o.txt":        "x",
+	})
+	s := handleOnlySource(t, root)
+	abs := func(rel string) string { return filepath.Join(root, filepath.FromSlash(rel)) }
+	require.False(t, s.watched[abs("ext")])
+	require.False(t, s.watched[abs("other")])
+	s.handle(fsnotify.Event{Name: abs("ext/deep/e.c"), Op: fsnotify.Write})
+	require.Empty(t, drainEvents(s))
+
+	// Removing both declarations: ext is plain parent content again and is
+	// walked back into the watch; other still holds a nested working copy
+	// and stays out.
+	writeWatchTree(t, root, map[string]string{externals.FileName: ""})
+	s.handle(fsnotify.Event{Name: abs(externals.FileName), Op: fsnotify.Write})
+	require.Equal(t, []string{externals.FileName}, drainEvents(s))
+	require.True(t, s.watched[abs("ext")])
+	require.True(t, s.watched[abs("ext/deep")])
+	require.False(t, s.watched[abs("other")])
+	s.handle(fsnotify.Event{Name: abs("ext/deep/e.c"), Op: fsnotify.Write})
+	s.handle(fsnotify.Event{Name: abs("other/o.txt"), Op: fsnotify.Write})
+	require.Equal(t, []string{"ext/deep/e.c"}, drainEvents(s))
+
+	// A file that stops parsing declares nothing either.
+	writeWatchTree(t, root, map[string]string{externals.FileName: "ext ../engine commit=4fz1k9q2ab\n"})
+	s.handle(fsnotify.Event{Name: abs(externals.FileName), Op: fsnotify.Write})
+	_ = drainEvents(s)
+	require.False(t, s.watched[abs("ext")])
+	writeWatchTree(t, root, map[string]string{externals.FileName: "not a valid line at all ==\n"})
+	s.handle(fsnotify.Event{Name: abs(externals.FileName), Op: fsnotify.Write})
+	_ = drainEvents(s)
+	require.Error(t, s.bounds.Warning())
+	require.True(t, s.watched[abs("ext/deep")])
+}
+
+func TestFsnotifySource_UndeclaredExternalWritesArriveAgain(t *testing.T) {
+	root := t.TempDir()
+	writeWatchTree(t, root, map[string]string{
+		externals.FileName: "ext ../engine commit=4fz1k9q2ab\n",
+		"ext/e.c":          "x",
+	})
+	src, err := newFsnotifySource(root)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = src.Close() })
+
+	require.NoError(t, os.Remove(filepath.Join(root, externals.FileName)))
+	require.Equal(t, externals.FileName, recvEvent(t, src.events()))
+	writeWatchTree(t, root, map[string]string{"ext/e.c": "changed"})
+	require.Equal(t, "ext/e.c", recvEvent(t, src.events()))
+}

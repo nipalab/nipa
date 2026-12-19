@@ -128,7 +128,8 @@ func (w *watcher) run() {
 // dropped for removed or renamed ones.
 type fsnotifySource struct {
 	root string
-	// bounds is only used by the constructor and then the run goroutine.
+	// bounds is only used by the constructor and then the run goroutine
+	// (handle, reloadBounds), so it needs no lock.
 	bounds  *boundary.Set
 	watcher *fsnotify.Watcher
 	eventsC chan string
@@ -270,10 +271,27 @@ func (s *fsnotifySource) outsideParent(rel string) bool {
 	return true
 }
 
+// reloadBounds re-reads the declared externals: it drops the watches of the
+// declared folders and walks the folders that stopped being declared (an entry
+// removed, or a file that no longer parses) back into the watch, since their
+// watches were dropped while they were boundaries. The walk still skips a
+// folder that holds a nested working copy, and add dedups.
 func (s *fsnotifySource) reloadBounds() {
+	previous := s.bounds.Declared()
 	s.bounds = boundary.Load(s.root)
+	declared := map[string]bool{}
 	for _, b := range s.bounds.Declared() {
+		declared[b] = true
 		s.dropTree(filepath.Join(s.root, filepath.FromSlash(b)))
+	}
+	for _, b := range previous {
+		if declared[b] {
+			continue
+		}
+		if _, inside := s.bounds.Covering(b); inside {
+			continue
+		}
+		_ = s.addRecursive(filepath.Join(s.root, filepath.FromSlash(b)))
 	}
 }
 

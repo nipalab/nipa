@@ -21,10 +21,17 @@ type walkingUpdateClient struct {
 	walkErr   error
 	walkStart string
 	walkLimit int
+	// walks, when set, answers per start commit id; starts records each walk.
+	walks  map[string][]*domain.CommitWalkEntry
+	starts []string
 }
 
 func (w *walkingUpdateClient) WalkCommits(_ context.Context, _, _, start, _ string, limit int) ([]*domain.CommitWalkEntry, error) {
 	w.walkStart, w.walkLimit = start, limit
+	w.starts = append(w.starts, start)
+	if w.walks != nil {
+		return w.walks[start], w.walkErr
+	}
 	return w.walk, w.walkErr
 }
 
@@ -196,4 +203,100 @@ func TestDetachedAtCommit_RefusalsNameTheCommit(t *testing.T) {
 
 	_, err = newTestMerge(t, &stubMergeClient{}, commitLocal(), nil).Run(context.Background(), t.TempDir(), "feature", MergeOptions{})
 	require.ErrorContains(t, err, "cannot merge while HEAD is detached at commit abc123")
+}
+
+// A clone, update or switch by id records the checked-out commit without its
+// hash; switching to that commit by hash resolves it with one walk from the
+// checked-out id, even when it is far outside the branch search window.
+func TestSwitchCommit_ByHashOfCheckedOutCommitWithoutRecordedHash(t *testing.T) {
+	hash := strings.Repeat("ab", 32)
+	local := detachedLocal()
+	local.loadConfig.Branch = ""
+	local.loadCommit = &domain.LocalCommit{CommitID: "old1"}
+	client := &walkingUpdateClient{
+		stubUpdateClient: &stubUpdateClient{commitManifest: &serverDomain.TreeNode{Name: "root"}},
+		walks:            map[string][]*domain.CommitWalkEntry{"old1": {{ID: "old1", Hash: strings.ToUpper(hash)}}},
+	}
+
+	require.NoError(t, newTestUpdate(t, local, client).SwitchCommit(context.Background(), t.TempDir(), hash))
+
+	require.Equal(t, []string{"old1"}, client.starts)
+	require.Equal(t, 1, client.walkLimit)
+	require.Empty(t, client.branchLookup)
+	require.Equal(t, "old1", client.commitTreeLookup)
+	require.Equal(t, "old1", local.savedCommitID)
+	require.Equal(t, hash, local.savedCommitHash)
+	require.Equal(t, &domain.HeadRef{Kind: domain.HeadKindCommit, Name: "old1"}, local.config.Head)
+}
+
+// When the checked-out commit has another hash (or its walk fails or comes
+// back empty), the lookup falls through to the branch walk.
+func TestSwitchCommit_ByHashCheckedOutCommitMismatchFallsBack(t *testing.T) {
+	hash := strings.Repeat("cd", 32)
+	head := snow.ID(42)
+	cases := map[string]map[string][]*domain.CommitWalkEntry{
+		"other hash": {"old1": {{ID: "old1", Hash: strings.Repeat("ee", 32)}}, head.Base36(): {{ID: "found", Hash: hash}}},
+		"empty walk": {head.Base36(): {{ID: "found", Hash: hash}}},
+		"nil entry":  {"old1": {nil}, head.Base36(): {{ID: "found", Hash: hash}}},
+	}
+	for name, walks := range cases {
+		t.Run(name, func(t *testing.T) {
+			local := detachedLocal()
+			local.loadCommit = &domain.LocalCommit{CommitID: "old1"}
+			client := &walkingUpdateClient{
+				stubUpdateClient: &stubUpdateClient{
+					branchInfo:     &serverDomain.Branch{CommitID: &head},
+					commitManifest: &serverDomain.TreeNode{Name: "root"},
+				},
+				walks: walks,
+			}
+			require.NoError(t, newTestUpdate(t, local, client).SwitchCommit(context.Background(), t.TempDir(), hash))
+			require.Equal(t, []string{"old1", head.Base36()}, client.starts)
+			require.Equal(t, "found", client.commitTreeLookup)
+		})
+	}
+
+	// A failing walk from the checked-out commit is not reported; the branch
+	// walk's own failure is.
+	walkErr := errors.New("walk failed")
+	local := detachedLocal()
+	local.loadCommit = &domain.LocalCommit{CommitID: "old1"}
+	client := &walkingUpdateClient{
+		stubUpdateClient: &stubUpdateClient{branchInfo: &serverDomain.Branch{CommitID: &head}},
+		walkErr:          walkErr,
+	}
+	err := newTestUpdate(t, local, client).SwitchCommit(context.Background(), t.TempDir(), hash)
+	require.ErrorIs(t, err, walkErr)
+	require.Equal(t, []string{"old1", head.Base36()}, client.starts)
+
+	// Without a branch to search, a mismatch is not found.
+	local = detachedLocal()
+	local.loadConfig.Branch = ""
+	local.loadCommit = &domain.LocalCommit{CommitID: "old1"}
+	client = &walkingUpdateClient{stubUpdateClient: &stubUpdateClient{}}
+	err = newTestUpdate(t, local, client).SwitchCommit(context.Background(), t.TempDir(), hash)
+	require.ErrorContains(t, err, "not found")
+	require.Equal(t, []string{"old1"}, client.starts)
+}
+
+// An unreadable checked-out commit skips the local match and goes straight to
+// the branch walk.
+func TestSwitchCommit_ByHashUnreadableLocalCommitWalksBranch(t *testing.T) {
+	hash := strings.Repeat("cd", 32)
+	head := snow.ID(42)
+	local := detachedLocal()
+	local.loadCommitErr = errors.New("no commit row")
+	client := &walkingUpdateClient{
+		stubUpdateClient: &stubUpdateClient{
+			branchInfo:     &serverDomain.Branch{CommitID: &head},
+			commitManifest: &serverDomain.TreeNode{Name: "root"},
+		},
+		walks: map[string][]*domain.CommitWalkEntry{head.Base36(): {{ID: "found", Hash: hash}}},
+	}
+	id, gotHash, err := newTestUpdate(t, local, client).resolveCommit(context.Background(), local.loadConfig,
+		&domain.NipaUrl{Org: "org", Project: "project"}, hash)
+	require.NoError(t, err)
+	require.Equal(t, "found", id)
+	require.Equal(t, hash, gotHash)
+	require.Equal(t, []string{head.Base36()}, client.starts)
 }
