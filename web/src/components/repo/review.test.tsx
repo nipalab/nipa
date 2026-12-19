@@ -930,8 +930,17 @@ describe('ChangesView', () => {
 
     typeInput(container.querySelector('[aria-label="Filter files"]'), 'intro')
     expect(sidebar.querySelector('a[href="#file-docs/guide/intro.md"]')).not.toBeNull()
+    // A filter keeps every folder open, so its folders do not toggle.
+    const filtered = byLabel(sidebar, 'Collapse folder docs/guide') as HTMLButtonElement
+    expect(filtered.disabled).toBe(true)
+    click(filtered)
+    expect(sidebar.querySelector('a[href="#file-docs/guide/intro.md"]')).not.toBeNull()
     typeInput(container.querySelector('[aria-label="Filter files"]'), '')
     expect(sidebar.querySelector('a[href="#file-docs/guide/intro.md"]')).toBeNull()
+    click(byLabel(sidebar, 'Expand folder docs'))
+    expect(byLabel(sidebar, 'Collapse folder docs/guide')).not.toBeNull()
+    expect(sidebar.querySelector('a[href="#file-docs/guide/intro.md"]')).not.toBeNull()
+    click(byLabel(sidebar, 'Collapse folder docs'))
 
     click(byLabel(sidebar, 'View as list'))
     expect(sidebar.querySelector('a[href="#file-docs/readme.md"]')?.textContent).toContain('docs/readme.md')

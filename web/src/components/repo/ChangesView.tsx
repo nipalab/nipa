@@ -109,7 +109,8 @@ function FolderRow({
   depth: number
   count: number
   open: boolean
-  onToggle: () => void
+  // Without onToggle (while a filter shows every match) the folder stays open.
+  onToggle?: () => void
 }) {
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon
   const Icon = open ? FileDirectoryOpenFillIcon : FileDirectoryFillIcon
@@ -120,6 +121,7 @@ function FolderRow({
       aria-expanded={open}
       aria-label={`${open ? 'Collapse' : 'Expand'} folder ${path}`}
       onClick={onToggle}
+      disabled={!onToggle}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -131,7 +133,7 @@ function FolderRow({
         borderBottom: '1px solid var(--borderColor-muted)',
         background: 'transparent',
         color: 'inherit',
-        cursor: 'pointer',
+        cursor: onToggle ? 'pointer' : 'default',
         textAlign: 'left',
         font: 'inherit',
       }}
@@ -301,7 +303,11 @@ export function ChangesView({
                       depth={row.depth}
                       count={row.count}
                       open={row.open}
-                      onToggle={() => setFolders((current) => toggleValue(current, row.path, !current.has(row.path)))}
+                      onToggle={
+                        query
+                          ? undefined
+                          : () => setFolders((current) => toggleValue(current, row.path, !current.has(row.path)))
+                      }
                     />
                   ) : (
                     <FileLink
