@@ -102,4 +102,57 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   vitest against `test/fakes/vscode.ts` + a fake bridge, 80% gate,
   `NIPA_VSCODE_DAEMON_BIN` runs the real-daemon test; `make vscode-test` /
   `vscode-pack`, `.github/workflows/vscode-extension.yml`.
-
+- **Jenkins plugin** (`plugins/jenkins`, Apache 2.0, user docs in
+  `docs/JENKINS.md`): Java 21 / Maven (wrapper `plugins/jenkins/mvnw`), parent
+  POM `org.jenkins-ci.plugins:plugin` 6.2250.va_d01d559a_209, `jenkins.version`
+  2.580.3 with `bom-2.580.x` 7583.vcc321db_c34c1; package
+  `io.nipalab.jenkins.nipa`, artifact `io.nipalab.jenkins:nipa`, shipped as a
+  private `.hpi` (`make jenkins-build` -> `bin/nipa-jenkins.hpi`). Unlike the
+  editor plugins it never talks to the daemon: it uses the REST API with a
+  project service token and receives webhooks. Phase 1 only (no SCM /
+  SCMSource / tool installer yet):
+  `NipaGlobalConfiguration` (list of `NipaServer`: id, URL, skip-TLS,
+  `cliDownloadUrl` template with `{version}`/`{os}`/`{arch}` kept for the
+  phase-2 installer, and a nested repeatable list of `NipaProject`: org,
+  project, service-token and webhook-secret Secret-text credential ids, because
+  Nipa tokens and webhook secrets are per project; `configure` rejects bad or
+  duplicate server ids, blank org/project and a duplicate org/project within a
+  server; `bindings(serverId, org, project)` returns `NipaBinding`s
+  (server + project, `client()` with the project token); credential
+  fill/check and Test connection (`GET /version` + `GET` the project with the
+  token) are POST + ADMINISTER; an old config with server-level
+  `credentialsId`/`webhookSecretCredentialsId` still loads, the fields become
+  XStream old data);
+  `NipaApiClient` (`java.net.http`, Jackson records in `NipaModels` mirroring
+  `internal/http/model`; branch head = `GET .../commits?branch=&limit=1`
+  because there is no branch-by-name route; MR head = source branch head;
+  non-2xx -> `NipaApiException` with status, never the token);
+  `NipaWebhookAction` (`UnprotectedRootAction` `nipa-webhook`, crumb-exempt
+  through `NipaWebhookCrumbExclusion` for that path only; POST only, 10 MiB
+  cap; `WebhookPayload.peekTarget` streams only `organization.slug` /
+  `project.slug` from the unverified body to pick candidate bindings (all
+  servers or the `?server=` one), `X-Nipa-Signature` is verified against each
+  candidate's secret and the first match is the binding; no slugs, no
+  candidate or no match is the same 401 (one dummy HMAC when nothing was
+  tried); the full payload is parsed only after a match and must name the same
+  project (else 400); `DeliveryCache` LRU on binding id (server/org/project) +
+  `X-Nipa-Delivery` and on binding id + SHA-256 of the body (the delivery
+  header is unsigned, so a replayed body under a new id is a duplicate;
+  `addAll` records both keys or none, so rejected duplicates never flush the
+  LRU), `NipaApiClient` shares one `HttpClient` per TLS mode, `ping` ->
+  `pong`, 202 then async dispatch on `jenkins.util.Timer`); `NipaWebhookDispatcher` (jobs whose `NipaTrigger`
+  (`@Symbol("nipa")`) matches server/org/project/event, `branchRegex` for push/MR and `tagRegex` for tag events,
+  org/project are `f:select`s filled from the configured projects
+  (`doFillOrgItems` by server, `doFillProjectItems` by server + org,
+  `fillDependsOn`; the job's saved value is kept as "(not configured)") and the
+  project field warns when no binding exists or none of the bindings has both
+  a resolvable webhook secret and token (`checkBinding`); head
+  re-resolved over REST with the matched binding's token, a 404 ref schedules nothing, other errors forget the
+  delivery so a redelivery retries; `NipaWebhookCause` +
+  `NipaEnvironmentAction` (`NIPA_*`, also a `QueueAction` folding identical
+  event/ref/head)); `NipaReportCheckStep` (`nipaReportCheck`, defaults from
+  `NIPA_*`/`BUILD_URL`, token from the binding for server/org/project, which
+  must be unique when no server is given; 409 head-moved is a warning). Tests: JUnit 5 +
+  `@WithJenkins` + an in-process `FakeNipa` (`com.sun.net.httpserver`);
+  `make jenkins-test` = `./mvnw -B verify` (tests, SpotBugs, JaCoCo >= 80%
+  line gate). Keep `plugins/jenkins` free of Go files.

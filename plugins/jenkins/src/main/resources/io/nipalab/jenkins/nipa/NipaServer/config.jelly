@@ -1,0 +1,27 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="ID" field="id">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="Server URL" field="url">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="nipa CLI download URL template" field="cliDownloadUrl"
+           description="Optional. Used by the nipa CLI tool installer (phase 2); placeholders {version}, {os} (linux, darwin, windows) and {arch} (amd64, arm64).">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <!-- url and skipTlsVerify stay above the projects: each project's Test connection reads the nearest preceding ones -->
+  <f:advanced>
+    <f:entry title="Skip TLS verification" field="skipTlsVerify">
+      <f:checkbox/>
+    </f:entry>
+  </f:advanced>
+  <f:validateButton title="Test connection" progress="Testing..." method="testConnection" with="url,skipTlsVerify"/>
+  <f:entry title="Projects"
+           description="One entry per Nipa project Jenkins builds: Nipa gives every project its own service token and every webhook its own signing secret.">
+    <f:repeatableProperty field="projects" header="Nipa project" add="Add Nipa project" minimum="0"/>
+  </f:entry>
+  <f:entry>
+    <div align="right"><f:repeatableDeleteButton value="Delete Nipa server"/></div>
+  </f:entry>
+</j:jelly>

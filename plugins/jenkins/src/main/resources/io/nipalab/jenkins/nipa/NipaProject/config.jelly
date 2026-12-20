@@ -1,0 +1,22 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:c="/lib/credentials">
+  <f:entry title="Organization" field="org">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="Project" field="project">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="Service token" field="credentialsId"
+           description="Secret text credential holding this project's service token (nipa_st_...) with read and checks:write (plus contents:read if builds clone with it). Use Add to create one.">
+    <c:select checkMethod="post"/>
+  </f:entry>
+  <f:entry title="Webhook secret" field="webhookSecretCredentialsId"
+           description="Secret text credential holding the signing secret Nipa showed once when this project's webhook was created (or rotated). Use Add, kind 'Secret text', to store it. Deliveries for this project are rejected until this is set.">
+    <c:select checkMethod="post"/>
+  </f:entry>
+  <f:validateButton title="Test connection" progress="Testing..." method="testConnection"
+                    with="url,skipTlsVerify,org,project,credentialsId"/>
+  <f:entry>
+    <div align="right"><f:repeatableDeleteButton value="Delete Nipa project"/></div>
+  </f:entry>
+</j:jelly>
