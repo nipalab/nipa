@@ -100,7 +100,8 @@ func BuildUsecases(repos usecase.Repositories, deps UsecaseDeps) Usecases {
 		projectUsecase.WithStorageAssigner(deps.ProjectStorage)
 	}
 
-	branchUsecase := usecase.NewBranchWithChunks(permissionUsecase, repos.Branch, node, usecase.NewProjectChunkReader(chunkStores)).WithUsers(repos.User).WithTags(repos.Tag).WithAudit(auditUsecase)
+	chunkReader := usecase.NewProjectChunkReader(chunkStores)
+	branchUsecase := usecase.NewBranchWithChunks(permissionUsecase, repos.Branch, node, chunkReader).WithUsers(repos.User).WithTags(repos.Tag).WithAudit(auditUsecase)
 	fileLockUsecase := usecase.NewFileLock(repos.FileLock, repos.Branch, repos.Project, permissionUsecase, node).WithAudit(auditUsecase)
 	if repos.FileLockSerializer != nil {
 		fileLockUsecase = fileLockUsecase.WithSerializer(transactor, repos.FileLockSerializer)
@@ -113,7 +114,7 @@ func BuildUsecases(repos usecase.Repositories, deps UsecaseDeps) Usecases {
 	mergeRequestUsecase := usecase.NewMergeRequest(repos.MergeRequest, repos.Branch, permissionUsecase, branchUsecase, node, transactor).
 		WithFileLocks(fileLockUsecase)
 	pushUsecase := usecase.NewPush(permissionUsecase, repos.Branch, repos.Push, node).
-		WithFileLocks(fileLockUsecase).WithMetrics(deps.Metrics).WithMaxFiles(cfg.PushMaxFiles)
+		WithFileLocks(fileLockUsecase).WithMetrics(deps.Metrics).WithMaxFiles(cfg.PushMaxFiles).WithContentReader(chunkReader)
 	tagUsecase := usecase.NewTag(permissionUsecase, repos.Tag, repos.Branch, node)
 	reviewUsecase := usecase.NewMergeRequestReview(
 		repos.MergeRequestReview, repos.MergeRequest, repos.Branch, branchUsecase, permissionUsecase, repos.User, node,

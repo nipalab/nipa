@@ -110,6 +110,17 @@ type Push struct {
 	// reference (WithChunkAccess).
 	chunkGrants chunkGrantLookup
 	visible     visibleChunkSource
+	// content reads pushed and stored chunk content (the root
+	// .nipaexternals check, WithContentReader).
+	content chunkReader
+}
+
+// WithContentReader lets the push read a pushed or stored root
+// .nipaexternals to check it (docs/EXTERNALS.md 4.9). Without one, a push
+// whose tree holds the file fails with an internal error.
+func (p *Push) WithContentReader(chunks chunkReader) *Push {
+	p.content = chunks
+	return p
 }
 
 // WithStorageGate refuses pushes to projects whose store is read-only.
@@ -354,6 +365,11 @@ func (p *Push) Push(ctx context.Context, projectID snow.ID, branchName, baseTree
 	if err != nil {
 		return nil, err
 	}
+	content := chunkExternalsContent{chunks: p.content, branchRepo: p.branchRepo, projectID: projectID}
+	externalsFile, err := checkExternals(ctx, root, files, content)
+	if err != nil {
+		return nil, err
+	}
 	req := p.toApplyRequest(ctx, projectID, branch, headCommit, parent2Commit, message, root)
 	req.UserID = claim.UserID
 
@@ -384,6 +400,7 @@ func (p *Push) Push(ctx context.Context, projectID snow.ID, branchName, baseTree
 			Files:      files,
 			Removed:    removed,
 			HeadBinary: headFlags,
+			Externals:  externalsChanges(ctx, root.externals, externalsFile, content),
 		}); err != nil {
 			slog.Warn("emitting webhook push event failed", "project", projectID, "branch", branchName, "error", err)
 		}
@@ -769,6 +786,9 @@ type pushTreeNode struct {
 	// changes is what the build changed against its base tree; only the root
 	// carries it.
 	changes *treeChanges
+	// externals is what the build saw of the root .nipaexternals; only the
+	// root carries it.
+	externals externalsRoot
 }
 
 // empty reports whether the directory ends up without entries (a push does
@@ -833,6 +853,7 @@ func buildNewTree(ctx context.Context, branchRepo branchRepository, headCommit *
 	}
 	b.finalize(ctx, root)
 	root.changes = b.changes
+	root.externals = b.externals
 	return root, nil
 }
 
@@ -953,6 +974,9 @@ type treeBuilder struct {
 	// touches and every directory it rebuilds: the path change index rows
 	// come from it without another tree read. It is nil without a base tree.
 	changes *treeChanges
+	// externals records the root .nipaexternals of the base listing and of
+	// the change, noted while the root is rebuilt (every build rebuilds it).
+	externals externalsRoot
 }
 
 // build rebuilds one directory from its base listing (one read of the
@@ -1006,6 +1030,9 @@ func (b *treeBuilder) build(ctx context.Context, dirPath string, baseNode *domai
 	}
 	removedSet := b.removed[dirPath]
 	b.recordFileChanges(dirPath, find, pushed, removedSet)
+	if dirPath == "" {
+		b.externals = noteRootExternals(find, pushed, removedSet)
+	}
 
 	// The rebuilt sub-directories first: whether one still holds something
 	// decides what happens to a base entry of its name.

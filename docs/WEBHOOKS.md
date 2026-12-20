@@ -60,6 +60,24 @@ Every payload starts with:
   "files": [{"path": "src/a.c", "op": "modified", "binary": false, "size_bytes": 120}]}]}
 ```
 
+A push that writes or removes the root `.nipaexternals` (`docs/EXTERNALS.md`)
+also carries `externals_changed`, so CI can react to a bump without parsing
+the file: one entry per external that was added, removed, re-pinned or
+pointed at another URL, in path order. `old` is empty for an added external,
+`new` for a removed one; each is the entry's commit pin, or `tag=<name>`
+(follows a tag), `branch=<name>` (floating) or `head` (no option). `url` is
+the URL as written (the new one, the old one for a removal). The field is
+absent for every other push, and for a push whose file change moved no
+external (comments, `optional`, `sparse=`).
+
+```json
+{"changes": [{"branch": "main", "...": "...",
+  "files": [{"path": ".nipaexternals", "op": "modified", "binary": false, "size_bytes": 96}],
+  "externals_changed": [
+    {"path": "third_party/engine", "url": "/acme/engine", "old": "4fz1k9q2ab", "new": "9kk20xq1zz"},
+    {"path": "vendor/ui", "url": "../ui-kit", "old": "", "new": "tag=v2.1.0"}]}]}
+```
+
 A Git import (`nipa import git`, `docs/GIT_IMPORT.md`) sends one `push` per
 branch it creates or fast-forwards, after all refs are set; branches left
 unchanged, diverged or protected send nothing. The change has the usual shape
