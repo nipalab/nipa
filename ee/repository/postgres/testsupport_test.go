@@ -7,15 +7,15 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
+	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/golang-migrate/migrate/v4"
-	pgxmigrate "github.com/golang-migrate/migrate/v4/database/pgx/v5"
-	"github.com/golang-migrate/migrate/v4/source/iofs"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -73,6 +73,14 @@ type baseSuite struct {
 	q  *sqlcPostgres.Queries
 }
 
+var testSuiteSlots = make(chan struct{}, 4)
+
+func (s *baseSuite) SetupSuite() {
+	s.T().Parallel()
+	testSuiteSlots <- struct{}{}
+	s.T().Cleanup(func() { <-testSuiteSlots })
+}
+
 func (s *baseSuite) SetupTest() {
 	s.db, s.q = newTestDB(s.T())
 }
@@ -90,7 +98,7 @@ func newTestDB(t *testing.T) (*sql.DB, *sqlcPostgres.Queries) {
 	db, err := sql.Open("pgx", withSearchPath(testDSN, schema))
 	require.NoError(t, err)
 	db.SetMaxOpenConns(4)
-	migrateTestSchema(t, db, schema)
+	migrateTestSchema(t, db)
 
 	t.Cleanup(func() {
 		require.NoError(t, db.Close())
@@ -115,16 +123,37 @@ func withSearchPath(dsn, schema string) string {
 	return dsn + separator + "search_path=" + schema
 }
 
-func migrateTestSchema(t *testing.T, db *sql.DB, schema string) {
+var testSchemaDDL = sync.OnceValues(func() (string, error) {
+	entries, err := fs.ReadDir(postgresmigrations.FS, ".")
+	if err != nil {
+		return "", err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".up.sql") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	var ddl strings.Builder
+	for _, name := range names {
+		data, err := fs.ReadFile(postgresmigrations.FS, name)
+		if err != nil {
+			return "", err
+		}
+		ddl.Write(data)
+		ddl.WriteByte('\n')
+	}
+	return ddl.String(), nil
+})
+
+func migrateTestSchema(t *testing.T, db *sql.DB) {
 	t.Helper()
 
-	driver, err := pgxmigrate.WithInstance(db, &pgxmigrate.Config{SchemaName: schema})
+	ddl, err := testSchemaDDL()
 	require.NoError(t, err)
-	source, err := iofs.New(postgresmigrations.FS, ".")
+	_, err = db.ExecContext(context.Background(), ddl)
 	require.NoError(t, err)
-	m, err := migrate.NewWithInstance("iofs", source, "postgres", driver)
-	require.NoError(t, err)
-	require.NoError(t, m.Up())
 }
 
 func newTestNode(t *testing.T) snow.Node {
