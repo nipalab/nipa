@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
+	"github.com/nipalab/nipa/internal/client/usecase"
 )
 
 const opEventBuffer = 64
@@ -15,9 +16,10 @@ const opEventBuffer = 64
 type progressAdapter struct {
 	ch chan *daemonpb.OpEvent
 
-	mu      sync.Mutex
-	dlTotal [2]int64 // objects, bytes
-	upTotal [2]int64
+	mu        sync.Mutex
+	dlTotal   [2]int64 // objects, bytes
+	upTotal   [2]int64
+	externals bool // the "externals" phase was announced
 }
 
 func newProgressAdapter() *progressAdapter {
@@ -89,4 +91,18 @@ func (p *progressAdapter) uploadProgress(objectsDone, bytesDone int64) *daemonpb
 	total := p.upTotal
 	p.mu.Unlock()
 	return opProgressEvent("upload", objectsDone, total[0], bytesDone, total[1])
+}
+
+// external reports one external done (usecase.ExternalsSyncOptions.Report).
+// The first one announces the "externals" phase. Like progress, the event is
+// dropped when the buffer is full: the terminal result lists every external.
+func (p *progressAdapter) external(r usecase.ExternalResult) {
+	p.mu.Lock()
+	first := !p.externals
+	p.externals = true
+	p.mu.Unlock()
+	if first {
+		p.emit(opStartedEvent("externals"))
+	}
+	p.emit(&daemonpb.OpEvent{Event: &daemonpb.OpEvent_External{External: externalResultToPB(r)}})
 }

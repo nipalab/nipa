@@ -129,6 +129,7 @@ server maintenance refusal reads like `project acme/game is in maintenance
 | `nipa_lock_list` | | active `locks` |
 | `nipa_lock_query` | `path`, `branch` | `scope` (`mainline` for the default branch, else `branch`), `locked`, covering `locks` in that scope, covering locks of other scopes in `other_scopes` |
 | `nipa_conflicts` | | pending `op` (merge/revert), `base`/`ours`/`theirs`, `files` (`kind`, `binary`, `resolved`); offline |
+| `nipa_externals` | `status` | `externals` like `nipa externals list --json` (`path`, `url`, `pin`, `checked_out`, `head`, `state`, `detail`, with `status` each external's file `status`), `warnings`; offline |
 | `nipa_mr_list` | `status`, `limit` | `merge_requests` |
 | `nipa_mr_view` | `number` | `merge_request`, `mergeability` (`status`, `blocked_by`), `reviews`, `checks` of the current source head |
 | `nipa_mr_diff` | `number`, `max_bytes` | `files` (merge base vs source head, unified `patch` lines), `omitted_files` |
@@ -223,7 +224,7 @@ names the referrers.
 | `nipa_restore` | `stage` | `paths` | discard working changes of tracked paths |
 | `nipa_push` | `push` | `message` | returns `branch`/`tag`/`commit_id` |
 | `nipa_update` | `sync` | `force` | refuses when it would overwrite local changes unless `force` |
-| `nipa_switch` | `sync` | `branch` or `tag`, `force` | a tag detaches; refuses like `nipa_update` unless `force` |
+| `nipa_switch` | `sync` | one of `branch`, `tag` or `commit` (base36 id or hex hash), `force` | a tag or commit detaches (`detached` = `tag`/`commit`); refuses like `nipa_update` unless `force`. Neither tool syncs externals (run `nipa externals sync`) |
 | `nipa_branch_create` | `branch` | `name` | forks from the pinned commit and switches |
 | `nipa_tag_create` | `branch` | `name`, `message`, `branch` or `commit` | |
 | `nipa_lock` / `nipa_unlock` | `lock` | `path`, `branch`, `ttl` (lock only, default `10m`) | the default branch locks project-wide; lock output carries `expires_at` |

@@ -437,7 +437,7 @@ comments and order are kept.
   sync`); `nipa switch` to the branch already checked out does not either.
 - Exit code: the parent's output and one line per external are printed,
   then `N externals not synced: ...` on stderr and exit 1.
-- Daemon/MCP are unchanged (phase 1c).
+- Daemon/MCP: see 4.8.1 (phase 1c).
 
 ### 4.6 Recursion and cycles
 
@@ -480,6 +480,31 @@ reached twice through different chains is allowed (two copies), and
   their repo through the daemon, which finds the nested root for files
   inside an external (`FindRepoRootFrom` already stops at the nearest
   `.nipa/config`).
+
+#### 4.8.1 As implemented (phase 1c)
+
+- Daemon RPCs: `ListExternals(root, status)`, `SyncExternals(root, paths,
+  force, mode)` and, beyond 4.8, the edit calls `AddExternal`,
+  `RemoveExternal`, `PinExternals`, `BumpExternals` (the CLI commands'
+  options). Syncs/add/bump are operations through the coordinator's
+  exclusive slot with an `external` `OpEvent` per external; remove/pin are
+  unary under the exclusive slot. Results are `ExternalsOutcome` (every
+  external's result, `failed`, the CLI's summary line as `error`); a failed
+  external is never an RPC failure. The JSON bridge needs no change (it
+  exposes every RPC from the service descriptor).
+- The daemon's `Update`, `Switch` (which also takes `commit` now) and `Clone`
+  run the externals step like the CLI, mode from the request's `externals`
+  field (default `default`), and return its outcome in `SyncResult.externals`.
+  The parent `Update` stays forced (GUIs confirm through `SyncPlan`), but the
+  nested syncs do not force: a nested copy with local changes is a failed
+  result; `SyncExternals{force}` overwrites.
+- `Status.externals` lists the not-`ok` externals (cheap list, `outside
+  sparse` left out); a root without `.nipaexternals` costs one stat.
+- One externals usecase per daemon (`Options.Externals`), built by the same
+  `cmd/nipa/externals.go` factory as the CLI's, with non-prompting auth.
+- MCP: read-only `nipa_externals` (the list data); `nipa_switch` takes
+  `commit`; MCP's update/switch do not run the externals step.
+- Desktop: the Externals group in the Changes view (see `DESKTOP.md`).
 
 ### 4.9 Server awareness (phase 2)
 

@@ -140,9 +140,14 @@ export interface Changes {
     "branch": string;
 
     /**
-     * tag name while HEAD is detached
+     * tag name or commit id while HEAD is detached
      */
     "detached"?: string;
+
+    /**
+     * DetachedKind is tag or commit while HEAD is detached.
+     */
+    "detachedKind"?: string;
     "staged": FileChange[] | null;
     "unstaged": FileChange[] | null;
     "conflicts": string[] | null;
@@ -153,6 +158,11 @@ export interface Changes {
      */
     "pending"?: string;
     "pendingRemaining"?: number;
+
+    /**
+     * Externals lists the externals that are not ok (local metadata only).
+     */
+    "externals"?: External[] | null;
 }
 
 export interface Check {
@@ -317,6 +327,70 @@ export interface Draft {
     "model": string;
     "source": string;
     "target": string;
+}
+
+/**
+ * External is one nested working copy declared in the clone's
+ * .nipaexternals, as `nipa externals list` shows it (docs/EXTERNALS.md 4.4).
+ */
+export interface External {
+    "path": string;
+    "url": string;
+
+    /**
+     * Pin is the display form: "commit x", "tag v1", "branch main (floating)";
+     * empty when the entry has none.
+     */
+    "pin": string;
+    "commit"?: string;
+    "tag"?: string;
+    "branch"?: string;
+    "float"?: boolean;
+    "sourceRoot"?: string;
+    "sparse": string[] | null;
+    "optional"?: boolean;
+
+    /**
+     * CheckedOut is the nested copy's commit, empty when not checked out.
+     */
+    "checkedOut"?: string;
+    "head"?: string;
+
+    /**
+     * State is ok, missing, moved, modified, not pinned, optional,
+     * out of date, outside sparse, no access or error.
+     */
+    "state": string;
+    "detail"?: string;
+}
+
+/**
+ * ExternalResult is what an externals operation did to one external.
+ */
+export interface ExternalResult {
+    "path": string;
+    "action": string;
+    "commit"?: string;
+    "detail"?: string;
+    "error"?: string;
+    "message"?: string;
+}
+
+export interface ExternalsList {
+    "externals": External[] | null;
+    "warnings": string[] | null;
+}
+
+/**
+ * ExternalsOutcome lists every external an operation touched. Failed counts
+ * the results with an error and Error summarizes them; per-external failures
+ * never fail the operation itself.
+ */
+export interface ExternalsOutcome {
+    "results": ExternalResult[] | null;
+    "warnings": string[] | null;
+    "failed": number;
+    "error"?: string;
 }
 
 /**
@@ -1030,12 +1104,19 @@ export interface OpOutcome {
     "merge"?: MergeOutcome | null;
     "shelf"?: Shelf | null;
     "shelfApply"?: ShelfApplyOutcome | null;
+
+    /**
+     * Externals is the externals step of Update/Switch/Clone or the result
+     * of SyncExternals; unset when it did not run.
+     */
+    "externals"?: ExternalsOutcome | null;
 }
 
 /**
  * OpProgress reports a running push or update. Phase is "queued" while
  * another operation holds the clone, then the daemon's phase names (push,
- * update, upload, download).
+ * update, upload, download), and "external" with External set each time an
+ * external is done (SyncExternals and the externals step of Update/Switch).
  */
 export interface OpProgress {
     "root": string;
@@ -1046,6 +1127,11 @@ export interface OpProgress {
     "objectsTotal": number;
     "bytesDone": number;
     "bytesTotal": number;
+
+    /**
+     * External is the external just finished while Phase is "external".
+     */
+    "external"?: ExternalResult | null;
 }
 
 /**

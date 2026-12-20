@@ -106,6 +106,12 @@ const (
 	NipaDaemon_ShelveDrop_FullMethodName                     = "/nipadaemon.NipaDaemon/ShelveDrop"
 	NipaDaemon_ShelveFiles_FullMethodName                    = "/nipadaemon.NipaDaemon/ShelveFiles"
 	NipaDaemon_SyncPlan_FullMethodName                       = "/nipadaemon.NipaDaemon/SyncPlan"
+	NipaDaemon_ListExternals_FullMethodName                  = "/nipadaemon.NipaDaemon/ListExternals"
+	NipaDaemon_SyncExternals_FullMethodName                  = "/nipadaemon.NipaDaemon/SyncExternals"
+	NipaDaemon_AddExternal_FullMethodName                    = "/nipadaemon.NipaDaemon/AddExternal"
+	NipaDaemon_RemoveExternal_FullMethodName                 = "/nipadaemon.NipaDaemon/RemoveExternal"
+	NipaDaemon_PinExternals_FullMethodName                   = "/nipadaemon.NipaDaemon/PinExternals"
+	NipaDaemon_BumpExternals_FullMethodName                  = "/nipadaemon.NipaDaemon/BumpExternals"
 )
 
 // NipaDaemonClient is the client API for NipaDaemon service.
@@ -199,6 +205,12 @@ type NipaDaemonClient interface {
 	ShelveDrop(ctx context.Context, in *ShelveDropRequest, opts ...grpc.CallOption) (*ShelveDropResponse, error)
 	ShelveFiles(ctx context.Context, in *ShelveFilesRequest, opts ...grpc.CallOption) (*ShelveFilesResponse, error)
 	SyncPlan(ctx context.Context, in *SyncPlanRequest, opts ...grpc.CallOption) (*SyncPlanResponse, error)
+	ListExternals(ctx context.Context, in *ListExternalsRequest, opts ...grpc.CallOption) (*ListExternalsResponse, error)
+	SyncExternals(ctx context.Context, in *SyncExternalsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
+	AddExternal(ctx context.Context, in *AddExternalRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
+	RemoveExternal(ctx context.Context, in *RemoveExternalRequest, opts ...grpc.CallOption) (*RemoveExternalResponse, error)
+	PinExternals(ctx context.Context, in *PinExternalsRequest, opts ...grpc.CallOption) (*ExternalsOutcome, error)
+	BumpExternals(ctx context.Context, in *BumpExternalsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
 }
 
 type nipaDaemonClient struct {
@@ -1232,6 +1244,93 @@ func (c *nipaDaemonClient) SyncPlan(ctx context.Context, in *SyncPlanRequest, op
 	return out, nil
 }
 
+func (c *nipaDaemonClient) ListExternals(ctx context.Context, in *ListExternalsRequest, opts ...grpc.CallOption) (*ListExternalsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListExternalsResponse)
+	err := c.cc.Invoke(ctx, NipaDaemon_ListExternals_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nipaDaemonClient) SyncExternals(ctx context.Context, in *SyncExternalsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NipaDaemon_ServiceDesc.Streams[17], NipaDaemon_SyncExternals_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[SyncExternalsRequest, OpEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NipaDaemon_SyncExternalsClient = grpc.ServerStreamingClient[OpEvent]
+
+func (c *nipaDaemonClient) AddExternal(ctx context.Context, in *AddExternalRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NipaDaemon_ServiceDesc.Streams[18], NipaDaemon_AddExternal_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[AddExternalRequest, OpEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NipaDaemon_AddExternalClient = grpc.ServerStreamingClient[OpEvent]
+
+func (c *nipaDaemonClient) RemoveExternal(ctx context.Context, in *RemoveExternalRequest, opts ...grpc.CallOption) (*RemoveExternalResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveExternalResponse)
+	err := c.cc.Invoke(ctx, NipaDaemon_RemoveExternal_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nipaDaemonClient) PinExternals(ctx context.Context, in *PinExternalsRequest, opts ...grpc.CallOption) (*ExternalsOutcome, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExternalsOutcome)
+	err := c.cc.Invoke(ctx, NipaDaemon_PinExternals_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nipaDaemonClient) BumpExternals(ctx context.Context, in *BumpExternalsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NipaDaemon_ServiceDesc.Streams[19], NipaDaemon_BumpExternals_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[BumpExternalsRequest, OpEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NipaDaemon_BumpExternalsClient = grpc.ServerStreamingClient[OpEvent]
+
 // NipaDaemonServer is the server API for NipaDaemon service.
 // All implementations must embed UnimplementedNipaDaemonServer
 // for forward compatibility.
@@ -1323,6 +1422,12 @@ type NipaDaemonServer interface {
 	ShelveDrop(context.Context, *ShelveDropRequest) (*ShelveDropResponse, error)
 	ShelveFiles(context.Context, *ShelveFilesRequest) (*ShelveFilesResponse, error)
 	SyncPlan(context.Context, *SyncPlanRequest) (*SyncPlanResponse, error)
+	ListExternals(context.Context, *ListExternalsRequest) (*ListExternalsResponse, error)
+	SyncExternals(*SyncExternalsRequest, grpc.ServerStreamingServer[OpEvent]) error
+	AddExternal(*AddExternalRequest, grpc.ServerStreamingServer[OpEvent]) error
+	RemoveExternal(context.Context, *RemoveExternalRequest) (*RemoveExternalResponse, error)
+	PinExternals(context.Context, *PinExternalsRequest) (*ExternalsOutcome, error)
+	BumpExternals(*BumpExternalsRequest, grpc.ServerStreamingServer[OpEvent]) error
 	mustEmbedUnimplementedNipaDaemonServer()
 }
 
@@ -1593,6 +1698,24 @@ func (UnimplementedNipaDaemonServer) ShelveFiles(context.Context, *ShelveFilesRe
 }
 func (UnimplementedNipaDaemonServer) SyncPlan(context.Context, *SyncPlanRequest) (*SyncPlanResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SyncPlan not implemented")
+}
+func (UnimplementedNipaDaemonServer) ListExternals(context.Context, *ListExternalsRequest) (*ListExternalsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListExternals not implemented")
+}
+func (UnimplementedNipaDaemonServer) SyncExternals(*SyncExternalsRequest, grpc.ServerStreamingServer[OpEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method SyncExternals not implemented")
+}
+func (UnimplementedNipaDaemonServer) AddExternal(*AddExternalRequest, grpc.ServerStreamingServer[OpEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method AddExternal not implemented")
+}
+func (UnimplementedNipaDaemonServer) RemoveExternal(context.Context, *RemoveExternalRequest) (*RemoveExternalResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RemoveExternal not implemented")
+}
+func (UnimplementedNipaDaemonServer) PinExternals(context.Context, *PinExternalsRequest) (*ExternalsOutcome, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PinExternals not implemented")
+}
+func (UnimplementedNipaDaemonServer) BumpExternals(*BumpExternalsRequest, grpc.ServerStreamingServer[OpEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method BumpExternals not implemented")
 }
 func (UnimplementedNipaDaemonServer) mustEmbedUnimplementedNipaDaemonServer() {}
 func (UnimplementedNipaDaemonServer) testEmbeddedByValue()                    {}
@@ -3062,6 +3185,93 @@ func _NipaDaemon_SyncPlan_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NipaDaemon_ListExternals_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListExternalsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NipaDaemonServer).ListExternals(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NipaDaemon_ListExternals_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NipaDaemonServer).ListExternals(ctx, req.(*ListExternalsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NipaDaemon_SyncExternals_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(SyncExternalsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NipaDaemonServer).SyncExternals(m, &grpc.GenericServerStream[SyncExternalsRequest, OpEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NipaDaemon_SyncExternalsServer = grpc.ServerStreamingServer[OpEvent]
+
+func _NipaDaemon_AddExternal_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(AddExternalRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NipaDaemonServer).AddExternal(m, &grpc.GenericServerStream[AddExternalRequest, OpEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NipaDaemon_AddExternalServer = grpc.ServerStreamingServer[OpEvent]
+
+func _NipaDaemon_RemoveExternal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveExternalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NipaDaemonServer).RemoveExternal(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NipaDaemon_RemoveExternal_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NipaDaemonServer).RemoveExternal(ctx, req.(*RemoveExternalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NipaDaemon_PinExternals_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PinExternalsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NipaDaemonServer).PinExternals(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NipaDaemon_PinExternals_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NipaDaemonServer).PinExternals(ctx, req.(*PinExternalsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NipaDaemon_BumpExternals_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(BumpExternalsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NipaDaemonServer).BumpExternals(m, &grpc.GenericServerStream[BumpExternalsRequest, OpEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NipaDaemon_BumpExternalsServer = grpc.ServerStreamingServer[OpEvent]
+
 // NipaDaemon_ServiceDesc is the grpc.ServiceDesc for NipaDaemon service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -3349,6 +3559,18 @@ var NipaDaemon_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "SyncPlan",
 			Handler:    _NipaDaemon_SyncPlan_Handler,
 		},
+		{
+			MethodName: "ListExternals",
+			Handler:    _NipaDaemon_ListExternals_Handler,
+		},
+		{
+			MethodName: "RemoveExternal",
+			Handler:    _NipaDaemon_RemoveExternal_Handler,
+		},
+		{
+			MethodName: "PinExternals",
+			Handler:    _NipaDaemon_PinExternals_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -3434,6 +3656,21 @@ var NipaDaemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "ShelveApply",
 			Handler:       _NipaDaemon_ShelveApply_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "SyncExternals",
+			Handler:       _NipaDaemon_SyncExternals_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "AddExternal",
+			Handler:       _NipaDaemon_AddExternal_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "BumpExternals",
+			Handler:       _NipaDaemon_BumpExternals_Handler,
 			ServerStreams: true,
 		},
 	},

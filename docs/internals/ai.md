@@ -8,7 +8,11 @@ go-sdk MCP server over stdio (`Serve`/`NewServer`; `cmd/nipa/mcp.go` wires a
 `Options.NewUseCases` (`newMCPUseCases`) builds a fresh `UseCases` graph per
 call (one gRPC client binds one host) whose `Close` releases the client and
 localrepo handles; the working copy is the `repo` argument, then `--repo`,
-then the cwd (`FindRepoRootFrom`). Read tools (`tools_read.go`,
+then the cwd (`FindRepoRootFrom`). `UseCases.Externals` (`newExternals`,
+shared with the CLI and daemon, non-interactive auth) backs the read-only
+`nipa_externals` (`output.ExternalsList`, flat types so the schema generator
+sees no cycle); `nipa_update`/`nipa_switch` (which takes `commit` too, via
+`Update.SwitchCommit`) do not run the externals step. Read tools (`tools_read.go`,
 `tools_mr.go`, `tools_asset.go`, `tools_provenance.go`) are always registered; write tools only per
 capability in `Options.Allow` (`ParseAllow`, unknown names fail; `--allow-write`
 = `AllCaps`): `stage` add/restore, `push`, `sync` update/switch, `branch`

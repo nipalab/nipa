@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDiff as FileDiffIcon, Loader2, Tag, X } from "lucide-react";
-import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type Shelf, type ShelveInput } from "@/api/desktop";
+import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDiff as FileDiffIcon, GitCommitHorizontal, Loader2, Tag, X } from "lucide-react";
+import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type Repo, type Shelf, type ShelveInput } from "@/api/desktop";
 import { CommitBox, type LockIssue } from "@/components/changes/CommitBox";
 import { DiffViewer } from "@/components/changes/DiffViewer";
 import { FileList, type Selection } from "@/components/changes/FileList";
@@ -11,6 +11,7 @@ import { ReferrerNote, useStageGuard } from "@/components/changes/DeleteSafety";
 import { GitignoreOffer } from "@/components/changes/GitignoreOffer";
 import { ShelveDialog } from "@/components/changes/ShelveDialog";
 import { ShelvesPanel, type ShelfPick } from "@/components/changes/ShelvesPanel";
+import { ExternalsPanel, externalsKey } from "@/components/changes/ExternalsPanel";
 import { Button } from "@/components/ui/button";
 import { InsightPanel } from "@/components/files/AssetInsight";
 import { ConfirmDialog } from "@/components/ui/confirm";
@@ -30,6 +31,7 @@ import { useTranslation } from "react-i18next";
 import { plural, translate } from "@/i18n";
 import { withAbort } from "@/lib/abort";
 import { flattenRows, nextFile } from "@/lib/changeTree";
+import { detachedOf, headIsAt, viewingDetached } from "@/lib/detached";
 import { setChangesView, useChangesView } from "@/lib/changesView";
 
 const LAYOUT_KEY = "nipa.diffLayout";
@@ -48,6 +50,8 @@ type ChangesViewProps = {
   notify: Notify;
   onOpenFile?: (path: string) => void;
   focusMessage?: number;
+  onSyncExternals?: (paths: string[]) => void;
+  onOpenRepo?: (repo: Repo) => void;
 };
 
 const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((k) => typeof k === "string");
@@ -69,7 +73,7 @@ function stillListed(c: ChangeSet, sel: Selection | null): Selection | null {
   return other.some((f) => f.path === sel.path) ? { path: sel.path, staged: !sel.staged } : null;
 }
 
-export function ChangesView({ root, op, message, onMessage, onPush, onShelve, onApplyShelf, onCancelOp, onError, notify, onOpenFile, focusMessage }: ChangesViewProps) {
+export function ChangesView({ root, op, message, onMessage, onPush, onShelve, onApplyShelf, onCancelOp, onError, notify, onOpenFile, focusMessage, onSyncExternals, onOpenRepo }: ChangesViewProps) {
   const { t } = useTranslation();
   const maintenance = useMaintenance();
   const simple = useSimple();
@@ -97,6 +101,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
         if (change.root !== root) return;
         void queryClient.invalidateQueries({ queryKey: ["changes", root] });
         void queryClient.invalidateQueries({ queryKey: ["locks", root] });
+        void queryClient.invalidateQueries({ queryKey: externalsKey(root) });
         const paths = change.paths ?? [];
         if (paths.length === 0) void queryClient.invalidateQueries({ queryKey: ["diff", root] });
         for (const path of paths) void queryClient.invalidateQueries({ queryKey: ["diff", root, path] });
@@ -180,7 +185,8 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
   const c = changes.data;
   const busy = working;
   const empty = c.staged.length === 0 && c.unstaged.length === 0;
-  const blocked = c.detached ? translate("changesView.hEADIsAtTag", { detached: c.detached }) : maintenance.writes;
+  const detached = detachedOf(c);
+  const blocked = detached ? headIsAt(detached) : maintenance.writes;
   const openConflicts = c.conflicts.filter((p) => !c.resolved.includes(p)).length;
   const lockIssue = stagedLockIssue(c, lockStates, lockPaths, lock.isPending);
   const selectFirst = (paths: string[]) => {
@@ -193,9 +199,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
   return (
     <div className="flex h-full min-h-0">
       <div className="relative flex shrink-0 flex-col border-r border-border" ref={listSize.ref} style={{ width: listSize.width }}>
-        {c.detached && (
-          <Banner icon={<Tag className="size-3.5 text-accent" />} text={translate("changesView.viewingTag", { detached: c.detached })} />
-        )}
+        {detached && <Banner icon={detached.kind === "commit" ? <GitCommitHorizontal className="size-3.5 text-accent" /> : <Tag className="size-3.5 text-accent" />} text={viewingDetached(detached)} />}
         {openConflicts > 0 && (
           <Banner
             icon={<AlertTriangle className="size-3.5 text-warning" />}
@@ -245,6 +249,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
             onToggleFolder={toggleFolder}
           />
         )}
+        <ExternalsPanel root={root} busy={busy} notify={notify} refresh={changes.dataUpdatedAt} onSync={onSyncExternals} onOpenRepo={onOpenRepo} />
         {onApplyShelf && <ShelvesPanel root={root} busy={busy} picked={shelfPick} onPick={setShelfPick} onApply={onApplyShelf} onError={onError} />}
         <CommitBox
           stagedCount={c.staged.length}

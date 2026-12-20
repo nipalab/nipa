@@ -289,6 +289,14 @@ export function EditMergeRequest(root: string, $number: number, title: string, d
 }
 
 /**
+ * Externals lists the clone's externals with their pins and states. It reads
+ * local metadata only (no file status).
+ */
+export function Externals(root: string): $CancellablePromise<$models.ExternalsList> {
+    return $Call.ByID(3244312476, root);
+}
+
+/**
  * FileDiff diffs one working-copy file against the last synced version. A new
  * untracked file is shown as a full addition; nil means the file has no
  * change anymore.
@@ -597,6 +605,14 @@ export function PickFile(root: string): $CancellablePromise<string> {
  */
 export function PickRepo(): $CancellablePromise<$models.Repo | null> {
     return $Call.ByID(766486257);
+}
+
+/**
+ * PinExternals writes each nested copy's checked-out commit as its entry's pin
+ * and stages .nipaexternals.
+ */
+export function PinExternals(root: string, paths: string[] | null): $CancellablePromise<$models.ExternalsOutcome> {
+    return $Call.ByID(3000457509, root, paths);
 }
 
 /**
@@ -950,6 +966,15 @@ export function SvgDiff(root: string, old: $models.ImageRef | null, $new: $model
  */
 export function SwitchBranch(root: string, branch: string): $CancellablePromise<$models.OpOutcome> {
     return $Call.ByID(1378127380, root, branch);
+}
+
+/**
+ * SyncExternals brings the nested copies at paths (every entry when empty) to
+ * their pins. force overwrites local changes inside them. The outcome's
+ * Externals carries the per-external results.
+ */
+export function SyncExternals(root: string, paths: string[] | null, force: boolean): $CancellablePromise<$models.OpOutcome> {
+    return $Call.ByID(535280833, root, paths, force);
 }
 
 /**

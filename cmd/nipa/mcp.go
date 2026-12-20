@@ -97,15 +97,18 @@ func newMCPUseCases(newClient func() *clientgrpc.Client, storage tokenStorage) m
 	}
 	push := usecase.NewPush(auth, client, newLocalRepo())
 	uc := mcpserver.UseCases{
-		Repo:      usecase.NewRepo(auth, client, newLocalRepo()),
-		Push:      push,
-		Diff:      usecase.NewDiff(auth, client, newLocalRepo()),
-		MR:        usecase.NewMergeRequest(auth, client, newLocalRepo()),
-		Issue:     usecase.NewIssue(auth, client),
-		Lock:      usecase.NewFileLock(auth, client, newLocalRepo()),
-		Tag:       usecase.NewTag(auth, client, newLocalRepo()),
-		Update:    usecase.NewUpdate(auth, client, newLocalRepo()),
-		Merge:     usecase.NewMerge(auth, client, newLocalRepo(), push),
+		Repo:   usecase.NewRepo(auth, client, newLocalRepo()),
+		Push:   push,
+		Diff:   usecase.NewDiff(auth, client, newLocalRepo()),
+		MR:     usecase.NewMergeRequest(auth, client, newLocalRepo()),
+		Issue:  usecase.NewIssue(auth, client),
+		Lock:   usecase.NewFileLock(auth, client, newLocalRepo()),
+		Tag:    usecase.NewTag(auth, client, newLocalRepo()),
+		Update: usecase.NewUpdate(auth, client, newLocalRepo()),
+		Merge:  usecase.NewMerge(auth, client, newLocalRepo(), push),
+		Externals: newExternals(newClient, func(c *clientgrpc.Client) *usecase.Auth {
+			return usecase.NewAuth(c, storage, nonInteractiveInput{})
+		}),
 		Connector: client,
 		Auth:      auth,
 	}

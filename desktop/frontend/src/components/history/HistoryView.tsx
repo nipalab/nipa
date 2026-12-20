@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { revertBlocked, type Detached } from "@/lib/detached";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, FileClock, GitMerge, Image as ImageIcon, Loader2, RefreshCw, Search, Tag as TagIcon, X } from "lucide-react";
 import { desktop, type Commit, type Tag } from "@/api/desktop";
@@ -23,7 +24,7 @@ import { IssueChips } from "@/components/issues/IssueChips";
 type HistoryViewProps = {
   root: string;
   branch: string;
-  detached?: string;
+  detached?: Detached;
   busy: boolean;
   notify: Notify;
   onRevert: (commit: Commit) => void;
@@ -179,7 +180,7 @@ export function HistoryView({ root, branch, detached, busy, notify, onRevert, on
               tags={byCommit.get(selected.id) ?? []}
               focusPath={path}
               busy={busy}
-              revertBlocked={detached ? translate("historyView.switchBackToABranch", { detached }) : undefined}
+              revertBlocked={detached ? revertBlocked(detached) : undefined}
               onRevert={(commit) => setDialog({ kind: "revert", commit })}
               onTag={(commit) => setDialog({ kind: "tag", commit })}
               onBranch={(commit) => setDialog({ kind: "branch", commit })}

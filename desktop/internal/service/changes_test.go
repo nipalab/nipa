@@ -171,8 +171,9 @@ func TestService_ChangesGroupsStatus(t *testing.T) {
 	changes, err := svc.Changes(ctx, "/work/game")
 	require.NoError(t, err)
 	require.Equal(t, Changes{
-		Branch:   "main",
-		Detached: "v1",
+		Branch:       "main",
+		Detached:     "v1",
+		DetachedKind: "tag",
 		Staged: []FileChange{
 			{Path: "art/hero.png", Status: "added", Kind: "image"},
 			{Path: "old.txt", Status: "deleted", Kind: "text"},

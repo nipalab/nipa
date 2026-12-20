@@ -113,6 +113,9 @@ const service = vi.hoisted(() => ({
   InstallUpdate: vi.fn(),
   RestartToUpdate: vi.fn(),
   OpenUpdatePage: vi.fn(),
+  Externals: vi.fn(),
+  SyncExternals: vi.fn(),
+  PinExternals: vi.fn(),
 }));
 vi.mock("../../bindings/github.com/nipalab/nipa/desktop/internal/service", () => ({ Service: service }));
 
@@ -149,7 +152,7 @@ describe("desktop api", () => {
     const empty = { branch: "main", detached: undefined, pending: undefined, pendingRemaining: 0, staged: [], unstaged: [], conflicts: [], resolved: [] };
     expect(await desktop.changes("/a")).toEqual(empty);
 
-    const full = { branch: "dev", detached: "v1", pending: "merge", pendingRemaining: 0, staged: [{ path: "x" }], unstaged: [{ path: "y" }], conflicts: ["z"], resolved: ["z"] };
+    const full = { branch: "dev", detached: "v1", detachedKind: "tag", pending: "merge", pendingRemaining: 0, staged: [{ path: "x" }], unstaged: [{ path: "y" }], conflicts: ["z"], resolved: ["z"] };
     service.Stage.mockResolvedValue(full);
     service.Unstage.mockResolvedValue(full);
     service.Discard.mockResolvedValue(full);
@@ -159,6 +162,34 @@ describe("desktop api", () => {
     expect(service.Stage).toHaveBeenCalledWith("/a", ["y"]);
     expect(service.Unstage).toHaveBeenCalledWith("/a", ["x"]);
     expect(service.Discard).toHaveBeenCalledWith("/a", ["y"]);
+  });
+
+  it("maps the detached head kind and the status externals", async () => {
+    service.Changes.mockResolvedValue({ branch: "main", detached: "4fz1k9q2abcdef", detachedKind: "commit", externals: [{ path: "lib", state: "missing", sparse: null }] });
+    const c = await desktop.changes("/a");
+    expect(c.detached).toBe("4fz1k9q2abcdef");
+    expect(c.detachedKind).toBe("commit");
+    expect(c.externals).toEqual([{ path: "lib", state: "missing", sparse: [] }]);
+    service.Changes.mockResolvedValue({ branch: "main", detached: "v2" });
+    expect((await desktop.changes("/a")).detachedKind).toBe("tag");
+  });
+
+  it("lists, syncs and pins externals", async () => {
+    service.Externals.mockResolvedValueOnce(null).mockResolvedValueOnce({ externals: [{ path: "lib", sparse: ["a"] }], warnings: ["w"] });
+    expect(await desktop.externals("/a")).toEqual({ externals: [], warnings: [] });
+    expect(await desktop.externals("/a")).toEqual({ externals: [{ path: "lib", sparse: ["a"] }], warnings: ["w"] });
+
+    const call = Object.assign(Promise.resolve({ externals: { results: [], warnings: [], failed: 0 } }), { cancel: vi.fn() });
+    service.SyncExternals.mockReturnValue(call);
+    expect(desktop.syncExternals("/a")).toBe(call);
+    expect(service.SyncExternals).toHaveBeenCalledWith("/a", [], false);
+    desktop.syncExternals("/a", ["lib"], true);
+    expect(service.SyncExternals).toHaveBeenLastCalledWith("/a", ["lib"], true);
+
+    service.PinExternals.mockResolvedValueOnce(null).mockResolvedValueOnce({ results: [{ path: "lib", action: "pinned" }], warnings: null, failed: 0 });
+    expect(await desktop.pinExternals("/a", ["lib"])).toEqual({ results: [], warnings: [], failed: 0, error: undefined });
+    expect(await desktop.pinExternals("/a", ["lib"])).toEqual({ results: [{ path: "lib", action: "pinned" }], warnings: [], failed: 0 });
+    expect(service.PinExternals).toHaveBeenCalledWith("/a", ["lib"]);
   });
 
   it("forwards diffs and operations", async () => {

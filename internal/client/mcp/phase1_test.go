@@ -166,7 +166,7 @@ func TestAllowCaps_RegisterToolsPerCapability(t *testing.T) {
 	reads := []string{"nipa_status", "nipa_diff", "nipa_log", "nipa_branch_list", "nipa_mr_list", "nipa_lock_list",
 		"nipa_lock_query", "nipa_tag_list", "nipa_conflicts", "nipa_mr_view", "nipa_mr_diff", "nipa_mr_threads",
 		"nipa_mr_commits", "nipa_mr_timeline", "nipa_asset_diff", "nipa_describe_changes", "nipa_asset_check", "nipa_mr_describe_changes",
-		"nipa_meta_warnings", "nipa_provenance", "nipa_asset_refs", "nipa_asset_impact", "nipa_issues"}
+		"nipa_meta_warnings", "nipa_provenance", "nipa_asset_refs", "nipa_asset_impact", "nipa_issues", "nipa_externals"}
 	for capability := range groups {
 		t.Run(capability, func(t *testing.T) {
 			names := toolNames(t, connect(t, Options{Allow: map[string]bool{capability: true}}))
@@ -695,12 +695,17 @@ func TestSyncTools(t *testing.T) {
 	require.Equal(t, "tag", head.Detached)
 	require.Equal(t, "6y1", head.CommitID)
 
-	for _, args := range []map[string]any{{}, {"branch": "a", "tag": "b"}} {
+	for _, args := range []map[string]any{{}, {"branch": "a", "tag": "b"}, {"tag": "a", "commit": "b"}} {
 		args["repo"] = root
 		res := call(t, session, "nipa_switch", args)
 		require.True(t, res.IsError)
-		require.Contains(t, toolText(t, res), "pass exactly one of branch or tag")
+		require.Contains(t, toolText(t, res), "pass exactly one of branch, tag or commit")
 	}
+
+	head = decode[headOutput](t, call(t, session, "nipa_switch", map[string]any{"repo": root, "commit": "6y1"}))
+	require.Equal(t, "commit", head.Detached)
+	require.Empty(t, head.Tag)
+	require.Equal(t, "6y1", head.CommitID)
 
 	fresh := setupRepo(t, nil)
 	failing := connect(t, Options{Allow: map[string]bool{CapSync: true}, NewUseCases: syncUseCases(fakeSyncClient{err: errors.New("server exploded")})})

@@ -263,3 +263,26 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
 
 
 - Lock scope: `service.LockStatus.LockScope` mirrors the daemon's `lock_scope` (empty -> `branch`); `toFileLock` marks every lock `InScope` in `global` scope. LocksView swaps the scope hint/column for project-wide labels.
+
+- Externals (phase 1c, `docs/EXTERNALS.md` 4.8): `service/externals.go`
+  `Externals` (daemon `ListExternals`, status off; `ExternalsList{externals,
+  warnings}`, never-nil slices), `SyncExternals(root, paths, force)` (op
+  `externals` through `runOp`) and `PinExternals(root, paths)` (unary,
+  `ExternalsOutcome{results, warnings, failed, error}`). `streamOp` turns
+  `OpEvent.external` into `OpProgress` phase `external` with `External`;
+  `toOutcome` fills `OpOutcome.Externals` from `OpResult.externals` and
+  `SyncResult.externals` (per-external failures are never an op error).
+  `Changes.DetachedKind` (`tag`|`commit`, from `StatusHead.kind`) sits next
+  to `Detached`; `Changes.Externals` carries the status's not-ok externals.
+  Frontend: `desktop.externals`/`syncExternals` (Cancellable, returned
+  unwrapped)/`pinExternals`, `ChangeSet.detachedKind`/`externals`;
+  `changes/ExternalsPanel.tsx` (query `["externals", root]`, refetched on
+  `repo:changed`, the `refresh` prop = changes `dataUpdatedAt` and
+  `RepoView.refresh`; `canPin`/`canOpen` decide the row actions; Open as
+  repository = `AddRepo(root + "/" + path)` then `RepoView`'s
+  `onOpenRepo` = App `remember`); Sync goes through `useRepoOperation` op
+  `externals` and `describeExternals`/`externalsSummary` in `RepoView`.
+  Detached wording lives in `lib/detached.ts` (`detachedOf`,
+  `detachedLabel` = tag name or `shortId`, `checkedOutAt`, `headIsAt`,
+  `viewingDetached`, `revertBlocked`; `*Commit` i18n keys next to the tag
+  ones); `HistoryView.detached` is a `Detached`.

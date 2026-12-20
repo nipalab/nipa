@@ -5,6 +5,7 @@ import type {
   SceneMerge,
   Branch,
   Changes,
+  External,
   Commit,
   ConflictSet,
   ConflictTexts,
@@ -624,6 +625,31 @@ export const diskUsage = (root: string): DiskUsage => {
     sparse: repo?.sparse ?? [],
   };
 };
+
+export const externals: External[] = [
+  {
+    path: "Packages/com.studio.shared",
+    url: "https://nipa.studio.dev/studio/shared-tools",
+    pin: "commit 4fz1k9q2xa",
+    commit: "4fz1k9q2xa",
+    branch: "main",
+    sparse: [],
+    checkedOut: "4fz1k9q2xa",
+    head: "commit 4fz1k9q2xa",
+    state: "ok",
+  },
+  {
+    path: "ThirdParty/Physics",
+    url: "https://nipa.studio.dev/vendor/physics",
+    pin: "tag v2.3",
+    tag: "v2.3",
+    sparse: [],
+    checkedOut: "9kk20xq1bb",
+    head: "commit 9kk20xq1bb",
+    state: "moved",
+    detail: "checked out at 9kk20xq1bb, pinned to tag v2.3",
+  },
+];
 
 export const cleanUp = { objects: 1_204, bytes: 812_000_000, skipped: false, reason: "" };
 

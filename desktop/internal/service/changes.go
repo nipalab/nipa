@@ -24,15 +24,19 @@ type FileChange struct {
 }
 
 type Changes struct {
-	Branch    string       `json:"branch"`
-	Detached  string       `json:"detached,omitempty"` // tag name while HEAD is detached
-	Staged    []FileChange `json:"staged"`
-	Unstaged  []FileChange `json:"unstaged"`
-	Conflicts []string     `json:"conflicts"`
-	Resolved  []string     `json:"resolved"`
+	Branch   string `json:"branch"`
+	Detached string `json:"detached,omitempty"` // tag name or commit id while HEAD is detached
+	// DetachedKind is tag or commit while HEAD is detached.
+	DetachedKind string       `json:"detachedKind,omitempty"`
+	Staged       []FileChange `json:"staged"`
+	Unstaged     []FileChange `json:"unstaged"`
+	Conflicts    []string     `json:"conflicts"`
+	Resolved     []string     `json:"resolved"`
 	// Pending is merge or revert while one waits for continue or abort.
 	Pending          string `json:"pending,omitempty"`
 	PendingRemaining int    `json:"pendingRemaining,omitempty"`
+	// Externals lists the externals that are not ok (local metadata only).
+	Externals []External `json:"externals,omitempty"`
 }
 
 type FileSide struct {
@@ -144,6 +148,10 @@ func toChanges(resp *daemonpb.StatusResponse) Changes {
 	}
 	if head := resp.GetHead(); head != nil {
 		out.Detached = head.GetName()
+		out.DetachedKind = head.GetKind()
+	}
+	if ext := resp.GetExternals(); len(ext) > 0 {
+		out.Externals = toExternals(ext)
 	}
 	for _, p := range resp.GetStaged() {
 		status := "modified"

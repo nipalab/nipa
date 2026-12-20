@@ -46,7 +46,7 @@ func addWriteTools(srv *mcp.Server, s *server) {
 		}, s.update)
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "nipa_switch",
-			Description: "Switch the working copy to another branch, or detach it at a release tag. Refuses, before changing anything, when a file it would replace has local changes; pass force to discard them.",
+			Description: "Switch the working copy to another branch, or detach it at a release tag or a commit. Externals are not synced (run nipa externals sync from a terminal). Refuses, before changing anything, when a file it would replace has local changes; pass force to discard them.",
 			Annotations: destructive(),
 		}, s.switchTo)
 	}
@@ -228,14 +228,21 @@ type switchInput struct {
 	Repo   string `json:"repo,omitempty" jsonschema:"Path inside a nipa working copy (defaults to the server working directory)"`
 	Branch string `json:"branch,omitempty" jsonschema:"Branch to switch to"`
 	Tag    string `json:"tag,omitempty" jsonschema:"Release tag to detach at (instead of a branch)"`
+	Commit string `json:"commit,omitempty" jsonschema:"Commit to detach at: base36 commit id or hex hash (instead of a branch or tag)"`
 	Force  bool   `json:"force,omitempty" jsonschema:"Overwrite locally changed files the switch replaces instead of refusing; their local changes are lost"`
 }
 
 func (s *server) switchTo(ctx context.Context, _ *mcp.CallToolRequest, in switchInput) (*mcp.CallToolResult, headOutput, error) {
 	var zero headOutput
-	branch, tag := strings.TrimSpace(in.Branch), strings.TrimSpace(in.Tag)
-	if (branch == "") == (tag == "") {
-		return nil, zero, toolError(domain.NewUserError("pass exactly one of branch or tag"))
+	branch, tag, commit := strings.TrimSpace(in.Branch), strings.TrimSpace(in.Tag), strings.TrimSpace(in.Commit)
+	given := 0
+	for _, v := range []string{branch, tag, commit} {
+		if v != "" {
+			given++
+		}
+	}
+	if given != 1 {
+		return nil, zero, toolError(domain.NewUserError("pass exactly one of branch, tag or commit"))
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -247,9 +254,12 @@ func (s *server) switchTo(ctx context.Context, _ *mcp.CallToolRequest, in switch
 	if uc.Update == nil {
 		return nil, zero, notConfigured("switch is")
 	}
-	if tag != "" {
+	switch {
+	case tag != "":
 		err = uc.Update.WithForce(in.Force).SwitchTag(ctx, root, tag)
-	} else {
+	case commit != "":
+		err = uc.Update.WithForce(in.Force).SwitchCommit(ctx, root, commit)
+	default:
 		err = uc.Update.WithForce(in.Force).Switch(ctx, root, branch)
 	}
 	if err != nil {
