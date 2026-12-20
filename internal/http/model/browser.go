@@ -11,12 +11,58 @@ type TreeEntryResponse struct {
 	IsBinary   bool            `json:"is_binary,omitempty"`
 	Hash       string          `json:"hash,omitempty"`
 	LastCommit *CommitResponse `json:"last_commit,omitempty"`
+	// Kind is "external" for an external declared in the root
+	// .nipaexternals (docs/EXTERNALS.md 4.9.2): Type is then "external"
+	// when the parent tracks nothing at the path (the usual case), else the
+	// tracked entry's type. External describes it.
+	Kind     string            `json:"kind,omitempty"`
+	External *ExternalResponse `json:"external,omitempty"`
 }
 
 type TreeResponse struct {
 	Path         string              `json:"path"`
 	Entries      []TreeEntryResponse `json:"entries"`
 	LatestCommit *CommitResponse     `json:"latest_commit,omitempty"`
+	// External is set when Path is at or below a declared external; its
+	// SubPath is the part of Path below the external's mount.
+	External *ExternalResponse `json:"external,omitempty"`
+}
+
+// ExternalResponse is one external of the root .nipaexternals: its mount
+// path, the URL and options as written, and, when the URL names a project of
+// this server the caller can read, that project ("org/project") with the
+// revision and folder to browse it at.
+type ExternalResponse struct {
+	Path       string `json:"path"`
+	URL        string `json:"url"`
+	Commit     string `json:"commit,omitempty"`
+	Tag        string `json:"tag,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	Float      bool   `json:"float,omitempty"`
+	Root       string `json:"root,omitempty"`
+	Optional   bool   `json:"optional,omitempty"`
+	Project    string `json:"project,omitempty"`
+	Rev        string `json:"rev,omitempty"`
+	TargetPath string `json:"target_path,omitempty"`
+	SubPath    string `json:"sub_path,omitempty"`
+}
+
+// ExternalChangeResponse is one external a diff adds, removes, re-pins or
+// re-points (the push webhook's externals_changed entry): Old is empty when
+// added, New when removed; each is the commit pin, or tag=<name>,
+// branch=<name> (floating) or head. Project is set when the URL names a
+// project of this server the caller can read; Commits then lists the
+// target's commits from New back to Old (newest first, at most 50,
+// CommitsTruncated when there are more) when both are commit pins and New
+// descends from Old.
+type ExternalChangeResponse struct {
+	Path             string           `json:"path"`
+	URL              string           `json:"url"`
+	Old              string           `json:"old"`
+	New              string           `json:"new"`
+	Project          string           `json:"project,omitempty"`
+	Commits          []CommitResponse `json:"commits,omitempty"`
+	CommitsTruncated bool             `json:"commits_truncated,omitempty"`
 }
 
 type BranchResponse struct {
@@ -84,6 +130,8 @@ type CommitDiffResponse struct {
 	CommitID string             `json:"commit_id"`
 	BaseID   string             `json:"base_id,omitempty"`
 	Files    []DiffFileResponse `json:"files"`
+	// ExternalsChanged is set when the diff changes the root .nipaexternals.
+	ExternalsChanged []ExternalChangeResponse `json:"externals_changed,omitempty"`
 }
 
 type CreateBranchRequest struct {

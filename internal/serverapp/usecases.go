@@ -146,6 +146,7 @@ func BuildUsecases(repos usecase.Repositories, deps UsecaseDeps) Usecases {
 	pushUsecase = pushUsecase.WithStorageGate(chunkUsecase).WithChunkAccess(repos.Push, branchUsecase)
 
 	commonUsecase := usecase.NewCommon(repos.Org, repos.Project)
+	branchUsecase.WithExternalProjects(commonUsecase).WithServerHosts(cfg.PublicHosts()...)
 	maintenanceUsecase := usecase.NewMaintenance(repos.Maintenance, commonUsecase, orgUsecase, permissionUsecase, deps.Maintenance, node).WithAudit(auditUsecase)
 	serviceTokenUsecase := usecase.NewServiceToken(repos.ServiceToken, permissionUsecase, repos.User, commonUsecase, node).WithAudit(auditUsecase)
 	if deps.Maintenance != nil {

@@ -87,4 +87,6 @@ type ReportMergeRequestCheckRequest struct {
 type MergeRequestDiffResponse struct {
 	BaseID string             `json:"base_id,omitempty"`
 	Files  []DiffFileResponse `json:"files"`
+	// ExternalsChanged is set when the diff changes the root .nipaexternals.
+	ExternalsChanged []ExternalChangeResponse `json:"externals_changed,omitempty"`
 }

@@ -35,6 +35,20 @@ The matching is one set lookup per ancestor of each written path. A push
 that writes or removes the file also fills `PushEvent.Externals`, the
 webhook's `externals_changed` (`diffExternals` over the old and new file).
 
+Externals in the browser (`usecase/browser_externals.go`, docs/EXTERNALS.md
+4.9.2): `Branch.TreeListing` (REST tree listing; `TreeAt` keeps its old
+reads for gRPC) adds the externals declared in the listed folder and
+`Inside` for a path at or below one (200 instead of 404).
+`Branch.ExternalsChanges` turns the `.nipaexternals` change of a computed
+diff (commit or MR) into `externals_changed` with the target resolved and,
+for a readable commit-to-commit bump, up to 50 commits (`CommitLogUntil`).
+Targets resolve through `WithExternalProjects` (the `Common` usecase) and
+`HasProjectAccess(read)` on the target; absolute URLs count as this server
+for the request's host and `Config.PublicHosts` (`WithServerHosts`).
+Parsed files are cached per process by content hash (`externalsCache`, 256
+entries, cleared when full). Without the file, a listing sends the same
+statements as `TreeAt` (`TestTreeListing_ExternalsCost`).
+
 Tree invariant (`treeBuilder.build` in `usecase/push.go`): a directory never
 holds a name both as a file and as a subdirectory. `buildNewTree` is the only
 producer of a tree to store (push, the merge/squash/rebase strategies, git

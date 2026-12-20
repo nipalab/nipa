@@ -363,7 +363,7 @@ func (h *Handler) ReopenMergeRequest(appCtx http.AppContext) {
 }
 
 func (h *Handler) MergeRequestDiff(appCtx http.AppContext) {
-	_, project, err := h.resolveProject(appCtx)
+	org, project, err := h.resolveProject(appCtx)
 	if err != nil {
 		appCtx.HandleError(err)
 		return
@@ -382,6 +382,8 @@ func (h *Handler) MergeRequestDiff(appCtx http.AppContext) {
 	for _, file := range files {
 		resp.Files = append(resp.Files, toDiffFileResponse(file))
 	}
+	resp.ExternalsChanged = toExternalChangeResponses(
+		h.useCase.Branch().ExternalsChanges(appCtx.Context(), project.ID, files, externalsOrigin(appCtx, org, project)))
 	_ = appCtx.WriteJson(nethttp.StatusOK, resp)
 }
 

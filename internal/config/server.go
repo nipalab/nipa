@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -121,6 +122,24 @@ func (c *Config) BillingPageURL() string {
 		}
 	}
 	return ""
+}
+
+// PublicHosts are the host[:port]s of PUBLIC_BASE_URL and EMAIL_BASE_URL
+// (invalid or unset ones left out): the addresses an absolute
+// .nipaexternals URL may use to name a project of this server.
+func (c *Config) PublicHosts() []string {
+	var hosts []string
+	for _, raw := range []string{c.PublicBaseURL, c.EmailBaseURL} {
+		origin, err := webOrigin(raw)
+		if err != nil || origin == "" {
+			continue
+		}
+		_, host, _ := strings.Cut(origin, "://")
+		if !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	return hosts
 }
 
 func webOrigin(raw string) (string, error) {

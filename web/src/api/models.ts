@@ -139,21 +139,60 @@ export interface DeletedProjectResponse {
   purge_after?: string
 }
 
+// ExternalResponse is one external declared in the root .nipaexternals
+// (docs/EXTERNALS.md 4.9.2). project/rev/target_path are set only when the URL
+// names a project of this server the caller can read; sub_path only on
+// TreeResponse.external (the listed path below the external's mount).
+export interface ExternalResponse {
+  path: string
+  url: string
+  commit?: string
+  tag?: string
+  branch?: string
+  float?: boolean
+  root?: string
+  optional?: boolean
+  project?: string
+  rev?: string
+  target_path?: string
+  sub_path?: string
+}
+
 export interface TreeEntryResponse {
   name: string
   path: string
-  type: 'tree' | 'file'
+  // 'external' for an external the parent tracks nothing at (kind is then
+  // 'external' too); a tracked entry at an external path keeps its type and
+  // carries kind/external.
+  type: 'tree' | 'file' | 'external'
   mode?: number
   size_bytes?: number
   is_binary?: boolean
   hash?: string
   last_commit?: CommitResponse
+  kind?: 'external'
+  external?: ExternalResponse
 }
 
 export interface TreeResponse {
   path: string
   entries: TreeEntryResponse[]
   latest_commit?: CommitResponse
+  external?: ExternalResponse
+}
+
+// ExternalChangeResponse is one external a diff adds (old ''), removes (new
+// '') or re-pins; old/new are commit pins or tag=<name>, branch=<name>, head.
+// commits lists the target's commits from new back to old (newest first, at
+// most 50) only when the caller can read the target and new descends from old.
+export interface ExternalChangeResponse {
+  path: string
+  url: string
+  old: string
+  new: string
+  project?: string
+  commits?: CommitResponse[]
+  commits_truncated?: boolean
 }
 
 export interface BlobResponse {
@@ -236,6 +275,7 @@ export interface CommitDiffResponse {
   commit_id: string
   base_id?: string
   files: DiffFileResponse[]
+  externals_changed?: ExternalChangeResponse[]
 }
 
 export interface MergeabilityResponse {
@@ -285,6 +325,7 @@ export interface MergeRequestCheckResponse {
 export interface MergeRequestDiffResponse {
   base_id?: string
   files: DiffFileResponse[]
+  externals_changed?: ExternalChangeResponse[]
 }
 
 export type ReviewState = 'commented' | 'approved' | 'changes_requested'

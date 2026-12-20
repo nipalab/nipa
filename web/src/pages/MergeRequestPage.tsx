@@ -29,6 +29,7 @@ import { actorName, actorsFrom, type ActorLike } from '../components/ActorAvatar
 import { useConfirmAction } from '../components/confirm'
 import { FormDialog } from '../components/FormDialog'
 import { ChangesView } from '../components/repo/ChangesView'
+import { ExternalsChanges } from '../components/repo/Externals'
 import { IssueChips, collectIssueKeys, useIssues } from '../components/repo/IssueChips'
 import { IssuePicker, useIssueInsertion, useIssueTrackerEnabled } from '../components/repo/IssuePicker'
 import { MergeRequestCommits } from '../components/repo/MergeRequestCommits'
@@ -314,6 +315,7 @@ export default function MergeRequestPage() {
       {tab === 'files' && (
         <Stack direction="vertical" gap="normal">
           {diffLoading && <Loading />}
+          <ExternalsChanges changes={diff?.externals_changed} />
           <ChangesView
             files={files}
             threads={threads ?? []}
