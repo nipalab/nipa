@@ -154,4 +154,52 @@ class NipaApiClientTest {
         assertEquals("a%20b", NipaApiClient.encode("a b"));
         assertEquals("", NipaApiClient.encode(null));
     }
+
+    @Test
+    void listsOpenMergeRequestsAcrossPages() throws Exception {
+        nipa.on("GET " + P + "/merge-requests?limit=100&status=open", 200,
+                "{\"merge_requests\":[{\"number\":5,\"status\":\"open\",\"source_branch\":\"a\","
+                        + "\"target_branch\":\"main\",\"draft\":true}],\"next_cursor\":\"5\"}");
+        nipa.on("GET " + P + "/merge-requests?limit=100&status=open&after=5", 200,
+                "{\"merge_requests\":[{\"number\":2,\"status\":\"open\",\"source_branch\":\"b\","
+                        + "\"target_branch\":\"main\"}]}");
+        List<NipaModels.MergeRequest> all = client.getOpenMergeRequests("acme", "game");
+        assertEquals(2, all.size());
+        assertTrue(all.get(0).draft());
+        assertTrue(all.get(0).isOpen());
+        assertEquals("b", all.get(1).sourceBranch());
+    }
+
+    @Test
+    void mergeRequestPagingStopsOnARepeatedCursor() throws Exception {
+        nipa.on("GET " + P + "/merge-requests?limit=100&status=open", 200,
+                "{\"merge_requests\":null,\"next_cursor\":\"7\"}");
+        nipa.on("GET " + P + "/merge-requests?limit=100&status=open&after=7", 200,
+                "{\"merge_requests\":[],\"next_cursor\":\"7\"}");
+        assertTrue(client.getOpenMergeRequests("acme", "game").isEmpty());
+        assertEquals(2, nipa.requests.size());
+    }
+
+    @Test
+    void readsTreesAndBlobsAtARevision() throws Exception {
+        nipa.on("GET " + P + "/tree?rev=c1", 200,
+                "{\"path\":\"\",\"entries\":[{\"name\":\"Jenkinsfile\",\"path\":\"Jenkinsfile\",\"type\":\"file\"}]}");
+        nipa.on("GET " + P + "/tree?rev=c1&path=a%20b", 200, "{\"path\":\"a b\",\"entries\":[]}");
+        nipa.on("GET " + P + "/blob?rev=c1&path=Jenkinsfile", 200, "node {}");
+        assertEquals("Jenkinsfile", client.getTree("acme", "game", "c1", "").entries().get(0).name());
+        assertTrue(client.getTree("acme", "game", "c1", "a b").entries().isEmpty());
+        assertEquals("node {}", new String(client.getBlob("acme", "game", "c1", "Jenkinsfile"), StandardCharsets.UTF_8));
+        NipaApiException e = assertThrows(NipaApiException.class, () -> client.getBlob("acme", "game", "c1", "nope"));
+        assertTrue(e.isNotFound());
+        assertFalse(e.getMessage().contains("rev="), e.getMessage());
+    }
+
+    @Test
+    void tagTimestampsParseRfc3339() {
+        assertEquals(1762603200000L, new NipaModels.Tag("t", "v1", "c1", "2025-11-08T12:00:00Z").createdAtMillis());
+        assertEquals(1762603200123L,
+                new NipaModels.Tag("t", "v1", "c1", "2025-11-08T12:00:00.123456789Z").createdAtMillis());
+        assertEquals(0L, new NipaModels.Tag("t", "v1", "c1", null).createdAtMillis());
+        assertEquals(0L, new NipaModels.Tag("t", "v1", "c1", "yesterday").createdAtMillis());
+    }
 }

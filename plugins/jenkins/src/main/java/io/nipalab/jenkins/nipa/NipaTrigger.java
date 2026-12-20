@@ -174,28 +174,46 @@ public class NipaTrigger extends Trigger<Job<?, ?>> {
          */
         @POST
         public ListBoxModel doFillOrgItems(@AncestorInPath Item item, @QueryParameter String server) {
-            ListBoxModel m = new ListBoxModel();
             if (item == null || !item.hasPermission(Item.CONFIGURE)) {
-                return m;
+                return new ListBoxModel();
             }
-            Set<String> orgs = new TreeSet<>();
-            for (NipaProject p : configuredProjects(server)) {
-                orgs.add(p.getOrg());
-            }
-            orgs.forEach(o -> m.add(o, o));
             NipaTrigger current = currentTrigger(item);
-            keepCurrent(m, current == null ? null : current.getOrg());
-            return m;
+            return orgItems(server, current == null ? null : current.getOrg());
         }
 
         /** Projects configured for the selected server and organization. */
         @POST
         public ListBoxModel doFillProjectItems(
                 @AncestorInPath Item item, @QueryParameter String server, @QueryParameter String org) {
-            ListBoxModel m = new ListBoxModel();
             if (item == null || !item.hasPermission(Item.CONFIGURE)) {
-                return m;
+                return new ListBoxModel();
             }
+            NipaTrigger current = currentTrigger(item);
+            return projectItems(server, org, current == null ? null : current.getOrg(),
+                    current == null ? null : current.getProject());
+        }
+
+        /**
+         * Organizations of the projects configured under the selected server
+         * (every server for "any server"). The saved value is kept even when it
+         * is no longer configured, so saving the form never drops it. Shared with
+         * {@link NipaSCMSource}.
+         */
+        static ListBoxModel orgItems(@CheckForNull String server, @CheckForNull String currentOrg) {
+            ListBoxModel m = new ListBoxModel();
+            Set<String> orgs = new TreeSet<>();
+            for (NipaProject p : configuredProjects(server)) {
+                orgs.add(p.getOrg());
+            }
+            orgs.forEach(o -> m.add(o, o));
+            keepCurrent(m, currentOrg);
+            return m;
+        }
+
+        /** Projects configured for the selected server and organization (plus the saved one). */
+        static ListBoxModel projectItems(@CheckForNull String server, @CheckForNull String org,
+                @CheckForNull String currentOrg, @CheckForNull String currentProject) {
+            ListBoxModel m = new ListBoxModel();
             String o = Util.fixEmptyAndTrim(org);
             if (o == null) {
                 return m;
@@ -207,9 +225,8 @@ public class NipaTrigger extends Trigger<Job<?, ?>> {
                 }
             }
             projects.forEach(p -> m.add(p, p));
-            NipaTrigger current = currentTrigger(item);
-            if (current != null && o.equals(current.getOrg())) {
-                keepCurrent(m, current.getProject());
+            if (o.equals(currentOrg)) {
+                keepCurrent(m, currentProject);
             }
             return m;
         }

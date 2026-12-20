@@ -3,6 +3,9 @@ package io.nipalab.jenkins.nipa;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.List;
 
 /**
  * Typed views of the Nipa REST responses the plugin reads. Field names follow
@@ -11,6 +14,18 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  */
 public final class NipaModels {
     private NipaModels() {}
+
+    /** An RFC 3339 timestamp (Go {@code time.Time}) in epoch milliseconds; 0 when blank or unreadable. */
+    static long epochMillis(String timestamp) {
+        if (timestamp == null || timestamp.isBlank()) {
+            return 0L;
+        }
+        try {
+            return OffsetDateTime.parse(timestamp).toInstant().toEpochMilli();
+        } catch (DateTimeParseException e) {
+            return 0L;
+        }
+    }
 
     /** {@code GET /version}. */
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -38,7 +53,14 @@ public final class NipaModels {
     public record Tag(
             @JsonProperty("id") String id,
             @JsonProperty("name") String name,
-            @JsonProperty("commit_id") String commitId) {}
+            @JsonProperty("commit_id") String commitId,
+            @JsonProperty("created_at") String createdAt) {
+
+        /** {@code created_at} in epoch milliseconds, 0 when absent or unreadable. */
+        public long createdAtMillis() {
+            return epochMillis(createdAt);
+        }
+    }
 
     /** One entry of {@code GET .../commits} ({@code CommitResponse}). */
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -58,7 +80,33 @@ public final class NipaModels {
             @JsonProperty("title") String title,
             @JsonProperty("status") String status,
             @JsonProperty("source_branch") String sourceBranch,
-            @JsonProperty("target_branch") String targetBranch) {}
+            @JsonProperty("target_branch") String targetBranch,
+            @JsonProperty("draft") boolean draft) {
+
+        boolean isOpen() {
+            return "open".equals(status);
+        }
+    }
+
+    /** {@code GET .../merge-requests} ({@code MergeRequestListResponse}). */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record MergeRequestList(
+            @JsonProperty("merge_requests") List<MergeRequest> mergeRequests,
+            @JsonProperty("next_cursor") String nextCursor) {}
+
+    /** One entry of {@code GET .../tree} ({@code TreeEntryResponse}). */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record TreeEntry(
+            @JsonProperty("name") String name,
+            @JsonProperty("path") String path,
+            @JsonProperty("type") String type,
+            @JsonProperty("size_bytes") long sizeBytes) {}
+
+    /** {@code GET .../tree?rev=&path=} ({@code TreeResponse}): one directory. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Tree(
+            @JsonProperty("path") String path,
+            @JsonProperty("entries") List<TreeEntry> entries) {}
 
     /** Body of {@code POST .../merge-requests/{number}/checks}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)

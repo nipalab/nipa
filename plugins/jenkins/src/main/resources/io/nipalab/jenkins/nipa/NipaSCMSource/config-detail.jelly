@@ -1,0 +1,17 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:scm="/jenkins/scm/api/form">
+  <f:entry title="Server" field="server">
+    <f:select/>
+  </f:entry>
+  <f:entry title="Organization" field="org"
+           description="Organizations of the projects configured under Manage Jenkins → System → Nipa for the selected server.">
+    <f:select fillDependsOn="server" checkMethod="post"/>
+  </f:entry>
+  <f:entry title="Project" field="project"
+           description="The project's service token (read, contents:read; checks:write for nipaReportCheck) is used for indexing and checkouts.">
+    <f:select fillDependsOn="server org" checkMethod="post" checkDependsOn="org server"/>
+  </f:entry>
+  <f:entry title="Behaviours">
+    <scm:traits field="traits"/>
+  </f:entry>
+</j:jelly>

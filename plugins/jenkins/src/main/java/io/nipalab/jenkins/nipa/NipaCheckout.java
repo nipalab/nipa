@@ -56,6 +56,9 @@ final class NipaCheckout {
     String sparse;
     String tool;
     boolean clean;
+    /** Set by {@link NipaSCM}: the exact ref of a Multibranch head, bypassing the {@code NIPA_*} defaults. */
+    @CheckForNull
+    Ref fixedRef;
 
     /** What to check out: a branch (maybe pinned to a commit), a tag, a commit, or the default branch. */
     record Ref(@CheckForNull String cloneBranch, @CheckForNull String tag, @CheckForNull String pin) {
@@ -206,6 +209,9 @@ final class NipaCheckout {
      * without {@code NIPA_*} values the project's default branch.
      */
     Ref ref(EnvVars env) throws AbortException {
+        if (fixedRef != null) {
+            return fixedRef;
+        }
         int explicit = (branch != null ? 1 : 0) + (tag != null ? 1 : 0) + (commit != null ? 1 : 0);
         if (explicit > 1) {
             throw new AbortException(WHO + ": set at most one of branch, tag and commit");
