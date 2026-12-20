@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.AbortException;
 import hudson.model.TaskListener;
-import hudson.scm.NullChangeLogParser;
 import hudson.scm.PollingResult;
 import hudson.scm.SCMRevisionState;
 import hudson.util.FormValidation;
@@ -110,7 +109,7 @@ class NipaSCMSourceTest {
     @Test
     void defaultsDiscoverBranchesWithoutMergeRequestsAndMergeRequests() throws Exception {
         NipaSCMSource s = source();
-        assertEquals(2, s.getTraits().size());
+        assertEquals(3, s.getTraits().size());
         Map<String, String> found = discover(s, null);
         // feature is MR !3's source: built as MR-3 only; MR-4's source branch is gone; tags are off
         assertEquals(Map.of("main", "c1", "dev", "c3", "MR-3", "c2"), found);
@@ -181,7 +180,10 @@ class NipaSCMSourceTest {
         assertEquals(new NipaMergeRequestSCMHead(3, "feature", "main", null), mr);
         List<hudson.model.Action> actions = source().fetchActions(mr, null, TaskListener.NULL);
         assertEquals("Fix crash", ((ObjectMetadataAction) actions.get(0)).getObjectDisplayName());
-        assertTrue(source().fetchActions(new NipaBranchSCMHead("main"), null, TaskListener.NULL).isEmpty());
+        // since phase 4 a branch has no display name but its web UI URL
+        List<hudson.model.Action> branch = source().fetchActions(new NipaBranchSCMHead("main"), null, TaskListener.NULL);
+        assertNull(((ObjectMetadataAction) branch.get(0)).getObjectDisplayName());
+        assertEquals(nipa.url() + "/acme/game/tree/main", ((ObjectMetadataAction) branch.get(0)).getObjectUrl());
     }
 
     @Test
@@ -313,7 +315,7 @@ class NipaSCMSourceTest {
 
         assertFalse(head.supportsPolling());
         assertFalse(head.requiresWorkspaceForPolling());
-        assertInstanceOf(NullChangeLogParser.class, head.createChangeLogParser());
+        assertInstanceOf(NipaChangeLogParser.class, head.createChangeLogParser());
         assertEquals(SCMRevisionState.NONE, head.calcRevisionsFromBuild(null, null, null, TaskListener.NULL));
         assertEquals(PollingResult.NO_CHANGES,
                 head.compareRemoteRevisionWith(null, null, null, TaskListener.NULL, SCMRevisionState.NONE));
@@ -381,14 +383,14 @@ class NipaSCMSourceTest {
         f.set(s, null);
         assertTrue(s.getTraits().isEmpty());
         s.readResolve();
-        assertEquals(2, s.getTraits().size());
+        assertEquals(3, s.getTraits().size());
     }
 
     @Test
     void descriptorFormsAndChecks() throws Exception {
         NipaSCMSource.DescriptorImpl d = j.jenkins.getDescriptorByType(NipaSCMSource.DescriptorImpl.class);
         assertEquals("Nipa", d.getDisplayName());
-        assertEquals(2, d.getTraitsDefaults().size());
+        assertEquals(3, d.getTraitsDefaults().size());
         var lists = d.getTraitsDescriptorLists();
         assertEquals("Within project", lists.get(0).getName());
         assertTrue(lists.get(0).stream().anyMatch(x -> x instanceof NipaBranchDiscoveryTrait.DescriptorImpl));

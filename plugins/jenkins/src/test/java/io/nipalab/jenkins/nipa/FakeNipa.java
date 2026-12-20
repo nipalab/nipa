@@ -19,6 +19,8 @@ final class FakeNipa implements AutoCloseable {
 
     private final HttpServer server;
     private final Map<String, Reply> routes = new ConcurrentHashMap<>();
+    /** Route + body substring → reply; checked before {@link #routes}. */
+    private final Map<String, Reply> bodyRoutes = new ConcurrentHashMap<>();
     final List<Request> requests = new CopyOnWriteArrayList<>();
 
     FakeNipa() throws IOException {
@@ -31,8 +33,17 @@ final class FakeNipa implements AutoCloseable {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             requests.add(new Request(
                     exchange.getRequestMethod(), target, exchange.getRequestHeaders().getFirst("Authorization"), body));
-            Reply reply = routes.getOrDefault(
-                    exchange.getRequestMethod() + " " + target, new Reply(404, "{\"error\":\"not found\"}"));
+            String route = exchange.getRequestMethod() + " " + target;
+            Reply reply = null;
+            for (Map.Entry<String, Reply> e : bodyRoutes.entrySet()) {
+                int sep = e.getKey().indexOf('|');
+                if (e.getKey().substring(0, sep).equals(route) && body.contains(e.getKey().substring(sep + 1))) {
+                    reply = e.getValue();
+                }
+            }
+            if (reply == null) {
+                reply = routes.getOrDefault(route, new Reply(404, "{\"error\":\"not found\"}"));
+            }
             byte[] bytes = reply.body().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(reply.status(), bytes.length == 0 ? -1 : bytes.length);
@@ -45,6 +56,12 @@ final class FakeNipa implements AutoCloseable {
 
     FakeNipa on(String route, int status, String body) {
         routes.put(route, new Reply(status, body));
+        return this;
+    }
+
+    /** Like {@link #on}, but only for requests whose body contains {@code bodyPart}. */
+    FakeNipa onBody(String route, String bodyPart, int status, String body) {
+        bodyRoutes.put(route + "|" + bodyPart, new Reply(status, body));
         return this;
     }
 

@@ -6,6 +6,7 @@ import hudson.EnvVars;
 import hudson.Extension;
 import hudson.Util;
 import hudson.model.Item;
+import hudson.model.Run;
 import hudson.model.TaskListener;
 import hudson.util.ListBoxModel;
 import java.io.Serial;
@@ -153,15 +154,27 @@ public class NipaReportCheckStep extends Step {
                 listener.getLogger().printf("Nipa: reported check '%s' = %s on %s/%s !%d at %s%n",
                         step.name, step.state, org, project, mr, head);
             } catch (NipaApiException e) {
-                if (e.isConflict()) {
-                    listener.getLogger().printf(
-                            "WARNING: Nipa did not record check '%s' for %s/%s !%d: the source branch moved past %s (%s)%n",
-                            step.name, org, project, mr, head, e.getMessage());
-                    return null;
+                if (!e.isConflict()) {
+                    // not recorded: a failed manual call leaves the final report to NipaAutoChecks
+                    throw new AbortException(e.getMessage());
                 }
-                throw new AbortException(e.getMessage());
+                listener.getLogger().printf(
+                        "WARNING: Nipa did not record check '%s' for %s/%s !%d: the source branch moved past %s (%s)%n",
+                        step.name, org, project, mr, head, e.getMessage());
             }
+            recordReported(step.name);
             return null;
+        }
+
+        /**
+         * The Jenkinsfile owns this check now (reported, or rejected because
+         * the head moved on): {@link NipaAutoChecks} skips its final report.
+         */
+        private void recordReported(String name) throws java.io.IOException, InterruptedException {
+            Run<?, ?> run = getContext().get(Run.class);
+            if (run != null) {
+                NipaReportedChecksAction.record(run, name);
+            }
         }
 
         private static String pick(String explicit, String fromEnv) {

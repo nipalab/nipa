@@ -1,0 +1,11 @@
+<div>
+  For every build of a merge request job (<code>MR-&lt;n&gt;</code>), report a status check on the
+  merge request at the built commit: <code>pending</code> when the build starts, then
+  <code>success</code> when it succeeds or <code>failed</code> for any other result (unstable,
+  failure, aborted, not built). The details link is the build page. Needs the
+  <code>checks:write</code> scope on the project's service token.
+  <p>
+  If the Jenkinsfile calls <code>nipaReportCheck</code> with the same check name, the
+  automatic final report of that build is skipped (the manual call wins).
+  Remove this behaviour to turn automatic checks off.
+</div>

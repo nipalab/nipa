@@ -14,6 +14,7 @@ import hudson.tasks.BuildStepDescriptor;
 import hudson.tasks.Builder;
 import hudson.util.ListBoxModel;
 import java.io.IOException;
+import java.util.Map;
 import jenkins.tasks.SimpleBuildStep;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -142,7 +143,8 @@ public class NipaCheckoutBuilder extends Builder implements SimpleBuildStep {
         spec.sparse = sparse;
         spec.tool = tool;
         spec.clean = clean;
-        run.addOrReplaceAction(new NipaCheckoutAction(spec.perform(run, workspace, env, launcher, listener)));
+        Map<String, String> values = spec.perform(run, workspace, env, launcher, listener);
+        run.addOrReplaceAction(new NipaCheckoutAction(values, spec.projectUrl));
     }
 
     @Extension

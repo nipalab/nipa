@@ -29,6 +29,7 @@ import jenkins.scm.api.SCMRevision;
 import jenkins.scm.api.SCMSource;
 import jenkins.scm.api.SCMSourceCriteria;
 import jenkins.scm.api.SCMSourceDescriptor;
+import jenkins.scm.api.SCMSourceEvent;
 import jenkins.scm.api.SCMSourceOwner;
 import jenkins.scm.api.metadata.ObjectMetadataAction;
 import jenkins.scm.api.trait.SCMSourceRequest;
@@ -56,32 +57,64 @@ import org.kohsuke.stapler.verb.POST;
  */
 public class NipaSCMSource extends SCMSource {
     static final String WHO = "Nipa branch source";
+    /**
+     * Version of the saved trait list. 0 (absent in XML) = saved before
+     * automatic MR checks existed: {@link #readResolve} adds
+     * {@link NipaReportChecksTrait} once, so checks are on by default for old
+     * jobs too. A source saved since then keeps whatever its traits say, so
+     * removing the trait persists.
+     */
+    static final int TRAITS_VERSION = 1;
 
     private final String org;
     private final String project;
     @CheckForNull
     private String server;
     private List<SCMSourceTrait> traits;
+    private int traitsVersion;
 
     @DataBoundConstructor
     public NipaSCMSource(String org, String project) {
         this.org = Util.fixNull(org).strip();
         this.project = Util.fixNull(project).strip();
         this.traits = defaultTraits();
+        this.traitsVersion = TRAITS_VERSION;
     }
 
     static List<SCMSourceTrait> defaultTraits() {
         List<SCMSourceTrait> t = new ArrayList<>();
         t.add(new NipaBranchDiscoveryTrait(NipaBranchDiscoveryTrait.EXCLUDE_MR_BRANCHES));
         t.add(new NipaMergeRequestDiscoveryTrait());
+        t.add(new NipaReportChecksTrait());
         return t;
     }
 
     protected Object readResolve() {
         if (traits == null) {
             traits = defaultTraits();
+        } else if (traitsVersion < 1 && reportChecksTrait() == null) {
+            traits = new ArrayList<>(traits);
+            traits.add(new NipaReportChecksTrait());
         }
+        traitsVersion = TRAITS_VERSION;
         return this;
+    }
+
+    /** The automatic MR check settings, or null when the source does not report checks. */
+    @CheckForNull
+    NipaReportChecksTrait reportChecksTrait() {
+        for (SCMSourceTrait t : getTraits()) {
+            if (t instanceof NipaReportChecksTrait r) {
+                return r;
+            }
+        }
+        return null;
+    }
+
+    /** The project's page in the Nipa web UI, or null when the project is not configured. */
+    @CheckForNull
+    String webUrl() {
+        return NipaWebLinks.configured(server, org, project);
     }
 
     public String getOrg() {
@@ -300,13 +333,49 @@ public class NipaSCMSource extends SCMSource {
         return names;
     }
 
+    /** The project URL in the Nipa web UI as metadata and a sidebar link on the Multibranch job. */
+    @NonNull
+    @Override
+    protected List<Action> retrieveActions(@CheckForNull SCMSourceEvent event, @NonNull TaskListener listener) {
+        List<Action> actions = new ArrayList<>();
+        String url = webUrl();
+        if (url != null) {
+            actions.add(new ObjectMetadataAction(null, null, url));
+            actions.add(new NipaLinkAction("View project in Nipa", url));
+        }
+        return actions;
+    }
+
+    /**
+     * MR title (display name) and the head's page in the Nipa web UI: the
+     * branch tree, the merge request, or the tag list.
+     */
     @NonNull
     @Override
     protected List<Action> retrieveActions(@NonNull SCMHead head, @CheckForNull SCMHeadEvent event,
             @NonNull TaskListener listener) {
         List<Action> actions = new ArrayList<>();
-        if (head instanceof NipaMergeRequestSCMHead mr && !blank(mr.getTitle())) {
-            actions.add(new ObjectMetadataAction(mr.getTitle(), null, null));
+        String base = webUrl();
+        String url = null;
+        String label = null;
+        if (base != null) {
+            if (head instanceof NipaMergeRequestSCMHead mr) {
+                url = NipaWebLinks.mergeRequest(base, mr.getNumber());
+                label = "View merge request in Nipa";
+            } else if (head instanceof NipaTagSCMHead) {
+                url = NipaWebLinks.tags(base);
+                label = "View tags in Nipa";
+            } else {
+                url = NipaWebLinks.branch(base, head.getName());
+                label = "View branch in Nipa";
+            }
+        }
+        String title = head instanceof NipaMergeRequestSCMHead mr && !blank(mr.getTitle()) ? mr.getTitle() : null;
+        if (title != null || url != null) {
+            actions.add(new ObjectMetadataAction(title, null, url));
+        }
+        if (url != null) {
+            actions.add(new NipaLinkAction(label, url));
         }
         return actions;
     }

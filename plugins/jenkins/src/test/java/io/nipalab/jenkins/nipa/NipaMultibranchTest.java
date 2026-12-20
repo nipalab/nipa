@@ -192,6 +192,27 @@ class NipaMultibranchTest {
     }
 
     @Test
+    void configRoundtripKeepsTheReportChecksTrait() throws Exception {
+        WorkflowMultiBranchProject mp = j.createProject(WorkflowMultiBranchProject.class, "game");
+        NipaSCMSource source = new NipaSCMSource("acme", "game");
+        NipaReportChecksTrait checks = new NipaReportChecksTrait();
+        checks.setCheckName("ci/build");
+        source.setTraits(List.of(new NipaMergeRequestDiscoveryTrait(), checks));
+        mp.getSourcesList().add(new BranchSource(source));
+        j.configRoundtrip(mp);
+        NipaSCMSource n = assertInstanceOf(NipaSCMSource.class, mp.getSCMSources().get(0));
+        assertEquals(2, n.getTraits().size());
+        assertEquals("ci/build", n.reportChecksTrait().getCheckName());
+        // the default traits shown for a new source include automatic checks
+        NipaSCMSource.DescriptorImpl d = j.jenkins.getDescriptorByType(NipaSCMSource.DescriptorImpl.class);
+        assertTrue(d.getTraitsDefaults().stream().anyMatch(t -> t instanceof NipaReportChecksTrait));
+        NipaReportChecksTrait.DescriptorImpl td = j.jenkins.getDescriptorByType(NipaReportChecksTrait.DescriptorImpl.class);
+        assertEquals("Report merge request checks", td.getDisplayName());
+        assertEquals(hudson.util.FormValidation.Kind.WARNING, td.doCheckCheckName(" ").kind);
+        assertEquals(hudson.util.FormValidation.Kind.OK, td.doCheckCheckName("jenkins").kind);
+    }
+
+    @Test
     void scriptedSourceWithDefaults() throws Exception {
         WorkflowMultiBranchProject mp = j.createProject(WorkflowMultiBranchProject.class, "game");
         mp.getSourcesList().add(new BranchSource(new NipaSCMSource("gone", "old")));
