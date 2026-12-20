@@ -367,6 +367,36 @@ describe('WebhookSettings', () => {
     act(() => root.unmount())
   })
 
+  it('keeps the current events when switching from a preset to picking events', async () => {
+    const all = WEBHOOK_EVENTS.map((entry) => entry.value)
+    vi.mocked(endpoints.listWebhooks).mockResolvedValue([hook({ events: all })])
+    vi.mocked(endpoints.updateWebhook).mockResolvedValue(hook())
+    const { container, root } = await render(<WebhookSettings org="acme" project="game" />)
+    await waitFor(() => container.textContent?.includes('All events') ?? false)
+    await menuAction('ci', 'Edit')
+    await waitFor(() => document.body.querySelector('[role="dialog"]') !== null)
+    expect(radio('all')?.checked).toBe(true)
+
+    click(radio('custom'))
+    expect(document.body.textContent).toContain(`${all.length} of ${all.length} selected`)
+    click(box('mr.updated'))
+    click(submit('Save changes'))
+    await waitFor(() => vi.mocked(endpoints.updateWebhook).mock.calls.length > 0)
+    expect(vi.mocked(endpoints.updateWebhook).mock.calls[0][3].events).toEqual(all.filter((value) => value !== 'mr.updated'))
+    act(() => root.unmount())
+    document.body.innerHTML = ''
+
+    // A new webhook starts the picker from "Pushes only".
+    vi.mocked(endpoints.listWebhooks).mockResolvedValue([])
+    const fresh = await openDialog()
+    click(radio('all'))
+    click(radio('push'))
+    click(radio('custom'))
+    expect(document.body.textContent).toContain(`1 of ${all.length} selected`)
+    expect(box('push')?.checked).toBe(true)
+    act(() => fresh.root.unmount())
+  })
+
   it('shows deliveries and redelivers one', async () => {
     vi.mocked(endpoints.listWebhooks).mockResolvedValue([hook()])
     vi.mocked(endpoints.listWebhookDeliveries).mockResolvedValue([

@@ -396,9 +396,7 @@ function WebhookDialog({
   const [name, setName] = useState(webhook?.name ?? '')
   const [url, setUrl] = useState(webhook?.url ?? '')
   const [mode, setMode] = useState<EventMode>(initialMode)
-  const [picked, setPicked] = useState<string[]>(
-    webhook && initialMode === 'custom' ? webhook.events : ['push'],
-  )
+  const [picked, setPicked] = useState<string[]>(webhook?.events.length ? webhook.events : ['push'])
   const [pathPrefix, setPathPrefix] = useState(webhook?.path_prefix ?? '')
   const [isActive, setIsActive] = useState(webhook?.is_active ?? true)
   const [verifyTLS, setVerifyTLS] = useState(!(webhook?.insecure_tls ?? false))
@@ -406,6 +404,13 @@ function WebhookDialog({
   const events = mode === 'push' ? ['push'] : mode === 'all' ? ALL_EVENTS : picked
   const urlInvalid = url.trim() !== '' && !isPayloadURL(url)
   const pushSelected = events.includes('push')
+
+  // choosePreset seeds the picker with what the current preset sends, so
+  // switching from Everything to Pick events to drop one event keeps the rest.
+  function choosePreset(next: EventMode) {
+    if (next === 'custom' && mode !== 'custom') setPicked(events)
+    setMode(next)
+  }
 
   function toggleEvent(value: string) {
     setPicked((current) => (current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value]))
@@ -469,7 +474,7 @@ function WebhookDialog({
         <div className="nipa-choices" role="radiogroup" aria-label="Which events trigger this webhook">
           {EVENT_PRESETS.map((preset) => (
             <label key={preset.mode} className="nipa-choice" data-selected={mode === preset.mode}>
-              <Radio name="webhook-events" value={preset.mode} checked={mode === preset.mode} onChange={() => setMode(preset.mode)} />
+              <Radio name="webhook-events" value={preset.mode} checked={mode === preset.mode} onChange={() => choosePreset(preset.mode)} />
               <span>
                 <span className="nipa-choice-title">{preset.title}</span>
                 <span className="nipa-choice-desc">{preset.description}</span>
