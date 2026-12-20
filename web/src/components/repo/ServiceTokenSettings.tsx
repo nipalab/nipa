@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import { ActionList, ActionMenu, Button, Checkbox, CheckboxGroup, FormControl, Stack, TextInput } from '@primer/react'
+import { Button, Checkbox, FormControl, Label, SegmentedControl, Stack, Text, TextInput } from '@primer/react'
+import { KeyIcon, PlusIcon } from '@primer/octicons-react'
 import { createServiceToken, listServiceTokens, revokeServiceToken } from '../../api/endpoints'
 import type { CreateServiceTokenInput, ServiceTokenResponse } from '../../api/models'
 import { useAction, useAsync } from '../../hooks'
 import { useConfirmAction } from '../confirm'
-import { DataTable, type Column } from '../DataTable'
 import { FormDialog } from '../FormDialog'
 import { SecretReveal } from '../SecretReveal'
 import { SettingsCard } from '../SettingsCard'
 import { Timestamp } from '../Timestamp'
-import { ErrorBanner, Mono } from '../ui'
+import { ErrorBanner } from '../ui'
 
 export const SERVICE_TOKEN_SCOPES: { value: string; title: string; label: string }[] = [
   { value: 'read', title: 'Read', label: 'Read commits, tags, branches and merge requests.' },
@@ -27,9 +27,12 @@ const EXPIRATION_OPTIONS: { value: string; label: string; days?: number }[] = [
   { value: '30', label: '30 days', days: 30 },
   { value: '60', label: '60 days', days: 60 },
   { value: '90', label: '90 days', days: 90 },
-  { value: 'custom', label: 'Custom…' },
-  { value: 'never', label: 'No expiration' },
+  { value: 'custom', label: 'Custom' },
+  { value: 'never', label: 'Never' },
 ]
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const EXPIRING_SOON_MS = 7 * DAY_MS
 
 function localDate(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0')
@@ -61,10 +64,27 @@ export function endOfLocalDay(date: string): string {
   return new Date(year, month - 1, day, 23, 59, 59).toISOString()
 }
 
-function tokenState(token: ServiceTokenResponse): string {
-  if (token.revoked_at) return 'Revoked'
-  if (token.expires_at && new Date(token.expires_at).getTime() <= Date.now()) return 'Expired'
-  return 'Active'
+export type TokenState = 'active' | 'expiring' | 'expired' | 'revoked'
+
+export function tokenState(token: ServiceTokenResponse, now = Date.now()): TokenState {
+  if (token.revoked_at) return 'revoked'
+  if (token.expires_at) {
+    const left = new Date(token.expires_at).getTime() - now
+    if (left <= 0) return 'expired'
+    if (left <= EXPIRING_SOON_MS) return 'expiring'
+  }
+  return 'active'
+}
+
+export function scopeTitle(scope: string): string {
+  return SERVICE_TOKEN_SCOPES.find((entry) => entry.value === scope)?.title ?? scope
+}
+
+const STATE_DOT: Record<TokenState, string> = {
+  active: 'var(--fgColor-success)',
+  expiring: 'var(--fgColor-attention)',
+  expired: 'var(--fgColor-muted)',
+  revoked: 'var(--fgColor-muted)',
 }
 
 export function ServiceTokenSettings({ org, project }: { org: string; project: string }) {
@@ -72,6 +92,7 @@ export function ServiceTokenSettings({ org, project }: { org: string; project: s
   const { data: tokens, error, loading, reload } = useAsync(() => listServiceTokens(org, project), [org, project])
   const { run, error: actionError, clearError } = useAction()
   const [creating, setCreating] = useState(false)
+  const [showInactive, setShowInactive] = useState(false)
   const [revealed, setRevealed] = useState<{ name: string; token: string } | null>(null)
 
   async function handleRevoke(token: ServiceTokenResponse) {
@@ -87,75 +108,70 @@ export function ServiceTokenSettings({ org, project }: { org: string; project: s
     })
   }
 
-  const columns: Column<ServiceTokenResponse>[] = [
-    {
-      id: 'name',
-      header: 'Name',
-      rowHeader: true,
-      renderCell: (token) => (
-        <>
-          {token.name}
-          <div>
-            <Mono>{token.hint}…</Mono>
-          </div>
-        </>
-      ),
-    },
-    { id: 'scopes', header: 'Scopes', renderCell: (token) => token.scopes.join(', ') },
-    { id: 'state', header: 'State', renderCell: (token) => tokenState(token) },
-    {
-      id: 'used',
-      header: 'Last used',
-      renderCell: (token) => (token.last_used_at ? <Timestamp value={token.last_used_at} /> : 'Never'),
-    },
-    {
-      id: 'expires',
-      header: 'Expires',
-      renderCell: (token) => (token.expires_at ? <Timestamp value={token.expires_at} /> : 'Never'),
-    },
-    {
-      id: 'actions',
-      header: '',
-      align: 'end',
-      renderCell: (token) =>
-        token.revoked_at ? null : (
-          <Button size="small" variant="danger" onClick={() => void handleRevoke(token)}>
-            Revoke
-          </Button>
-        ),
-    },
-  ]
+  const all = tokens ?? []
+  const usable = all.filter((token) => {
+    const state = tokenState(token)
+    return state === 'active' || state === 'expiring'
+  })
+  const inactive = all.filter((token) => !usable.includes(token))
 
   return (
     <Stack direction="vertical" gap="normal">
       <SettingsCard
         title="Service tokens"
-        description="Project-scoped tokens for integrations such as BugBase. A token acts as the admin who created it, limited to this project and its scopes."
+        description="Project-scoped tokens for CI and integrations such as BugBase. A token acts as the admin who created it, limited to this project and its scopes."
         actions={
-          <Button size="small" onClick={() => setCreating(true)}>
-            Create token
+          <Button size="small" variant="primary" leadingVisual={PlusIcon} onClick={() => setCreating(true)}>
+            New token
           </Button>
         }
       >
-        <ErrorBanner error={actionError ?? error} onDismiss={actionError ? clearError : undefined} />
-        {revealed && (
-          <SecretReveal
-            title={`Token ${revealed.name} created`}
-            message="Make sure to copy your service token now. You won't be able to see it again."
-            secret={revealed.token}
-            copyLabel="Copy token"
-            onDismiss={() => setRevealed(null)}
-          />
+        {(actionError || error || revealed) && (
+          <div className="nipa-srow-notices">
+            <ErrorBanner error={actionError ?? error} onDismiss={actionError ? clearError : undefined} />
+            {revealed && (
+              <SecretReveal
+                title={`Token ${revealed.name} created`}
+                message="Make sure to copy your service token now. You won't be able to see it again."
+                secret={revealed.token}
+                copyLabel="Copy token"
+                onDismiss={() => setRevealed(null)}
+              />
+            )}
+          </div>
+        )}
+
+        {loading && all.length === 0 && <div className="nipa-srow-empty">Loading tokens…</div>}
+        {!loading && usable.length === 0 && (
+          <div className="nipa-srow-empty">
+            <KeyIcon size={24} />
+            <div style={{ fontWeight: 600, marginTop: 8 }}>No active service tokens</div>
+            <div>Create one to let CI or an integration talk to this project.</div>
+          </div>
+        )}
+
+        {usable.map((token) => (
+          <div key={token.id} className="nipa-srow-item">
+            <TokenRow token={token} onRevoke={() => void handleRevoke(token)} />
+          </div>
+        ))}
+
+        {inactive.length > 0 && (
+          <>
+            <div className="nipa-srow-toggle">
+              <Button size="small" variant="invisible" onClick={() => setShowInactive((value) => !value)}>
+                {showInactive ? 'Hide' : 'Show'} revoked and expired ({inactive.length})
+              </Button>
+            </div>
+            {showInactive &&
+              inactive.map((token) => (
+                <div key={token.id} className="nipa-srow-item" data-dim="true">
+                  <TokenRow token={token} />
+                </div>
+              ))}
+          </>
         )}
       </SettingsCard>
-
-      <DataTable
-        label="Service tokens"
-        loading={loading}
-        data={tokens ?? []}
-        columns={columns}
-        empty="No service tokens. Create one to connect an integration."
-      />
 
       {creating && (
         <CreateServiceTokenDialog
@@ -173,6 +189,68 @@ export function ServiceTokenSettings({ org, project }: { org: string; project: s
   )
 }
 
+function TokenRow({ token, onRevoke }: { token: ServiceTokenResponse; onRevoke?: () => void }) {
+  const state = tokenState(token)
+
+  return (
+    <div className="nipa-srow-row">
+      <span className="nipa-srow-icon" style={{ color: STATE_DOT[state] }} aria-hidden="true">
+        <KeyIcon />
+      </span>
+      <div className="nipa-srow-main">
+        <div className="nipa-srow-title">
+          <span className="nipa-srow-name">{token.name}</span>
+          {state === 'revoked' && <Label variant="secondary">Revoked</Label>}
+          {state === 'expired' && <Label variant="secondary">Expired</Label>}
+          {state === 'expiring' && <Label variant="attention">Expires soon</Label>}
+          {token.scopes.map((scope) => (
+            <Label key={scope} variant="accent" title={scope}>
+              {scopeTitle(scope)}
+            </Label>
+          ))}
+        </div>
+        <span className="nipa-srow-sub">{token.hint}…</span>
+        <div className="nipa-srow-meta">
+          <span>
+            {token.last_used_at ? (
+              <>
+                Last used <Timestamp value={token.last_used_at} />
+              </>
+            ) : (
+              'Never used'
+            )}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            {token.revoked_at ? (
+              <>
+                Revoked <Timestamp value={token.revoked_at} />
+              </>
+            ) : token.expires_at ? (
+              <>
+                {state === 'expired' ? 'Expired' : 'Expires'} <Timestamp value={token.expires_at} />
+              </>
+            ) : (
+              <span style={{ color: 'var(--fgColor-attention)' }}>No expiration</span>
+            )}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Created <Timestamp value={token.created_at} />
+          </span>
+        </div>
+      </div>
+      {onRevoke && (
+        <div className="nipa-srow-actions">
+          <Button size="small" variant="danger" onClick={onRevoke} aria-label={`Revoke ${token.name}`}>
+            Revoke
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function CreateServiceTokenDialog({
   onClose,
   onCreate,
@@ -187,7 +265,6 @@ function CreateServiceTokenDialog({
   const day = expiryDay(expiration, custom)
   const today = localDate(new Date())
   const customInvalid = expiration === 'custom' && (custom === '' || custom < today)
-  const expirationLabel = EXPIRATION_OPTIONS.find((option) => option.value === expiration)?.label ?? '30 days'
 
   function toggleScope(value: string) {
     setScopes((current) => (current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value]))
@@ -196,6 +273,7 @@ function CreateServiceTokenDialog({
   return (
     <FormDialog
       title="New service token"
+      width="large"
       submitLabel="Generate token"
       submitDisabled={name.trim() === '' || scopes.length === 0 || customInvalid}
       onClose={onClose}
@@ -207,36 +285,38 @@ function CreateServiceTokenDialog({
         })
       }
     >
-      <FormControl required>
-        <FormControl.Label>Token name</FormControl.Label>
-        <TextInput
-          block
-          autoFocus
-          placeholder="e.g. BugBase integration"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <FormControl.Caption>A unique name that tells you what this token is used for.</FormControl.Caption>
-      </FormControl>
+      <section className="nipa-form-section">
+        <FormControl required>
+          <FormControl.Label>Token name</FormControl.Label>
+          <TextInput
+            block
+            autoFocus
+            placeholder="e.g. BugBase integration"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <FormControl.Caption>A unique name that tells you what this token is used for.</FormControl.Caption>
+        </FormControl>
+      </section>
 
-      <FormControl>
-        <FormControl.Label>Expiration</FormControl.Label>
+      <section className="nipa-form-section">
+        <h3>Expiration</h3>
         <Stack direction="horizontal" gap="condensed" align="center" wrap="wrap">
-          <ActionMenu>
-            <ActionMenu.Button aria-label="Token expiration">{expirationLabel}</ActionMenu.Button>
-            <ActionMenu.Overlay width="small">
-              <ActionList selectionVariant="single" aria-label="Expiration">
-                {EXPIRATION_OPTIONS.map((option) => (
-                  <ActionList.Item key={option.value} selected={option.value === expiration} onSelect={() => setExpiration(option.value)}>
-                    {option.label}
-                  </ActionList.Item>
-                ))}
-              </ActionList>
-            </ActionMenu.Overlay>
-          </ActionMenu>
+          <SegmentedControl
+            aria-label="Token expiration"
+            size="small"
+            onChange={(index) => setExpiration(EXPIRATION_OPTIONS[index].value)}
+          >
+            {EXPIRATION_OPTIONS.map((option) => (
+              <SegmentedControl.Button key={option.value} selected={option.value === expiration}>
+                {option.label}
+              </SegmentedControl.Button>
+            ))}
+          </SegmentedControl>
           {expiration === 'custom' && (
             <TextInput
               type="date"
+              size="small"
               aria-label="Expiration date"
               min={today}
               value={custom}
@@ -244,33 +324,41 @@ function CreateServiceTokenDialog({
             />
           )}
         </Stack>
-        {expiration === 'never' ? (
-          <FormControl.Caption>
-            <span style={{ color: 'var(--fgColor-attention)' }}>
-              The token never expires and stays valid until revoked; an expiration date is recommended.
-            </span>
-          </FormControl.Caption>
-        ) : day ? (
-          <FormControl.Caption>The token will expire on {formatDay(day)}.</FormControl.Caption>
-        ) : (
-          <FormControl.Caption>Pick the last day the token works.</FormControl.Caption>
-        )}
-      </FormControl>
+        <Text as="p" style={{ margin: 0, fontSize: 12, color: expiration === 'never' ? 'var(--fgColor-attention)' : 'var(--fgColor-muted)' }}>
+          {expiration === 'never'
+            ? 'The token never expires and stays valid until revoked; an expiration date is recommended.'
+            : day
+              ? `The token will expire on ${formatDay(day)}.`
+              : 'Pick the last day the token works.'}
+        </Text>
+      </section>
 
-      <CheckboxGroup>
-        <CheckboxGroup.Label>Scopes</CheckboxGroup.Label>
-        <CheckboxGroup.Caption>The token acts as you, limited to this project and the scopes below.</CheckboxGroup.Caption>
-        {SERVICE_TOKEN_SCOPES.map((entry) => (
-          <FormControl key={entry.value}>
-            <Checkbox value={entry.value} checked={scopes.includes(entry.value)} onChange={() => toggleScope(entry.value)} />
-            <FormControl.Label>
-              {entry.title} <Mono style={{ color: 'var(--fgColor-muted)', fontWeight: 400 }}>{entry.value}</Mono>
-            </FormControl.Label>
-            <FormControl.Caption>{entry.label}</FormControl.Caption>
-          </FormControl>
-        ))}
-        {scopes.length === 0 && <CheckboxGroup.Validation variant="error">Choose at least one scope.</CheckboxGroup.Validation>}
-      </CheckboxGroup>
+      <section className="nipa-form-section">
+        <div>
+          <h3>Scopes</h3>
+          <Text as="p" style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--fgColor-muted)' }}>
+            The token acts as you, limited to this project and the scopes below.
+          </Text>
+        </div>
+        <div className="nipa-choices nipa-choices-wide" role="group" aria-label="Scopes">
+          {SERVICE_TOKEN_SCOPES.map((entry) => (
+            <label key={entry.value} className="nipa-choice" data-selected={scopes.includes(entry.value)}>
+              <Checkbox value={entry.value} checked={scopes.includes(entry.value)} onChange={() => toggleScope(entry.value)} />
+              <span>
+                <span className="nipa-choice-title">
+                  {entry.title} <span className="nipa-choice-code">{entry.value}</span>
+                </span>
+                <span className="nipa-choice-desc">{entry.label}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {scopes.length === 0 && (
+          <Text as="p" style={{ margin: 0, fontSize: 12, color: 'var(--fgColor-danger)' }}>
+            Choose at least one scope.
+          </Text>
+        )}
+      </section>
     </FormDialog>
   )
 }

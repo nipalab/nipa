@@ -219,7 +219,7 @@ describe('ProjectSettingsPage github-style navigation', () => {
 
     expect(settingsNav()?.querySelector('a[aria-current="page"]')?.textContent).toBe('Branches')
     expect(document.body.textContent).not.toContain('Access rules')
-    expect(document.body.textContent).not.toContain('Create webhook')
+    expect(document.body.textContent).not.toContain('Add webhook')
 
     act(() => root.unmount())
   })
@@ -236,10 +236,10 @@ describe('ProjectSettingsPage github-style navigation', () => {
 
   it('shows the service tokens section for ?tab=tokens', async () => {
     const root = await renderSettings('/sticker/backend/settings?tab=tokens')
-    await waitForText('No service tokens')
+    await waitForText('No active service tokens')
 
     expect(settingsNav()?.querySelector('a[aria-current="page"]')?.textContent).toBe('Service tokens')
-    expect(document.body.textContent).not.toContain('Create webhook')
+    expect(document.body.textContent).not.toContain('Add webhook')
 
     act(() => root.unmount())
   })

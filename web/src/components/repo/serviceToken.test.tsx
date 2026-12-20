@@ -2,7 +2,7 @@ import { act } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ServiceTokenSettings, endOfLocalDay, expiryDay } from './ServiceTokenSettings'
+import { ServiceTokenSettings, endOfLocalDay, expiryDay, scopeTitle, tokenState } from './ServiceTokenSettings'
 import type { ServiceTokenResponse } from '../../api/models'
 
 vi.mock('../../api/endpoints', async (importOriginal) => {
@@ -106,35 +106,69 @@ describe('endOfLocalDay', () => {
   })
 })
 
+describe('tokenState', () => {
+  const now = Date.parse('2030-01-10T00:00:00Z')
+  it('classifies revoked, expired, expiring and active tokens', () => {
+    expect(tokenState(token({ revoked_at: '2030-01-01T00:00:00Z' }), now)).toBe('revoked')
+    expect(tokenState(token({ expires_at: '2030-01-09T00:00:00Z' }), now)).toBe('expired')
+    expect(tokenState(token({ expires_at: '2030-01-12T00:00:00Z' }), now)).toBe('expiring')
+    expect(tokenState(token({ expires_at: '2030-03-01T00:00:00Z' }), now)).toBe('active')
+    expect(tokenState(token(), now)).toBe('active')
+    expect(scopeTitle('checks:write')).toBe('Status checks')
+    expect(scopeTitle('other:scope')).toBe('other:scope')
+  })
+})
+
 describe('ServiceTokenSettings', () => {
-  it('lists tokens with their state', async () => {
+  it('lists active tokens and tucks revoked and expired ones away', async () => {
+    const soon = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString()
     vi.mocked(endpoints.listServiceTokens).mockResolvedValue([
       token({ last_used_at: '2026-11-08T11:00:00Z', expires_at: '2099-01-01T00:00:00Z' }),
+      token({ id: 't4', name: 'nightly', expires_at: soon }),
+      token({ id: 't5', name: 'forever' }),
       token({ id: 't2', name: 'old', revoked_at: '2026-11-08T12:00:00Z' }),
       token({ id: 't3', name: 'stale', expires_at: '2020-01-01T00:00:00Z' }),
     ])
     const { container, root } = await render(<ServiceTokenSettings org="acme" project="game" />)
     await waitFor(() => container.textContent?.includes('nipa_st_abcd') ?? false)
-    expect(container.textContent).toContain('read, checks:write')
-    expect(container.textContent).toContain('Active')
+    expect(container.querySelector('table')).toBeNull()
+    expect(container.textContent).toContain('Status checks')
+    expect(container.textContent).toContain('Last used')
+    expect(container.textContent).toContain('Never used')
+    expect(container.textContent).toContain('Expires soon')
+    expect(container.textContent).toContain('No expiration')
+    expect(container.textContent).not.toContain('old')
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent === 'Revoke')).toHaveLength(3)
+
+    click(button(container, 'Show revoked and expired (2)'))
     expect(container.textContent).toContain('Revoked')
     expect(container.textContent).toContain('Expired')
-    expect([...container.querySelectorAll('button')].filter((b) => b.textContent === 'Revoke')).toHaveLength(2)
+    expect(container.textContent).toContain('stale')
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent === 'Revoke')).toHaveLength(3)
+    click(button(container, 'Hide revoked and expired (2)'))
+    expect(container.textContent).not.toContain('stale')
+    act(() => root.unmount())
+  })
+
+  it('shows the empty state when every token is inactive', async () => {
+    vi.mocked(endpoints.listServiceTokens).mockResolvedValue([token({ revoked_at: '2026-11-08T12:00:00Z' })])
+    const { container, root } = await render(<ServiceTokenSettings org="acme" project="game" />)
+    await waitFor(() => container.textContent?.includes('No active service tokens') ?? false)
+    expect(container.textContent).toContain('Show revoked and expired (1)')
     act(() => root.unmount())
   })
 
   async function openDialog() {
     const view = await render(<ServiceTokenSettings org="acme" project="game" />)
-    await waitFor(() => view.container.textContent?.includes('No service tokens') ?? false)
-    click(button(view.container, 'Create token'))
+    await waitFor(() => view.container.textContent?.includes('No active service tokens') ?? false)
+    click(button(view.container, 'New token'))
     await waitFor(() => document.body.textContent?.includes('Status checks') ?? false)
     return view
   }
 
-  async function chooseExpiration(label: string) {
-    click(document.body.querySelector('[aria-label="Token expiration"]'))
-    await waitFor(() => document.querySelector('[role="menuitemradio"]') !== null)
-    click([...document.querySelectorAll('[role="menuitemradio"]')].find((item) => item.textContent === label))
+  function chooseExpiration(label: string) {
+    const group = document.body.querySelector('[aria-label="Token expiration"]') as HTMLElement
+    click([...group.querySelectorAll('button')].find((item) => item.textContent === label))
   }
 
   const nameInput = () => document.body.querySelector<HTMLInputElement>('[role="dialog"] input[placeholder^="e.g."]')
@@ -185,7 +219,7 @@ describe('ServiceTokenSettings', () => {
     vi.mocked(endpoints.createServiceToken).mockResolvedValue(token())
     const { root } = await openDialog()
     type(nameInput(), 'ci')
-    await chooseExpiration('Custom…')
+    chooseExpiration('Custom')
     expect(document.body.textContent).toContain('Pick the last day the token works.')
     expect(generate().disabled).toBe(true)
     const dateInput = document.body.querySelector<HTMLInputElement>('[aria-label="Expiration date"]')
@@ -203,11 +237,26 @@ describe('ServiceTokenSettings', () => {
     act(() => root.unmount())
   })
 
+  it('creates a token with a preset expiration', async () => {
+    vi.mocked(endpoints.createServiceToken).mockResolvedValue(token())
+    const { root } = await openDialog()
+    type(nameInput(), 'weekly')
+    chooseExpiration('7 days')
+    click(generate())
+    await waitFor(() => vi.mocked(endpoints.createServiceToken).mock.calls.length === 1)
+    expect(endpoints.createServiceToken).toHaveBeenCalledWith('acme', 'game', {
+      name: 'weekly',
+      scopes: ['read'],
+      expires_at: endOfLocalDay(expiryDay('7', '')),
+    })
+    act(() => root.unmount())
+  })
+
   it('creates a token without expiration after warning about it', async () => {
     vi.mocked(endpoints.createServiceToken).mockResolvedValue(token())
     const { root } = await openDialog()
     type(nameInput(), 'forever')
-    await chooseExpiration('No expiration')
+    chooseExpiration('Never')
     expect(document.body.textContent).toContain('an expiration date is recommended')
     click(generate())
     await waitFor(() => vi.mocked(endpoints.createServiceToken).mock.calls.length === 1)
@@ -220,7 +269,7 @@ describe('ServiceTokenSettings', () => {
     const { root } = await openDialog()
     expect(document.body.textContent).toContain('Clone and update the project with the nipa CLI')
     type(nameInput(), 'jenkins')
-    await chooseExpiration('No expiration')
+    chooseExpiration('Never')
     click(scopeBoxes()[1])
     click(generate())
     await waitFor(() => vi.mocked(endpoints.createServiceToken).mock.calls.length === 1)
@@ -239,6 +288,18 @@ describe('ServiceTokenSettings', () => {
     click(button(document.querySelector('[role="alertdialog"]') as HTMLElement, 'Revoke'))
     await waitFor(() => vi.mocked(endpoints.revokeServiceToken).mock.calls.length > 0)
     expect(endpoints.revokeServiceToken).toHaveBeenCalledWith('acme', 'game', 't1')
+    act(() => root.unmount())
+  })
+
+  it('shows a revoke error', async () => {
+    vi.mocked(endpoints.listServiceTokens).mockResolvedValue([token()])
+    vi.mocked(endpoints.revokeServiceToken).mockRejectedValue(new Error('revoke failed'))
+    const { container, root } = await render(<ServiceTokenSettings org="acme" project="game" />)
+    await waitFor(() => container.textContent?.includes('Revoke') ?? false)
+    click(button(container, 'Revoke'))
+    await waitFor(() => document.querySelector('[role="alertdialog"]') !== null)
+    click(button(document.querySelector('[role="alertdialog"]') as HTMLElement, 'Revoke'))
+    await waitFor(() => container.textContent?.includes('revoke failed') ?? false)
     act(() => root.unmount())
   })
 })

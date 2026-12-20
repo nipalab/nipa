@@ -8,7 +8,11 @@ ancestry endpoint to ask whether a release contains a fix.
 ## Webhooks
 
 Project admins manage webhooks under **Settings → Webhooks** or
-`/api/v1/orgs/{org}/projects/{project}/webhooks`. The signing secret is returned
+`/api/v1/orgs/{org}/projects/{project}/webhooks`. The web UI lists one compact
+row per webhook (name, URL, event summary, path filter, an active toggle) with
+Edit, Send test, Recent deliveries, Rotate secret and Delete in its ⋯ menu; the
+add/edit dialog offers the Pushes only / Everything / Pick events presets, with
+per-group select-all in the picker. The signing secret is returned
 once, on create and on rotate. Deliveries are queued, retried with backoff and
 can be redelivered; consumers must be idempotent (a redelivery, or the overlap
 of two server colors during a deploy, delivers the same payload again).
@@ -102,7 +106,7 @@ The payload carries no commit list: fetch it with
 `GET .../merge-requests/{number}/commits`, and the source head (needed to
 report a check) with `GET .../commits?branch=<source_branch>&limit=1`.
 
-`ping` is only sent by the **Send test** button / `POST .../webhooks/{id}/test`.
+`ping` is only sent by the **Send test** menu item / `POST .../webhooks/{id}/test`.
 
 ## Project service tokens
 

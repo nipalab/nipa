@@ -549,7 +549,7 @@ describe('ProjectSettingsPage', () => {
 
   it('renders the webhooks and email tabs', async () => {
     const hooks = await renderRoute(pattern, `${base}?tab=webhooks`, <ProjectSettingsPage />)
-    await waitFor(() => (hooks.container.textContent ?? '').includes('Create webhook'))
+    await waitFor(() => (hooks.container.textContent ?? '').includes('Add webhook'))
     const email = await renderRoute(pattern, `${base}?tab=email`, <ProjectSettingsPage />)
     await waitFor(() => (email.container.textContent ?? '').includes('No email deliveries.'))
   })
