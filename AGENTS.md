@@ -61,7 +61,8 @@ enterprise).
   `UnityEngine`/`UnityEditor` and C# 9 compatible), Godot `plugins/godot`
   (C++17 core + GDExtension, `make godot-test`/`godot-build`), VS Code
   `plugins/vscode` (`make vscode-test`; never call `UnwatchRepo`); Jenkins
-  `plugins/jenkins` (REST + webhooks, not the bridge; `make jenkins-test`).
+  `plugins/jenkins` (REST + webhooks + `nipa` CLI checkout, not the bridge;
+  `make jenkins-test`).
 
 ## Where the details are
 

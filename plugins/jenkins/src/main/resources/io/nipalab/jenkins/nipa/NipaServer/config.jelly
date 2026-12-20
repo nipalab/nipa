@@ -6,10 +6,6 @@
   <f:entry title="Server URL" field="url">
     <f:textbox checkMethod="post"/>
   </f:entry>
-  <f:entry title="nipa CLI download URL template" field="cliDownloadUrl"
-           description="Optional. Used by the nipa CLI tool installer (phase 2); placeholders {version}, {os} (linux, darwin, windows) and {arch} (amd64, arm64).">
-    <f:textbox checkMethod="post"/>
-  </f:entry>
   <!-- url and skipTlsVerify stay above the projects: each project's Test connection reads the nearest preceding ones -->
   <f:advanced>
     <f:entry title="Skip TLS verification" field="skipTlsVerify">
