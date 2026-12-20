@@ -1,18 +1,28 @@
 # Jenkins plugin
 
 The Nipa Jenkins plugin (`plugins/jenkins`, Apache 2.0) starts Jenkins jobs
-from Nipa webhooks and reports merge request checks back to Nipa. It is
-distributed as a private `.hpi` built from this repository; it is not on the
-public Jenkins update center.
+from Nipa webhooks, checks Nipa projects out on agents with the `nipa` CLI and
+reports merge request checks back to Nipa. It is released as an `.hpi` on the
+GitHub releases of this repository (`jenkins-v*` tags); it is not on the public
+Jenkins update center.
 
-It covers the webhook trigger, the `NIPA_*` build variables and the
-`nipaReportCheck` step (phase 1), checking projects out on agents with the
-`nipa` CLI (phase 2): a **Nipa CLI** tool installer under Manage Jenkins →
-Tools and the `nipaCheckout` step / *Check out from Nipa* Freestyle build
-step, a **Multibranch Pipeline** branch source (phase 3, see
-[Multibranch Pipeline](#multibranch-pipeline)) and, for Multibranch jobs,
-automatic merge request checks, changelogs and links to the Nipa web UI
-(phase 4). SCM polling is not part of it.
+What it provides:
+
+- a webhook endpoint and the **`nipa` trigger** for plain Pipeline and
+  Freestyle jobs, with `NIPA_*` build variables;
+- the **`nipaCheckout`** step (and a Freestyle build step) and a **Nipa CLI**
+  tool installer for Linux, macOS and Windows agents;
+- **`nipaReportCheck`** to report merge request checks;
+- a **Multibranch Pipeline** branch source with automatic merge request
+  checks, changelogs and links to the Nipa web UI;
+- Configuration as Code support and a restart-proof webhook dedupe cache.
+
+SCM polling is not part of it: builds are driven by webhooks (and Multibranch
+indexing).
+
+New to it? Follow [Install](#install-or-upgrade-the-plugin), then
+[Set up](#set-up-step-by-step) from top to bottom, then
+[Choose a job type](#choose-a-job-type). The rest of the page is reference.
 
 ## Requirements
 
@@ -22,27 +32,68 @@ automatic merge request checks, changelogs and links to the Nipa web UI
 | Java (Jenkins controller) | 21 |
 | Plugins pulled in | Credentials, Plain Credentials, Jackson 2 API, Structs, Pipeline: Step API, SCM API |
 | For Multibranch | Pipeline: Multibranch (brings Branch API); not required otherwise |
-| Agents that check out | Linux, macOS or Windows on amd64/arm64 (the platforms the `nipa` CLI is released for) |
+| For Configuration as Code | Configuration as Code; optional |
+| Agents that check out | Linux, macOS or Windows on amd64/arm64 (the platforms the `nipa` CLI is released for), at least one executor |
 
 Built against parent POM `org.jenkins-ci.plugins:plugin`
 6.2250.va_d01d559a_209 and the plugin BOM `io.jenkins.tools.bom:bom-2.580.x`
 7583.vcc321db_c34c1.
 
-## Build and install
+## Install or upgrade the plugin
+
+1. Download `nipa-jenkins-X.Y.Z.hpi` and `SHA256SUMS-jenkins.txt` from the
+   GitHub release `jenkins-vX.Y.Z`.
+2. Verify the download:
+
+   ```sh
+   sha256sum -c SHA256SUMS-jenkins.txt        # macOS: shasum -a 256 -c SHA256SUMS-jenkins.txt
+   ```
+
+   (Windows: `Get-FileHash nipa-jenkins-X.Y.Z.hpi -Algorithm SHA256` and
+   compare with the file.)
+3. **Manage Jenkins → Plugins → Advanced settings → Deploy Plugin**, choose
+   the `.hpi`, **Deploy**, then restart Jenkins (*Restart Jenkins when
+   installation is complete and no jobs are running*). Jenkins installs the
+   required plugins listed above from the update center.
+
+**Upgrading** is the same: deploy the newer `.hpi` and restart. Configuration
+saved by earlier versions (servers, projects, CLI tools, `nipa` triggers,
+Multibranch sources) loads unchanged; Multibranch sources created before
+automatic merge request checks existed get the *Report merge request checks*
+behaviour once (see [Automatic merge request checks](#automatic-merge-request-checks)).
+The webhook dedupe cache file (`$JENKINS_HOME/nipa-webhook-deliveries.txt`)
+is created with the first delivery after the upgrade. To downgrade, deploy the
+older `.hpi`; fields it does not know are dropped from the configuration on
+its next save.
+
+**From source** (needs JDK 21):
 
 ```sh
-make jenkins-build     # bin/nipa-jenkins.hpi (uses plugins/jenkins/mvnw, needs JDK 21)
 make jenkins-test      # tests, SpotBugs and the 80% coverage gate
+make jenkins-build     # bin/nipa-jenkins.hpi, Plugin-Version 0.1.0-SNAPSHOT (private-<commit>-<user>)
 ```
 
-In Jenkins: **Manage Jenkins → Plugins → Advanced settings → Deploy Plugin**,
-choose `bin/nipa-jenkins.hpi` and restart Jenkins.
+**Releasing** (maintainers): on a clean, pushed `main`,
+`make release-jenkins version=v0.2.0` creates the annotated tag
+`jenkins-v0.2.0` (it refuses a dirty tree or an existing tag) and
+`git push origin jenkins-v0.2.0` starts `.github/workflows/jenkins-release.yml`:
+it runs the tests, builds the `.hpi` with version `0.2.0`
+(`./mvnw -Dchangelist= -Drevision=0.2.0 verify`), checks its
+`Plugin-Version`, and attaches `nipa-jenkins-0.2.0.hpi` and
+`SHA256SUMS-jenkins.txt` to the GitHub release `jenkins-v0.2.0` (created if
+missing; a prerelease for a suffixed tag such as `jenkins-v0.2.0-rc.1`; never
+marked latest). A failed run can be repeated with *Run workflow* and the tag.
+Plugin versions are independent of the `v*` product versions: `jenkins-v*`
+tags never trigger the binary, desktop, Docker or deploy workflows, and
+`git describe --match 'v*'` ignores them. After a release, raise `revision` in
+`plugins/jenkins/pom.xml` to the next version.
 
-## How the configuration is shaped
+## Set up, step by step
 
-In Nipa a service token belongs to one project, and every project webhook gets
+In Nipa a service token belongs to one project, and every project webhook has
 its own signing secret (generated by the server, shown once). So in Jenkins a
-**Nipa server** entry (URL, TLS) holds a list of **Nipa projects**, each with its own service token and webhook secret credential:
+**Nipa server** entry (URL, TLS) holds a list of **Nipa projects**, each with
+its own service token and webhook secret credential:
 
 ```
 Nipa server  id=nipa  url=https://nipa.example.com
@@ -50,11 +101,12 @@ Nipa server  id=nipa  url=https://nipa.example.com
 └── Nipa project  acme/tools  token=nipa-tools-token  webhook secret=nipa-tools-hook
 ```
 
-Repeat steps 1, 3 (the project part) and 4 for every Nipa project Jenkins
+Repeat steps 1, 2, 3 (the project part) and 4 for every Nipa project Jenkins
 builds. The same `org/project` may appear under two servers (two Nipa
-instances), but only once per server.
+instances), but only once per server. Steps 2, 3 and 5 can also be written as
+[Configuration as Code](#configuration-as-code).
 
-## 1. Create a project service token in Nipa
+### 1. Nipa: create a project service token
 
 As a project admin, **Settings → Service tokens** (or
 `POST /api/v1/orgs/{org}/projects/{project}/service-tokens`) with:
@@ -62,48 +114,43 @@ As a project admin, **Settings → Service tokens** (or
 | Scope | Used for |
 | --- | --- |
 | `read` | resolving the branch / tag / merge request head for each webhook; Multibranch indexing (`GET .../branches`, `.../tags`, `.../merge-requests`, `.../commits`) and changelogs (`GET .../commits?start=`) |
-| `checks:write` | `nipaReportCheck`; automatic merge request checks of Multibranch `MR-<n>` jobs |
 | `contents:read` | `nipaCheckout` and Multibranch `checkout scm` (`nipa clone` / `switch` / `update` on the agent, through `NIPA_SERVICE_TOKEN`); Multibranch reading the Jenkinsfile and probing for it (`GET .../tree`, `GET .../blob`) |
+| `checks:write` | `nipaReportCheck`; automatic merge request checks of Multibranch `MR-<n>` jobs |
 
 ```json
-{"name": "Jenkins", "scopes": ["read", "checks:write", "contents:read"]}
+{"name": "Jenkins", "scopes": ["read", "contents:read", "checks:write"]}
 ```
 
 Copy the `nipa_st_...` value (it is shown once).
 
-## 2. Credentials in Jenkins
+### 2. Jenkins: credentials
 
 Each project needs two *Secret text* credentials (global scope): the service
 token (e.g. id `nipa-game-token`) and the webhook signing secret from step 4
-(e.g. id `nipa-game-hook`). Create them up front under **Manage Jenkins →
-Credentials → System → Global**, or with the **Add** button next to each
-credential dropdown in step 3.
+(e.g. id `nipa-game-hook`). Create them under **Manage Jenkins → Credentials →
+System → Global credentials**, or with the **Add** button next to each
+credential dropdown in step 3. (The webhook secret only exists after step 4:
+create the token credential now and come back for the secret.)
 
-## 3. Configure the server and its projects
+### 3. Jenkins: Nipa server and projects
 
 **Manage Jenkins → System → Nipa → Add Nipa server**:
 
 | Field | Meaning |
 | --- | --- |
-| ID | Short id used by jobs and `nipaReportCheck` (`nipa`, `nipa-prod`, ...) |
-| Server URL | e.g. `https://nipa.example.com` |
-| Skip TLS verification (advanced) | off by default; only for self-signed test servers. Applies to the plugin's REST calls only: the `nipa` CLI run by `nipaCheckout` always verifies the certificate (the step logs a warning) |
+| ID | Short id used by jobs and steps (`nipa`, `nipa-prod`, ...): letters, digits, `.`, `_`, `-`; unique |
+| Server URL | e.g. `https://nipa.example.com`, without a path (`nipaCheckout` refuses one) |
+| Skip TLS verification (advanced) | off by default; only for self-signed test servers. Applies to the plugin's REST calls only: the `nipa` CLI always verifies the certificate (the step logs a warning) |
 
-The `nipa` CLI download is not configured here: it is a standard Jenkins tool
-(see [Install the nipa CLI](#install-the-nipa-cli-manage-jenkins--tools)). A
-configuration saved by an early build of the plugin with the server field
-*nipa CLI download URL template* (`cliDownloadUrl`) still loads; the value is
-ignored and dropped on the next save.
-
-The server's **Test connection** calls `GET /version`.
+**Test connection** on the server calls `GET /version`.
 
 Then, inside the server entry, **Add Nipa project** once per project:
 
 | Field | Meaning |
 | --- | --- |
 | Organization, Project | the slugs, e.g. `acme` and `game`; required, unique within the server |
-| Service token | Secret text credential holding this project's `nipa_st_...` token (step 1) |
-| Webhook secret | Secret text credential holding this project's webhook signing secret (step 4). Until one is selected the field shows a warning and every delivery for this project is rejected with 401. |
+| Service token | the Secret text credential of step 1 |
+| Webhook secret | the Secret text credential holding the secret of step 4. Until one is selected the field warns and every delivery for this project is rejected with 401. |
 
 The project's **Test connection** calls `GET /version` and then
 `GET /api/v1/orgs/{org}/projects/{project}` with the selected token, so it
@@ -111,58 +158,199 @@ proves the token can read that project; it warns when the token does not look
 like a service token. Only administrators can see or change this page, list
 the credentials or run these checks.
 
-## 4. Create the webhook in Nipa
+Also set **Manage Jenkins → System → Jenkins Location → Jenkins URL**: the
+checks Jenkins reports to Nipa link to the build page only when it is set.
+
+A configuration saved by an early build of the plugin with the server field
+*nipa CLI download URL template* (`cliDownloadUrl`) still loads; the value is
+ignored and dropped on the next save.
+
+### 4. Nipa: create the webhook
 
 In each project, **Settings → Webhooks → Add**:
 
-- URL: `https://<jenkins>/nipa-webhook/`, optionally `?server=<id>` to only
-  consider the projects configured under that server entry;
-- events: `push`, `tag.created`, `mr.created`, `mr.synchronized`,
-  `mr.reopened` (plus any other event a job lists);
-- copy the signing secret into that project's *Webhook secret* credential
-  (rotating the secret in Nipa means updating the credential).
+- **URL**: `https://<jenkins>/nipa-webhook/` **with the trailing slash**
+  (without it Jenkins answers `302 Found` and Nipa does not follow
+  redirects). Optionally `?server=<id>` to only consider the projects
+  configured under that server entry.
+- **Events** (*Pick events*): for plain jobs `push`, `tag.created`,
+  `mr.created`, `mr.synchronized`, `mr.reopened`, plus any other event a job
+  lists; for Multibranch jobs also `branch.created`, `branch.deleted`,
+  `tag.deleted`, `mr.ready_for_review`, `mr.closed` and `mr.merged` (see
+  [Multibranch webhooks](#webhooks)). *Everything* works too: other events are
+  accepted and ignored.
+- Save, copy the **signing secret** into the project's *Webhook secret*
+  credential (step 2) and select it in step 3. Rotating the secret in Nipa
+  means updating the credential.
 
-A Jenkins on a private network needs its host in the Nipa server's
-`WEBHOOK_EGRESS_ALLOWLIST` (see [WEBHOOKS.md](WEBHOOKS.md)). **Send test**
-delivers a `ping`, answered with `200 pong`.
+A Jenkins on a private network (or `localhost`) needs its host in the Nipa
+server's `WEBHOOK_EGRESS_ALLOWLIST` (see [WEBHOOKS.md](WEBHOOKS.md)). **Send
+test** delivers a `ping`, answered with `200 pong`; *Recent deliveries* shows
+each response.
 
-### What the endpoint does
+### 5. Jenkins: the Nipa CLI tool
 
-1. Accepts `POST` only (405 otherwise) and bodies up to 10 MiB (413); a
-   missing `X-Nipa-Signature` is 401.
-2. Picks the secret: it reads only `organization.slug` and `project.slug` from
-   the body and takes every configured project with that org/project (on all
-   servers, or only the `?server=` one) that has a webhook secret. It verifies
-   `X-Nipa-Signature` (`sha256=` + hex HMAC-SHA256 of the raw body) in
-   constant time against each candidate's secret; the first match identifies
-   the server and project. When the body names no org/project, no project is
-   configured for it, or no secret matches, the answer is the same `401
-   invalid signature`. Nothing else in the body is used before a signature
-   matched.
-3. Parses the full payload (400 if it is not valid JSON or its org/project
-   differ from the matched project's).
-4. Answers `200 duplicate` for an `X-Nipa-Delivery` it has already seen for
-   that project, or for a signed body it has already seen under any delivery
-   id (an in-memory LRU of 2048 entries keyed by server/org/project, cleared
-   when Jenkins restarts).
-5. Finds the jobs whose Nipa trigger matches and answers `202` (or
-   `200 no matching jobs`) right away.
-6. In the background, resolves the revision through the REST API with the
-   matched project's token: the branch's latest commit (`push`), the tag's
-   commit (`tag.*`), or the merge request's source branch head (`mr.*`). The
-   commit ids in the payload are never used. When the ref no longer exists
-   (deleted branch or tag, unknown merge request), nothing is scheduled. If
-   Nipa cannot be reached, the delivery is forgotten so a redelivery from Nipa
-   retries.
+`nipaCheckout` and Multibranch `checkout scm` run the `nipa` CLI on the agent.
+Let Jenkins install it: **Manage Jenkins → Tools → Nipa CLI installations →
+Add Nipa CLI**, name it (e.g. `nipa`), tick *Install automatically* and pick
+**Install the nipa CLI from a release**:
 
-## 5. Opt jobs in
+| Field | Meaning |
+| --- | --- |
+| Version | a release tag of `nipalab/nipa`, e.g. `v26.12.3`. `server-v*` tags are server-only releases without CLI assets and are refused. |
+| Download URL template (advanced) | default `https://github.com/nipalab/nipa/releases/download/{version}/nipa-{version}-{os}-{arch}.{ext}`: the public GitHub release assets. Placeholders `{version}`, `{os}` (`linux`, `darwin`, `windows`), `{arch}` (`amd64`, `arm64`) and `{ext}` (`tar.gz`, `zip` on Windows). Point it at a mirror for agents without internet access. http(s) only. |
+| Checksums URL template (advanced) | default `https://github.com/nipalab/nipa/releases/download/{version}/SHA256SUMS-cli.txt` (`sha256sum` format, same placeholders). The archive's SHA-256 must be listed there and match, or the installation fails. |
+| Skip checksum verification (advanced) | off; only for a mirror without a checksums file |
+| Label (advanced) | restrict this installer to agents with that label (standard Jenkins); add one installer per label to use different mirrors |
+
+On first use on an agent the plugin detects the agent's OS and CPU, then
+downloads the archive **on the agent** (with the agent JVM's proxy settings),
+verifies it, extracts it into the agent's tools directory
+(`<agent root>/tools/io.nipalab.jenkins.nipa.NipaInstallation/<name>`), finds
+`nipa` (`nipa.exe`) at the archive's top level or in its top directory
+(`nipa-<tag>-<os>-<arch>/`) and makes it executable. A marker file records the
+version and the expanded URLs; later builds reuse the installation until one
+of them changes, then it is replaced (a failed download or checksum keeps the
+old one). Instead of an installer you can set *Installation directory* to a
+directory that already holds `nipa` on every agent.
+
+| Agent | Asset | Binary |
+| --- | --- | --- |
+| Linux x86_64 / arm64 | `nipa-<tag>-linux-amd64.tar.gz` / `-linux-arm64.tar.gz` | `nipa` |
+| macOS Intel / Apple silicon | `nipa-<tag>-darwin-amd64.tar.gz` / `-darwin-arm64.tar.gz` | `nipa` |
+| Windows x64 / Arm64 | `nipa-<tag>-windows-amd64.zip` / `-windows-arm64.zip` | `nipa.exe` |
+
+- The platform comes from the agent JVM (`os.name`, `os.arch`). An x86_64 JVM
+  on Apple silicon (Rosetta 2) or on Windows on Arm gets the amd64 build,
+  which runs under emulation; use a native arm64 JDK for the native CLI.
+- macOS: the archive is downloaded by the agent JVM, not a browser, so it gets
+  no quarantine attribute and Gatekeeper does not block it. Release binaries
+  are signed and notarized when the release had signing keys.
+- Windows: Windows keeps `nipa.exe` locked while it runs, so a new version
+  can only replace the installation when no build on that agent is running the
+  CLI (otherwise the installation fails and the next build retries). `PATH`
+  entries are `;`-separated and may be quoted (`"C:\Program Files\nipa"`).
+- Paths with spaces are fine: commands are argument lists, never a shell line.
+- What is tested: the plugin's tests simulate each platform (asset name,
+  `tar.gz` vs `zip`, `nipa` vs `nipa.exe`, the executable bit, Windows
+  `PATH` lookup); the extraction itself runs on Linux in CI.
+
+Which CLI a checkout runs: `tool: 'name'` if given; otherwise the only Nipa
+CLI installation when exactly one is configured; otherwise the first `nipa` on
+the build's `PATH` (so `withEnv(["PATH+NIPA=${tool name: 'nipa', type: 'nipa'}"])`
+or a declarative `tools { nipa 'nipa' }` work too). If none is found the step
+fails with *the nipa CLI is not on the agent's PATH and no Nipa CLI
+installation is selected*.
+
+### Configuration as Code
+
+With the [Configuration as Code](https://plugins.jenkins.io/configuration-as-code/)
+plugin, steps 2, 3 and 5 can be one YAML file. Secrets come only from
+`${...}` placeholders, resolved from environment variables, Docker secrets
+(`/run/secrets/<NAME>`) or another JCasC secret source; never write a literal
+token or secret into the file.
+
+```yaml
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: nipa-game-token
+              description: Nipa service token of acme/game
+              secret: "${NIPA_GAME_TOKEN}"
+          - string:
+              scope: GLOBAL
+              id: nipa-game-hook
+              description: Nipa webhook secret of acme/game
+              secret: "${NIPA_GAME_WEBHOOK_SECRET}"
+unclassified:
+  location:
+    url: https://jenkins.example.com/      # Jenkins URL, for check details links
+  nipa:
+    servers:
+      - id: nipa
+        url: https://nipa.example.com
+        # skipTlsVerify: true              # self-signed test servers only
+        projects:
+          - org: acme
+            project: game
+            credentialsId: nipa-game-token
+            webhookSecretCredentialsId: nipa-game-hook
+tool:
+  nipa:
+    installations:
+      - name: nipa
+        properties:
+          - installSource:
+              installers:
+                - nipaCli:
+                    version: v26.12.3
+                    # label: windows
+                    # url: https://mirror.example.com/nipa/{version}/nipa-{version}-{os}-{arch}.{ext}
+                    # checksumsUrl: https://mirror.example.com/nipa/{version}/SHA256SUMS-cli.txt
+                    # skipChecksum: false
+      - name: preinstalled
+        home: /opt/nipa/bin                 # directory holding nipa / nipa.exe
+```
+
+- `unclassified: nipa: servers:` takes the fields of step 3 (`id`, `url`,
+  `skipTlsVerify`, `projects` with `org`, `project`, `credentialsId`,
+  `webhookSecretCredentialsId`); `tool: nipa: installations:` the Nipa CLI
+  tool with the `nipaCli` installer.
+- The checks are those of the form: an invalid or duplicate server id, a
+  project without org/project, or the same org/project twice under one server
+  fail the whole JCasC apply (`ConfiguratorException`, e.g. *Duplicate Nipa
+  server ID: nipa*) and leave the running configuration unchanged. Unknown
+  keys are errors too.
+- **Export** (Manage Jenkins → Configuration as Code → View/Download
+  Configuration) writes the same shape with credential **ids** only; the
+  plugin's configuration contains no secret, and the credentials themselves
+  are exported encrypted by the Credentials plugin.
+- **Docker**: mount the file and point `CASC_JENKINS_CONFIG` at it, with the
+  secrets as environment variables or Docker secrets:
+
+  ```sh
+  docker run -d -p 8080:8080 -v jenkins_home:/var/jenkins_home \
+    -v "$PWD/jenkins.yaml:/var/jenkins_home/casc.yaml:ro" \
+    -e CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml \
+    --env-file nipa-secrets.env \
+    jenkins/jenkins:lts-jdk21
+  ```
+
+  (`nipa-secrets.env` holds `NIPA_GAME_TOKEN=...` and
+  `NIPA_GAME_WEBHOOK_SECRET=...`, is readable only by you and is not
+  committed.) The image needs the Configuration as Code plugin and this
+  plugin installed (e.g. `jenkins-plugin-cli` for the update-center plugins,
+  and the `.hpi` copied into `/usr/share/jenkins/ref/plugins/nipa.jpi`).
+- Jobs are not part of JCasC: use Job DSL (see the
+  [Multibranch example](#behaviours-traits)) or the UI.
+
+## Choose a job type
+
+| | Plain Pipeline (or Freestyle) | Multibranch Pipeline |
+| --- | --- | --- |
+| Jobs | one job, you decide which events/branches build it | one job per branch, open merge request and (optionally) tag, created and removed automatically |
+| Started by | the `nipa(...)` trigger in the job | the Nipa branch source (webhook events + indexing) |
+| Checkout | `nipaCheckout` | `checkout scm` (or `nipaCheckout`) |
+| Merge request checks | `nipaReportCheck` in the Jenkinsfile | automatic (`pending`, then `success`/`failed`) |
+| Changelog, links to Nipa | commit/MR links | changelog per build, links on jobs and builds |
+| Jenkinsfile | anywhere (inline, another repository, or the Nipa project with `nipaCheckout`) | `Jenkinsfile` in the Nipa project |
+| Section | [Plain jobs](#plain-jobs-the-nipa-trigger) | [Multibranch Pipeline](#multibranch-pipeline) |
+
+Multibranch is the usual choice for "build every branch and merge request";
+a plain job fits a single deploy/release pipeline (e.g. `tagRegex: 'v.*'`).
+
+## Plain jobs: the `nipa` trigger
 
 Freestyle: **Build Triggers → Build when Nipa sends a webhook**. Server,
-Organization and Project are dropdowns filled from the projects configured
-above: picking a server narrows the organizations, and picking an
-organization narrows the projects. A saved value that is no longer configured
-stays in the list as *name (not configured)* so saving the job never drops
-it, and the Project field warns that its deliveries will be rejected.
+Organization and Project are dropdowns filled from the configured projects:
+picking a server narrows the organizations, and picking an organization
+narrows the projects. A saved value that is no longer configured stays in the
+list as *name (not configured)* so saving the job never drops it, and the
+Project field warns that its deliveries will be rejected.
+
 Pipeline:
 
 ```groovy
@@ -174,6 +362,8 @@ properties([pipelineTriggers([
 ```
 
 (declarative: `triggers { nipa(server: 'nipa', org: 'acme', project: 'game') }`).
+A Pipeline job knows its trigger only after its first run: start it once by
+hand after adding or changing `triggers {}`.
 
 - `server` — server id; empty matches any configured server.
 - `org`, `project` — the project slugs. They must match a project configured
@@ -207,9 +397,76 @@ Each build gets a cause such as *Started by Nipa push on main by alice
 | `NIPA_HEAD_COMMIT` | commit id resolved through the REST API |
 
 Two webhooks for the same job with the same event, ref and head fold into one
-queued build.
+queued build. A build started by the trigger shows **View merge request in
+Nipa** (MR events) and **View commit in Nipa** (`NIPA_HEAD_COMMIT`) in its
+sidebar; a build that ran `nipaCheckout` without trigger variables links the
+checked-out commit (or the branch, or the tag list).
 
-## 6. Report checks: `nipaReportCheck`
+### Jenkinsfile example
+
+```groovy
+pipeline {
+  agent any
+  triggers { nipa(server: 'nipa', org: 'acme', project: 'game') }
+  stages {
+    stage('Checkout') {
+      steps {
+        script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'pending' } }
+        nipaCheckout()
+      }
+    }
+    stage('Build') {
+      steps { sh './build.sh' }
+    }
+  }
+  post {
+    success { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'success' } } }
+    unsuccessful { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'failed' } } }
+  }
+}
+```
+
+(In a Pipeline-from-SCM job, add `options { skipDefaultCheckout() }` if the
+Jenkinsfile does not live in the Nipa project.) Because the checkout is pinned
+to `NIPA_HEAD_COMMIT`, the build and the check it reports describe the same
+revision. If the MR moved on meanwhile, Nipa answers the report with 409
+(logged only) and the new head gets its own `mr.synchronized` build. A
+[Godot example](#example-a-godot-project) follows below.
+
+### What the webhook endpoint does
+
+1. Accepts `POST` only (405 otherwise) and bodies up to 10 MiB (413); a
+   missing `X-Nipa-Signature` is 401.
+2. Picks the secret: it reads only `organization.slug` and `project.slug` from
+   the body and takes every configured project with that org/project (on all
+   servers, or only the `?server=` one) that has a webhook secret. It verifies
+   `X-Nipa-Signature` (`sha256=` + hex HMAC-SHA256 of the raw body) in
+   constant time against each candidate's secret; the first match identifies
+   the server and project. When the body names no org/project, no project is
+   configured for it, or no secret matches, the answer is the same `401
+   invalid signature`. Nothing else in the body is used before a signature
+   matched.
+3. Parses the full payload (400 if it is not valid JSON or its org/project
+   differ from the matched project's).
+4. Answers `200 duplicate` for an `X-Nipa-Delivery` it has already seen for
+   that project, or for a signed body it has already seen under any delivery
+   id. The dedupe cache keeps the latest 2048 keys (two per delivery) per
+   Jenkins, keyed by server/org/project, and survives restarts (see
+   [Security notes](#security-notes)).
+5. Finds the jobs whose Nipa trigger matches and answers `202` (or
+   `200 no matching jobs`) right away; Multibranch sources of the project get
+   a Branch API event (`202 accepted for multibranch sources`).
+6. In the background, resolves the revision through the REST API with the
+   matched project's token: the branch's latest commit (`push`), the tag's
+   commit (`tag.*`), or the merge request's source branch head (`mr.*`). The
+   commit ids in the payload are never used. When the ref no longer exists
+   (deleted branch or tag, unknown merge request), nothing is scheduled. If
+   Nipa cannot be reached, the delivery is forgotten so a redelivery from Nipa
+   retries.
+
+## Steps
+
+### Report checks: `nipaReportCheck`
 
 ```groovy
 nipaReportCheck state: 'pending'                    // pending | success | failed
@@ -233,60 +490,7 @@ Multibranch `MR-<n>` job the check is reported automatically (see
 [Automatic merge request checks](#automatic-merge-request-checks)); a
 `nipaReportCheck` with the same name replaces the automatic final report.
 
-A build started by the `nipa` trigger shows **View merge request in Nipa**
-(MR events) and **View commit in Nipa** (`NIPA_HEAD_COMMIT`) in its sidebar; a
-build that ran `nipaCheckout` without trigger variables links the checked-out
-commit (or the branch, or the tag list). The links need the project to be
-configured, for its server URL.
-
-## Install the nipa CLI (Manage Jenkins → Tools)
-
-`nipaCheckout` runs the `nipa` CLI on the agent. Let Jenkins install it:
-**Manage Jenkins → Tools → Nipa CLI installations → Add Nipa CLI**, give it a
-name (e.g. `nipa`), tick *Install automatically* and pick **Install the nipa
-CLI from a release**:
-
-| Field | Meaning |
-| --- | --- |
-| Version | a release tag of `nipalab/nipa`, e.g. `v26.12.3`. `server-v*` tags are server-only releases without CLI assets and are refused. |
-| Download URL template (advanced) | default `https://github.com/nipalab/nipa/releases/download/{version}/nipa-{version}-{os}-{arch}.{ext}`: the public GitHub release assets. Placeholders `{version}`, `{os}` (`linux`, `darwin`, `windows`), `{arch}` (`amd64`, `arm64`) and `{ext}` (`tar.gz`, `zip` on Windows). Point it at a mirror for agents without internet access. http(s) only. |
-| Checksums URL template (advanced) | default `https://github.com/nipalab/nipa/releases/download/{version}/SHA256SUMS-cli.txt` (`sha256sum` format, same placeholders). The archive's SHA-256 must be listed there and match, or the installation fails. |
-| Skip checksum verification (advanced) | off; only for a mirror without a checksums file |
-| Label (advanced) | restrict this installer to agents with that label (standard Jenkins) |
-
-On first use on an agent the plugin detects the agent's OS and CPU, then
-downloads the archive **on the agent** (with the agent JVM's proxy settings),
-verifies it, extracts it into the agent's tools directory
-(`<agent root>/tools/io.nipalab.jenkins.nipa.NipaInstallation/<name>`), finds
-`nipa` (`nipa.exe`) at the archive's top level or in its top directory
-(`nipa-<tag>-<os>-<arch>/`) and makes it executable. A marker file records the
-version and the expanded URLs; later builds reuse the installation until one
-of them changes, then it is replaced. Instead of an installer you can set
-*Installation directory* to a directory that already holds `nipa` on every
-agent.
-
-Which CLI `nipaCheckout` runs: `tool: 'name'` if given; otherwise the only
-Nipa CLI installation when exactly one is configured; otherwise the first
-`nipa` on the build's `PATH` (so `withEnv(["PATH+NIPA=${tool name: 'nipa', type: 'nipa'}"])`
-or a declarative `tools { nipa 'nipa' }` work too). If none is found the step
-fails with *the nipa CLI is not on the agent's PATH and no Nipa CLI
-installation is selected*.
-
-JCasC:
-
-```yaml
-tool:
-  nipa:
-    installations:
-      - name: nipa
-        properties:
-          - installSource:
-              installers:
-                - nipaCli:
-                    version: v26.12.3
-```
-
-## 7. Check out: `nipaCheckout`
+### Check out: `nipaCheckout`
 
 ```groovy
 nipaCheckout()                                       // everything from NIPA_*
@@ -300,7 +504,7 @@ def co = nipaCheckout(tag: 'v1.2.0')                 // co.dir, co.branch, co.ta
 | --- | --- | --- |
 | `server`, `org`, `project` | `NIPA_SERVER`, `NIPA_ORG`, `NIPA_PROJECT` | the configured project whose service token is used, resolved exactly like `nipaReportCheck` (without a server id, the project must be configured under exactly one server). The clone URL is `<server URL>/<org>/<project>`; a server URL with a path (`https://host/nipa`) is refused, because the CLI reads the first two path segments as org/project. |
 | `branch` / `tag` / `commit` | from the build (below) | at most one of them; `commit` is a base36 id or a hex hash |
-| `dir` | the workspace itself | relative to the workspace; absolute paths and `..` are refused |
+| `dir` | the workspace itself | relative to the workspace (`/` or `\`); absolute paths, drive letters and `..` are refused |
 | `sparse` | none | comma/space separated path prefixes for `nipa clone --sparse`; applied when cloning only (a reused copy keeps its set; the step warns when they differ) |
 | `tool` | the only installation, else `PATH` | a Nipa CLI installation name |
 | `clean` | `false` | delete `dir` (or empty the workspace) and clone again |
@@ -359,78 +563,6 @@ needed. Errors:
 **Freestyle.** **Add build step → Check out from Nipa** has the same fields
 (`branch`, `tag`, `commit` and `dir` expand `${VARS}`); later build steps see
 the `NIPA_CHECKOUT_*` variables.
-
-## Jenkinsfile example
-
-```groovy
-pipeline {
-  agent any
-  triggers { nipa(server: 'nipa', org: 'acme', project: 'game') }
-  stages {
-    stage('Checkout') {
-      steps {
-        script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'pending' } }
-        nipaCheckout()
-      }
-    }
-    stage('Build') {
-      steps { sh './build.sh' }
-    }
-  }
-  post {
-    success { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'success' } } }
-    unsuccessful { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'failed' } } }
-  }
-}
-```
-
-(In a Pipeline-from-SCM job, add `options { skipDefaultCheckout() }` if the
-Jenkinsfile does not live in the Nipa project.) Because the checkout is pinned
-to `NIPA_HEAD_COMMIT`, the build and the check it reports describe the same
-revision. If the MR moved on meanwhile, Nipa answers the report with 409
-(logged only) and the new head gets its own `mr.synchronized` build.
-
-### Godot project (headless import, GUT tests, JUnit report)
-
-Assumes a `godot` 4.x binary on agents labelled `godot`, [GUT](https://github.com/bitwes/Gut)
-in `addons/gut` of the project and the JUnit plugin in Jenkins:
-
-```groovy
-pipeline {
-  agent { label 'godot' }
-  triggers {
-    nipa(server: 'nipa', org: 'acme', project: 'game',
-         events: 'push, mr.created, mr.synchronized, mr.reopened', branchRegex: 'main|release/.*')
-  }
-  stages {
-    stage('Checkout') {
-      steps {
-        script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'pending' } }
-        nipaCheckout dir: 'game'
-      }
-    }
-    stage('Import') {
-      // headless editor pass: imports assets and fills the .godot/ cache
-      steps { sh 'godot --headless --path game --import' }
-    }
-    stage('Test') {
-      steps {
-        sh 'mkdir -p reports'
-        sh 'godot --headless --path game -s res://addons/gut/gut_cmdln.gd -gdir=res://test -ginclude_subdirs -gexit -gjunit_xml_file="$WORKSPACE/reports/gut.xml"'
-      }
-    }
-  }
-  post {
-    always { junit testResults: 'reports/gut.xml', allowEmptyResults: false }
-    success { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'success' } } }
-    unsuccessful { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'failed' } } }
-  }
-}
-```
-
-The import may rewrite tracked `.import` files; the next build's
-`nipa switch/update --force` restores them. Keep `reports/` outside the
-checkout `dir` so it never mixes with project files.
 
 ## Multibranch Pipeline
 
@@ -501,7 +633,8 @@ no clone are needed to load the Pipeline (*Obtained Jenkinsfile from
 &lt;commit&gt;*).
 
 `checkout scm` runs the same code as `nipaCheckout` on the agent (the `nipa`
-CLI, token only in `NIPA_SERVICE_TOKEN`, see [7. Check out](#7-check-out-nipacheckout)):
+CLI, token only in `NIPA_SERVICE_TOKEN`, see
+[Check out](#check-out-nipacheckout)):
 
 | Job | Checkout |
 | --- | --- |
@@ -522,6 +655,29 @@ webhook-triggered build (`NIPA_EVENT` and `NIPA_DELIVERY` are not set), and
 after `checkout scm` the `NIPA_CHECKOUT_*` variables; `checkout scm` also
 returns them as a map. So `nipaReportCheck` needs no arguments in an MR job
 (for an extra check next to the automatic one, e.g. `name: 'lint'`).
+
+### Jenkinsfile
+
+```groovy
+pipeline {
+  agent any
+  stages {
+    stage('Checkout') {
+      steps {
+        checkout scm            // the default checkout of a declarative pipeline does the same
+      }
+    }
+    stage('Build') {
+      steps { sh './build.sh' }
+    }
+  }
+}
+```
+
+No `nipaReportCheck` is needed: `MR-<n>` builds report `pending`, then
+`success` or `failed`, automatically. A Jenkinsfile written for phase 3 that
+still calls `nipaReportCheck state: ...` with the default name keeps working:
+its calls win over the automatic final report.
 
 ### Automatic merge request checks
 
@@ -634,29 +790,6 @@ source branch in MR events lets the branch job drop out while the MR is open
 and come back once it is closed or merged. Without webhooks, configure
 *Scan Multibranch Pipeline Triggers → Periodically if not otherwise run*.
 
-### Jenkinsfile
-
-```groovy
-pipeline {
-  agent any
-  stages {
-    stage('Checkout') {
-      steps {
-        checkout scm            // the default checkout of a declarative pipeline does the same
-      }
-    }
-    stage('Build') {
-      steps { sh './build.sh' }
-    }
-  }
-}
-```
-
-No `nipaReportCheck` is needed: `MR-<n>` builds report `pending`, then
-`success` or `failed`, automatically. A Jenkinsfile written for phase 3 that
-still calls `nipaReportCheck state: ...` with the default name keeps working:
-its calls win over the automatic final report.
-
 ### Limits
 
 - One Nipa project per Multibranch job (no organization folder / navigator).
@@ -666,6 +799,100 @@ its calls win over the automatic final report.
 - Changelog entries have no affected files (the REST commit log has none).
 - `tree`/`blob` resolve `rev` as a branch name first, then as a commit id, so a
   branch named exactly like a commit id would shadow that commit.
+
+## Example: a Godot project
+
+A Multibranch job for a Godot 4 project: the Godot editor is downloaded once
+per agent and cached under `$HOME/.cache/godot`, verified against the release's
+`SHA512-SUMS.txt`; the project is imported headless (fills the `.godot/`
+cache) and the [GUT](https://github.com/bitwes/Gut) tests (in `addons/gut`
+of the project) write a JUnit XML report for the JUnit plugin. Every
+`MR-<n>` build reports its check automatically.
+
+```groovy
+pipeline {
+  agent { label 'godot' }                 // Linux x86_64 agents with glibc, curl, unzip
+  options { skipDefaultCheckout() }
+  environment { GODOT_VERSION = '4.4-stable' }
+  stages {
+    stage('Checkout') {
+      steps { dir('game') { checkout scm } }   // the project in game/, reports and tools beside it
+    }
+    stage('Godot') {
+      steps {
+        sh '''
+          set -eu
+          dir="$HOME/.cache/godot/$GODOT_VERSION"
+          bin="$dir/Godot_v${GODOT_VERSION}_linux.x86_64"
+          if [ ! -x "$bin" ]; then
+            mkdir -p "$dir"
+            base="https://github.com/godotengine/godot/releases/download/$GODOT_VERSION"
+            zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+            curl -fsSL --retry 3 -o "$dir/$zip" "$base/$zip"
+            curl -fsSL --retry 3 -o "$dir/SHA512-SUMS.txt" "$base/SHA512-SUMS.txt"
+            (cd "$dir" && grep " $zip\\$" SHA512-SUMS.txt | sha512sum -c -)
+            unzip -q -o "$dir/$zip" -d "$dir" && rm "$dir/$zip"
+            chmod +x "$bin"
+          fi
+          ln -sfn "$bin" godot
+        '''
+      }
+    }
+    stage('Import') {
+      // headless editor pass: imports assets and fills the .godot/ cache
+      steps { sh './godot --headless --path game --import' }
+    }
+    stage('Test') {
+      steps {
+        sh 'rm -rf reports && mkdir reports'
+        sh './godot --headless --path game -s res://addons/gut/gut_cmdln.gd -gdir=res://test -ginclude_subdirs -gexit -gjunit_xml_file="$WORKSPACE/reports/gut.xml"'
+      }
+    }
+  }
+  post {
+    always { junit testResults: 'reports/gut.xml', allowEmptyResults: false }
+  }
+}
+```
+
+- `checkout scm` inside `dir('game')` checks the project out into `game/`, so
+  the Godot link and `reports/` never mix with project files. With a plain
+  job, use `nipaCheckout dir: 'game'` and the `nipaReportCheck` calls of the
+  [plain example](#jenkinsfile-example) instead.
+- The download is verified before it is unpacked; a cached editor is reused
+  until `GODOT_VERSION` changes.
+- The import may rewrite tracked `.import` files; the next build's
+  `nipa switch/update --force` restores them.
+- Use `Godot_v<version>_linux.arm64.zip` on arm64 agents, and pin
+  `GODOT_VERSION` to the editor version the project is made with.
+- **Docker.** In the official `jenkins/jenkins` image `HOME` is
+  `/var/jenkins_home`, so a build running in that container caches the editor
+  in `/var/jenkins_home/.cache/godot` (on the `jenkins_home` volume, so it is
+  downloaded once); in an agent container, keep its `$HOME/.cache` on a volume
+  for the same effect. Alpine-based images (musl libc) cannot run the official
+  Godot Linux binaries: use a Debian/Ubuntu based image. The built-in node of
+  a fresh controller has executors, but builds belong on agents.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Nipa *Recent deliveries* shows **302 Found** | The webhook URL has no trailing slash; Jenkins redirects `/nipa-webhook` and Nipa does not follow redirects. Use `https://<jenkins>/nipa-webhook/`. |
+| Delivery answered **401 invalid signature** | The *Webhook secret* credential does not hold this webhook's secret (rotated? copied from another project's webhook?), the project's org/project is not configured in Jenkins or has no secret selected, or `?server=` names another server id. Copy the secret again (or rotate it in Nipa) and select the credential on the project. |
+| Delivery fails before reaching Jenkins (destination not allowed) | Jenkins is on a private network or `localhost`: add its host to the Nipa server's `WEBHOOK_EGRESS_ALLOWLIST`. |
+| Delivery answered **200 no matching jobs** | No job's `nipa(...)` trigger matches the server/org/project, event or `branchRegex`/`tagRegex`, and no Multibranch source uses the project. A Pipeline job registers its `triggers {}` only after one run: build it once by hand. |
+| Delivery **200 duplicate** | Jenkins has seen this delivery id or this exact body; expected for redeliveries of a delivery that already started builds. |
+| Build waits forever: *There are no nodes with the label 'x'* / *doesn't have label*, or *Waiting for next available executor* | No online agent has the label, or the only node is the built-in node with 0 executors. Add an agent with that label (and at least one executor), or change `agent { label ... }`. |
+| `nipaCheckout` / `checkout scm`: *lacks the "contents:read" scope* | The project's service token was created without `contents:read`. Create a token with `read`, `contents:read` and `checks:write` and update the credential. The same scope is needed for Multibranch to find the Jenkinsfile (*Does not meet criteria* during indexing). |
+| *the nipa CLI is not on the agent's PATH and no Nipa CLI installation is selected* | Configure a Nipa CLI installation (step 5), or install `nipa` on the agent's `PATH`. `checkout scm` sees only the agent's own `PATH`, not `withEnv`/`tools {}`. |
+| `nipaReportCheck` warns **409** / log *skipped, MR head moved* | The MR source branch moved after the build started; Nipa keeps the check for the new head, which gets its own build. Nothing to fix. |
+| Checks in Nipa have no details link | **Manage Jenkins → System → Jenkins Location → Jenkins URL** is not set (`unclassified: location: url:` in JCasC). |
+| `nipaReportCheck` fails with 403 / log *not reported: ... 403* | The token lacks `checks:write`. |
+| Multibranch finds no `MR-<n>` jobs | The *Discover merge requests* behaviour was removed, or the merge requests are not open. Check the *Scan Multibranch Pipeline Log*. |
+| Installer: *SHA-256 mismatch* or *No SHA-256 for ...* | The mirror serves another file than its checksums list names, or the tag has no CLI assets (`server-v*`). Fix the mirror or the version; only turn off verification for a trusted mirror without checksums. |
+
+Jenkins logs (Manage Jenkins → System Log) show webhook resolution errors
+under `io.nipalab.jenkins.nipa`.
 
 ## Security notes
 
@@ -680,15 +907,25 @@ its calls win over the automatic final report.
   secret and wrong signatures all get the same `401 invalid signature`, and an
   unknown project still costs one HMAC, so the endpoint does not reveal which
   projects are configured. After verification the full payload must name the
-  same project. Only `X-Nipa-Signature` covers the body; the delivery id
-  header is not signed, so dedupe also keys on a SHA-256 of the body: a
-  captured body resent under a fresh delivery id is a duplicate. Nipa
-  redelivers the stored payload verbatim, and distinct events always differ in
-  the body. A replay still works after the LRU evicts the entry or Jenkins
-  restarts, and can at most rebuild the current head. There is no time window,
-  because a manual redelivery from Nipa carries the original timestamp.
+  same project.
+- Only `X-Nipa-Signature` covers the body; the delivery id header is not
+  signed, so dedupe also keys on a SHA-256 of the body: a captured body resent
+  under a fresh delivery id is a duplicate. Nipa redelivers the stored payload
+  verbatim, and distinct events always differ in the body. The dedupe cache is
+  kept in `$JENKINS_HOME/nipa-webhook-deliveries.txt` (server/org/project plus
+  the delivery id or the body's SHA-256 per line; no payload, token or secret)
+  and reloaded at startup, so **a replay after a restart is still a
+  duplicate**. It is written about a second after a change (atomically) and
+  on an orderly shutdown; a crash of the controller can forget the keys of
+  that last second. A missing or unreadable file starts an empty cache (with
+  a warning in the log). A replay still works once the entry has been evicted
+  (the cache holds the latest 2048 keys, two per delivery), and can at most
+  rebuild the current head, because revisions are always re-read from Nipa.
+  There is no time window, because a manual redelivery from Nipa carries the
+  original timestamp.
 - Secrets and tokens are read from Jenkins credentials as SYSTEM and never
-  logged; API errors carry the status and Nipa's message only.
+  logged; API errors carry the status and Nipa's message only. The plugin's
+  own configuration (`config.xml`, a JCasC export) holds credential ids only.
 - `nipaCheckout` gives the service token to the `nipa` CLI only through the
   process environment (`NIPA_SERVICE_TOKEN`), never as an argument, and masks
   it in the CLI output. Arguments are an argument list (no shell), so branch,
@@ -707,3 +944,6 @@ its calls win over the automatic final report.
   against the release's checksums file unless that is explicitly turned off;
   its form checks need Overall/Administer, like the rest of the tool
   configuration.
+- Configuration as Code files should reference secrets with `${...}`
+  placeholders (environment, Docker secrets); keep the values out of
+  version control.

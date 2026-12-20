@@ -320,7 +320,21 @@ final class NipaCheckout {
 
         @Override
         public String call() {
-            for (String entry : Util.fixNull(path).split(Pattern.quote(File.pathSeparator))) {
+            // runs on the agent, so File.pathSeparator is the agent's (';' on Windows, ':' elsewhere)
+            return find(path, binary, File.pathSeparator);
+        }
+
+        /**
+         * Searches {@code path} split by {@code separator}. Windows allows quoted
+         * entries ({@code "C:\Program Files\nipa"}), so surrounding quotes are dropped.
+         */
+        @CheckForNull
+        static String find(@CheckForNull String path, String binary, String separator) {
+            for (String raw : Util.fixNull(path).split(Pattern.quote(separator))) {
+                String entry = raw;
+                if (entry.length() >= 2 && entry.startsWith("\"") && entry.endsWith("\"")) {
+                    entry = entry.substring(1, entry.length() - 1);
+                }
                 if (entry.isBlank()) {
                     continue;
                 }

@@ -118,7 +118,7 @@ public class NipaCliInstaller extends ToolInstaller {
         if (channel == null) {
             throw new IOException("Cannot install the nipa CLI on " + node.getDisplayName() + ": the agent is offline");
         }
-        Platform platform = channel.call(new DetectPlatform());
+        Platform platform = detectPlatform(channel);
         String archiveUrl = httpUrl(expand(url, version, platform));
         String sumsUrl = skipChecksum || checksumsUrl == null ? null : httpUrl(expand(checksumsUrl, version, platform));
         String stamp = version + "\n" + archiveUrl + "\n" + Util.fixNull(sumsUrl) + "\n";
@@ -141,6 +141,15 @@ public class NipaCliInstaller extends ToolInstaller {
         }
         marker.write(stamp, StandardCharsets.UTF_8.name());
         return rel.isEmpty() ? dir : dir.child(rel);
+    }
+
+    /**
+     * The agent's OS and CPU, from the agent JVM's {@code os.name}/{@code os.arch}
+     * (an x86_64 JVM under Rosetta 2 or Windows on Arm emulation gets the amd64
+     * build, which runs there). Tests override it to simulate other platforms.
+     */
+    Platform detectPlatform(VirtualChannel channel) throws IOException, InterruptedException {
+        return channel.call(new DetectPlatform());
     }
 
     /** The operating system and CPU of an agent, in release-asset terms. */

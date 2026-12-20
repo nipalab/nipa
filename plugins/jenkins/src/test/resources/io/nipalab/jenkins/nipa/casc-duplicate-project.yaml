@@ -1,0 +1,10 @@
+unclassified:
+  nipa:
+    servers:
+      - id: nipa
+        url: https://nipa.example.com
+        projects:
+          - org: acme
+            project: game
+          - org: acme
+            project: game

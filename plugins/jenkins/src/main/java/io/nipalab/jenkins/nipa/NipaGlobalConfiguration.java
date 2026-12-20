@@ -37,9 +37,22 @@ public class NipaGlobalConfiguration extends GlobalConfiguration {
         return servers == null ? Collections.emptyList() : Collections.unmodifiableList(servers);
     }
 
+    /**
+     * Replaces the servers after the same checks as the form ({@link #validate}),
+     * so Configuration as Code (which binds through this setter) refuses a
+     * duplicate server id or project like the UI does.
+     *
+     * @throws IllegalArgumentException when the list is invalid; nothing is changed then
+     */
     @DataBoundSetter
     public void setServers(@CheckForNull List<NipaServer> servers) {
-        this.servers = servers == null ? new ArrayList<>() : new ArrayList<>(servers);
+        List<NipaServer> list = servers == null ? new ArrayList<>() : new ArrayList<>(servers);
+        try {
+            validate(list);
+        } catch (Descriptor.FormException e) {
+            throw new IllegalArgumentException(e.getMessage(), e);
+        }
+        this.servers = list;
         save();
     }
 
@@ -110,7 +123,7 @@ public class NipaGlobalConfiguration extends GlobalConfiguration {
     @Override
     public boolean configure(StaplerRequest2 req, JSONObject json) throws Descriptor.FormException {
         List<NipaServer> list = req.bindJSONToList(NipaServer.class, json.opt("servers"));
-        validate(list);
+        validate(list); // as a FormException, which the form shows next to the field
         setServers(list);
         return true;
     }

@@ -1,10 +1,13 @@
 package io.nipalab.jenkins.nipa;
 
 import hudson.Extension;
+import hudson.ExtensionList;
+import hudson.init.Terminator;
 import hudson.Util;
 import hudson.model.Job;
 import hudson.model.UnprotectedRootAction;
 import hudson.util.Secret;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
@@ -16,6 +19,7 @@ import java.util.List;
 import java.util.concurrent.Future;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import jenkins.model.Jenkins;
 import jenkins.scm.api.SCMEvent;
 import jenkins.util.Timer;
 import org.kohsuke.accmod.Restricted;
@@ -39,7 +43,15 @@ public class NipaWebhookAction implements UnprotectedRootAction {
 
     private static final String UNKNOWN_SECRET = "nipa-webhook-unknown-project";
 
-    private final DeliveryCache deliveries = new DeliveryCache(2048);
+    /** Entries of the dedupe cache (two per delivery: body digest and delivery id). */
+    static final int DELIVERY_CACHE_SIZE = 2048;
+    /** {@code $JENKINS_HOME/nipa-webhook-deliveries.txt}: the dedupe cache across restarts. */
+    static final String DELIVERY_CACHE_FILE = "nipa-webhook-deliveries.txt";
+    /** Write-behind delay of the dedupe cache file. */
+    static final long DELIVERY_CACHE_SAVE_DELAY_MS = 1000;
+
+    private final DeliveryCache deliveries = new DeliveryCache(DELIVERY_CACHE_SIZE,
+            new File(Jenkins.get().getRootDir(), DELIVERY_CACHE_FILE).toPath(), Timer.get(), DELIVERY_CACHE_SAVE_DELAY_MS);
 
     /** The last asynchronous dispatch, for tests. */
     @Restricted(NoExternalUse.class)
@@ -160,6 +172,20 @@ public class NipaWebhookAction implements UnprotectedRootAction {
     private void forget(List<String> keys) {
         for (String k : keys) {
             deliveries.remove(k);
+        }
+    }
+
+    /** The dedupe cache, for tests. */
+    @Restricted(NoExternalUse.class)
+    DeliveryCache deliveries() {
+        return deliveries;
+    }
+
+    /** Writes pending dedupe entries before Jenkins stops, so an orderly restart loses none. */
+    @Terminator
+    public static void flushDeliveries() {
+        for (NipaWebhookAction action : ExtensionList.lookup(NipaWebhookAction.class)) {
+            action.deliveries.flush();
         }
     }
 
