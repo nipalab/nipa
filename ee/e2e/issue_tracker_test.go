@@ -62,6 +62,12 @@ func TestEnterpriseIssueTrackerJobs(t *testing.T) {
 	push := clientusecase.NewPush(auth, grpcClient, localrepo.NewLocalRepo())
 	url := "http://" + host + "/" + e2eOrgSlug + "/" + e2eProjectSlug
 
+	main := filepath.Join(t.TempDir(), "main")
+	require.NoError(t, repo.Clone(ctx, url, host, e2eOrgSlug, e2eProjectSlug, "", nil, main))
+	writeFile(t, main, "seed.txt", "seed\n")
+	stagePath(t, main, "seed.txt")
+	require.NoError(t, push.Run(ctx, main, "seed main"))
+
 	branch := "issue-jobs-" + snow.ID(time.Now().UnixNano()).Base36()
 	_, err = grpcClient.CreateBranch(ctx, e2eOrgSlug, e2eProjectSlug, branch, "main", "", "")
 	require.NoError(t, err)

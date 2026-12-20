@@ -13,6 +13,7 @@ import (
 
 func TestHandler_BranchManagement(t *testing.T) {
 	env := newHandlerTestEnv(t)
+	env.seedFiles(t, map[string]string{"a.txt": "hello"})
 	claims := &domain.Claims{UserID: env.userID, IsAdmin: true}
 	projectParams := map[string]string{"org": "default", "project": "default"}
 
@@ -124,6 +125,10 @@ func TestHandler_BranchManagement_ValidationAndAccess(t *testing.T) {
 	env.handler.CreateProjectBranch(appCtx)
 	require.Equal(t, http.StatusNotFound, appCtx.statusCode)
 
+	appCtx = &fakeAppContext{claims: admin, pathParameters: projectParams, body: []byte(`{"name":"x"}`)}
+	env.handler.CreateProjectBranch(appCtx)
+	require.Equal(t, http.StatusConflict, appCtx.statusCode, "an empty default branch cannot be forked")
+
 	appCtx = &fakeAppContext{
 		claims:         admin,
 		pathParameters: map[string]string{"org": "default", "project": "default", "name": "ghost"},
@@ -171,6 +176,7 @@ func TestHandler_BranchManagement_ValidationAndAccess(t *testing.T) {
 
 func TestHandler_BranchManagement_Errors(t *testing.T) {
 	env := newHandlerTestEnv(t)
+	env.seedFiles(t, map[string]string{"a.txt": "hello"})
 	admin := &domain.Claims{UserID: env.userID, IsAdmin: true}
 	missingOrg := map[string]string{"org": "missing", "project": "default"}
 

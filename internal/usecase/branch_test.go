@@ -1285,6 +1285,33 @@ func TestBranch_CreateBranch_FromBranchNotFound(t *testing.T) {
 	require.Equal(t, `branch "main" not found`, domErr.Message)
 }
 
+func TestBranch_CreateBranch_FromEmptyBranch(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	perm := newAllowAllPerm(ctrl)
+	repo := NewMockbranchRepository(ctrl)
+
+	perm.EXPECT().
+		HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).
+		Return(true)
+
+	gomock.InOrder(
+		repo.EXPECT().
+			GetBranchByName(gomock.Any(), snow.ID(1), "feature").
+			Return(nil, domain.NewErrorRecordNotFound()),
+		repo.EXPECT().
+			GetBranchByName(gomock.Any(), snow.ID(1), "main").
+			Return(&domain.Branch{ID: 2, ProjectID: 1, Name: "main"}, nil),
+	)
+
+	uc := NewBranch(perm, repo, newTestBranchNode(t))
+	_, err := uc.CreateBranch(context.Background(), snow.ID(1), "feature", BranchForkPoint{BranchName: "main"})
+
+	var domErr *domain.Error
+	require.ErrorAs(t, err, &domErr)
+	require.Equal(t, 409, domErr.Code)
+	require.Equal(t, `cannot create branch from empty branch "main"`, domErr.Message)
+}
+
 func TestBranch_CreateBranch_FromDefaultBranch(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	perm := newAllowAllPerm(ctrl)
@@ -1322,7 +1349,7 @@ func TestBranch_CreateBranch_FromDefaultBranch(t *testing.T) {
 	require.Equal(t, commitID, *captured.CommitID)
 }
 
-func TestBranch_CreateBranch_NoDefaultBranch_ForksFromNothing(t *testing.T) {
+func TestBranch_CreateBranch_DefaultBranchNotFound(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	perm := newAllowAllPerm(ctrl)
 	repo := NewMockbranchRepository(ctrl)
@@ -1338,25 +1365,42 @@ func TestBranch_CreateBranch_NoDefaultBranch_ForksFromNothing(t *testing.T) {
 		repo.EXPECT().
 			GetDefaultBranch(gomock.Any(), snow.ID(1)).
 			Return(nil, domain.NewErrorRecordNotFound()),
-		repo.EXPECT().
-			ListBranches(gomock.Any(), snow.ID(1), 1, nil, snow.ID(0)).
-			Return(nil, nil),
 	)
 
-	var captured domain.Branch
-	repo.EXPECT().
-		CreateBranch(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, b domain.Branch) (*domain.Branch, error) {
-			captured = b
-			return &b, nil
-		})
+	uc := NewBranch(perm, repo, newTestBranchNode(t))
+	_, err := uc.CreateBranch(context.Background(), snow.ID(1), "feature", BranchForkPoint{})
+
+	var domErr *domain.Error
+	require.ErrorAs(t, err, &domErr)
+	require.Equal(t, 404, domErr.Code)
+	require.Equal(t, "default branch not found", domErr.Message)
+}
+
+func TestBranch_CreateBranch_FromEmptyDefaultBranch(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	perm := newAllowAllPerm(ctrl)
+	repo := NewMockbranchRepository(ctrl)
+
+	perm.EXPECT().
+		HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).
+		Return(true)
+
+	gomock.InOrder(
+		repo.EXPECT().
+			GetBranchByName(gomock.Any(), snow.ID(1), "feature").
+			Return(nil, domain.NewErrorRecordNotFound()),
+		repo.EXPECT().
+			GetDefaultBranch(gomock.Any(), snow.ID(1)).
+			Return(&domain.Branch{ID: 2, ProjectID: 1, Name: "main"}, nil),
+	)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	created, err := uc.CreateBranch(context.Background(), snow.ID(1), "feature", BranchForkPoint{})
-	require.NoError(t, err)
-	require.Equal(t, "feature", created.Name)
-	require.Nil(t, captured.CommitID)
-	require.True(t, captured.IsDefault, "the first branch of a project must become the default")
+	_, err := uc.CreateBranch(context.Background(), snow.ID(1), "feature", BranchForkPoint{})
+
+	var domErr *domain.Error
+	require.ErrorAs(t, err, &domErr)
+	require.Equal(t, 409, domErr.Code)
+	require.Equal(t, `cannot create branch from empty branch "main"`, domErr.Message)
 }
 
 func TestBranch_CreateBranch_ListBranchesError(t *testing.T) {
@@ -1412,6 +1456,7 @@ func TestBranch_CreateBranch_RepositoryError(t *testing.T) {
 	repo := NewMockbranchRepository(ctrl)
 
 	wantErr := errors.New("tx failed")
+	commitID := snow.ID(3)
 	perm.EXPECT().
 		HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).
 		Return(true)
@@ -1422,7 +1467,7 @@ func TestBranch_CreateBranch_RepositoryError(t *testing.T) {
 			Return(nil, domain.NewErrorRecordNotFound()),
 		repo.EXPECT().
 			GetBranchByName(gomock.Any(), snow.ID(1), "main").
-			Return(&domain.Branch{ID: 2, ProjectID: 1, Name: "main"}, nil),
+			Return(&domain.Branch{ID: 2, ProjectID: 1, Name: "main", CommitID: &commitID}, nil),
 		repo.EXPECT().
 			ListBranches(gomock.Any(), snow.ID(1), 1, nil, snow.ID(0)).
 			Return([]*domain.Branch{{ID: 2, ProjectID: 1, Name: "main"}}, nil),

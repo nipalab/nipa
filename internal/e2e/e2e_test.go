@@ -470,6 +470,10 @@ func TestEndToEnd_CreateBranch(t *testing.T) {
 
 	target := filepath.Join(t.TempDir(), "work")
 	require.NoError(t, repo.Clone(ctx, url, host, e2eOrgSlug, e2eProjectSlug, "", nil, target))
+	_, err = grpcClient.CreateBranch(ctx, e2eOrgSlug, e2eProjectSlug, "early", "main", "", "")
+	require.Error(t, err, "an empty main branch cannot be forked")
+	require.ErrorContains(t, err, "empty branch")
+
 	writeFile(t, target, "a.txt", "branch base content\n")
 	stagePath(t, target, "a.txt")
 	require.NoError(t, pusher.Run(ctx, target, "seed main"))
