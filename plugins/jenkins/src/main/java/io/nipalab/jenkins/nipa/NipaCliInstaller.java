@@ -328,11 +328,11 @@ public class NipaCliInstaller extends ToolInstaller {
 
         private String fetchAndExtract(String name, File staging) throws IOException, InterruptedException {
             File archive = new File(staging, ".download-" + name);
-            HttpClient http = HttpClient.newBuilder()
+            // one client per installation, closed (selector thread and pool) as soon as the files are fetched
+            try (HttpClient http = HttpClient.newBuilder()
                     .followRedirects(HttpClient.Redirect.NORMAL)
                     .connectTimeout(Duration.ofSeconds(30))
-                    .build();
-            try {
+                    .build()) {
                 String actual = download(http, archiveUrl, archive);
                 if (checksumsUrl != null) {
                     String expected = expectedSha256(fetchText(http, checksumsUrl), name);

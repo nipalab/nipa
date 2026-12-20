@@ -219,6 +219,35 @@ class NipaCliInstallerTest {
     }
 
     @Test
+    void installsCloseTheirHttpClient() throws Exception {
+        NipaCliInstaller.Platform win = new NipaCliInstaller.Platform("windows", "amd64");
+        publish("v4.0.0", win, "MZ");
+        String url = base() + "/v4.0.0/nipa-v4.0.0-windows-amd64.zip";
+        String sums = base() + "/v4.0.0/SHA256SUMS-cli.txt";
+        java.util.Set<Thread> before = selectorThreads();
+        File dir = work.resolve("closing").toFile();
+        for (int n = 0; n < 3; n++) {
+            new NipaCliInstaller.Install(url, sums, win).invoke(dir, null);
+        }
+        files.put("/v4.0.0/SHA256SUMS-cli.txt", ("0".repeat(64) + "  nipa-v4.0.0-windows-amd64.zip\n")
+                .getBytes(StandardCharsets.UTF_8));
+        assertThrows(IOException.class, () -> new NipaCliInstaller.Install(url, sums, win).invoke(dir, null));
+        java.util.Set<Thread> leaked = selectorThreads();
+        leaked.removeAll(before);
+        assertTrue(leaked.isEmpty(), "HttpClient selector threads left running: " + leaked);
+    }
+
+    private static java.util.Set<Thread> selectorThreads() {
+        java.util.Set<Thread> out = new java.util.HashSet<>();
+        for (Thread t : Thread.getAllStackTraces().keySet()) {
+            if (t.isAlive() && t.getName().contains("SelectorManager")) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
+    @Test
     void installsZipArchivesForWindows() throws Exception {
         NipaCliInstaller.Platform win = new NipaCliInstaller.Platform("windows", "arm64");
         publish("v2.0.0", win, "MZ");
