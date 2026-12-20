@@ -1,0 +1,119 @@
+name: Jenkins plugin release
+
+# On a jenkins-v* tag (made with `make release-jenkins version=vX.Y.Z`): runs the
+# plugin tests, builds nipa-jenkins-X.Y.Z.hpi with the version from the tag and
+# attaches it with SHA256SUMS-jenkins.txt to the GitHub release of that tag.
+# Tags with a suffix (jenkins-v0.2.0-rc.1) are published as prereleases. The
+# plugin is not on the Jenkins update center; see docs/JENKINS.md.
+on:
+  push:
+    tags:
+      - 'jenkins-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, e.g. jenkins-v0.2.0
+        required: true
+
+permissions: {}
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Test and build the .hpi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Version from the tag
+        id: version
+        run: |
+          case "$TAG" in
+            jenkins-v*) ;;
+            *) echo "::error::$TAG is not a jenkins-v* tag"; exit 1 ;;
+          esac
+          version="${TAG#jenkins-v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$TAG must look like jenkins-vX.Y.Z or jenkins-vX.Y.Z-suffix"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: plugins/jenkins/pom.xml
+
+      # verify runs the JenkinsRule tests, SpotBugs and the JaCoCo 80% line gate,
+      # and packages the .hpi with the tag's version (pom: ${revision}${changelist}).
+      - name: Test and package
+        working-directory: plugins/jenkins
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./mvnw -B -ntp -Dchangelist= "-Drevision=$VERSION" verify
+
+      - name: Check the plugin manifest
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          manifest="$(unzip -p plugins/jenkins/target/nipa.hpi META-INF/MANIFEST.MF | tr -d '\r')"
+          echo "$manifest" | grep -E '^(Plugin-Version|Jenkins-Version|Short-Name):'
+          echo "$manifest" | grep -qx "Plugin-Version: $VERSION" \
+            || { echo "::error::the .hpi does not carry Plugin-Version $VERSION"; exit 1; }
+
+      - name: Name and checksum
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp plugins/jenkins/target/nipa.hpi "dist/nipa-jenkins-$VERSION.hpi"
+          (cd dist && sha256sum "nipa-jenkins-$VERSION.hpi" > SHA256SUMS-jenkins.txt)
+          cat dist/SHA256SUMS-jenkins.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nipa-jenkins
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Attach to the GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: nipa-jenkins
+          path: dist
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prerelease=""
+          case "$TAG" in jenkins-v*-*) prerelease="--prerelease" ;; esac
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            # --latest=false keeps releases/latest on the desktop app (its updater polls it).
+            gh release create "$TAG" --verify-tag --latest=false --title "Nipa Jenkins plugin ${TAG#jenkins-}" \
+              --notes "Jenkins plugin (.hpi). Verify it against SHA256SUMS-jenkins.txt and install it under Manage Jenkins → Plugins → Advanced settings → Deploy Plugin, see docs/JENKINS.md." $prerelease
+          fi
+          gh release upload "$TAG" dist/* --clobber

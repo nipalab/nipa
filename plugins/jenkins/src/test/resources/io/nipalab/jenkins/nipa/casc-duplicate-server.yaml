@@ -1,0 +1,7 @@
+unclassified:
+  nipa:
+    servers:
+      - id: nipa
+        url: https://nipa.example.com
+      - id: nipa
+        url: https://other.example.com
