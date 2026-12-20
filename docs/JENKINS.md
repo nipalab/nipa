@@ -544,12 +544,15 @@ source branch head), with the build page as details link:
   *not reported: skipped, MR head moved past &lt;commit&gt;* (the new head gets
   its own build); a rejected token, a missing `checks:write` scope or a server
   error is logged the same way. Each report waits at most 10 s.
-- **Manual call wins:** when the Jenkinsfile calls `nipaReportCheck` with the
-  same check name (anywhere in the build, any state), the automatic final
-  report of that build is skipped (*not reporting check 'jenkins'
+- **Manual call wins:** when the Jenkinsfile reports with `nipaReportCheck`
+  under the same check name (anywhere in the build, any state; Nipa accepted
+  it or answered 409 because the head moved), the automatic final report of
+  that build is skipped (*not reporting check 'jenkins'
   automatically: the build reported it with nipaReportCheck*); the automatic
-  `pending` at the start is still sent. A `nipaReportCheck` with another name
-  does not affect the automatic one.
+  `pending` at the start is still sent. A `nipaReportCheck` that fails (e.g.
+  a 500 from Nipa) does not count, so the automatic `failed` still replaces
+  the `pending`. A `nipaReportCheck` with another name does not affect the
+  automatic one.
 - Branch and tag jobs report nothing. Plain (non-Multibranch) jobs with the
   `nipa(...)` trigger are unchanged: they report with `nipaReportCheck`.
 - A manual *Build Now* of an MR job reports `pending` at the MR's current

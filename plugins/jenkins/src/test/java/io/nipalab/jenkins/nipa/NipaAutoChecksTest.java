@@ -213,6 +213,30 @@ class NipaAutoChecksTest {
     }
 
     @Test
+    void aFailedManualReportDoesNotSuppressTheFinalReport() throws Exception {
+        // the manual POST fails (500): the step fails the build, the automatic report says failed
+        jenkinsfile("node { nipaReportCheck state: 'success', detailsUrl: 'manual' }");
+        nipa.onBody("POST " + CHECKS, "\"details_url\":\"manual\"", 500, "{\"error\":\"database is down\"}");
+        WorkflowMultiBranchProject mp = indexed(source());
+        WorkflowRun run = mp.getItem("MR-3").getLastBuild();
+        j.assertBuildStatus(Result.FAILURE, run);
+        assertEquals(List.of("jenkins=pending", "jenkins=success", "jenkins=failed"), states(checks()));
+        j.assertLogContains("Nipa: reported check 'jenkins' = failed on acme/game !3 at c2", run);
+        assertNull(run.getAction(NipaReportedChecksAction.class));
+    }
+
+    @Test
+    void aManualReportRejectedAsHeadMovedStillWins() throws Exception {
+        // 409: the Jenkinsfile handled its check (the head moved), the automatic report stays out of it
+        jenkinsfile("node { nipaReportCheck state: 'success', detailsUrl: 'manual' }");
+        nipa.onBody("POST " + CHECKS, "\"details_url\":\"manual\"", 409, "{\"error\":\"head moved\"}");
+        WorkflowMultiBranchProject mp = indexed(source());
+        WorkflowRun run = j.assertBuildStatusSuccess(mp.getItem("MR-3").getLastBuild());
+        assertEquals(List.of("jenkins=pending", "jenkins=success"), states(checks()));
+        j.assertLogContains("not reporting check 'jenkins' automatically", run);
+    }
+
+    @Test
     void differentNameDoesNotSuppressTheFinalReport() throws Exception {
         jenkinsfile("node { nipaReportCheck name: 'lint', state: 'success' }");
         WorkflowMultiBranchProject mp = indexed(source());

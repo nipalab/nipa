@@ -229,7 +229,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   omitted; every outcome is one build-log line, nothing throws (409 =
   "skipped, MR head moved"); the final report is skipped when
   `NipaReportedChecksAction` (InvisibleAction, names recorded by
-  `NipaReportCheckStep` before its POST) has the same name. Changelog:
+  `NipaReportCheckStep` after its POST succeeded or got 409; a failed POST is
+  not recorded so the automatic `failed` still lands) has the same name. Changelog:
   `NipaChangeLog.previousCommit` = first `NipaSCMRevision` in the
   `SCMRevisionAction`s of up to 20 earlier builds; `compute` reads
   `NipaApiClient.getCommitLog` (`GET .../commits?branch=&start=&limit=101`,
