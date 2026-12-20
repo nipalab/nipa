@@ -113,23 +113,25 @@ function CommitLine({ org, project, commit }: { org: string; project: string; co
 
 function PinChange({ change }: { change: ExternalChangeResponse }) {
   const [org, project] = change.project ? splitProject(change.project) : ['', '']
-  const side = (pin: string) => {
-    const label = <Mono>{pinLabel(pin)}</Mono>
-    const isCommit = pin !== '' && pin !== 'head' && !pin.includes('=')
-    if (!change.project || !isCommit) return label
+  // A pin links only through the commit id the server resolved in the
+  // target project (hex pins resolved; no old link when re-pointed).
+  const side = (pin: string, commit?: string) => {
+    if (!change.project || !commit) return <Mono>{pinLabel(pin)}</Mono>
     return (
-      <PrimerLink as={Link} to={commitUrl(org, project, pin)} className="nipa-mono-link">
+      <PrimerLink as={Link} to={commitUrl(org, project, commit)} className="nipa-mono-link">
         {pinLabel(pin)}
       </PrimerLink>
     )
   }
+  const oldSide = side(change.old, change.old_commit)
+  const newSide = side(change.new, change.new_commit)
   let what
-  if (!change.old) what = <>added at {side(change.new)}</>
-  else if (!change.new) what = <>removed (was {side(change.old)})</>
+  if (!change.old) what = <>added at {newSide}</>
+  else if (!change.new) what = <>removed (was {oldSide})</>
   else
     what = (
       <>
-        {side(change.old)} <ArrowRightIcon size={12} aria-label="to" /> {side(change.new)}
+        {oldSide} <ArrowRightIcon size={12} aria-label="to" /> {newSide}
       </>
     )
   const commits = change.commits ?? []

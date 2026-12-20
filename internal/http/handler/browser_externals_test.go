@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -210,6 +211,8 @@ func TestHandler_CommitDiffListsExternalsChanges(t *testing.T) {
 	require.Equal(t, f.engine[0].CommitID.Base36(), engine.Old)
 	require.Equal(t, f.engine[2].CommitID.Base36(), engine.New)
 	require.Equal(t, "default/engine", engine.Project)
+	require.Equal(t, f.engine[0].CommitID.Base36(), engine.OldCommit)
+	require.Equal(t, f.engine[2].CommitID.Base36(), engine.NewCommit)
 	require.Len(t, engine.Commits, 2, "the commits after the old pin, up to the new one")
 	require.Equal(t, f.engine[2].CommitID.Base36(), engine.Commits[0].ID)
 	require.Equal(t, f.engine[1].CommitID.Base36(), engine.Commits[1].ID)
@@ -241,13 +244,29 @@ func TestHandler_CommitDiffListsExternalsChanges(t *testing.T) {
 	changes = f.commitDiff(t, admin, hex.CommitID)
 	require.Len(t, changes, 1)
 	require.Len(t, changes[0].Commits, 1, "a hex pin resolves to its commit")
+	require.Equal(t, f.engine[2].CommitHash.String(), changes[0].New, "the pin as written")
+	require.Equal(t, f.engine[2].CommitID.Base36(), changes[0].NewCommit, "links use the resolved id")
 	require.Equal(t, f.engine[2].CommitID.Base36(), changes[0].Commits[0].ID)
 	_, vendor := f.tree(t, admin, map[string]string{"rev": "main", "path": "vendor"})
 	require.Equal(t, f.engine[2].CommitID.Base36(), entryByName(vendor.Entries, "engine").External.Rev,
 		"the tree links a hex pin by its commit id")
 
+	// Re-pointing to another project: the old pin is not resolved in the new
+	// target, and no commits are listed.
+	moved := f.env.seedPushTo(t, "main", hex.CommitID.Base36(), map[string]string{
+		".nipaexternals": strings.Replace(f.declaration(f.engine[2].CommitHash.String(), false),
+			"vendor/engine ../engine commit="+f.engine[2].CommitHash.String(),
+			"vendor/engine ../secret commit="+f.secret.CommitID.Base36(), 1) + "new ../engine branch=main float\n",
+	})
+	changes = f.commitDiff(t, admin, moved.CommitID)
+	require.Len(t, changes, 1)
+	require.Equal(t, "default/secret", changes[0].Project)
+	require.Empty(t, changes[0].OldCommit)
+	require.Equal(t, f.secret.CommitID.Base36(), changes[0].NewCommit)
+	require.Empty(t, changes[0].Commits)
+
 	// A diff without the file has no externals_changed.
-	other := f.env.seedPushTo(t, "main", hex.CommitID.Base36(), map[string]string{"README": "changed"})
+	other := f.env.seedPushTo(t, "main", moved.CommitID.Base36(), map[string]string{"README": "changed"})
 	require.Nil(t, f.commitDiff(t, admin, other.CommitID))
 }
 

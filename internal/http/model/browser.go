@@ -51,7 +51,9 @@ type ExternalResponse struct {
 // re-points (the push webhook's externals_changed entry): Old is empty when
 // added, New when removed; each is the commit pin, or tag=<name>,
 // branch=<name> (floating) or head. Project is set when the URL names a
-// project of this server the caller can read; Commits then lists the
+// project of this server the caller can read; OldCommit/NewCommit are then
+// the commit ids of commit pins in that project (a hex pin resolved; the old
+// one only when the URL did not change), what links should use. Commits lists the
 // target's commits from New back to Old (newest first, at most 50,
 // CommitsTruncated when there are more) when both are commit pins and New
 // descends from Old.
@@ -61,6 +63,8 @@ type ExternalChangeResponse struct {
 	Old              string           `json:"old"`
 	New              string           `json:"new"`
 	Project          string           `json:"project,omitempty"`
+	OldCommit        string           `json:"old_commit,omitempty"`
+	NewCommit        string           `json:"new_commit,omitempty"`
 	Commits          []CommitResponse `json:"commits,omitempty"`
 	CommitsTruncated bool             `json:"commits_truncated,omitempty"`
 }

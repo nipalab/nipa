@@ -119,7 +119,8 @@ caller can read; the row then links to that project's tree). Listing a path
 inside an external answers 200 with a top-level `external` (`sub_path` is the
 rest of the path) and the page shows a banner pointing to the target. Commit
 and merge request diffs carry `externals_changed` when `.nipaexternals`
-changed: `{path, url, old, new}` plus `project` and up to 50 `commits`
+changed: `{path, url, old, new}` plus `project`, `old_commit`/`new_commit`
+(the pins as commit ids of that project, used for links) and up to 50 `commits`
 (`commits_truncated`) when the caller can read the target and both pins are
 commits; the pages show them in an "Externals" box above the file changes
 (docs/EXTERNALS.md 4.9.2).

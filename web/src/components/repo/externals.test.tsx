@@ -118,6 +118,8 @@ describe('ExternalsChanges', () => {
         url: '../engine',
         old: 'c1aaaaaaaaaa',
         new: 'c3aaaaaaaaaa',
+        old_commit: 'c1aaaaaaaaaa',
+        new_commit: 'c3aaaaaaaaaa',
         project: 'acme/engine',
         commits: [
           { id: 'c3aaaaaaaaaa', message: 'Faster solver\n\nbody', created_at: '2026-12-01T00:00:00Z' },
@@ -152,6 +154,19 @@ describe('ExternalsChanges', () => {
     expect(links.some((href) => href?.includes('secret'))).toBe(false)
     expect(text).toContain('../secret')
     expect(text).toContain('d1')
+  })
+
+  it('links pins only through the resolved commit ids', async () => {
+    const hex = 'ab'.repeat(32)
+    const changes: ExternalChangeResponse[] = [
+      // Re-pointed: the old pin belongs to the old project and is not linked.
+      { path: 'moved', url: '../other', old: 'o1oooooooooo', new: hex, project: 'acme/other', new_commit: 'n1nnnnnnnnnn' },
+    ]
+    const container = await mount(<ExternalsChanges changes={changes} />)
+    const links = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
+    expect(links).toEqual(['/acme/other/commits/n1nnnnnnnnnn'])
+    expect(container.textContent).toContain('o1oooooooo')
+    expect(container.textContent).toContain(hex.slice(0, 10))
   })
 
   it('counts a single change', async () => {

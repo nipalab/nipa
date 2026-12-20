@@ -191,6 +191,11 @@ export interface ExternalChangeResponse {
   old: string
   new: string
   project?: string
+  // old_commit/new_commit: the pins as commit ids of project (hex pins
+  // resolved; old_commit absent when the external was re-pointed); links use
+  // these, never the raw pins.
+  old_commit?: string
+  new_commit?: string
   commits?: CommitResponse[]
   commits_truncated?: boolean
 }

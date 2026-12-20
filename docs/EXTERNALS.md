@@ -641,7 +641,10 @@ All additive; the free and enterprise servers share it through
   from the diff the caller already gets (`Branch.ExternalsChanges`): the
   file's old/new contents the diff loaded are parsed, so a diff without the
   file costs nothing and a caller who cannot read the file gets no list.
-  `project` follows the tree rule. `commits` (newest first, at most 50,
+  `project` follows the tree rule; `old_commit`/`new_commit` are the commit
+  pins as ids of that project (a hex pin resolved; `old_commit` only when the
+  URL did not change, the old pin belonging to the old target), and the SPA
+  links pins only through them. `commits` (newest first, at most 50,
   `commits_truncated` beyond) is the target's first-parent log from the new
   pin back to the old one (`CommitLogUntil`), only when the caller can read
   the target, both sides are commit pins of the same URL and the new commit

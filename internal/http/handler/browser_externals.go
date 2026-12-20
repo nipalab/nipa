@@ -98,6 +98,12 @@ func toExternalChangeResponses(changes []usecase.ExternalPinChange) []model.Exte
 		if c.Target.ProjectID != 0 {
 			resp.Project = c.Target.Org + "/" + c.Target.Project
 		}
+		if c.OldCommit != 0 {
+			resp.OldCommit = c.OldCommit.Base36()
+		}
+		if c.NewCommit != 0 {
+			resp.NewCommit = c.NewCommit.Base36()
+		}
 		for _, commit := range c.Commits {
 			resp.Commits = append(resp.Commits, toCommitResponse(commit))
 		}

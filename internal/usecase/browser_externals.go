@@ -79,9 +79,16 @@ type TreeListing struct {
 // caller can read the target on this server, both sides are commit pins of
 // the same URL and the new commit descends from the old one along first
 // parents.
+//
+// OldCommit and NewCommit are the commit pins resolved to commits of the
+// readable target (a hex pin to its id), zero when a side is not a commit pin
+// of that target: OldCommit is left zero when the change re-points the
+// external to another URL, since the old pin belongs to the old target.
 type ExternalPinChange struct {
 	ExternalChange
 	Target           ExternalTarget
+	OldCommit        snow.ID
+	NewCommit        snow.ID
 	Commits          []*domain.CommitLogEntry
 	CommitsTruncated bool
 }
@@ -330,7 +337,9 @@ func (b *Branch) externalTarget(ctx context.Context, e externals.Entry, origin E
 	if host == "" {
 		host = "localhost"
 	}
-	res, err := ref.Resolve("http://" + host + "/" + origin.Org + "/" + origin.Project)
+	// The parent URL only anchors the resolution (its org for ../<project>);
+	// it is never fetched, and the scheme does not matter here.
+	res, err := ref.Resolve("https://" + host + "/" + origin.Org + "/" + origin.Project)
 	if err != nil {
 		return t
 	}
@@ -477,8 +486,16 @@ func (b *Branch) ExternalsChanges(ctx context.Context, projectID snow.ID, files 
 			entry = prev
 		}
 		change := ExternalPinChange{ExternalChange: c, Target: b.externalTarget(ctx, entry, origin, projects)}
-		if hasPrev && hasNext && prev.URL == next.URL && change.Target.ProjectID != 0 && isCommitPin(c.Old) && isCommitPin(c.New) {
-			change.Commits, change.CommitsTruncated = b.pinCommits(ctx, change.Target.ProjectID, c.Old, c.New)
+		if target := change.Target.ProjectID; target != 0 {
+			if hasNext && isCommitPin(c.New) {
+				change.NewCommit, _ = b.pinCommitID(ctx, target, c.New)
+			}
+			if hasPrev && isCommitPin(c.Old) && (!hasNext || prev.URL == next.URL) {
+				change.OldCommit, _ = b.pinCommitID(ctx, target, c.Old)
+			}
+			if change.OldCommit != 0 && change.NewCommit != 0 {
+				change.Commits, change.CommitsTruncated = b.commitsBetween(ctx, target, change.OldCommit, change.NewCommit)
+			}
 		}
 		out = append(out, change)
 	}
@@ -495,9 +512,17 @@ func (b *Branch) pinCommits(ctx context.Context, projectID snow.ID, oldPin, newP
 		return nil, false
 	}
 	newID, ok := b.pinCommitID(ctx, projectID, newPin)
+	if !ok {
+		return nil, false
+	}
+	return b.commitsBetween(ctx, projectID, oldID, newID)
+}
+
+// commitsBetween is pinCommits over resolved commit ids.
+func (b *Branch) commitsBetween(ctx context.Context, projectID, oldID, newID snow.ID) ([]*domain.CommitLogEntry, bool) {
 	// Commit ids grow with time and a commit is created after its parents,
 	// so a new pin with a smaller id cannot descend from the old one.
-	if !ok || newID <= oldID {
+	if newID <= oldID {
 		return nil, false
 	}
 	rows, err := b.branchRepo.CommitLogUntil(ctx, projectID, newID, oldID, ExternalCommitsLimit+1)
