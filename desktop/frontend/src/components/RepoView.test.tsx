@@ -72,6 +72,10 @@ const api = vi.hoisted(() => ({
   externals: vi.fn(),
   syncExternals: vi.fn(),
   pinExternals: vi.fn(),
+  addExternal: vi.fn(),
+  bumpExternals: vi.fn(),
+  removeExternal: vi.fn(),
+  externalsStatus: vi.fn(),
   addRepo: vi.fn(),
 }));
 vi.mock("@/api/desktop", () => ({ desktop: api }));
@@ -653,7 +657,7 @@ describe("push and update", () => {
     view();
     const region = await screen.findByRole("region", { name: "Externals" });
     await userEvent.click(within(region).getByRole("button", { name: /Sync all/ }));
-    expect(api.syncExternals).toHaveBeenCalledWith("/work/game", []);
+    expect(api.syncExternals).toHaveBeenCalledWith("/work/game", [], false);
     expect(screen.getByText("Syncing externals…")).toBeInTheDocument();
     expect(within(region).getByRole("button", { name: "Sync vendor/lib" })).toBeDisabled();
     act(() => progressed({ root: "/work/game", op: "externals", phase: "external", external: { path: "vendor/lib", action: "switched" }, ahead: 0, objectsDone: 0, objectsTotal: 0, bytesDone: 0, bytesTotal: 0 }));
@@ -662,11 +666,54 @@ describe("push and update", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("1 external synced", "success"));
 
     await userEvent.click(within(region).getByRole("button", { name: "Sync vendor/lib" }));
-    expect(api.syncExternals).toHaveBeenLastCalledWith("/work/game", ["vendor/lib"]);
+    expect(api.syncExternals).toHaveBeenLastCalledWith("/work/game", ["vendor/lib"], false);
     await waitFor(() => expect(notify).toHaveBeenCalledWith("vendor/lib: no permission", "error"));
 
     await userEvent.click(within(region).getByRole("button", { name: "Open vendor/lib as a repository" }));
     await waitFor(() => expect(onOpenRepo).toHaveBeenCalledWith(expect.objectContaining({ root: "/work/game/vendor/lib" })));
+  });
+
+  it("adds, bumps and force-syncs externals from the Changes view", async () => {
+    const ext = { path: "vendor/lib", url: "u", pin: "commit c1", commit: "c1", branch: "main", checkedOut: "c2", sparse: [], state: "modified" };
+    api.externals.mockResolvedValue({ externals: [ext], warnings: [] });
+    const adding = deferred<object>();
+    api.addExternal.mockReturnValueOnce(adding.promise).mockRejectedValueOnce(new Error("path is already declared"));
+    api.bumpExternals
+      .mockResolvedValueOnce({ externals: { results: [{ path: "vendor/lib", action: "switched" }], warnings: [], failed: 0 } })
+      .mockResolvedValueOnce({ externals: { results: [], warnings: [], failed: 0 } })
+      .mockResolvedValueOnce({ externals: { results: [{ path: "vendor/lib", error: "local changes" }], warnings: [], failed: 1, error: "1 external not synced: vendor/lib: local changes" } });
+    api.syncExternals.mockResolvedValue({ externals: { results: [{ path: "vendor/lib", action: "switched" }], warnings: [], failed: 0 } });
+    view();
+    const region = await screen.findByRole("region", { name: "Externals" });
+
+    const add = async (path: string) => {
+      await userEvent.click(within(region).getByRole("button", { name: /^Add/ }));
+      const dialog = screen.getByRole("dialog", { name: "Add external" });
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Path in this repository" }), path);
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "URL" }), "../art");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    };
+    await add("art");
+    expect(api.addExternal).toHaveBeenCalledWith("/work/game", { path: "art", url: "../art" });
+    expect(screen.getByText("Adding external…")).toBeInTheDocument();
+    adding.resolve({ externals: { results: [{ path: "art", action: "cloned" }], warnings: [], failed: 0 } });
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("art added. Push to share the new .nipaexternals.", "success"));
+    await add("art");
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Adding the external failed: path is already declared"));
+
+    await userEvent.click(within(region).getByRole("button", { name: /Bump all/ }));
+    expect(api.bumpExternals).toHaveBeenCalledWith("/work/game", []);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("1 external bumped. Push to share the new pin.", "success"));
+    await userEvent.click(within(region).getByRole("button", { name: "Bump vendor/lib to the latest commit of main" }));
+    expect(api.bumpExternals).toHaveBeenLastCalledWith("/work/game", ["vendor/lib"]);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("No externals to bump", "success"));
+    await userEvent.click(within(region).getByRole("button", { name: /Bump all/ }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("1 external not synced: vendor/lib: local changes", "error"));
+
+    await userEvent.click(within(region).getByRole("button", { name: "Force sync vendor/lib" }));
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Overwrite and sync" }));
+    expect(api.syncExternals).toHaveBeenLastCalledWith("/work/game", ["vendor/lib"], true);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("1 external synced", "success"));
   });
 
   it("shows the repository details tab", async () => {

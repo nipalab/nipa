@@ -210,7 +210,7 @@ func (w *WorkingCopy) rehashStatus(ctx context.Context, idx *statusIndex, jobs [
 		}
 		entry, keep := done(r.job, r.hash, r.err)
 		if r.err != nil && !isMissing(r.err) {
-			firstErr = fmt.Errorf("hash %q: %w", idx.files[r.job.file].path, r.err)
+			firstErr = fmt.Errorf("hash %q: %w", displayPath(w.root, idx.files[r.job.file].path), r.err)
 			cancel()
 			continue
 		}

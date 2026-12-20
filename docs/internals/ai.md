@@ -11,8 +11,15 @@ localrepo handles; the working copy is the `repo` argument, then `--repo`,
 then the cwd (`FindRepoRootFrom`). `UseCases.Externals` (`newExternals`,
 shared with the CLI and daemon, non-interactive auth) backs the read-only
 `nipa_externals` (`output.ExternalsList`, flat types so the schema generator
-sees no cycle); `nipa_update`/`nipa_switch` (which takes `commit` too, via
-`Update.SwitchCommit`) do not run the externals step. Read tools (`tools_read.go`,
+sees no cycle) and the externals step of `nipa_update`/`nipa_switch` (which
+takes `commit` too, via `Update.SwitchCommit`): `externalsStep` in
+`tools_write.go` runs `Externals.Sync` after the parent operation succeeded,
+mode from the `externals` argument (`ParseExternalsMode`, checked before the
+parent runs), `force` passed on like the CLI (the daemon does not force
+nested copies; MCP has an explicit `force`), and adds the outcome to
+`headOutput.externals` (the daemon's `ExternalsOutcome` shape). A failed
+external is a result, never a tool error; no `Externals` usecase or nothing
+declared means no `externals` field. Read tools (`tools_read.go`,
 `tools_mr.go`, `tools_asset.go`, `tools_provenance.go`) are always registered; write tools only per
 capability in `Options.Allow` (`ParseAllow`, unknown names fail; `--allow-write`
 = `AllCaps`): `stage` add/restore, `push`, `sync` update/switch, `branch`

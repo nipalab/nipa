@@ -321,6 +321,17 @@ working copy), is opaque to the parent:
     copy is not supported.
   - `StatusResponse.root` (daemon proto, additive field 14) carries the
     root to GUIs.
+  - Server messages that name project paths are shown with working-copy
+    paths: the error of the push commit RPC and of lock/unlock
+    (`serverMessageInRoot`) drops `<root>/` where it starts a word
+    (``binary file "a.bin" requires a lock; run `nipa lock a.bin` first``).
+    Client messages map through `displayPath` (a staged file missing or not
+    a regular file, hash and diff read errors, blame limits, a file that
+    changed while restored). Left as project paths on purpose: integrity
+    errors of a download (`content length mismatch`, `decode chunk`,
+    `incomplete download`), a commit that holds a path as both file and
+    folder (it names the damaged commit's paths), unsafe paths sent by the
+    server, and server messages of other calls.
 
 ### 4.3 Parent-local state
 
@@ -437,6 +448,25 @@ comments and order are kept.
   that never was applied and holds another project is refused.
 - `nipa merge`/`revert` do not run the externals step (run `nipa externals
   sync`); `nipa switch` to the branch already checked out does not either.
+- A mount point that is a symbolic link or junction (to a folder outside the
+  working copy, to one inside it, or dangling) is refused: that external
+  fails with `refusing to sync "<path>": "<path>" is a symbolic link` (a
+  failed result, exit 1 like any other) before anything is read through it,
+  so nothing is cloned, switched, updated, replaced (also when its URL or
+  root changed) or recursed into there, and the copy behind it is not even
+  opened (opening a local repository writes). `nipa externals add` refuses
+  such a path before the line is written; `pin` and `list` report it the
+  same way. Removal (the line left the file, `nipa externals remove`) only
+  unlinks the link, never what it points at. A link on a folder above the
+  mount point is refused for every command, as before.
+- The client boundary matches declared paths ignoring case like the server
+  (4.9.1): `boundary.Set` keys them by `domain.FoldPath`, so walks skip
+  `Vendor/Ext` when `vendor/ext` is declared, `nipa add`/`lock`/`restore`
+  refuse paths there and a push refuses a staged one before uploading,
+  instead of a server rejection after the upload. Folding on every OS (not
+  only on case-insensitive file systems) keeps the client's answer the same
+  as the server's. The parser still compares entries exactly (`vendor/ext`
+  and `Vendor/Ext/sub` are not an overlap error).
 - Exit code: the parent's output and one line per external are printed,
   then `N externals not synced: ...` on stderr and exit 1.
 - Daemon/MCP: see 4.8.1 (phase 1c).
@@ -505,7 +535,11 @@ reached twice through different chains is allowed (two copies), and
 - One externals usecase per daemon (`Options.Externals`), built by the same
   `cmd/nipa/externals.go` factory as the CLI's, with non-prompting auth.
 - MCP: read-only `nipa_externals` (the list data); `nipa_switch` takes
-  `commit`; MCP's update/switch do not run the externals step.
+  `commit`. `nipa_update` and `nipa_switch` run the externals step like the
+  CLI: `externals` argument (`default`/`all`/`none`, the daemon's mode
+  field), `force` passed on to the nested copies as `nipa update --force`
+  does, the outcome in the result's `externals` (the `ExternalsOutcome`
+  shape); a failed external never fails the tool.
 - Desktop: the Externals group in the Changes view (see `DESKTOP.md`).
 
 ### 4.9 Server awareness (phase 2)
@@ -560,7 +594,10 @@ All additive; the free and enterprise servers share it through
   over the cap (only possible from before this check) declares nothing, like
   on the client, so it never blocks unrelated pushes. Every written path at
   or below a declared path (`domain.PrefixCovers` semantics: `vendor/extfoo`
-  is not inside `vendor/ext`) refuses the change with
+  is not inside `vendor/ext`), compared **ignoring case** (`domain.FoldPath`:
+  `strings.EqualFold` per path with simple Unicode folding, so `Vendor/Ext/x`
+  is inside `vendor/ext`, which on a case-insensitive file system is the same
+  folder; the client boundary folds alike, 4.5.1) refuses the change with
   `path "<p>" is inside external "<ext>" declared in .nipaexternals` (up to
   10 named, then `(+N more)`). Removals are never refused, so the parent can
   always stop tracking files under an external, and removing the file frees

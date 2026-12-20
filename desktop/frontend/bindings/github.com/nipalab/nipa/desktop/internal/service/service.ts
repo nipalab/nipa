@@ -46,6 +46,15 @@ export function Activity(): $CancellablePromise<$models.RepoActivity[] | null> {
 }
 
 /**
+ * AddExternal declares a new external in .nipaexternals, stages the file and
+ * checks the nested copy out (an optional one too: adding is the opt-in). The
+ * outcome's Externals carries the result.
+ */
+export function AddExternal(root: string, $in: $models.ExternalInput): $CancellablePromise<$models.OpOutcome> {
+    return $Call.ByID(2055845856, root, $in);
+}
+
+/**
  * AddRepo watches the clone containing path and remembers its root.
  */
 export function AddRepo(path: string): $CancellablePromise<$models.Repo> {
@@ -96,6 +105,15 @@ export function Blame(root: string, path: string, revision: string): $Cancellabl
  */
 export function Branches(root: string): $CancellablePromise<$models.Branch[] | null> {
     return $Call.ByID(3835456308, root);
+}
+
+/**
+ * BumpExternals moves the pinned entries with a branch= (paths, every such
+ * entry when empty) to their branch head, syncs them and stages the file.
+ * force overwrites local changes inside the nested copies.
+ */
+export function BumpExternals(root: string, paths: string[] | null, force: boolean): $CancellablePromise<$models.OpOutcome> {
+    return $Call.ByID(4085603808, root, paths, force);
 }
 
 /**
@@ -294,6 +312,15 @@ export function EditMergeRequest(root: string, $number: number, title: string, d
  */
 export function Externals(root: string): $CancellablePromise<$models.ExternalsList> {
     return $Call.ByID(3244312476, root);
+}
+
+/**
+ * ExternalsStatus is Externals plus each checked-out nested copy's file
+ * status in Files. It hashes the files of every external, so the UI asks for
+ * it on demand only.
+ */
+export function ExternalsStatus(root: string): $CancellablePromise<$models.ExternalsList> {
+    return $Call.ByID(922492070, root);
 }
 
 /**
@@ -667,6 +694,15 @@ export function RemoteBranches(server: string, org: string, project: string): $C
  */
 export function RemoteTree(server: string, org: string, project: string, branch: string, path: string): $CancellablePromise<$models.RemoteListing | null> {
     return $Call.ByID(1680807034, server, org, project, branch, path);
+}
+
+/**
+ * RemoveExternal drops the external's line and stages the file. The nested
+ * copy is deleted only when clean, unless keepFiles leaves it on disk; the
+ * result says which (action removed or kept, with the reason in Detail).
+ */
+export function RemoveExternal(root: string, path: string, keepFiles: boolean): $CancellablePromise<$models.ExternalResult> {
+    return $Call.ByID(310289727, root, path, keepFiles);
 }
 
 /**

@@ -30,6 +30,35 @@ type External struct {
 	// out of date, outside sparse, no access or error.
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
+	// Files is the nested copy's file status, filled by ExternalsStatus only
+	// (nil when not checked out or not asked).
+	Files *ExternalFiles `json:"files,omitempty"`
+}
+
+// ExternalFiles is the file status of one nested copy (`nipa externals list
+// --status`), in the external's own paths.
+type ExternalFiles struct {
+	Staged    []string `json:"staged"`
+	Modified  []string `json:"modified"`
+	Deleted   []string `json:"deleted"`
+	Untracked []string `json:"untracked"`
+	Missing   []string `json:"missing"`
+	Conflicts []string `json:"conflicts"`
+}
+
+// ExternalInput is a new external, as `nipa externals add` takes it. At most
+// one of Branch (with Float to follow it), Tag and Commit; none pins the
+// default branch's head.
+type ExternalInput struct {
+	Path     string   `json:"path"`
+	URL      string   `json:"url"`
+	Branch   string   `json:"branch,omitempty"`
+	Tag      string   `json:"tag,omitempty"`
+	Commit   string   `json:"commit,omitempty"`
+	Float    bool     `json:"float,omitempty"`
+	Root     string   `json:"root,omitempty"`
+	Sparse   []string `json:"sparse"`
+	Optional bool     `json:"optional,omitempty"`
 }
 
 type ExternalsList struct {
@@ -60,12 +89,23 @@ type ExternalsOutcome struct {
 // Externals lists the clone's externals with their pins and states. It reads
 // local metadata only (no file status).
 func (s *Service) Externals(ctx context.Context, root string) (ExternalsList, error) {
+	return s.listExternals(ctx, root, false)
+}
+
+// ExternalsStatus is Externals plus each checked-out nested copy's file
+// status in Files. It hashes the files of every external, so the UI asks for
+// it on demand only.
+func (s *Service) ExternalsStatus(ctx context.Context, root string) (ExternalsList, error) {
+	return s.listExternals(ctx, root, true)
+}
+
+func (s *Service) listExternals(ctx context.Context, root string, withStatus bool) (ExternalsList, error) {
 	out := ExternalsList{Externals: []External{}, Warnings: []string{}}
 	client, err := s.client(ctx, root)
 	if err != nil {
 		return out, err
 	}
-	resp, err := client.ListExternals(ctx, &daemonpb.ListExternalsRequest{Root: root})
+	resp, err := client.ListExternals(ctx, &daemonpb.ListExternalsRequest{Root: root, Status: withStatus})
 	if err != nil {
 		s.dropIfDisconnected(err)
 		return out, cleanError(err)
@@ -82,6 +122,43 @@ func (s *Service) SyncExternals(ctx context.Context, root string, paths []string
 	return s.runOp(ctx, root, "externals", func(c daemonpb.NipaDaemonClient) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
 		return c.SyncExternals(ctx, &daemonpb.SyncExternalsRequest{Root: root, Paths: paths, Force: force})
 	})
+}
+
+// AddExternal declares a new external in .nipaexternals, stages the file and
+// checks the nested copy out (an optional one too: adding is the opt-in). The
+// outcome's Externals carries the result.
+func (s *Service) AddExternal(ctx context.Context, root string, in ExternalInput) (OpOutcome, error) {
+	return s.runOp(ctx, root, "addExternal", func(c daemonpb.NipaDaemonClient) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
+		return c.AddExternal(ctx, &daemonpb.AddExternalRequest{
+			Root: root, Path: in.Path, Url: in.URL, Branch: in.Branch, Tag: in.Tag, Commit: in.Commit,
+			Float: in.Float, SourceRoot: in.Root, Sparse: in.Sparse, Optional: in.Optional,
+		})
+	})
+}
+
+// BumpExternals moves the pinned entries with a branch= (paths, every such
+// entry when empty) to their branch head, syncs them and stages the file.
+// force overwrites local changes inside the nested copies.
+func (s *Service) BumpExternals(ctx context.Context, root string, paths []string, force bool) (OpOutcome, error) {
+	return s.runOp(ctx, root, "bumpExternals", func(c daemonpb.NipaDaemonClient) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
+		return c.BumpExternals(ctx, &daemonpb.BumpExternalsRequest{Root: root, Paths: paths, Force: force})
+	})
+}
+
+// RemoveExternal drops the external's line and stages the file. The nested
+// copy is deleted only when clean, unless keepFiles leaves it on disk; the
+// result says which (action removed or kept, with the reason in Detail).
+func (s *Service) RemoveExternal(ctx context.Context, root, path string, keepFiles bool) (ExternalResult, error) {
+	client, err := s.client(ctx, root)
+	if err != nil {
+		return ExternalResult{}, err
+	}
+	resp, err := client.RemoveExternal(ctx, &daemonpb.RemoveExternalRequest{Root: root, Path: path, KeepFiles: keepFiles})
+	if err != nil {
+		s.dropIfDisconnected(err)
+		return ExternalResult{}, cleanError(err)
+	}
+	return toExternalResult(resp.GetResult()), nil
 }
 
 // PinExternals writes each nested copy's checked-out commit as its entry's pin
@@ -121,6 +198,7 @@ func toExternals(list []*daemonpb.ExternalInfo) []External {
 			Head:       e.GetHead(),
 			State:      e.GetState(),
 			Detail:     e.GetDetail(),
+			Files:      toExternalFiles(e.GetStatus()),
 		})
 	}
 	return out
@@ -151,4 +229,19 @@ func toExternalsOutcome(o *daemonpb.ExternalsOutcome) *ExternalsOutcome {
 	out.Failed = int(o.GetFailed())
 	out.Error = o.GetError()
 	return &out
+}
+
+func toExternalFiles(st *daemonpb.ExternalFileStatus) *ExternalFiles {
+	if st == nil {
+		return nil
+	}
+	list := func(v []string) []string { return append([]string{}, v...) }
+	return &ExternalFiles{
+		Staged:    list(st.GetStaged()),
+		Modified:  list(st.GetModified()),
+		Deleted:   list(st.GetDeleted()),
+		Untracked: list(st.GetUntracked()),
+		Missing:   list(st.GetMissing()),
+		Conflicts: list(st.GetConflicts()),
+	}
 }

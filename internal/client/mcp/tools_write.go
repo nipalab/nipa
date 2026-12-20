@@ -41,12 +41,12 @@ func addWriteTools(srv *mcp.Server, s *server) {
 	if s.allowed(CapSync) {
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "nipa_update",
-			Description: "Bring the working copy up to date with the server head of its branch (or re-sync the pinned commit while detached). Refuses, before changing anything, when a file it would replace has local changes; pass force to discard them.",
+			Description: "Bring the working copy up to date with the server head of its branch (or re-sync the pinned commit while detached), then sync its externals (externals: default skips optional ones, all includes them, none skips the step). Refuses, before changing anything, when a file it would replace has local changes; pass force to discard them (in the externals too). A failed external does not fail the call: it is listed in externals.results with its error.",
 			Annotations: destructive(),
 		}, s.update)
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "nipa_switch",
-			Description: "Switch the working copy to another branch, or detach it at a release tag or a commit. Externals are not synced (run nipa externals sync from a terminal). Refuses, before changing anything, when a file it would replace has local changes; pass force to discard them.",
+			Description: "Switch the working copy to another branch, or detach it at a release tag or a commit, then sync its externals (externals: default skips optional ones, all includes them, none skips the step). Refuses, before changing anything, when a file it would replace has local changes; pass force to discard them (in the externals too). A failed external does not fail the call: it is listed in externals.results with its error.",
 			Annotations: destructive(),
 		}, s.switchTo)
 	}
@@ -160,6 +160,58 @@ type headOutput struct {
 	CommitID string `json:"commit_id,omitempty"`
 	// Detached is the head kind ("tag" or "commit") while HEAD is detached.
 	Detached string `json:"detached,omitempty"`
+	// Externals is the outcome of the externals step of update and switch
+	// (absent when there was nothing to report).
+	Externals *externalsOutcome `json:"externals,omitempty"`
+}
+
+// externalsOutcome is the externals step of nipa_update and nipa_switch, the
+// daemon's ExternalsOutcome: every external's result, how many failed, and
+// the CLI's summary line as error. A failed external never fails the tool.
+type externalsOutcome struct {
+	Results  []externalResult `json:"results,omitempty"`
+	Failed   int              `json:"failed,omitempty"`
+	Warnings []string         `json:"warnings,omitempty"`
+	Error    string           `json:"error,omitempty"`
+}
+
+type externalResult struct {
+	Path   string `json:"path"`
+	Action string `json:"action"`
+	Commit string `json:"commit,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// externalsStep syncs the externals of root after a successful update or
+// switch, like the CLI: mode as parsed by usecase.ParseExternalsMode, force
+// passed on to the nested copies. It never fails the parent operation; nil
+// means nothing to report.
+func externalsStep(ctx context.Context, x *usecase.Externals, root, mode string, force bool) *externalsOutcome {
+	if x == nil || mode == usecase.ExternalsNone {
+		return nil
+	}
+	out := &externalsOutcome{}
+	results, err := x.Sync(ctx, root, usecase.ExternalsSyncOptions{
+		Mode:  mode,
+		Force: force,
+		Warn:  func(msg string) { out.Warnings = append(out.Warnings, msg) },
+	})
+	for _, r := range results {
+		res := externalResult{Path: r.Path, Action: r.Action, Commit: r.Commit, Detail: r.Detail}
+		if r.Err != nil {
+			res.Error = r.Err.Error()
+			out.Failed++
+		}
+		out.Results = append(out.Results, res)
+	}
+	if err != nil {
+		out.Error = err.Error()
+	}
+	if len(out.Results) == 0 && len(out.Warnings) == 0 && out.Error == "" {
+		return nil
+	}
+	return out
 }
 
 func currentHead(root string) headOutput {
@@ -202,8 +254,9 @@ func (s *server) push(ctx context.Context, req *mcp.CallToolRequest, in pushInpu
 }
 
 type updateInput struct {
-	Repo  string `json:"repo,omitempty" jsonschema:"Path inside a nipa working copy (defaults to the server working directory)"`
-	Force bool   `json:"force,omitempty" jsonschema:"Overwrite locally changed files the update replaces instead of refusing; their local changes are lost"`
+	Repo      string `json:"repo,omitempty" jsonschema:"Path inside a nipa working copy (defaults to the server working directory)"`
+	Force     bool   `json:"force,omitempty" jsonschema:"Overwrite locally changed files the update replaces instead of refusing; their local changes are lost"`
+	Externals string `json:"externals,omitempty" jsonschema:"Externals to sync afterwards: default (every external but optional ones; the default), all (optional ones too) or none (skip the step)"`
 }
 
 func (s *server) update(ctx context.Context, _ *mcp.CallToolRequest, in updateInput) (*mcp.CallToolResult, headOutput, error) {
@@ -218,10 +271,16 @@ func (s *server) update(ctx context.Context, _ *mcp.CallToolRequest, in updateIn
 	if uc.Update == nil {
 		return nil, zero, notConfigured("update is")
 	}
+	mode, err := usecase.ParseExternalsMode(in.Externals)
+	if err != nil {
+		return nil, zero, toolError(err)
+	}
 	if err := uc.Update.WithForce(in.Force).Run(ctx, root); err != nil {
 		return nil, zero, toolError(err)
 	}
-	return nil, currentHead(root), nil
+	out := currentHead(root)
+	out.Externals = externalsStep(ctx, uc.Externals, root, mode, in.Force)
+	return nil, out, nil
 }
 
 type switchInput struct {
@@ -230,6 +289,8 @@ type switchInput struct {
 	Tag    string `json:"tag,omitempty" jsonschema:"Release tag to detach at (instead of a branch)"`
 	Commit string `json:"commit,omitempty" jsonschema:"Commit to detach at: base36 commit id or hex hash (instead of a branch or tag)"`
 	Force  bool   `json:"force,omitempty" jsonschema:"Overwrite locally changed files the switch replaces instead of refusing; their local changes are lost"`
+	// Externals mirrors the daemon's SwitchRequest.externals.
+	Externals string `json:"externals,omitempty" jsonschema:"Externals to sync afterwards: default (every external but optional ones; the default), all (optional ones too) or none (skip the step)"`
 }
 
 func (s *server) switchTo(ctx context.Context, _ *mcp.CallToolRequest, in switchInput) (*mcp.CallToolResult, headOutput, error) {
@@ -243,6 +304,10 @@ func (s *server) switchTo(ctx context.Context, _ *mcp.CallToolRequest, in switch
 	}
 	if given != 1 {
 		return nil, zero, toolError(domain.NewUserError("pass exactly one of branch, tag or commit"))
+	}
+	mode, err := usecase.ParseExternalsMode(in.Externals)
+	if err != nil {
+		return nil, zero, toolError(err)
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -265,7 +330,9 @@ func (s *server) switchTo(ctx context.Context, _ *mcp.CallToolRequest, in switch
 	if err != nil {
 		return nil, zero, toolError(err)
 	}
-	return nil, currentHead(root), nil
+	out := currentHead(root)
+	out.Externals = externalsStep(ctx, uc.Externals, root, mode, in.Force)
+	return nil, out, nil
 }
 
 type branchCreateInput struct {

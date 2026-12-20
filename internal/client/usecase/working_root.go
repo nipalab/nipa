@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -170,4 +171,43 @@ func refusePartialCheckout(cfg *clientDomain.Config, nu *clientDomain.NipaUrl, v
 		return clientDomain.NewUserError(verb + " in a sparse or subdirectory clone is not supported yet")
 	}
 	return nil
+}
+
+// serverMessageInRoot rewrites the message of a server error for a
+// re-rooted working copy: the server names paths as project paths
+// ("src/a.bin", `nipa lock src/a.bin`), which the user knows by their
+// working-copy path ("a.bin"). Every "<root>/" that starts a word (at the
+// start, or after a quote, backquote, space or parenthesis) is dropped; a
+// path outside the root keeps its project path. Without a root, or for an
+// error that is not a client domain error, err is returned as is.
+func serverMessageInRoot(root string, err error) error {
+	wr := workingRootOf(root)
+	if err == nil || wr.IsIdentity() {
+		return err
+	}
+	var derr *clientDomain.Error
+	if !errors.As(err, &derr) {
+		return err
+	}
+	msg := stripRootPrefix(derr.Message, wr.Prefix()+"/")
+	if msg == derr.Message {
+		return err
+	}
+	out := *derr
+	out.Message = msg
+	out.Cause = err
+	return &out
+}
+
+func stripRootPrefix(msg, prefix string) string {
+	var b strings.Builder
+	for i := 0; i < len(msg); {
+		if strings.HasPrefix(msg[i:], prefix) && (i == 0 || strings.ContainsRune("\"'` (", rune(msg[i-1]))) {
+			i += len(prefix)
+			continue
+		}
+		b.WriteByte(msg[i])
+		i++
+	}
+	return b.String()
 }

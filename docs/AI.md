@@ -223,8 +223,8 @@ names the referrers.
 | `nipa_add` | `stage` | `paths` | returns the status |
 | `nipa_restore` | `stage` | `paths` | discard working changes of tracked paths |
 | `nipa_push` | `push` | `message` | returns `branch`/`tag`/`commit_id` |
-| `nipa_update` | `sync` | `force` | refuses when it would overwrite local changes unless `force` |
-| `nipa_switch` | `sync` | one of `branch`, `tag` or `commit` (base36 id or hex hash), `force` | a tag or commit detaches (`detached` = `tag`/`commit`); refuses like `nipa_update` unless `force`. Neither tool syncs externals (run `nipa externals sync`) |
+| `nipa_update` | `sync` | `force`, `externals` (`default`/`all`/`none`) | refuses when it would overwrite local changes unless `force`; then syncs the externals like `nipa update` (`force` reaches them too) and returns the step as `externals` (`results` with `path`/`action`/`commit`/`detail`/`error`, `failed`, `warnings`, `error`; absent when nothing to report). A failed external never fails the tool |
+| `nipa_switch` | `sync` | one of `branch`, `tag` or `commit` (base36 id or hex hash), `force`, `externals` | a tag or commit detaches (`detached` = `tag`/`commit`); refuses like `nipa_update` unless `force`; runs the externals step like `nipa_update` |
 | `nipa_branch_create` | `branch` | `name` | forks from the pinned commit and switches |
 | `nipa_tag_create` | `branch` | `name`, `message`, `branch` or `commit` | |
 | `nipa_lock` / `nipa_unlock` | `lock` | `path`, `branch`, `ttl` (lock only, default `10m`) | the default branch locks project-wide; lock output carries `expires_at` |

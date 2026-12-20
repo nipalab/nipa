@@ -185,12 +185,16 @@ type rootedPushClient struct {
 	files   []*serverDomain.PushFile
 	removed []string
 	base    string
+	err     error
 }
 
 func (c *rootedPushClient) Connect(context.Context, string) error { return nil }
 
 func (c *rootedPushClient) Push(_ context.Context, _, _, _, _, _ string, files []*serverDomain.PushFile, removed []string, _, baseCommitID string) (*serverDomain.PushResult, error) {
 	c.files, c.removed, c.base = files, removed, baseCommitID
+	if c.err != nil {
+		return nil, c.err
+	}
 	id := c.server.commit(c.next)
 	c.server.head("main", id)
 	commit, err := snow.ParseBase36(id)
@@ -634,4 +638,55 @@ func TestRooted_LockPinWarningNamesTheWorkingCopyPath(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "src/a.bin", client.lockPath, "the lock and the pin keep the server path")
 	require.Contains(t, lock.Warning, "the old version of a.bin was not kept locally")
+}
+
+func TestServerMessageInRoot(t *testing.T) {
+	root := t.TempDir()
+	plain := &domain.Error{Code: 409, Message: `binary file "src/a.bin" requires a lock; run ` + "`nipa lock src/a.bin`" + ` first`}
+	require.Same(t, error(plain), serverMessageInRoot(root, plain), "no root: unchanged")
+	require.NoError(t, serverMessageInRoot(root, nil))
+
+	rootedAt(t, root)
+	got := serverMessageInRoot(root, plain)
+	var derr *domain.Error
+	require.ErrorAs(t, got, &derr)
+	require.Equal(t, 409, derr.Code, "the code is kept")
+	require.Equal(t, `binary file "a.bin" requires a lock; run `+"`nipa lock a.bin`"+` first`, derr.Message)
+	require.ErrorIs(t, got, plain, "the server error stays in the chain")
+
+	other := &domain.Error{Code: 400, Message: `path "docs/x" (srcfoo/y) is outside; mysrc/z`}
+	require.Same(t, error(other), serverMessageInRoot(root, other), "nothing of the root: unchanged")
+	raw := errors.New(`"src/a"`)
+	require.Same(t, raw, serverMessageInRoot(root, raw), "not a domain error: unchanged")
+	require.Equal(t, "no lock on 'b' in (c)", stripRootPrefix("no lock on 'src/b' in (src/c)", "src/"))
+	require.Equal(t, "x", stripRootPrefix("src/x", "src/"))
+}
+
+func TestRooted_PushAndLockServerErrorsNameWorkingCopyPaths(t *testing.T) {
+	c, _ := newRootedClone(t, newDeltaServer(t))
+	c.write("main.go", "changed\n")
+	require.NoError(t, c.wc().Add(context.Background(), []string{"main.go"}, AddOptions{NoProvenance: true}))
+	client := &rootedPushClient{server: c.server, err: &domain.Error{Code: 409, Message: `binary file "src/main.go" requires a lock; run ` + "`nipa lock src/main.go`" + ` first`}}
+	err := newTestPush(t, c.lr, client).Run(context.Background(), c.root, "msg")
+	require.EqualError(t, err, `binary file "main.go" requires a lock; run `+"`nipa lock main.go`"+` first`)
+
+	locks := newTestFileLockUsecase(t, c.lr, &stubLockClient{
+		lockErr:   &domain.Error{Code: 409, Message: `"src/main.go" is already locked by bob`},
+		unlockErr: &domain.Error{Code: 404, Message: `no lock on "src/pkg/deep.go" in branch main`},
+	})
+	_, err = locks.Lock(context.Background(), c.root, "main.go", LockOptions{})
+	require.EqualError(t, err, `"main.go" is already locked by bob`)
+	err = locks.Unlock(context.Background(), c.root, "pkg/deep.go", "")
+	require.EqualError(t, err, `no lock on "pkg/deep.go" in branch main`)
+}
+
+func TestRooted_StagedPathErrorsNameWorkingCopyPaths(t *testing.T) {
+	root := t.TempDir()
+	rootedAt(t, root)
+	_, _, err := classifyStaged(root, []string{"src/gone.txt"}, map[string]domain.SnapshotFile{})
+	require.EqualError(t, err, `staged file "gone.txt" does not exist`)
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "fifo"), 0o755))
+	symlinkOrSkip(t, filepath.Join(root, "fifo"), filepath.Join(root, "link"))
+	_, _, err = classifyStaged(root, []string{"src/link"}, map[string]domain.SnapshotFile{})
+	require.EqualError(t, err, `"link" is not a regular file`)
 }

@@ -268,7 +268,12 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `Externals` (daemon `ListExternals`, status off; `ExternalsList{externals,
   warnings}`, never-nil slices), `SyncExternals(root, paths, force)` (op
   `externals` through `runOp`) and `PinExternals(root, paths)` (unary,
-  `ExternalsOutcome{results, warnings, failed, error}`). `streamOp` turns
+  `ExternalsOutcome{results, warnings, failed, error}`); the edit calls
+  `AddExternal(root, ExternalInput)` and `BumpExternals(root, paths, force)`
+  (ops `addExternal`/`bumpExternals` through `runOp`, so `OpProgress.op`
+  matches the frontend op name), `RemoveExternal(root, path, keepFiles)`
+  (unary, `ExternalResult`) and `ExternalsStatus(root)` (`ListExternals`
+  with `status`, `External.Files` = `ExternalFiles`, never-nil slices). `streamOp` turns
   `OpEvent.external` into `OpProgress` phase `external` with `External`;
   `toOutcome` fills `OpOutcome.Externals` from `OpResult.externals` and
   `SyncResult.externals` (per-external failures are never an op error).
@@ -282,6 +287,19 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   repository = `AddRepo(root + "/" + path)` then `RepoView`'s
   `onOpenRepo` = App `remember`); Sync goes through `useRepoOperation` op
   `externals` and `describeExternals`/`externalsSummary` in `RepoView`.
+  Add/Bump are ops `addExternal`/`bumpExternals` (`describeExternals(outcome,
+  op)` picks the toast); Force sync is `onSync(paths, true)` after a
+  `ConfirmDialog`; Remove is a panel mutation (`describeRemove`); the form is
+  `changes/AddExternalDialog.tsx` (`toNewExternal`, `formReady`). Add/Remove
+  (and Bump, Bump all, Force sync) are hidden in simple mode (`useSimple`),
+  and the empty-list header with Add shows only in advanced mode. Per-row
+  files use query `["externals-status", root]` (`desktop.externalsStatus`),
+  enabled while an openable row is expanded (`openShown`). The `refresh`
+  prop (the parent's status poll) invalidates only the list; the status is
+  invalidated when the list's data object changes (structural sharing
+  keeps it when nothing did) and when a row is opened, so a full status of
+  every external never runs on the poll alone. A row with no `files` after
+  loading shows `noFileStatus`.
   Detached wording lives in `lib/detached.ts` (`detachedOf`,
   `detachedLabel` = tag name or `shortId`, `checkedOutAt`, `headIsAt`,
   `viewingDetached`, `revertBlocked`; `*Commit` i18n keys next to the tag

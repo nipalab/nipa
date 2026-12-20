@@ -513,7 +513,7 @@ func (w *WorkingCopy) RefreshStatEntries(paths []string) error {
 			if isMissing(result.err) {
 				continue
 			}
-			return fmt.Errorf("hash %q: %w", job.path, result.err)
+			return fmt.Errorf("hash %q: %w", displayPath(w.root, job.path), result.err)
 		}
 		updates[job.path] = domain.StatEntry{
 			SizeBytes: job.info.Size(),
