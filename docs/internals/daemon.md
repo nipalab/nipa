@@ -204,7 +204,11 @@ outcome in `SyncResult.externals`, nil when empty). `Switch` takes one of
 branch/tag/commit (`UpdateRunner.SwitchCommit`). `Status` adds
 `statusExternals` (one `os.Stat` of `.nipaexternals`, then a cheap `List`,
 not-ok entries, list warnings merged without duplicates, a list error is a
-warning). Every externals call ends with `publishNested`, a refresh notice
-to the watched roots below the parent. The JSON bridge derives its routes
+warning). The mutating externals calls (`SyncExternals`, `AddExternal`,
+`BumpExternals`, `RemoveExternal`, `externalsStep`) hold the parent's slot
+and then `holdNested`: the exclusive slots of the watched roots below it,
+taken in `registry.list()` root order (an ancestor sorts first, so holders
+never wait on each other), released with a refresh notice each;
+`PinExternals` only reads nested copies and skips it. The JSON bridge derives its routes
 from the descriptor, so the new RPCs need no registration.
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -516,4 +517,83 @@ func cloneInto(t *testing.T, dir string) {
 	t.Helper()
 	src := newTestClone(t)
 	require.NoError(t, os.CopyFS(dir, os.DirFS(src)))
+}
+
+// A nested copy watched as its own repository is held while the parent's
+// externals operation changes it, and a busy one makes the parent wait.
+func TestServer_ExternalsWaitForWatchedNestedCopies(t *testing.T) {
+	called := make(chan struct{}, 4)
+	x := &stubExternals{
+		syncFn: func(string, usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
+			called <- struct{}{}
+			return []usecase.ExternalResult{{Path: "lib", Action: usecase.ExternalUpToDate}}, nil
+		},
+		removeFn: func(_, path string, _ bool) (usecase.ExternalResult, error) {
+			called <- struct{}{}
+			return usecase.ExternalResult{Path: path, Action: usecase.ExternalRemoved}, nil
+		},
+	}
+	srv, root := watchedExternalsServer(t, x)
+	nested := filepath.Join(root, "lib")
+	require.NoError(t, os.MkdirAll(nested, 0o755))
+	cloneInto(t, nested)
+	nestedRepo, err := srv.repos.watch(nested)
+	require.NoError(t, err)
+	sibling := root + "-other" // shares the prefix but is not below root
+	require.NoError(t, os.MkdirAll(sibling, 0o755))
+	cloneInto(t, sibling)
+	siblingRepo, err := srv.repos.watch(sibling)
+	require.NoError(t, err)
+	freeSibling, _, err := siblingRepo.coord.Acquire(context.Background(), true)
+	require.NoError(t, err)
+	defer freeSibling()
+
+	free, _, err := nestedRepo.coord.Acquire(context.Background(), true)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	stream := &opTestStream{ctx: context.Background()}
+	go func() { done <- srv.SyncExternals(&daemonpb.SyncExternalsRequest{Root: root}, stream) }()
+	require.Eventually(t, func() bool { return nestedRepo.coord.queuedLen() == 1 }, 5*time.Second, 5*time.Millisecond)
+	select {
+	case <-called:
+		t.Fatal("the sync ran while the nested copy was busy")
+	default:
+	}
+	free()
+	<-called
+	require.NoError(t, <-done)
+	require.Len(t, terminalEvent(t, stream.events()).GetResult().GetExternals().GetResults(), 1)
+	busy, _ := nestedRepo.coord.pending()
+	require.False(t, busy, "the nested slot is released afterwards")
+
+	// Remove holds it too.
+	free, _, err = nestedRepo.coord.Acquire(context.Background(), true)
+	require.NoError(t, err)
+	removed := make(chan error, 1)
+	go func() {
+		_, err := srv.RemoveExternal(context.Background(), &daemonpb.RemoveExternalRequest{Root: root, Path: "lib"})
+		removed <- err
+	}()
+	require.Eventually(t, func() bool { return nestedRepo.coord.queuedLen() == 1 }, 5*time.Second, 5*time.Millisecond)
+	free()
+	<-called
+	require.NoError(t, <-removed)
+
+	// Cancelled while waiting for the nested copy: the call fails, nothing ran.
+	free, _, err = nestedRepo.coord.Acquire(context.Background(), true)
+	require.NoError(t, err)
+	defer free()
+	ctx, cancel := context.WithCancel(context.Background())
+	stream = &opTestStream{ctx: ctx}
+	go func() { done <- srv.SyncExternals(&daemonpb.SyncExternalsRequest{Root: root}, stream) }()
+	require.Eventually(t, func() bool { return nestedRepo.coord.queuedLen() == 1 }, 5*time.Second, 5*time.Millisecond)
+	cancel()
+	require.NoError(t, <-done)
+	require.NotNil(t, failureOf(t, stream.events()))
+	_, err = srv.RemoveExternal(ctx, &daemonpb.RemoveExternalRequest{Root: root, Path: "lib"})
+	require.Error(t, err)
+
+	// The externals step reports a step it could not start.
+	require.Contains(t, srv.externalsStep(ctx, root, usecase.ExternalsDefault, newProgressAdapter()).GetError(), "context canceled")
+	require.Empty(t, called)
 }

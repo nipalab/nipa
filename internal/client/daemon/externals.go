@@ -80,7 +80,11 @@ func (s *Server) SyncExternals(req *daemonpb.SyncExternalsRequest, stream daemon
 		if mode == usecase.ExternalsNone {
 			return nil, clientDomain.NewUserError("mode none syncs no external")
 		}
-		defer s.publishNested(rp.root)
+		release, err := s.holdNested(ctx, rp.root)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		outcome, err := runExternals(progress, func(opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
 			opts.Mode, opts.Force, opts.Paths = mode, req.GetForce(), req.GetPaths()
 			return x.Sync(ctx, rp.root, opts)
@@ -101,7 +105,11 @@ func (s *Server) AddExternal(req *daemonpb.AddExternalRequest, stream daemonpb.N
 		if err != nil {
 			return nil, err
 		}
-		defer s.publishNested(rp.root)
+		release, err := s.holdNested(ctx, rp.root)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		add := usecase.ExternalAddRequest{
 			Path: req.GetPath(), URL: req.GetUrl(), Branch: req.GetBranch(), Tag: req.GetTag(), Commit: req.GetCommit(),
 			Float: req.GetFloat(), Root: req.GetSourceRoot(), Sparse: req.GetSparse(), Optional: req.GetOptional(),
@@ -131,7 +139,11 @@ func (s *Server) BumpExternals(req *daemonpb.BumpExternalsRequest, stream daemon
 		if err != nil {
 			return nil, err
 		}
-		defer s.publishNested(rp.root)
+		release, err := s.holdNested(ctx, rp.root)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		outcome, err := runExternals(progress, func(opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
 			// Like `nipa externals bump`: a bumped optional entry is synced
 			// even when it was not checked out yet.
@@ -155,8 +167,11 @@ func (s *Server) RemoveExternal(ctx context.Context, req *daemonpb.RemoveExterna
 	var result usecase.ExternalResult
 	err = s.repos.withRepo(ctx, req.GetRoot(), true, func(rp *repo) error {
 		defer rp.changes.publish(nil)
-		defer s.publishNested(rp.root)
-		var err error
+		release, err := s.holdNested(ctx, rp.root)
+		if err != nil {
+			return err
+		}
+		defer release()
 		result, err = x.Remove(ctx, rp.root, req.GetPath(), req.GetKeepFiles())
 		return err
 	})
@@ -168,7 +183,8 @@ func (s *Server) RemoveExternal(ctx context.Context, req *daemonpb.RemoveExterna
 
 // PinExternals writes each nested copy's checked-out commit as its pin and
 // stages the file (`nipa externals pin`). Exclusive slot; a refused external
-// is a failed result, not an RPC error.
+// is a failed result, not an RPC error. Pin only reads the nested copies
+// (their checked-out commit), so their slots are not taken.
 func (s *Server) PinExternals(ctx context.Context, req *daemonpb.PinExternalsRequest) (*daemonpb.ExternalsOutcome, error) {
 	x, err := s.externalsRunner()
 	if err != nil {
@@ -240,11 +256,15 @@ func (s *Server) externalsStep(ctx context.Context, root, mode string, progress 
 	if s.externals == nil || mode == usecase.ExternalsNone {
 		return nil
 	}
+	release, err := s.holdNested(ctx, root)
+	if err != nil {
+		return &daemonpb.ExternalsOutcome{Error: err.Error()}
+	}
 	outcome, err := runExternals(progress, func(opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
 		opts.Mode = mode
 		return s.externals.Sync(ctx, root, opts)
 	})
-	s.publishNested(root)
+	release()
 	if err != nil {
 		return &daemonpb.ExternalsOutcome{Error: err.Error()}
 	}
@@ -283,16 +303,44 @@ func (s *Server) statusExternals(ctx context.Context, root string, warnings []st
 	return externalInfosToPB(notOK), warnings
 }
 
-// publishNested tells the watchers of nested working copies below root that
-// an externals operation may have changed them (their own coordinators were
-// not involved, so nothing else would).
-func (s *Server) publishNested(root string) {
+// holdNested takes the exclusive slot of every watched working copy below
+// root (a nested copy opened as its own repository), so an externals
+// operation of the parent never interleaves with an operation the daemon
+// runs on the nested copy itself. The caller already holds root's slot.
+// Slots are taken in root order (an ancestor sorts before its descendants),
+// so two holders never wait on each other. release publishes a refresh
+// notice to each of them (their watchers did not take part) and frees the
+// slots; it must be called once.
+func (s *Server) holdNested(ctx context.Context, root string) (func(), error) {
 	prefix := strings.TrimSuffix(root, string(filepath.Separator)) + string(filepath.Separator)
-	for _, rp := range s.repos.list() {
-		if strings.HasPrefix(rp.root, prefix) {
-			rp.changes.publish(nil)
+	type held struct {
+		rp      *repo
+		release func()
+	}
+	var hold []held
+	release := func() {
+		for i := len(hold) - 1; i >= 0; i-- {
+			hold[i].rp.changes.publish(nil)
+			hold[i].release()
 		}
 	}
+	for _, listed := range s.repos.list() {
+		if !strings.HasPrefix(listed.root, prefix) {
+			continue
+		}
+		rp, unref, err := s.repos.ref(listed.root)
+		if err != nil {
+			continue // unwatched in the meantime
+		}
+		free, _, err := rp.coord.Acquire(ctx, true)
+		if err != nil {
+			unref()
+			release()
+			return nil, err
+		}
+		hold = append(hold, held{rp: rp, release: func() { free(); unref() }})
+	}
+	return release, nil
 }
 
 func externalsResultEvent(outcome *daemonpb.ExternalsOutcome) *daemonpb.OpEvent {

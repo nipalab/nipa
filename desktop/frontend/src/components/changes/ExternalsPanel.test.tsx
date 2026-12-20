@@ -158,5 +158,7 @@ describe("external helpers", () => {
     expect(canPin(ext({ checkedOut: "c2", float: true, state: "ok" }))).toBe(true);
     expect(externalRoot("/work/game/", "vendor/lib")).toBe("/work/game/vendor/lib");
     expect(externalRoot("C:\\work\\game", "lib")).toBe("C:\\work\\game/lib");
+    expect(externalRoot("C:\\work\\game\\//", "lib")).toBe("C:\\work\\game/lib");
+    expect(externalRoot("/", "lib")).toBe("/lib");
   });
 });

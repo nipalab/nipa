@@ -422,9 +422,13 @@ Notes where the implementation settled details the design left open:
   not run reports its reason in `externals.error`. Unlike the parent
   `Update` (forced, the GUIs preview with `SyncPlan`), the nested syncs of
   the step do not force: a nested copy with local changes is a failed result,
-  and `SyncExternals{force}` overwrites. After an externals call the daemon
-  publishes a refresh notice to every watched root below the parent (a
-  nested copy opened as its own repository). The nested copies are separate
+  and `SyncExternals{force}` overwrites. An externals call that changes
+  nested copies (sync, add, bump, remove and the step) also takes the
+  exclusive slot of every watched root below the parent (a nested copy
+  opened as its own repository), in root order, so it never interleaves with
+  an operation on that nested repository; it waits (queued) while one runs.
+  On release each of them gets a refresh notice. `PinExternals` only reads
+  the nested copies and does not take their slots. The nested copies are separate
   roots for `WatchRepo` (`resolveRoot` stops at the nearest `.nipa/config`).
 - **Tag checkout** rides the existing `Switch` stream: `SwitchRequest.tag`
   routes to `UpdateRunner.SwitchTag`, `Status` carries the detached marker

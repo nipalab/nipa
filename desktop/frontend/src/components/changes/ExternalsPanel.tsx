@@ -45,7 +45,13 @@ export const canOpen = (e: External): boolean => !!e.checkedOut && !UNOPENABLE.h
 // (moved, a floating or tag-only entry, or no pin at all).
 export const canPin = (e: External): boolean => canOpen(e) && e.checkedOut !== e.commit;
 
-export const externalRoot = (root: string, path: string): string => `${root.replace(/[\\/]+$/, "")}/${path}`;
+// externalRoot joins the clone root and an external's mount path, dropping
+// trailing separators of the root (a loop, not a regex: no backtracking).
+export const externalRoot = (root: string, path: string): string => {
+  let end = root.length;
+  while (end > 0 && (root[end - 1] === "/" || root[end - 1] === "\\")) end--;
+  return `${root.slice(0, end)}/${path}`;
+};
 
 type ExternalsPanelProps = {
   root: string;
