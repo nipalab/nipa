@@ -129,6 +129,14 @@ class NipaCheckoutStepTest {
                 "nipaCheckout(sparse: 'assets')"), Result.SUCCESS);
         assertEquals(List.of("switch --force --commit c9"), cli.calls());
         j.assertLogContains("sparse is applied at clone time only", sparse);
+
+        cli.reset();
+        // a pinned event on another branch: switch to that branch first, so the copy records it
+        WorkflowRun other = build(p, withEnv(EVENT_ENV + ",'NIPA_BRANCH=feature','NIPA_HEAD_COMMIT=c10'",
+                "def co = nipaCheckout()\necho \"co branch=${co.branch}\""), Result.SUCCESS);
+        assertEquals(List.of("switch --force feature", "switch --force --commit c10"), cli.calls());
+        j.assertLogContains("co branch=feature", other);
+        j.assertLogContains("checked out branch feature at commit c10", other);
     }
 
     @Test
@@ -247,6 +255,20 @@ class NipaCheckoutStepTest {
         jenkinsDescriptor().setInstallations(new NipaInstallation("nohome", null, List.<ToolProperty<?>>of()));
         j.assertLogContains("has neither an installation directory nor an installer",
                 run("node { nipaCheckout org: 'acme', project: 'game' }", Result.FAILURE));
+    }
+
+    @Test
+    void serverUrlWithAPathIsRefused() throws Exception {
+        NipaServer old = NipaGlobalConfiguration.get().findServer("nipa");
+        NipaServer prefixed = new NipaServer("nipa", "https://nipa.example.com/nipa/");
+        prefixed.setProjects(old.getProjects());
+        NipaGlobalConfiguration.get().setServers(List.of(prefixed));
+        j.assertLogContains("has a path (nipa); the nipa CLI reads the first two path segments",
+                run("node { nipaCheckout org: 'acme', project: 'game' }", Result.FAILURE));
+        assertTrue(cli.calls().isEmpty());
+        assertEquals("", NipaCheckout.serverPath("https://nipa.example.com/"));
+        assertEquals("a/b", NipaCheckout.serverPath("https://nipa.example.com/a/b/"));
+        assertEquals("", NipaCheckout.serverPath("https://x y"));
     }
 
     @Test

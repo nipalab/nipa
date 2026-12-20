@@ -96,6 +96,12 @@ final class NipaCheckout {
         Ref ref = ref(env);
         FilePath target = target(workspace);
         String exe = executable(workspace, env, launcher, listener);
+        String serverPath = serverPath(binding.server().getUrl());
+        if (!serverPath.isEmpty()) {
+            throw new AbortException(WHO + ": the Nipa server URL " + binding.server().getUrl() + " has a path ("
+                    + serverPath + "); the nipa CLI reads the first two path segments of a clone URL as"
+                    + " org/project, so checkouts need a server URL without a path");
+        }
         String url = binding.server().getUrl() + "/" + o + "/" + p;
         if (binding.server().isSkipTlsVerify()) {
             listener.getLogger().println("WARNING: 'Skip TLS verification' applies to the plugin's REST calls only;"
@@ -166,6 +172,12 @@ final class NipaCheckout {
         if (ref.tag() != null) {
             cli.run(new ArgumentListBuilder("switch", "--force", "--tag", ref.tag()));
         } else if (ref.pin() != null) {
+            // like the clone path: be on the event's branch first, so .nipa/config records it
+            // (NIPA_CHECKOUT_BRANCH, later default-branch builds) and a hex commit is looked up on it
+            String eventBranch = ref.cloneBranch();
+            if (eventBranch != null && !eventBranch.equals(wc.branch())) {
+                cli.run(new ArgumentListBuilder("switch", "--force", eventBranch));
+            }
             cli.run(new ArgumentListBuilder("switch", "--force", "--commit", ref.pin()));
         } else if (ref.cloneBranch() != null) {
             cli.run(new ArgumentListBuilder("switch", "--force", ref.cloneBranch()));
@@ -341,6 +353,15 @@ final class NipaCheckout {
             return parts.length >= 2 && parts[0].equals(org) && parts[1].equals(project);
         } catch (URISyntaxException e) {
             return false;
+        }
+    }
+
+    /** The path of the server URL without slashes at either end ("" for none or an unparsable URL). */
+    static String serverPath(String serverUrl) {
+        try {
+            return Util.fixNull(new URI(serverUrl).getPath()).replaceAll("^/+|/+$", "");
+        } catch (URISyntaxException e) {
+            return "";
         }
     }
 

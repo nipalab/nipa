@@ -285,7 +285,7 @@ def co = nipaCheckout(tag: 'v1.2.0')                 // co.dir, co.branch, co.ta
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `server`, `org`, `project` | `NIPA_SERVER`, `NIPA_ORG`, `NIPA_PROJECT` | the configured project whose service token is used, resolved exactly like `nipaReportCheck` (without a server id, the project must be configured under exactly one server). The clone URL is `<server URL>/<org>/<project>`. |
+| `server`, `org`, `project` | `NIPA_SERVER`, `NIPA_ORG`, `NIPA_PROJECT` | the configured project whose service token is used, resolved exactly like `nipaReportCheck` (without a server id, the project must be configured under exactly one server). The clone URL is `<server URL>/<org>/<project>`; a server URL with a path (`https://host/nipa`) is refused, because the CLI reads the first two path segments as org/project. |
 | `branch` / `tag` / `commit` | from the build (below) | at most one of them; `commit` is a base36 id or a hex hash |
 | `dir` | the workspace itself | relative to the workspace; absolute paths and `..` are refused |
 | `sparse` | none | comma/space separated path prefixes for `nipa clone --sparse`; applied when cloning only (a reused copy keeps its set; the step warns when they differ) |
@@ -313,7 +313,9 @@ build modified are overwritten, like `git checkout -f`):
   when needed.
 - `dir` holds a working copy (`.nipa/config`) of the same server (scheme,
   host, port) and `org/project`: no re-clone. A tag or a pinned commit is
-  `nipa switch --force --tag|--commit ...`; a branch head is
+  `nipa switch --force --tag|--commit ...` (a pinned commit of another branch
+  than the copy is on first runs `nipa switch --force <branch>`, so the copy
+  records the new branch); a branch head is
   `nipa switch --force <branch>` + `nipa update --force`; no ref at all is
   `nipa update --force` (a detached copy first switches back to the branch it
   was on).

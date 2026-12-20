@@ -156,6 +156,23 @@ class NipaCliInstallerTest {
         assertTrue(home.endsWith("nipa-v1.2.4-" + here().os() + "-" + here().arch()), home);
         assertEquals(4, hits.size(), hits.toString());
         assertTrue(!bin.exists(), "the old version was replaced");
+
+        // a failed upgrade (checksum mismatch) keeps the installed CLI and leaves no staging dirs
+        publish("v1.2.5", here(), "#!/bin/sh\necho nipa 1.2.5\n");
+        files.put("/v1.2.5/SHA256SUMS-cli.txt", ("0".repeat(64) + "  nipa-v1.2.5-" + here().os() + "-" + here().arch()
+                + "." + here().ext() + "\n").getBytes(StandardCharsets.UTF_8));
+        NipaInstallation broken = install("cli", installer("v1.2.5"));
+        assertThrows(IOException.class, () -> broken.forNode(j.jenkins, listener(log)));
+        File kept = new File(home, here().binaryName());
+        assertTrue(kept.isFile() && kept.canExecute(), "the v1.2.4 binary survived the failed upgrade");
+        File toolsDir = new File(home).getParentFile().getParentFile();
+        String[] leftovers = toolsDir.list((d, n) -> n.contains(".installing-"));
+        assertEquals(0, leftovers == null ? 0 : leftovers.length, String.join(",", leftovers == null ? new String[0] : leftovers));
+        // fixing the release installs it
+        publish("v1.2.5", here(), "#!/bin/sh\necho nipa 1.2.5\n");
+        assertTrue(broken.forNode(j.jenkins, listener(log)).getHome().endsWith("nipa-v1.2.5-" + here().os() + "-"
+                + here().arch()));
+        assertTrue(!kept.exists());
     }
 
     @Test

@@ -297,14 +297,37 @@ public class NipaCliInstaller extends ToolInstaller {
             this.platform = platform;
         }
 
+        /**
+         * Downloads, verifies and extracts into a sibling staging directory; the
+         * current installation in {@code dir} is replaced only once the new one
+         * is complete, so a failed download or checksum keeps it intact.
+         */
         @Override
         public String invoke(File dir, VirtualChannel channel) throws IOException, InterruptedException {
-            if (dir.exists()) {
-                Util.deleteContentsRecursive(dir);
-            }
-            Files.createDirectories(dir.toPath());
             String name = archiveName(archiveUrl);
-            File archive = new File(dir, ".download-" + name);
+            File parent = dir.getAbsoluteFile().getParentFile();
+            Files.createDirectories(parent.toPath());
+            File staging = Files.createTempDirectory(parent.toPath(), dir.getName() + ".installing-").toFile();
+            try {
+                String rel = fetchAndExtract(name, staging);
+                if (dir.exists()) {
+                    Util.deleteContentsRecursive(dir);
+                }
+                Files.createDirectories(dir.toPath());
+                File[] children = staging.listFiles();
+                if (children != null) {
+                    for (File child : children) {
+                        Files.move(child.toPath(), new File(dir, child.getName()).toPath());
+                    }
+                }
+                return rel;
+            } finally {
+                Util.deleteRecursive(staging);
+            }
+        }
+
+        private String fetchAndExtract(String name, File staging) throws IOException, InterruptedException {
+            File archive = new File(staging, ".download-" + name);
             HttpClient http = HttpClient.newBuilder()
                     .followRedirects(HttpClient.Redirect.NORMAL)
                     .connectTimeout(Duration.ofSeconds(30))
@@ -321,7 +344,7 @@ public class NipaCliInstaller extends ToolInstaller {
                                 + actual + "; refusing to install it");
                     }
                 }
-                FilePath target = new FilePath(dir);
+                FilePath target = new FilePath(staging);
                 if (name.endsWith(".zip")) {
                     new FilePath(archive).unzip(target);
                 } else {
@@ -330,12 +353,12 @@ public class NipaCliInstaller extends ToolInstaller {
             } finally {
                 Files.deleteIfExists(archive.toPath());
             }
-            String rel = locate(dir, platform.binaryName());
+            String rel = locate(staging, platform.binaryName());
             if (rel == null) {
                 throw new IOException("The archive " + name + " has no " + platform.binaryName()
                         + " at its top level or in its top directory");
             }
-            File bin = new File(rel.isEmpty() ? dir : new File(dir, rel), platform.binaryName());
+            File bin = new File(rel.isEmpty() ? staging : new File(staging, rel), platform.binaryName());
             if (!platform.windows() && !bin.setExecutable(true, false)) {
                 throw new IOException("Cannot make " + bin + " executable");
             }
