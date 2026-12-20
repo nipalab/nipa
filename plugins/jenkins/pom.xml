@@ -14,7 +14,7 @@
   <version>${revision}${changelist}</version>
   <packaging>hpi</packaging>
   <name>Nipa</name>
-  <description>Triggers Jenkins jobs from Nipa webhooks and reports merge request checks back to Nipa.</description>
+  <description>Triggers Jenkins jobs from Nipa webhooks, checks Nipa projects out with the nipa CLI and reports merge request checks back to Nipa.</description>
 
   <licenses>
     <license>

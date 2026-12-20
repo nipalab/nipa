@@ -9,7 +9,6 @@ import hudson.model.Item;
 import hudson.model.TaskListener;
 import hudson.util.ListBoxModel;
 import java.io.Serial;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.jenkinsci.Symbol;
@@ -143,7 +142,7 @@ public class NipaReportCheckStep extends Step {
             }
             String org = required("org", pick(step.org, env.get("NIPA_ORG")));
             String project = required("project", pick(step.project, env.get("NIPA_PROJECT")));
-            NipaBinding binding = binding(config, serverId, org, project);
+            NipaBinding binding = config.resolveBinding("nipaReportCheck", serverId, org, project);
             long mr = step.mr > 0 ? step.mr : parseMr(env.get("NIPA_MR_NUMBER"));
             String head = required("headCommit", pick(step.headCommit, env.get("NIPA_HEAD_COMMIT")));
             String details = pick(step.detailsUrl, env.get("BUILD_URL"));
@@ -163,26 +162,6 @@ public class NipaReportCheckStep extends Step {
                 throw new AbortException(e.getMessage());
             }
             return null;
-        }
-
-        /** The configured project the token comes from; with no server id, it must be unambiguous. */
-        static NipaBinding binding(NipaGlobalConfiguration config, String serverId, String org, String project)
-                throws AbortException {
-            List<NipaBinding> found = config.bindings(serverId, org, project);
-            if (found.isEmpty()) {
-                throw new AbortException("nipaReportCheck: no Nipa project " + org + "/" + project + " is configured"
-                        + (serverId == null ? "" : " under server '" + serverId + "'")
-                        + " (Manage Jenkins → System → Nipa)");
-            }
-            if (found.size() > 1) {
-                StringBuilder ids = new StringBuilder();
-                for (NipaBinding b : found) {
-                    ids.append(ids.length() == 0 ? "" : ", ").append(b.serverId());
-                }
-                throw new AbortException("nipaReportCheck: " + org + "/" + project
-                        + " is configured on several Nipa servers (" + ids + "); set server:");
-            }
-            return found.get(0);
         }
 
         private static String pick(String explicit, String fromEnv) {

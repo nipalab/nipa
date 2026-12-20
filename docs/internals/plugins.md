@@ -109,11 +109,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `io.nipalab.jenkins.nipa`, artifact `io.nipalab.jenkins:nipa`, shipped as a
   private `.hpi` (`make jenkins-build` -> `bin/nipa-jenkins.hpi`). Unlike the
   editor plugins it never talks to the daemon: it uses the REST API with a
-  project service token and receives webhooks. Phase 1 only (no SCM /
-  SCMSource / tool installer yet):
-  `NipaGlobalConfiguration` (list of `NipaServer`: id, URL, skip-TLS,
-  `cliDownloadUrl` template with `{version}`/`{os}`/`{arch}` kept for the
-  phase-2 installer, and a nested repeatable list of `NipaProject`: org,
+  project service token, receives webhooks and runs the `nipa` CLI on agents
+  for checkouts (no `SCM`/`SCMSource`: no polling or changelogs):
+  `NipaGlobalConfiguration` (list of `NipaServer`: id, URL, skip-TLS, and a
+  nested repeatable list of `NipaProject`: org,
   project, service-token and webhook-secret Secret-text credential ids, because
   Nipa tokens and webhook secrets are per project; `configure` rejects bad or
   duplicate server ids, blank org/project and a duplicate org/project within a
@@ -121,8 +120,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   (server + project, `client()` with the project token); credential
   fill/check and Test connection (`GET /version` + `GET` the project with the
   token) are POST + ADMINISTER; an old config with server-level
-  `credentialsId`/`webhookSecretCredentialsId` still loads, the fields become
-  XStream old data);
+  `credentialsId`/`webhookSecretCredentialsId` or the phase-1
+  `cliDownloadUrl` still loads, the fields become XStream old data and vanish
+  on the next save; `resolveBinding(who, server, org, project)` is the shared
+  "configured and unambiguous" lookup of both steps);
   `NipaApiClient` (`java.net.http`, Jackson records in `NipaModels` mirroring
   `internal/http/model`; branch head = `GET .../commits?branch=&limit=1`
   because there is no branch-by-name route; MR head = source branch head;
@@ -152,7 +153,38 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `NipaEnvironmentAction` (`NIPA_*`, also a `QueueAction` folding identical
   event/ref/head)); `NipaReportCheckStep` (`nipaReportCheck`, defaults from
   `NIPA_*`/`BUILD_URL`, token from the binding for server/org/project, which
-  must be unique when no server is given; 409 head-moved is a warning). Tests: JUnit 5 +
-  `@WithJenkins` + an in-process `FakeNipa` (`com.sun.net.httpserver`);
+  must be unique when no server is given; 409 head-moved is a warning);
+  `NipaInstallation` (`ToolInstallation`, `@Symbol("nipa")` in the tool
+  context, no clash with the trigger's symbol because symbols are per
+  extension point; home = directory holding `nipa`/`nipa.exe`, `PATH+NIPA`)
+  with `NipaCliInstaller` (`@Symbol("nipaCli")`; version must not be
+  `server-v*`; URL template default = GitHub release asset
+  `nipa-{version}-{os}-{arch}.{ext}`, checksums template default
+  `SHA256SUMS-cli.txt`, `skipChecksum` to opt out; `DetectPlatform` callable
+  maps the agent's `os.name`/`os.arch`, `Install` file callable downloads with
+  `java.net.http` on the agent, hashes while streaming, checks the
+  `sha256sum` listing, untars/unzips with `FilePath`, finds the binary at the
+  top or one level down, `setExecutable`; `.nipa-cli-installed` marker =
+  version + expanded URLs, reused while it matches); `NipaCheckout` (shared
+  core of `NipaCheckoutStep` `nipaCheckout` — a `SynchronousNonBlockingStepExecution`
+  returning `[dir, branch, tag, commit]` — and the Freestyle
+  `NipaCheckoutBuilder` `SimpleBuildStep`): binding as in `nipaReportCheck`,
+  ref = explicit branch|tag|commit (one) else `NIPA_TAG`, else `NIPA_BRANCH`
+  pinned with `switch --commit NIPA_HEAD_COMMIT`, else default branch; `dir`
+  under the workspace (default the workspace); reads `.nipa/config` JSON
+  (`url`, `branch`, `sparse`, `head`) to reuse a copy of the same
+  scheme/host/port + `/org/project` with `switch --force`/`update --force`,
+  refuses a foreign copy or a non-empty non-copy unless `clean`; CLI =
+  `tool:`, else the only installation, else `FindOnPath` over the build's
+  `PATH` on the agent; each call is an `ArgumentListBuilder` launched with
+  `NIPA_SERVICE_TOKEN` (and `NO_COLOR`) in the process env only, output
+  through `MaskingOutputStream` (replaces the token, keeps a tail for the
+  error message and the contents:read / revoked-token hints);
+  `NipaCheckoutAction` exposes `NIPA_CHECKOUT_DIR/BRANCH/TAG/COMMIT`. Tests: JUnit 5 +
+  `@WithJenkins` + an in-process `FakeNipa` (`com.sun.net.httpserver`), a
+  `FakeCli` shell script standing in for `nipa` (logs argv and whether the
+  token env is set), an in-process release server for the installer, and
+  `NipaCheckoutRealCliTest` (skipped unless `NIPA_IT_CLI`, `NIPA_IT_SERVER`,
+  `NIPA_IT_ORG`, `NIPA_IT_PROJECT`, `NIPA_IT_TOKEN` are set);
   `make jenkins-test` = `./mvnw -B verify` (tests, SpotBugs, JaCoCo >= 80%
   line gate). Keep `plugins/jenkins` free of Go files.

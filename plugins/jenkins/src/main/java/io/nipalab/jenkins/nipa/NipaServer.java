@@ -30,7 +30,6 @@ public class NipaServer extends AbstractDescribableImpl<NipaServer> {
     private final String id;
     private final String url;
     private boolean skipTlsVerify;
-    private String cliDownloadUrl;
     private List<NipaProject> projects = new ArrayList<>();
 
     @DataBoundConstructor
@@ -54,19 +53,6 @@ public class NipaServer extends AbstractDescribableImpl<NipaServer> {
     @DataBoundSetter
     public void setSkipTlsVerify(boolean skipTlsVerify) {
         this.skipTlsVerify = skipTlsVerify;
-    }
-
-    public String getCliDownloadUrl() {
-        return cliDownloadUrl;
-    }
-
-    /**
-     * Optional URL template the phase-2 tool installer downloads the {@code nipa}
-     * CLI from; {@code {version}}, {@code {os}} and {@code {arch}} are substituted.
-     */
-    @DataBoundSetter
-    public void setCliDownloadUrl(String cliDownloadUrl) {
-        this.cliDownloadUrl = Util.fixEmptyAndTrim(cliDownloadUrl);
     }
 
     /** The Nipa projects (token + webhook secret each) Jenkins builds from this server. */
@@ -116,31 +102,6 @@ public class NipaServer extends AbstractDescribableImpl<NipaServer> {
         public FormValidation doCheckUrl(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             return validateUrl(value);
-        }
-
-        @POST
-        public FormValidation doCheckCliDownloadUrl(@QueryParameter String value) {
-            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            return validateCliDownloadUrl(value);
-        }
-
-        static FormValidation validateCliDownloadUrl(String value) {
-            String v = Util.fixEmptyAndTrim(value);
-            if (v == null) {
-                return FormValidation.ok();
-            }
-            String sample = v.replace("{version}", "1.0.0").replace("{os}", "linux").replace("{arch}", "amd64");
-            if (sample.contains("{") || sample.contains("}")) {
-                return FormValidation.error("Only the {version}, {os} and {arch} placeholders are supported");
-            }
-            FormValidation url = validateUrl(sample);
-            if (url.kind == FormValidation.Kind.ERROR) {
-                return url;
-            }
-            if (sample.startsWith("http:")) {
-                return FormValidation.warning("Plain http downloads can be tampered with; prefer https");
-            }
-            return FormValidation.ok();
         }
 
         static FormValidation validateUrl(String value) {

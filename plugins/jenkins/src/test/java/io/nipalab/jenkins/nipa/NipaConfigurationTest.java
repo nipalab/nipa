@@ -46,7 +46,6 @@ class NipaConfigurationTest {
         TestSupport.addSecret("hook2", "tools-secret");
         NipaServer a = new NipaServer("nipa", "https://nipa.example.com/");
         a.setSkipTlsVerify(true);
-        a.setCliDownloadUrl("https://dl.example.com/nipa/{version}/nipa-{os}-{arch}");
         a.setProjects(List.of(
                 TestSupport.project("acme", "game", "tok", "hook"),
                 TestSupport.project("acme", "tools", "tok2", "hook2")));
@@ -75,7 +74,6 @@ class NipaConfigurationTest {
 
         NipaGlobalConfiguration reloaded = new NipaGlobalConfiguration();
         assertEquals(3, reloaded.getServers().size());
-        assertEquals("https://dl.example.com/nipa/{version}/nipa-{os}-{arch}", reloaded.getServers().get(0).getCliDownloadUrl());
         assertEquals("hook2", reloaded.getServers().get(0).findProject("acme", "tools").getWebhookSecretCredentialsId());
 
         NipaGlobalConfiguration config = NipaGlobalConfiguration.get();
@@ -135,8 +133,9 @@ class NipaConfigurationTest {
 
     @Test
     void legacyServerLevelCredentialsStillLoad(JenkinsRule j) throws Exception {
-        // config.xml written before tokens/secrets moved to projects: the removed
-        // fields are dropped (XStream keeps them as "old data"), nothing fails
+        // config.xml written before tokens/secrets moved to projects and before the
+        // CLI download moved to the Nipa CLI tool installer: the removed fields are
+        // dropped (XStream keeps them as "old data"), nothing fails
         String xml = """
                 <?xml version='1.1' encoding='UTF-8'?>
                 <io.nipalab.jenkins.nipa.NipaGlobalConfiguration plugin="nipa@1.0">
@@ -160,9 +159,14 @@ class NipaConfigurationTest {
         assertEquals("nipa", s.getId());
         assertEquals("https://nipa.example.com", s.getUrl());
         assertTrue(s.isSkipTlsVerify());
-        assertEquals("https://dl.example.com/{version}", s.getCliDownloadUrl());
         assertTrue(s.getProjects().isEmpty(), "no projects: the old single token/secret are not carried over");
         assertTrue(loaded.bindings(null, "acme", "game").isEmpty());
+        // saving again writes none of the removed fields
+        loaded.setServers(loaded.getServers());
+        String saved = Files.readString(
+                new File(j.jenkins.getRootDir(), NipaGlobalConfiguration.class.getName() + ".xml").toPath());
+        assertFalse(saved.contains("cliDownloadUrl"), saved);
+        assertFalse(saved.contains("webhookSecretCredentialsId"), saved);
     }
 
     @Test
@@ -198,12 +202,6 @@ class NipaConfigurationTest {
         assertEquals(FormValidation.Kind.ERROR, d.doCheckUrl("https://x y").kind);
         assertEquals(FormValidation.Kind.WARNING, d.doCheckUrl("http://nipa.local").kind);
         assertEquals(FormValidation.Kind.OK, d.doCheckUrl("https://nipa.example.com").kind);
-        assertEquals(FormValidation.Kind.OK, d.doCheckCliDownloadUrl("").kind);
-        assertEquals(FormValidation.Kind.OK,
-                d.doCheckCliDownloadUrl("https://dl.example.com/{version}/nipa_{os}_{arch}.tar.gz").kind);
-        assertEquals(FormValidation.Kind.WARNING, d.doCheckCliDownloadUrl("http://dl/{version}").kind);
-        assertEquals(FormValidation.Kind.ERROR, d.doCheckCliDownloadUrl("https://dl/{platform}").kind);
-        assertEquals(FormValidation.Kind.ERROR, d.doCheckCliDownloadUrl("dl/{version}").kind);
 
         NipaProject.DescriptorImpl pd = projectDescriptor(j);
         assertEquals("Nipa project", pd.getDisplayName());

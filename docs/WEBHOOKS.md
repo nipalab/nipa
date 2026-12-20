@@ -193,7 +193,10 @@ cd game && nipa update                  # later builds
 nipa switch --tag v1.2.0                # build a release
 ```
 
-Jenkins (declarative pipeline; the token is a *Secret text* credential
+With the Nipa Jenkins plugin, `nipaCheckout()` does this for you (CLI tool
+installer, token from the configured project, masked, pinned to the webhook's
+commit); see [JENKINS.md](JENKINS.md#7-check-out-nipacheckout). Without the
+plugin (declarative pipeline; the token is a *Secret text* credential
 `nipa-game-token`, the `nipa` binary is on the agent's `PATH`):
 
 ```groovy

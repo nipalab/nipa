@@ -2,6 +2,7 @@ package io.nipalab.jenkins.nipa;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.AbortException;
 import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.model.Descriptor;
@@ -78,6 +79,32 @@ public class NipaGlobalConfiguration extends GlobalConfiguration {
             }
         }
         return found;
+    }
+
+    /**
+     * The configured project a step takes its token from; with no server id it
+     * must be configured under exactly one server. {@code who} prefixes the
+     * error messages (the step name).
+     */
+    @NonNull
+    NipaBinding resolveBinding(String who, @CheckForNull String serverId, String org, String project)
+            throws AbortException {
+        List<NipaBinding> found = bindings(serverId, org, project);
+        boolean anyServer = serverId == null || serverId.isBlank();
+        if (found.isEmpty()) {
+            throw new AbortException(who + ": no Nipa project " + org + "/" + project + " is configured"
+                    + (anyServer ? "" : " under server '" + serverId + "'")
+                    + " (Manage Jenkins → System → Nipa)");
+        }
+        if (found.size() > 1) {
+            StringBuilder ids = new StringBuilder();
+            for (NipaBinding b : found) {
+                ids.append(ids.length() == 0 ? "" : ", ").append(b.serverId());
+            }
+            throw new AbortException(who + ": " + org + "/" + project
+                    + " is configured on several Nipa servers (" + ids + "); set server:");
+        }
+        return found.get(0);
     }
 
     @Override

@@ -1,0 +1,36 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="Branch" field="branch"
+           description="Defaults to NIPA_TAG (tag events), else NIPA_BRANCH pinned to NIPA_HEAD_COMMIT, else the project's default branch. Set at most one of branch, tag and commit.">
+    <f:textbox/>
+  </f:entry>
+  <f:entry title="Tag" field="tag">
+    <f:textbox/>
+  </f:entry>
+  <f:entry title="Commit" field="commit" description="Base36 commit id or hex hash">
+    <f:textbox/>
+  </f:entry>
+  <f:entry title="Directory" field="dir" description="Relative to the workspace; defaults to the workspace itself">
+    <f:textbox/>
+  </f:entry>
+  <f:entry title="Clean checkout" field="clean" description="Delete the directory and clone again">
+    <f:checkbox/>
+  </f:entry>
+  <f:advanced>
+    <f:entry title="Server" field="server">
+      <f:select/>
+    </f:entry>
+    <f:entry title="Organization" field="org" description="Defaults to NIPA_ORG">
+      <f:textbox/>
+    </f:entry>
+    <f:entry title="Project" field="project" description="Defaults to NIPA_PROJECT">
+      <f:textbox/>
+    </f:entry>
+    <f:entry title="Sparse paths" field="sparse" description="Comma separated path prefixes to check out; applied when cloning only">
+      <f:textbox/>
+    </f:entry>
+    <f:entry title="Nipa CLI" field="tool">
+      <f:select/>
+    </f:entry>
+  </f:advanced>
+</j:jelly>
