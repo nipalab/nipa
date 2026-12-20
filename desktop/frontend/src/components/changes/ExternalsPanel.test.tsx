@@ -279,6 +279,34 @@ describe("ExternalsPanel editing", () => {
     expect(within(region).queryByRole("group", { name: "Changed files in vendor/lib" })).not.toBeInTheDocument();
   });
 
+  it("says so when a copy has no file status, and collapses a copy that went missing", async () => {
+    const broken = ext({ path: "vendor/other", commit: "c1", pin: "commit c1", checkedOut: "c1", state: "error", detail: "holds a working copy of org/x" });
+    api.externals.mockResolvedValue({ externals: [lib, broken], warnings: [] });
+    api.externalsStatus.mockResolvedValue({ externals: [lib, broken], warnings: [] });
+    const { rerender } = panel({ refresh: 1 });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await userEvent.click(within(region).getByRole("button", { name: "Show changed files in vendor/other" }));
+    const files = within(region).getByRole("group", { name: "Changed files in vendor/other" });
+    expect(await within(files).findByText("No file status for this external")).toBeInTheDocument();
+    expect(within(files).queryByText("Reading files")).not.toBeInTheDocument();
+
+    api.externals.mockResolvedValue({ externals: [lib, { ...broken, checkedOut: undefined, state: "missing" }], warnings: [] });
+    rerender(<ExternalsPanel root="/work/game/" busy={false} notify={notify} refresh={2} onSync={onSync} onOpenRepo={onOpenRepo} />);
+    await waitFor(() => expect(within(region).queryByRole("group", { name: "Changed files in vendor/other" })).not.toBeInTheDocument());
+  });
+
+  it("keeps bump and force sync out of simple mode", async () => {
+    const pinned = ext({ path: "vendor/lib", commit: "c1aaaaaaaaaaaa", branch: "main", pin: "commit c1aaaaaaaa", checkedOut: "c1aaaaaaaaaaaa", state: "modified" });
+    api.externals.mockResolvedValue({ externals: [pinned], warnings: [] });
+    setMode("simple");
+    panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    expect(within(region).getByRole("button", { name: /Sync all/ })).toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /Bump/ })).not.toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /^Force sync/ })).not.toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+  });
+
   it("reports a failed file status", async () => {
     api.externalsStatus.mockRejectedValueOnce(new Error("locked"));
     panel();

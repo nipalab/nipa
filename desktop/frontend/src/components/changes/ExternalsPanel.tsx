@@ -117,7 +117,10 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
   const [forcing, setForcing] = useState<string | null>(null);
   const [shown, setShown] = useState<string[]>([]);
   const list = useQuery({ queryKey: externalsKey(root), queryFn: () => desktop.externals(root) });
-  const files = useQuery({ queryKey: externalsStatusKey(root), queryFn: () => desktop.externalsStatus(root), enabled: shown.length > 0 });
+  // A row's files stay shown only while its copy can be opened: one that
+  // went missing has no Files toggle left to collapse it.
+  const openShown = shown.filter((p) => list.data?.externals.some((e) => e.path === p && canOpen(e)));
+  const files = useQuery({ queryKey: externalsStatusKey(root), queryFn: () => desktop.externalsStatus(root), enabled: openShown.length > 0 });
   const seen = useRef(refresh);
   useEffect(() => {
     if (refresh === seen.current) return;
@@ -243,7 +246,7 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
           {attention > 0 && <span className="rounded-full bg-warning/20 px-1.5 text-[10px] font-normal normal-case tracking-normal text-warning">{t("externalsPanel.needAttention", { count: attention })}</span>}
         </button>
         {addButton}
-        {onBump && bumpable && (
+        {onBump && !simple && bumpable && (
           <Button size="sm" variant="ghost" disabled={working} onClick={() => onBump([])} title={t("externalsPanel.bumpAllTitle")}>
             <CircleArrowUp />
             {t("externalsPanel.bumpAll")}
@@ -270,8 +273,8 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
               external={e}
               busy={working}
               onSync={onSync ? () => onSync([e.path]) : undefined}
-              onForce={onSync ? () => setForcing(e.path) : undefined}
-              onBump={onBump ? () => onBump([e.path]) : undefined}
+              onForce={onSync && !simple ? () => setForcing(e.path) : undefined}
+              onBump={onBump && !simple ? () => onBump([e.path]) : undefined}
               onPin={() => pin.mutate(e.path)}
               onOpen={() => openRepo.mutate(e.path)}
               onRemove={
@@ -282,7 +285,7 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
                     }
                   : undefined
               }
-              filesShown={shown.includes(e.path)}
+              filesShown={openShown.includes(e.path)}
               onToggleFiles={() => toggleFiles(e.path)}
               files={files.data?.externals.find((x) => x.path === e.path)?.files}
               filesLoading={files.isFetching && !files.data}
@@ -375,6 +378,7 @@ function ExternalFileList({ path, files, loading, error }: { path: string; files
   const { t } = useTranslation();
   let body;
   if (error) body = <p className="text-danger">{translate("externalsPanel.filesFailed", { error })}</p>;
+  else if (!loading && !files) body = <p className="text-muted-foreground">{t("externalsPanel.noFileStatus")}</p>;
   else if (loading || !files)
     body = (
       <p className="flex items-center gap-1.5 text-muted-foreground">

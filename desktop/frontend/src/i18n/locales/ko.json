@@ -1708,6 +1708,7 @@
   "externalsPanel.filesPath": "{{path}}의 변경된 파일 보기",
   "externalsPanel.filesOf": "{{path}}의 변경된 파일",
   "externalsPanel.readingFiles": "파일 읽는 중",
+  "externalsPanel.noFileStatus": "이 외부 항목의 파일 상태가 없습니다",
   "externalsPanel.noLocalChanges": "로컬 변경 없음",
   "externalsPanel.filesFailed": "파일을 읽을 수 없습니다: {{error}}",
   "addExternal.title": "외부 참조 추가",

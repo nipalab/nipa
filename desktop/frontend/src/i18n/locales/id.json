@@ -1708,6 +1708,7 @@
   "externalsPanel.filesPath": "Tampilkan berkas yang berubah di {{path}}",
   "externalsPanel.filesOf": "Berkas yang berubah di {{path}}",
   "externalsPanel.readingFiles": "Membaca berkas",
+  "externalsPanel.noFileStatus": "Tidak ada status file untuk eksternal ini",
   "externalsPanel.noLocalChanges": "Tidak ada perubahan lokal",
   "externalsPanel.filesFailed": "Tidak dapat membaca berkas: {{error}}",
   "addExternal.title": "Tambah eksternal",

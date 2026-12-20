@@ -534,7 +534,10 @@ Sonar never compile it.
     copy's file status under the row (conflicts, staged, modified, deleted,
     missing, untracked with a one-letter code). It is read on demand with
     `ListExternals{status}` (one call for every external, hashing their
-    files) and refreshed with the list.
+    files) and refreshed with the list. A copy the daemon returns no status
+    for (e.g. state `error`: it holds another project) shows "No file status
+    for this external"; a row whose copy can no longer be opened (gone
+    `missing`) is collapsed.
 - Godot scenes: the daemon's `MergeGodotResource` (see `docs/DAEMON.md`)
   merges a conflicted `.tscn`/`.tres` section by section without markers.
   The Conflicts tab offers it as "Merge scene" above the text editor of a

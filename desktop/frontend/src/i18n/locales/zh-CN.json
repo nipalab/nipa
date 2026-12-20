@@ -1708,6 +1708,7 @@
   "externalsPanel.filesPath": "显示 {{path}} 中已更改的文件",
   "externalsPanel.filesOf": "{{path}} 中已更改的文件",
   "externalsPanel.readingFiles": "正在读取文件",
+  "externalsPanel.noFileStatus": "此外部引用没有文件状态",
   "externalsPanel.noLocalChanges": "没有本地更改",
   "externalsPanel.filesFailed": "无法读取文件：{{error}}",
   "addExternal.title": "添加外部引用",

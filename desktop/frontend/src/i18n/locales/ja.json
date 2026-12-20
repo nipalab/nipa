@@ -1708,6 +1708,7 @@
   "externalsPanel.filesPath": "{{path}} の変更されたファイルを表示",
   "externalsPanel.filesOf": "{{path}} の変更されたファイル",
   "externalsPanel.readingFiles": "ファイルを読み込み中",
+  "externalsPanel.noFileStatus": "この外部参照のファイル状態はありません",
   "externalsPanel.noLocalChanges": "ローカルの変更はありません",
   "externalsPanel.filesFailed": "ファイルを読み込めませんでした：{{error}}",
   "addExternal.title": "外部参照を追加",

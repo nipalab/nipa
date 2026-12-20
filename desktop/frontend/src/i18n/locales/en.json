@@ -1762,6 +1762,7 @@
   "externalsPanel.filesPath": "Show changed files in {{path}}",
   "externalsPanel.filesOf": "Changed files in {{path}}",
   "externalsPanel.readingFiles": "Reading files",
+  "externalsPanel.noFileStatus": "No file status for this external",
   "externalsPanel.noLocalChanges": "No local changes",
   "externalsPanel.filesFailed": "Could not read the files: {{error}}",
   "addExternal.title": "Add external",
