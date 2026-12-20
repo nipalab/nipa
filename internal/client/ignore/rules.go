@@ -21,10 +21,56 @@ type ImportResult struct {
 	Unsupported []string `json:"unsupported,omitempty"`
 }
 
+// ApplyResult reports the rules an append wrote.
+type ApplyResult struct {
+	Added int      `json:"added"`
+	Rules []string `json:"rules"`
+}
+
+// RuleFor returns the anchored ignore rule matching exactly rel, or rel and
+// everything under it when isDir is set. Paths that the ignore syntax cannot
+// match literally (wildcards, surrounding whitespace) return an error.
+func RuleFor(rel string, isDir bool) (string, error) {
+	rel = filepath.ToSlash(rel)
+	if rel == "" || rel == "." || strings.HasPrefix(rel, "/") || strings.HasSuffix(rel, "/") {
+		return "", fmt.Errorf("invalid path %q", rel)
+	}
+	if strings.TrimSpace(rel) != rel || strings.ContainsAny(rel, "*?\n\r") {
+		return "", fmt.Errorf("cannot ignore %q: the name uses characters the ignore rules cannot match literally", rel)
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if part == "" || part == "." || part == ".." {
+			return "", fmt.Errorf("invalid path %q", rel)
+		}
+	}
+	if isDir {
+		return "/" + rel + "/", nil
+	}
+	return "/" + rel, nil
+}
+
 // AppendRules adds the patterns .nipaignore does not already hold, creating
 // the file when missing, and returns how many were written.
 func AppendRules(root string, patterns []string) (int, error) {
-	return appendRules(root, "", patterns)
+	return appendRulesFile(filepath.Join(root, FileName), "", patterns)
+}
+
+// AppendLocalRules adds the patterns the clone's local .nipa/ignore does not
+// already hold, creating the directory and file when missing, and returns how
+// many were written.
+func AppendLocalRules(root string, patterns []string) (int, error) {
+	info, err := os.Stat(root)
+	if err != nil {
+		return 0, fmt.Errorf("write ignore rules: %w", err)
+	}
+	if !info.IsDir() {
+		return 0, fmt.Errorf("write ignore rules: %s is not a directory", root)
+	}
+	file := filepath.Join(root, filepath.FromSlash(localFile))
+	if err := os.MkdirAll(filepath.Dir(file), fsperm.Mask(0o755)); err != nil {
+		return 0, fmt.Errorf("write ignore rules: %w", err)
+	}
+	return appendRulesFile(file, "", patterns)
 }
 
 // ImportGitignore copies the root .gitignore rules that .nipaignore does not
@@ -47,7 +93,7 @@ func ImportGitignore(root string) (ImportResult, error) {
 			res.Unsupported = append(res.Unsupported, line)
 		}
 	}
-	res.Added, err = appendRules(root, "# imported from .gitignore", patterns)
+	res.Added, err = appendRulesFile(filepath.Join(root, FileName), "# imported from .gitignore", patterns)
 	return res, err
 }
 
@@ -61,8 +107,7 @@ func CanImportGitignore(root string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func appendRules(root, header string, patterns []string) (int, error) {
-	file := filepath.Join(root, FileName)
+func appendRulesFile(file, header string, patterns []string) (int, error) {
 	data, err := os.ReadFile(file)
 	if err != nil && !os.IsNotExist(err) {
 		return 0, fmt.Errorf("read ignore rules: %w", err)

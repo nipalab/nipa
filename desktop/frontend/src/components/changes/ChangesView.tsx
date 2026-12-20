@@ -4,7 +4,7 @@ import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDi
 import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type Repo, type Shelf, type ShelveInput } from "@/api/desktop";
 import { CommitBox, type LockIssue } from "@/components/changes/CommitBox";
 import { DiffViewer } from "@/components/changes/DiffViewer";
-import { FileList, type Selection } from "@/components/changes/FileList";
+import { FileList, type IgnoreRequest, type Selection } from "@/components/changes/FileList";
 import { ViewToggle } from "@/components/changes/ViewToggle";
 import type { DiffLayout } from "@/components/changes/TextDiff";
 import { ReferrerNote, useStageGuard } from "@/components/changes/DeleteSafety";
@@ -82,6 +82,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
   const [picked, setPicked] = usePersistedState<Selection | null>(repoSetting(root, "changes.selected"), null, { valid: isSelection });
   const [discarding, setDiscarding] = useState<FileChange | null>(null);
   const [shelving, setShelving] = useState<string[] | null>(null);
+  const [ignoring, setIgnoring] = useState(false);
   const [shelfPick, setShelfPick] = useState<ShelfPick | null>(null);
   const pickFile = (sel: Selection) => {
     setShelfPick(null);
@@ -158,7 +159,28 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
     enabled: !!shelfPick,
   });
 
-  const working = stage.isPending || unstage.isPending || discard.isPending || !!op;
+  const ignorePaths = async (target: IgnoreRequest) => {
+    if (ignoring) return;
+    setIgnoring(true);
+    try {
+      const res = await desktop.ignorePaths(root, [{ path: target.path, dir: target.dir }], target.local);
+      if (target.unstage.length > 0) {
+        const next = await desktop.unstage(root, target.unstage);
+        queryClient.setQueryData(["changes", root], next);
+      }
+      if (res.added > 0) notify(translate(target.local ? "ignoreMenu.addedLocal" : "ignoreMenu.addedShared", { count: res.added }), "success");
+      else notify(translate(target.local ? "ignoreMenu.alreadyLocal" : "ignoreMenu.alreadyShared"));
+      void queryClient.invalidateQueries({ queryKey: ["changes", root] });
+      void queryClient.invalidateQueries({ queryKey: ["diff", root] });
+      void queryClient.invalidateQueries({ queryKey: ["locks", root] });
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setIgnoring(false);
+    }
+  };
+
+  const working = stage.isPending || unstage.isPending || discard.isPending || ignoring || !!op;
   const step = (by: number) => {
     const next = nextFile(rows, selected, by);
     if (next) pickFile(next);
@@ -240,6 +262,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
             onStage={stageGuard.request}
             onUnstage={(paths) => unstage.mutate(paths)}
             onDiscard={setDiscarding}
+            onIgnore={(target) => void ignorePaths(target)}
             warnings={warnings}
             locks={lockStates}
             onLock={lockStatus.data && !maintenance.writes ? (path) => lockPaths([path]) : undefined}

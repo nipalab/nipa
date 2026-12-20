@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, Lock, LockOpen, TriangleAlert, Undo2 } from "lucide-react";
+import { Archive, Ban, ChevronDown, ChevronRight, EyeOff, Folder, FolderOpen, Lock, LockOpen, TriangleAlert, Undo2 } from "lucide-react";
 import type { ChangeSet, FileChange, FileLockState } from "@/api/desktop";
 import { FileIcon, StatusLetter } from "@/components/changes/FileIcon";
+import { FileMenu, type FileAction } from "@/components/files/FileMenu";
 import { Button } from "@/components/ui/button";
 import { flattenRows, folderKey, hiddenIn, nextFile, parentFolder, rowIndexOf, type ChangeRow, type ChangesViewMode, type Selection } from "@/lib/changeTree";
 import { splitPath } from "@/lib/diff";
@@ -19,6 +20,14 @@ const PAD = 12;
 const INDENT = 12;
 const CHEVRON = 22;
 const noCollapsed = new Set<string>();
+const ignoreFiles = new Set([".nipaignore", ".nipa/ignore"]);
+
+export type IgnoreRequest = {
+  path: string;
+  dir: boolean;
+  local: boolean;
+  unstage: string[];
+};
 
 type FileListProps = {
   changes: ChangeSet;
@@ -29,6 +38,7 @@ type FileListProps = {
   onStage: (paths: string[]) => void;
   onUnstage: (paths: string[]) => void;
   onDiscard: (file: FileChange) => void;
+  onIgnore?: (target: IgnoreRequest) => void;
   warnings?: Map<string, string>;
   locks?: Map<string, FileLockState>;
   onLock?: (path: string) => void;
@@ -50,11 +60,49 @@ export function stickyHeader(headers: number[], start: number): number {
   return active;
 }
 
-export function FileList({ changes, selected, busy, onSelect, onToggle, onStage, onUnstage, onDiscard, warnings, locks, onLock, onShelve, mode = "list", collapsed = noCollapsed, onToggleFolder }: FileListProps) {
+export function FileList({ changes, selected, busy, onSelect, onToggle, onStage, onUnstage, onDiscard, onIgnore, warnings, locks, onLock, onShelve, mode = "list", collapsed = noCollapsed, onToggleFolder }: FileListProps) {
   const { t } = useTranslation();
   const rows = useMemo(() => flattenRows(changes, mode, collapsed), [changes, mode, collapsed]);
   const tree = mode === "tree";
   const parent = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; actions: FileAction[] } | null>(null);
+  const statusOf = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of changes.staged) map.set(`s:${f.path}`, f.status);
+    for (const f of changes.unstaged) map.set(`u:${f.path}`, f.status);
+    return map;
+  }, [changes]);
+  const ignoreActions = (path: string, dir: boolean, staged: boolean, unstage: string[], trackedInside: boolean): FileAction[] => {
+    if (!onIgnore || ignoreFiles.has(path)) return [];
+    const label = (local: boolean) => {
+      if (staged) return translate(local ? (dir ? "ignoreMenu.addFolderLocalUnstage" : "ignoreMenu.addLocalUnstage") : (dir ? "ignoreMenu.addFolderSharedUnstage" : "ignoreMenu.addSharedUnstage"));
+      return translate(local ? (dir ? "ignoreMenu.addFolderLocal" : "ignoreMenu.addLocal") : (dir ? "ignoreMenu.addFolderShared" : "ignoreMenu.addShared"));
+    };
+    const title = trackedInside ? translate("ignoreMenu.trackedStay") : undefined;
+    const action = (local: boolean): FileAction => ({
+      id: local ? "ignore-local" : "ignore-shared",
+      label: label(local),
+      Icon: local ? EyeOff : Ban,
+      disabled: busy,
+      title,
+      run: () => onIgnore({ path, dir, local, unstage }),
+    });
+    return [action(false), action(true)];
+  };
+  const openMenu = (e: MouseEvent, actions: FileAction[]) => {
+    e.preventDefault();
+    if (actions.length > 0) setMenu({ x: e.clientX, y: e.clientY, actions });
+  };
+  const fileMenu = (file: FileChange, staged: boolean): FileAction[] => {
+    if (staged ? file.status !== "added" : file.status !== "untracked") return [];
+    return ignoreActions(file.path, false, staged, staged ? [file.path] : [], false);
+  };
+  const folderMenu = (row: Extract<ChangeRow, { type: "folder" }>): FileAction[] => {
+    const pick = (p: string) => statusOf.get(`${row.staged ? "s" : "u"}:${p}`);
+    const fresh = row.paths.filter((p) => pick(p) === (row.staged ? "added" : "untracked"));
+    if (fresh.length === 0) return [];
+    return ignoreActions(row.path, true, row.staged, row.staged ? fresh : [], fresh.length < row.paths.length);
+  };
   const headers = useMemo(() => rows.flatMap((r, i) => (r.type === "header" ? [i] : [])), [rows]);
   const active = useRef(-1);
   const rangeExtractor = useCallback(
@@ -105,66 +153,71 @@ export function FileList({ changes, selected, busy, onSelect, onToggle, onStage,
   };
 
   return (
-    <div ref={parent} role="listbox" aria-label={t("fileList.changedFiles")} tabIndex={0} onKeyDown={onKeyDown} className="min-h-0 flex-1 overflow-y-auto outline-none">
-      <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-        {virtualizer.getVirtualItems().map((item) => {
-          const row = rows[item.index];
-          const pinned = item.index === active.current;
-          return (
-            <div
-              key={item.key}
-              data-pinned={pinned || undefined}
-              style={
-                pinned
-                  ? { position: "sticky", top: 0, zIndex: 1, height: item.size }
-                  : { position: "absolute", top: 0, left: 0, right: 0, height: item.size, transform: `translateY(${item.start}px)`, zIndex: row.type === "header" ? 2 : undefined }
-              }
-            >
-              {row.type === "header" ? (
-                <SectionHeader
-                  staged={row.staged}
-                  count={row.count}
-                  busy={busy}
-                  onAll={() => {
-                    const list = row.staged ? changes.staged : changes.unstaged;
-                    const paths = list.map((f) => f.path);
-                    if (row.staged) onUnstage(paths);
-                    else onStage(paths);
-                  }}
-                />
-              ) : row.type === "folder" ? (
-                <FolderRow
-                  label={row.label}
-                  path={row.path}
-                  depth={row.depth}
-                  count={row.count}
-                  open={row.open}
-                  staged={row.staged}
-                  busy={busy}
-                  onToggleOpen={() => onToggleFolder?.(folderKey(row.staged, row.path))}
-                  onToggleStage={() => (row.staged ? onUnstage(row.paths) : onStage(row.paths))}
-                />
-              ) : (
-                <FileRow
-                  file={row.file}
-                  depth={tree ? (row.depth ?? 0) : undefined}
-                  staged={row.staged}
-                  active={item.index === selectedIndex}
-                  warning={warnings?.get(row.file.path)}
-                  lock={locks?.get(row.file.path)}
-                  onLock={onLock ? () => onLock(row.file.path) : undefined}
-                  busy={busy}
-                  onSelect={() => onSelect({ path: row.file.path, staged: row.staged })}
-                  onToggle={() => (row.staged ? onUnstage([row.file.path]) : onStage([row.file.path]))}
-                  onDiscard={() => onDiscard(row.file)}
-                  onShelve={onShelve ? () => onShelve(row.file.path) : undefined}
-                />
-              )}
-            </div>
-          );
-        })}
+    <>
+      <div ref={parent} role="listbox" aria-label={t("fileList.changedFiles")} tabIndex={0} onKeyDown={onKeyDown} className="min-h-0 flex-1 overflow-y-auto outline-none">
+        <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+          {virtualizer.getVirtualItems().map((item) => {
+            const row = rows[item.index];
+            const pinned = item.index === active.current;
+            return (
+              <div
+                key={item.key}
+                data-pinned={pinned || undefined}
+                style={
+                  pinned
+                    ? { position: "sticky", top: 0, zIndex: 1, height: item.size }
+                    : { position: "absolute", top: 0, left: 0, right: 0, height: item.size, transform: `translateY(${item.start}px)`, zIndex: row.type === "header" ? 2 : undefined }
+                }
+              >
+                {row.type === "header" ? (
+                  <SectionHeader
+                    staged={row.staged}
+                    count={row.count}
+                    busy={busy}
+                    onAll={() => {
+                      const list = row.staged ? changes.staged : changes.unstaged;
+                      const paths = list.map((f) => f.path);
+                      if (row.staged) onUnstage(paths);
+                      else onStage(paths);
+                    }}
+                  />
+                ) : row.type === "folder" ? (
+                  <FolderRow
+                    label={row.label}
+                    path={row.path}
+                    depth={row.depth}
+                    count={row.count}
+                    open={row.open}
+                    staged={row.staged}
+                    busy={busy}
+                    onToggleOpen={() => onToggleFolder?.(folderKey(row.staged, row.path))}
+                    onToggleStage={() => (row.staged ? onUnstage(row.paths) : onStage(row.paths))}
+                    onContextMenu={(e) => openMenu(e, folderMenu(row))}
+                  />
+                ) : (
+                  <FileRow
+                    file={row.file}
+                    depth={tree ? (row.depth ?? 0) : undefined}
+                    staged={row.staged}
+                    active={item.index === selectedIndex}
+                    warning={warnings?.get(row.file.path)}
+                    lock={locks?.get(row.file.path)}
+                    onLock={onLock ? () => onLock(row.file.path) : undefined}
+                    busy={busy}
+                    onSelect={() => onSelect({ path: row.file.path, staged: row.staged })}
+                    onToggle={() => (row.staged ? onUnstage([row.file.path]) : onStage([row.file.path]))}
+                    onDiscard={() => onDiscard(row.file)}
+                    onShelve={onShelve ? () => onShelve(row.file.path) : undefined}
+                    onContextMenu={(e) => openMenu(e, fileMenu(row.file, row.staged))}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </div>
+      {menu && <FileMenu x={menu.x} y={menu.y} actions={menu.actions} onClose={() => setMenu(null)} />}
+    </>
   );
 }
 
@@ -191,13 +244,14 @@ type FolderRowProps = {
   busy: boolean;
   onToggleOpen: () => void;
   onToggleStage: () => void;
+  onContextMenu?: (e: MouseEvent) => void;
 };
 
-function FolderRow({ label, path, depth, count, open, staged, busy, onToggleOpen, onToggleStage }: FolderRowProps) {
+function FolderRow({ label, path, depth, count, open, staged, busy, onToggleOpen, onToggleStage, onContextMenu }: FolderRowProps) {
   const Chevron = open ? ChevronDown : ChevronRight;
   const Icon = open ? FolderOpen : Folder;
   return (
-    <div title={path} className="flex h-full cursor-default items-center gap-2 text-[12px] hover:bg-muted" style={{ paddingLeft: PAD + depth * INDENT }}>
+    <div title={path} onContextMenu={onContextMenu} className="flex h-full cursor-default items-center gap-2 text-[12px] hover:bg-muted" style={{ paddingLeft: PAD + depth * INDENT }}>
       <input
         type="checkbox"
         checked={staged}
@@ -237,9 +291,10 @@ type FileRowProps = {
   onToggle: () => void;
   onDiscard: () => void;
   onShelve?: () => void;
+  onContextMenu?: (e: MouseEvent) => void;
 };
 
-function FileRow({ file, depth, staged, active, warning, lock, onLock, busy, onSelect, onToggle, onDiscard, onShelve }: FileRowProps) {
+function FileRow({ file, depth, staged, active, warning, lock, onLock, busy, onSelect, onToggle, onDiscard, onShelve, onContextMenu }: FileRowProps) {
   const { t } = useTranslation();
   const { dir, name } = splitPath(file.path);
   const discardable = !staged && file.status !== "untracked";
@@ -248,6 +303,7 @@ function FileRow({ file, depth, staged, active, warning, lock, onLock, busy, onS
       role="option"
       aria-selected={active}
       onClick={onSelect}
+      onContextMenu={onContextMenu}
       title={file.path}
       className={cn("group flex h-full cursor-default items-center gap-2 px-3 text-[12px] hover:bg-muted", active && "bg-accent-soft hover:bg-accent-soft")}
       style={depth === undefined ? undefined : { paddingLeft: PAD + depth * INDENT + CHEVRON }}

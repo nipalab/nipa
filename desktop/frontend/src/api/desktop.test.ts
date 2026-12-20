@@ -105,6 +105,7 @@ const service = vi.hoisted(() => ({
   RestartDaemon: vi.fn(),
   ChooseProgram: vi.fn(),
   IgnoreRules: vi.fn(),
+  IgnorePaths: vi.fn(),
   SaveIgnoreRules: vi.fn(),
   OpenLink: vi.fn(),
   TakeNavigation: vi.fn(),
@@ -558,6 +559,11 @@ describe("desktop api", () => {
     await desktop.saveIgnoreRules("/a", { shared: "x", local: "" });
     expect(service.IgnoreRules).toHaveBeenCalledWith("/a");
     expect(service.SaveIgnoreRules).toHaveBeenCalledWith("/a", { shared: "x", local: "" });
+    service.IgnorePaths.mockResolvedValue({ added: 1, rules: ["/build/"] });
+    expect(await desktop.ignorePaths("/a", [{ path: "build", dir: true }], true)).toEqual({ added: 1, rules: ["/build/"] });
+    expect(service.IgnorePaths).toHaveBeenCalledWith("/a", [{ path: "build", dir: true }], true);
+    service.IgnorePaths.mockResolvedValue({ added: 0, rules: null });
+    expect(await desktop.ignorePaths("/a", [{ path: "x", dir: false }], false)).toEqual({ added: 0, rules: [] });
     await desktop.openLink("nipa://h/o/p");
     await desktop.takeNavigation();
     expect(service.OpenLink).toHaveBeenCalledWith("nipa://h/o/p");

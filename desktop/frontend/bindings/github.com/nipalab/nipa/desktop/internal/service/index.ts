@@ -60,6 +60,7 @@ export type {
     HistoryPage,
     HistoryQuery,
     IgnoreRules,
+    IgnoreTarget,
     ImageCompare,
     ImageInfo,
     ImageLayer,

@@ -41,6 +41,65 @@ func TestService_GeneratedFoldersAndIgnore(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestService_IgnorePaths(t *testing.T) {
+	root := t.TempDir()
+	h := newHarness()
+	h.store.repos = []string{root}
+	var changed int
+	h.svc.Events = func(name string, _ any) {
+		if name == EventRepoChanged {
+			changed++
+		}
+	}
+
+	res, err := h.svc.IgnorePaths(root, []IgnoreTarget{{Path: "Assets/Mesh/hero.fbx"}, {Path: "Temp", Dir: true}}, false)
+	require.NoError(t, err)
+	require.Equal(t, 2, res.Added)
+	require.Equal(t, []string{"/Assets/Mesh/hero.fbx", "/Temp/"}, res.Rules)
+	shared, err := os.ReadFile(filepath.Join(root, ".nipaignore"))
+	require.NoError(t, err)
+	require.Equal(t, "/Assets/Mesh/hero.fbx\n/Temp/\n", string(shared))
+	require.Equal(t, 1, changed)
+
+	res, err = h.svc.IgnorePaths(root, []IgnoreTarget{{Path: "Temp", Dir: true}}, false)
+	require.NoError(t, err)
+	require.Zero(t, res.Added)
+	require.Equal(t, 1, changed, "nothing new, no refresh")
+
+	res, err = h.svc.IgnorePaths(root, []IgnoreTarget{{Path: "scratch", Dir: true}}, true)
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Added)
+	local, err := os.ReadFile(filepath.Join(root, ".nipa", "ignore"))
+	require.NoError(t, err)
+	require.Equal(t, "/scratch/\n", string(local))
+	shared, err = os.ReadFile(filepath.Join(root, ".nipaignore"))
+	require.NoError(t, err)
+	require.Equal(t, "/Assets/Mesh/hero.fbx\n/Temp/\n", string(shared), "local rules leave .nipaignore alone")
+	require.Equal(t, 2, changed)
+
+	_, err = h.svc.IgnorePaths(root, []IgnoreTarget{{Path: "../escape"}}, false)
+	require.Error(t, err)
+	require.Equal(t, 2, changed)
+
+	_, err = h.svc.IgnorePaths(filepath.Join(root, "other"), []IgnoreTarget{{Path: "x"}}, false)
+	require.Error(t, err, "unknown clone")
+}
+
+func TestService_IgnorePaths_WriteError(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".nipaignore"), 0o755))
+	h := newHarness()
+	h.store.repos = []string{root}
+	_, err := h.svc.IgnorePaths(root, []IgnoreTarget{{Path: "x"}}, false)
+	require.Error(t, err)
+
+	okRoot := t.TempDir()
+	h.store.repos = []string{okRoot}
+	require.NoError(t, os.WriteFile(filepath.Join(okRoot, ".nipa"), []byte("file"), 0o644))
+	_, err = h.svc.IgnorePaths(okRoot, []IgnoreTarget{{Path: "x"}}, true)
+	require.Error(t, err)
+}
+
 func TestService_IgnoreFolders_WriteError(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".nipaignore"), 0o755))

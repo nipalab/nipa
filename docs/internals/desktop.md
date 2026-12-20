@@ -90,6 +90,15 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   folders are `s:`/`u:` + folder path in the per-repo
   `changes.collapsed` setting, default all open. Folder rows stage/unstage
   every file under them; Left/Right close/open the selected file's folder),
+  right-click ignore on Changes rows (`FileList.tsx` reuses the Files
+  `FileMenu`): untracked files and folders with untracked files get "Add to
+  .nipaignore" and "Add to .nipa/ignore (local only)", staged-new (`added`)
+  rows also unstage via `IgnorePaths` + `Unstage`; tracked edits and the
+  ignore files themselves get no action (tracking always wins over ignore
+  rules), and folder actions hint that tracked files inside stay listed
+  (`ignore.RuleFor` builds anchored `/path/` or `/path` rules;
+  `IgnorePaths` writes the shared or `AppendLocalRules` local file and emits
+  `repo:changed`),
   a Files tab first in the tab list (`components/files`: lazy `FolderTree`,
   virtualized sortable `FileList`/thumbnail `FileGrid` (view kept in
   `localStorage` `nipa.files.view`), `FileDetail` reusing the change viewers

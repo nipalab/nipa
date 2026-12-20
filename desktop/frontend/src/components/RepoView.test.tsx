@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   stage: vi.fn(),
   unstage: vi.fn(),
   discard: vi.fn(),
+  ignorePaths: vi.fn(),
   fileDiff: vi.fn(),
   metaWarnings: vi.fn(),
   pushChecks: vi.fn(),
@@ -206,6 +207,34 @@ describe("Changes view", () => {
     expect(table.innerHTML).toContain("hljs-keyword");
     expect(within(table).getByTitle("No newline at end of file")).toBeInTheDocument();
     expect(screen.getByText("+1")).toBeInTheDocument();
+  });
+
+  it("adds an untracked file to the shared or local ignore rules", async () => {
+    api.ignorePaths.mockResolvedValue({ added: 1, rules: ["/notes.txt"] });
+    view();
+    const list = await fileList();
+    fireEvent.contextMenu(within(list).getByTitle("notes.txt"), { clientX: 10, clientY: 10 });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add to .nipaignore" }));
+    await waitFor(() => expect(api.ignorePaths).toHaveBeenCalledWith("/work/game", [{ path: "notes.txt", dir: false }], false));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Added 1 rule to .nipaignore", "success"));
+
+    fireEvent.contextMenu(within(list).getByTitle("notes.txt"), { clientX: 10, clientY: 10 });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add to .nipa/ignore (local only)" }));
+    await waitFor(() => expect(api.ignorePaths).toHaveBeenLastCalledWith("/work/game", [{ path: "notes.txt", dir: false }], true));
+    await waitFor(() => expect(notify).toHaveBeenLastCalledWith("Added 1 rule to .nipa/ignore", "success"));
+  });
+
+  it("adds a staged new file to ignore rules and unstages it", async () => {
+    api.ignorePaths.mockResolvedValue({ added: 1, rules: ["/staged.txt"] });
+    api.changes.mockResolvedValue(changeSet({ staged: [{ path: "staged.txt", status: "added", kind: "text" }], unstaged: [] }));
+    const after = changeSet({ staged: [], unstaged: [{ path: "staged.txt", status: "untracked", kind: "text" }] });
+    api.unstage.mockResolvedValue(after);
+    view();
+    const list = await fileList();
+    fireEvent.contextMenu(within(list).getByTitle("staged.txt"), { clientX: 10, clientY: 10 });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add to .nipaignore and unstage" }));
+    await waitFor(() => expect(api.ignorePaths).toHaveBeenCalledWith("/work/game", [{ path: "staged.txt", dir: false }], false));
+    await waitFor(() => expect(api.unstage).toHaveBeenCalledWith("/work/game", ["staged.txt"]));
   });
 
   it("switches between unified and split layouts and remembers it", async () => {
