@@ -291,10 +291,15 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   op)` picks the toast); Force sync is `onSync(paths, true)` after a
   `ConfirmDialog`; Remove is a panel mutation (`describeRemove`); the form is
   `changes/AddExternalDialog.tsx` (`toNewExternal`, `formReady`). Add/Remove
-  are hidden in simple mode (`useSimple`), and the empty-list header with
-  Add shows only then. Per-row files use query `["externals-status", root]`
-  (`desktop.externalsStatus`), enabled while a row is expanded and
-  invalidated with the list.
+  (and Bump, Bump all, Force sync) are hidden in simple mode (`useSimple`),
+  and the empty-list header with Add shows only in advanced mode. Per-row
+  files use query `["externals-status", root]` (`desktop.externalsStatus`),
+  enabled while an openable row is expanded (`openShown`). The `refresh`
+  prop (the parent's status poll) invalidates only the list; the status is
+  invalidated when the list's data object changes (structural sharing
+  keeps it when nothing did) and when a row is opened, so a full status of
+  every external never runs on the poll alone. A row with no `files` after
+  loading shows `noFileStatus`.
   Detached wording lives in `lib/detached.ts` (`detachedOf`,
   `detachedLabel` = tag name or `shortId`, `checkedOutAt`, `headIsAt`,
   `viewingDetached`, `revertBlocked`; `*Commit` i18n keys next to the tag

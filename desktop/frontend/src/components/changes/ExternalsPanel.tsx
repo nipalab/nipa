@@ -121,13 +121,23 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
   // went missing has no Files toggle left to collapse it.
   const openShown = shown.filter((p) => list.data?.externals.some((e) => e.path === p && canOpen(e)));
   const files = useQuery({ queryKey: externalsStatusKey(root), queryFn: () => desktop.externalsStatus(root), enabled: openShown.length > 0 });
+  // refresh follows the parent's status poll: it re-reads the cheap list
+  // only. The file status hashes every external, so it is read again only
+  // when the list itself changed (an operation, a pin, a removal: the query
+  // keeps the same data object when nothing did) or when a row is opened.
   const seen = useRef(refresh);
   useEffect(() => {
     if (refresh === seen.current) return;
     seen.current = refresh;
     void queryClient.invalidateQueries({ queryKey: externalsKey(root) });
-    void queryClient.invalidateQueries({ queryKey: externalsStatusKey(root) });
   }, [refresh, root, queryClient]);
+  const seenList = useRef(list.data);
+  useEffect(() => {
+    if (list.data === seenList.current) return;
+    const first = seenList.current === undefined;
+    seenList.current = list.data;
+    if (!first) void queryClient.invalidateQueries({ queryKey: externalsStatusKey(root) });
+  }, [list.data, root, queryClient]);
   const remove = useMutation({
     mutationFn: ({ path, keep }: { path: string; keep: boolean }) => desktop.removeExternal(root, path, keep),
     onSuccess: (result, { path }) => {
@@ -233,7 +243,12 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
   const Chevron = open ? ChevronDown : ChevronRight;
   const working = busy || pin.isPending || openRepo.isPending || remove.isPending;
   const bumpable = externals.some(canBump);
-  const toggleFiles = (path: string) => setShown((s) => (s.includes(path) ? s.filter((p) => p !== path) : [...s, path]));
+  const toggleFiles = (path: string) => {
+    if (shown.includes(path)) return setShown(shown.filter((p) => p !== path));
+    // Opening a row reads the files afresh (the status is never polled).
+    void queryClient.invalidateQueries({ queryKey: externalsStatusKey(root) });
+    setShown([...shown, path]);
+  };
   return (
     <section aria-label={t("externalsPanel.externals")} className="flex max-h-[45%] shrink-0 flex-col border-t border-border">
       <div className="flex shrink-0 items-center gap-2 bg-sidebar pr-2">

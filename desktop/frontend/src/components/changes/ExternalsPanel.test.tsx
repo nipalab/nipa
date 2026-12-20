@@ -264,17 +264,19 @@ describe("ExternalsPanel editing", () => {
     expect(api.externalsStatus).toHaveBeenCalledWith("/work/game/");
     const files = within(region).getByRole("group", { name: "Changed files in vendor/lib" });
     expect(within(files).getByText("Reading files")).toBeInTheDocument();
-    resolve({
+    const status = {
       externals: [
         { ...lib, files: { staged: ["s.txt"], modified: ["m.txt"], deleted: [], untracked: ["u.txt"], missing: [], conflicts: ["c.txt"] } },
         { ...moved, files: { staged: [], modified: [], deleted: [], untracked: [], missing: [], conflicts: [] } },
       ],
       warnings: [],
-    });
+    };
+    api.externalsStatus.mockResolvedValue(status);
+    resolve(status);
     expect(await within(files).findByText("m.txt")).toBeInTheDocument();
     expect(within(files).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Cc.txt", "As.txt", "Mm.txt", "?u.txt"]);
     await userEvent.click(within(region).getByRole("button", { name: "Show changed files in art/shared" }));
-    expect(within(region).getByRole("group", { name: "Changed files in art/shared" })).toHaveTextContent("No local changes");
+    await waitFor(() => expect(within(region).getByRole("group", { name: "Changed files in art/shared" })).toHaveTextContent("No local changes"));
     await userEvent.click(within(region).getByRole("button", { name: "Show changed files in vendor/lib" }));
     expect(within(region).queryByRole("group", { name: "Changed files in vendor/lib" })).not.toBeInTheDocument();
   });
@@ -305,6 +307,33 @@ describe("ExternalsPanel editing", () => {
     expect(within(region).queryByRole("button", { name: /Bump/ })).not.toBeInTheDocument();
     expect(within(region).queryByRole("button", { name: /^Force sync/ })).not.toBeInTheDocument();
     expect(within(region).queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+  });
+
+  it("re-reads the files when the list changes or a row is opened, not on every poll", async () => {
+    api.externalsStatus.mockResolvedValue({ externals: [lib, moved], warnings: [] });
+    const props = { root: "/work/game/", busy: false, notify, onSync, onOpenRepo };
+    const { rerender } = renderWithProviders(<ExternalsPanel {...props} refresh={1} />);
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await userEvent.click(within(region).getByRole("button", { name: "Show changed files in vendor/lib" }));
+    await waitFor(() => expect(api.externalsStatus).toHaveBeenCalledTimes(1));
+
+    // A poll with an unchanged list re-reads only the list.
+    rerender(<ExternalsPanel {...props} refresh={2} />);
+    await waitFor(() => expect(api.externals).toHaveBeenCalledTimes(2));
+    rerender(<ExternalsPanel {...props} refresh={3} />);
+    await waitFor(() => expect(api.externals).toHaveBeenCalledTimes(3));
+    expect(api.externalsStatus).toHaveBeenCalledTimes(1);
+
+    // A changed list re-reads the files too.
+    api.externals.mockResolvedValue({ externals: [{ ...lib, state: "modified" }, moved, missing], warnings: [] });
+    rerender(<ExternalsPanel {...props} refresh={4} />);
+    await waitFor(() => expect(api.externalsStatus).toHaveBeenCalledTimes(2));
+
+    // Opening another row reads them afresh; closing one does not.
+    await userEvent.click(within(region).getByRole("button", { name: "Show changed files in art/shared" }));
+    await waitFor(() => expect(api.externalsStatus).toHaveBeenCalledTimes(3));
+    await userEvent.click(within(region).getByRole("button", { name: "Show changed files in art/shared" }));
+    expect(api.externalsStatus).toHaveBeenCalledTimes(3);
   });
 
   it("reports a failed file status", async () => {
