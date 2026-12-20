@@ -1,5 +1,30 @@
-import { useState } from 'react'
-import { Button, Checkbox, CheckboxGroup, FormControl, Radio, RadioGroup, Stack, Text, TextInput } from '@primer/react'
+import { useId, useState } from 'react'
+import {
+  ActionList,
+  ActionMenu,
+  Button,
+  Checkbox,
+  FormControl,
+  IconButton,
+  Label,
+  Radio,
+  Stack,
+  Text,
+  TextInput,
+  ToggleSwitch,
+  VisuallyHidden,
+} from '@primer/react'
+import {
+  KebabHorizontalIcon,
+  PencilIcon,
+  PlusIcon,
+  SyncIcon,
+  PaperAirplaneIcon,
+  HistoryIcon,
+  KeyIcon,
+  TrashIcon,
+  WebhookIcon,
+} from '@primer/octicons-react'
 import {
   createWebhook,
   deleteWebhook,
@@ -10,10 +35,9 @@ import {
   testWebhook,
   updateWebhook,
 } from '../../api/endpoints'
-import type { WebhookDeliveryResponse, WebhookResponse } from '../../api/models'
+import type { CreateWebhookInput, WebhookDeliveryResponse, WebhookResponse } from '../../api/models'
 import { useAction, useAsync } from '../../hooks'
 import { useConfirmAction } from '../confirm'
-import { DataTable, type Column } from '../DataTable'
 import { FormDialog } from '../FormDialog'
 import { SecretReveal } from '../SecretReveal'
 import { SettingsCard } from '../SettingsCard'
@@ -62,7 +86,9 @@ export const WEBHOOK_EVENTS: { value: string; label: string; group: WebhookEvent
 
 export const EVENT_GROUPS: readonly WebhookEventGroup[] = ['Repository', 'Tags', 'Merge requests', 'Locks']
 
-type EventMode = 'push' | 'all' | 'custom'
+const ALL_EVENTS = WEBHOOK_EVENTS.map((entry) => entry.value)
+
+export type EventMode = 'push' | 'all' | 'custom'
 
 export function isPayloadURL(value: string): boolean {
   try {
@@ -77,25 +103,40 @@ export function webhookEventLabel(event: string): string {
   return WEBHOOK_EVENTS.find((entry) => entry.value === event)?.label ?? event
 }
 
-const ellipsis = {
-  display: 'inline-block',
-  maxWidth: 260,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-  verticalAlign: 'bottom',
-} as const
+// eventMode picks the preset a stored event list matches, so the edit dialog
+// opens on "Push only" / "Everything" instead of a wall of checkboxes.
+export function eventMode(events: string[]): EventMode {
+  if (events.length === 1 && events[0] === 'push') return 'push'
+  if (ALL_EVENTS.every((value) => events.includes(value))) return 'all'
+  return 'custom'
+}
+
+// summarizeEvents keeps the list row one line long whatever the subscription.
+export function summarizeEvents(events: string[]): string {
+  if (events.length === 0) return 'No events'
+  if (eventMode(events) === 'all') return 'All events'
+  const labels = events.map(webhookEventLabel)
+  if (labels.length <= 2) return labels.join(', ')
+  return `${labels.slice(0, 2).join(', ')} +${labels.length - 2} more`
+}
+
+function webhookTitle(webhook: WebhookResponse): string {
+  return webhook.name || webhook.url
+}
 
 export function WebhookSettings({ org, project }: { org: string; project: string }) {
   const confirm = useConfirmAction()
   const { data: webhooks, error, loading, reload } = useAsync(() => listWebhooks(org, project), [org, project])
   const { run, error: actionError, clearError } = useAction()
-  const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<WebhookResponse | 'new' | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [deliveriesNonce, setDeliveriesNonce] = useState(0)
   const [revealedSecret, setRevealedSecret] = useState<{ name: string; secret: string } | null>(null)
 
-  const expandedHook = webhooks?.find((webhook) => webhook.id === expanded)
+  function showDeliveries(webhook: WebhookResponse, toggle: boolean) {
+    setExpanded((current) => (toggle && current === webhook.id ? null : webhook.id))
+    setDeliveriesNonce((value) => value + 1)
+  }
 
   function handleToggleActive(webhook: WebhookResponse) {
     void run(async () => {
@@ -114,7 +155,7 @@ export function WebhookSettings({ org, project }: { org: string; project: string
     await run(async () => {
       const rotated = await rotateWebhookSecret(org, project, webhook.id)
       if (rotated.secret) {
-        setRevealedSecret({ name: rotated.name || rotated.url, secret: rotated.secret })
+        setRevealedSecret({ name: webhookTitle(rotated), secret: rotated.secret })
       }
     })
   }
@@ -122,15 +163,14 @@ export function WebhookSettings({ org, project }: { org: string; project: string
   function handleTest(webhook: WebhookResponse) {
     void run(async () => {
       await testWebhook(org, project, webhook.id)
-      setExpanded(webhook.id)
-      setDeliveriesNonce((value) => value + 1)
+      showDeliveries(webhook, false)
     })
   }
 
   async function handleDelete(webhook: WebhookResponse) {
     const ok = await confirm({
       title: 'Delete webhook?',
-      content: `${webhook.name || webhook.url} will stop receiving events. This cannot be undone.`,
+      content: `${webhookTitle(webhook)} will stop receiving events. This cannot be undone.`,
       confirmLabel: 'Delete',
     })
     if (!ok) return
@@ -143,122 +183,82 @@ export function WebhookSettings({ org, project }: { org: string; project: string
     })
   }
 
-  const columns: Column<WebhookResponse>[] = [
-    {
-      id: 'name',
-      header: 'Name',
-      rowHeader: true,
-      renderCell: (webhook) => (
-        <>
-          {webhook.name || '(unnamed)'}
-          {webhook.path_prefix && (
-            <div style={{ color: 'var(--fgColor-muted)' }}>
-              only <Mono>{webhook.path_prefix}</Mono> pushes
-            </div>
-          )}
-        </>
-      ),
-    },
-    {
-      id: 'url',
-      header: 'URL',
-      renderCell: (webhook) => (
-        <>
-          <Mono>{webhook.url}</Mono>
-          {webhook.insecure_tls && <div style={{ color: 'var(--fgColor-attention)' }}>insecure TLS</div>}
-        </>
-      ),
-    },
-    { id: 'events', header: 'Events', renderCell: (webhook) => webhook.events.map(webhookEventLabel).join(', ') },
-    {
-      id: 'active',
-      header: 'Active',
-      renderCell: (webhook) => (
-        <Checkbox
-          aria-label={`Toggle ${webhook.name || webhook.url}`}
-          checked={webhook.is_active}
-          onChange={() => handleToggleActive(webhook)}
-        />
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      align: 'end',
-      renderCell: (webhook) => (
-        <Stack direction="horizontal" gap="condensed" justify="end">
-          <Button size="small" onClick={() => handleTest(webhook)}>
-            Send test
-          </Button>
-          <Button
-            size="small"
-            onClick={() => {
-              setExpanded((current) => (current === webhook.id ? null : webhook.id))
-              setDeliveriesNonce((value) => value + 1)
-            }}
-          >
-            {expanded === webhook.id ? 'Hide deliveries' : 'Deliveries'}
-          </Button>
-          <Button size="small" onClick={() => void handleRotate(webhook)}>
-            Rotate secret
-          </Button>
-          <Button size="small" variant="danger" onClick={() => void handleDelete(webhook)}>
-            Delete
-          </Button>
-        </Stack>
-      ),
-    },
-  ]
+  const list = webhooks ?? []
 
   return (
     <Stack direction="vertical" gap="normal">
       <SettingsCard
         title="Webhooks"
-        description="Signed HTTP POST notifications for pushes, branches and merge requests."
+        description="Signed HTTP POST notifications for pushes, branches, tags, locks and merge requests."
         actions={
-          <Button size="small" onClick={() => setCreating(true)}>
-            Create webhook
+          <Button size="small" variant="primary" leadingVisual={PlusIcon} onClick={() => setEditing('new')}>
+            Add webhook
           </Button>
         }
       >
-        <ErrorBanner error={actionError ?? error} onDismiss={actionError ? clearError : undefined} />
-        {revealedSecret && (
-          <SecretReveal
-            title={`Signing secret for ${revealedSecret.name}`}
-            message="Copy it now and configure your receiver with it. The secret is only shown when it is created or rotated."
-            secret={revealedSecret.secret}
-            copyLabel="Copy secret"
-            onDismiss={() => setRevealedSecret(null)}
-          />
+        {(actionError || error || revealedSecret) && (
+          <div className="nipa-srow-notices">
+            <ErrorBanner error={actionError ?? error} onDismiss={actionError ? clearError : undefined} />
+            {revealedSecret && (
+              <SecretReveal
+                title={`Signing secret for ${revealedSecret.name}`}
+                message="Copy it now and configure your receiver with it. The secret is only shown when it is created or rotated."
+                secret={revealedSecret.secret}
+                copyLabel="Copy secret"
+                onDismiss={() => setRevealedSecret(null)}
+              />
+            )}
+          </div>
         )}
+
+        {loading && list.length === 0 && <div className="nipa-srow-empty">Loading webhooks…</div>}
+        {!loading && list.length === 0 && (
+          <div className="nipa-srow-empty">
+            <WebhookIcon size={24} />
+            <div style={{ fontWeight: 600, marginTop: 8 }}>No webhooks yet</div>
+            <div>Add one to notify CI or chat about repository events.</div>
+          </div>
+        )}
+
+        {list.map((webhook) => (
+          <div key={webhook.id} className="nipa-srow-item">
+            <WebhookRow
+              webhook={webhook}
+              deliveriesOpen={expanded === webhook.id}
+              onToggleActive={() => handleToggleActive(webhook)}
+              onEdit={() => setEditing(webhook)}
+              onTest={() => handleTest(webhook)}
+              onDeliveries={() => showDeliveries(webhook, true)}
+              onRotate={() => void handleRotate(webhook)}
+              onDelete={() => void handleDelete(webhook)}
+            />
+            {expanded === webhook.id && (
+              <div className="nipa-webhook-deliveries">
+                <WebhookDeliveries
+                  key={`${webhook.id}:${deliveriesNonce}`}
+                  org={org}
+                  project={project}
+                  webhookId={webhook.id}
+                  onClose={() => setExpanded(null)}
+                />
+              </div>
+            )}
+          </div>
+        ))}
       </SettingsCard>
 
-      <DataTable
-        label="Webhooks"
-        loading={loading}
-        data={webhooks ?? []}
-        columns={columns}
-        empty="No webhooks. Create one to notify an external service about repository events."
-      />
-
-      {expandedHook && (
-        <SettingsCard title={`Deliveries for ${expandedHook.name || expandedHook.url}`}>
-          <WebhookDeliveries
-            key={`${expandedHook.id}:${deliveriesNonce}`}
-            org={org}
-            project={project}
-            webhookId={expandedHook.id}
-          />
-        </SettingsCard>
-      )}
-
-      {creating && (
-        <CreateWebhookDialog
-          onClose={() => setCreating(false)}
-          onCreate={async (input) => {
-            const created = await createWebhook(org, project, input)
-            if (created.secret) {
-              setRevealedSecret({ name: created.name || created.url, secret: created.secret })
+      {editing && (
+        <WebhookDialog
+          webhook={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSubmit={async (input) => {
+            if (editing === 'new') {
+              const created = await createWebhook(org, project, input)
+              if (created.secret) {
+                setRevealedSecret({ name: webhookTitle(created), secret: created.secret })
+              }
+            } else {
+              await updateWebhook(org, project, editing.id, input)
             }
             reload()
           }}
@@ -268,157 +268,318 @@ export function WebhookSettings({ org, project }: { org: string; project: string
   )
 }
 
-function CreateWebhookDialog({
-  onClose,
-  onCreate,
+function WebhookRow({
+  webhook,
+  deliveriesOpen,
+  onToggleActive,
+  onEdit,
+  onTest,
+  onDeliveries,
+  onRotate,
+  onDelete,
 }: {
-  onClose: () => void
-  onCreate: (input: {
-    name: string
-    url: string
-    events: string[]
-    path_prefix: string
-    is_active: boolean
-    insecure_tls: boolean
-  }) => Promise<void>
+  webhook: WebhookResponse
+  deliveriesOpen: boolean
+  onToggleActive: () => void
+  onEdit: () => void
+  onTest: () => void
+  onDeliveries: () => void
+  onRotate: () => void
+  onDelete: () => void
 }) {
-  const [name, setName] = useState('')
-  const [url, setUrl] = useState('')
-  const [mode, setMode] = useState<EventMode>('push')
-  const [picked, setPicked] = useState<string[]>(['push'])
-  const [pathPrefix, setPathPrefix] = useState('')
-  const [isActive, setIsActive] = useState(true)
-  const [insecureTLS, setInsecureTLS] = useState(false)
+  const toggleLabelId = useId()
+  const title = webhookTitle(webhook)
+  const eventTitle = webhook.events.map(webhookEventLabel).join('\n')
 
-  const events = mode === 'push' ? ['push'] : mode === 'all' ? WEBHOOK_EVENTS.map((entry) => entry.value) : picked
+  return (
+    <div className="nipa-srow-row">
+      <span
+        className="nipa-srow-dot"
+        data-active={webhook.is_active}
+        title={webhook.is_active ? 'Active' : 'Disabled'}
+        aria-hidden="true"
+      />
+      <div className="nipa-srow-main">
+        <div className="nipa-srow-title">
+          <button type="button" className="nipa-srow-name" onClick={onEdit} title={`Edit ${title}`}>
+            {webhook.name || '(unnamed)'}
+          </button>
+          {!webhook.is_active && <Label variant="secondary">Disabled</Label>}
+          {webhook.insecure_tls && <Label variant="attention">SSL not verified</Label>}
+        </div>
+        <span className="nipa-srow-sub" title={webhook.url}>
+          {webhook.url}
+        </span>
+        <div className="nipa-srow-meta">
+          <span title={eventTitle}>{summarizeEvents(webhook.events)}</span>
+          {webhook.path_prefix && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                pushes under <Mono>/{webhook.path_prefix.replace(/^\/+/, '')}</Mono>
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="nipa-srow-actions">
+        <VisuallyHidden id={toggleLabelId}>{`Toggle ${title}`}</VisuallyHidden>
+        <ToggleSwitch
+          aria-labelledby={toggleLabelId}
+          size="small"
+          statusLabelPosition="start"
+          checked={webhook.is_active}
+          onClick={onToggleActive}
+        />
+        <ActionMenu>
+          <ActionMenu.Anchor>
+            <IconButton icon={KebabHorizontalIcon} variant="invisible" aria-label={`Manage ${title}`} />
+          </ActionMenu.Anchor>
+          <ActionMenu.Overlay width="small" align="end">
+            <ActionList>
+              <ActionList.Item onSelect={onEdit}>
+                <ActionList.LeadingVisual>
+                  <PencilIcon />
+                </ActionList.LeadingVisual>
+                Edit
+              </ActionList.Item>
+              <ActionList.Item onSelect={onTest}>
+                <ActionList.LeadingVisual>
+                  <PaperAirplaneIcon />
+                </ActionList.LeadingVisual>
+                Send test
+              </ActionList.Item>
+              <ActionList.Item onSelect={onDeliveries}>
+                <ActionList.LeadingVisual>
+                  <HistoryIcon />
+                </ActionList.LeadingVisual>
+                {deliveriesOpen ? 'Hide deliveries' : 'Recent deliveries'}
+              </ActionList.Item>
+              <ActionList.Item onSelect={onRotate}>
+                <ActionList.LeadingVisual>
+                  <KeyIcon />
+                </ActionList.LeadingVisual>
+                Rotate secret
+              </ActionList.Item>
+              <ActionList.Divider />
+              <ActionList.Item variant="danger" onSelect={onDelete}>
+                <ActionList.LeadingVisual>
+                  <TrashIcon />
+                </ActionList.LeadingVisual>
+                Delete
+              </ActionList.Item>
+            </ActionList>
+          </ActionMenu.Overlay>
+        </ActionMenu>
+      </div>
+    </div>
+  )
+}
+
+const EVENT_PRESETS: { mode: EventMode; title: string; description: string }[] = [
+  { mode: 'push', title: 'Pushes only', description: 'Each push to any branch.' },
+  { mode: 'all', title: 'Everything', description: 'Every event, including new ones.' },
+  { mode: 'custom', title: 'Pick events', description: 'Choose individual events.' },
+]
+
+function WebhookDialog({
+  webhook,
+  onClose,
+  onSubmit,
+}: {
+  webhook?: WebhookResponse
+  onClose: () => void
+  onSubmit: (input: CreateWebhookInput) => Promise<void>
+}) {
+  const editing = webhook !== undefined
+  const initialMode = webhook ? eventMode(webhook.events) : 'push'
+  const [name, setName] = useState(webhook?.name ?? '')
+  const [url, setUrl] = useState(webhook?.url ?? '')
+  const [mode, setMode] = useState<EventMode>(initialMode)
+  const [picked, setPicked] = useState<string[]>(webhook?.events.length ? webhook.events : ['push'])
+  const [pathPrefix, setPathPrefix] = useState(webhook?.path_prefix ?? '')
+  const [isActive, setIsActive] = useState(webhook?.is_active ?? true)
+  const [verifyTLS, setVerifyTLS] = useState(!(webhook?.insecure_tls ?? false))
+
+  const events = mode === 'push' ? ['push'] : mode === 'all' ? ALL_EVENTS : picked
   const urlInvalid = url.trim() !== '' && !isPayloadURL(url)
   const pushSelected = events.includes('push')
+
+  // choosePreset seeds the picker with what the current preset sends, so
+  // switching from Everything to Pick events to drop one event keeps the rest.
+  function choosePreset(next: EventMode) {
+    if (next === 'custom' && mode !== 'custom') setPicked(events)
+    setMode(next)
+  }
 
   function toggleEvent(value: string) {
     setPicked((current) => (current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value]))
   }
 
+  function toggleGroup(group: WebhookEventGroup, select: boolean) {
+    const values = WEBHOOK_EVENTS.filter((entry) => entry.group === group).map((entry) => entry.value)
+    setPicked((current) => (select ? [...new Set([...current, ...values])] : current.filter((entry) => !values.includes(entry))))
+  }
+
   return (
     <FormDialog
-      title="Add webhook"
+      title={editing ? 'Edit webhook' : 'Add webhook'}
       width="large"
-      submitLabel="Add webhook"
+      submitLabel={editing ? 'Save changes' : 'Add webhook'}
       submitDisabled={!isPayloadURL(url) || events.length === 0}
       onClose={onClose}
       onSubmit={() =>
-        onCreate({
+        onSubmit({
           name: name.trim(),
           url: url.trim(),
-          events: WEBHOOK_EVENTS.map((entry) => entry.value).filter((value) => events.includes(value)),
+          events: ALL_EVENTS.filter((value) => events.includes(value)),
           path_prefix: pushSelected ? pathPrefix.trim() : '',
           is_active: isActive,
-          insecure_tls: insecureTLS,
+          insecure_tls: !verifyTLS,
         })
       }
     >
-      <Text as="p" style={{ margin: 0, color: 'var(--fgColor-muted)', fontSize: 14 }}>
-        We'll send a signed POST request to the URL below with details of any subscribed events.
-      </Text>
-      <FormControl required>
-        <FormControl.Label>Payload URL</FormControl.Label>
-        <TextInput
-          block
-          autoFocus
-          type="url"
-          placeholder="https://ci.example.com/hooks/nipa"
-          value={url}
-          validationStatus={urlInvalid ? 'error' : undefined}
-          onChange={(event) => setUrl(event.target.value)}
-        />
-        {urlInvalid ? (
-          <FormControl.Validation variant="error">Enter a full http:// or https:// URL.</FormControl.Validation>
-        ) : (
-          <FormControl.Caption>Requests carry an HMAC signature made with a secret shown after creation.</FormControl.Caption>
-        )}
-      </FormControl>
-      <FormControl>
-        <FormControl.Label>Name</FormControl.Label>
-        <TextInput block placeholder="e.g. CI notifications" value={name} onChange={(event) => setName(event.target.value)} />
-        <FormControl.Caption>Optional; shown in the webhook list instead of the URL.</FormControl.Caption>
-      </FormControl>
-
-      <RadioGroup name="webhook-events">
-        <RadioGroup.Label>Which events would you like to trigger this webhook?</RadioGroup.Label>
-        <FormControl>
-          <Radio value="push" checked={mode === 'push'} onChange={() => setMode('push')} />
-          <FormControl.Label>Just the push event</FormControl.Label>
-        </FormControl>
-        <FormControl>
-          <Radio value="all" checked={mode === 'all'} onChange={() => setMode('all')} />
-          <FormControl.Label>Send me everything</FormControl.Label>
-        </FormControl>
-        <FormControl>
-          <Radio value="custom" checked={mode === 'custom'} onChange={() => setMode('custom')} />
-          <FormControl.Label>Let me select individual events</FormControl.Label>
-        </FormControl>
-      </RadioGroup>
-
-      {mode === 'custom' && (
-        <div className="nipa-webhook-events">
-          {EVENT_GROUPS.map((group) => (
-            <CheckboxGroup key={group}>
-              <CheckboxGroup.Label>{group}</CheckboxGroup.Label>
-              {WEBHOOK_EVENTS.filter((entry) => entry.group === group).map((entry) => (
-                <FormControl key={entry.value}>
-                  <Checkbox value={entry.value} checked={picked.includes(entry.value)} onChange={() => toggleEvent(entry.value)} />
-                  <FormControl.Label>{entry.short}</FormControl.Label>
-                  <FormControl.Caption>
-                    <Mono>{entry.value}</Mono>
-                  </FormControl.Caption>
-                </FormControl>
-              ))}
-            </CheckboxGroup>
-          ))}
-          {picked.length === 0 && (
-            <Text as="p" style={{ margin: 0, color: 'var(--fgColor-danger)', fontSize: 12 }}>
-              Choose at least one event.
-            </Text>
-          )}
-        </div>
-      )}
-
-      {pushSelected && (
-        <FormControl>
-          <FormControl.Label>Only pushes under path</FormControl.Label>
+      <section className="nipa-form-section">
+        <h3>Endpoint</h3>
+        <FormControl required>
+          <FormControl.Label>Payload URL</FormControl.Label>
           <TextInput
             block
-            leadingVisual={() => <span style={{ color: 'var(--fgColor-muted)' }}>/</span>}
-            placeholder="e.g. assets"
-            value={pathPrefix}
-            onChange={(event) => setPathPrefix(event.target.value)}
+            autoFocus
+            type="url"
+            placeholder="https://ci.example.com/hooks/nipa"
+            value={url}
+            validationStatus={urlInvalid ? 'error' : undefined}
+            onChange={(event) => setUrl(event.target.value)}
           />
-          <FormControl.Caption>Push events fire only when a file under this folder changed. Leave empty for every push.</FormControl.Caption>
+          {urlInvalid ? (
+            <FormControl.Validation variant="error">Enter a full http:// or https:// URL.</FormControl.Validation>
+          ) : (
+            <FormControl.Caption>
+              {editing
+                ? 'Requests keep using the current signing secret; rotate it from the webhook menu.'
+                : 'Each request is signed with HMAC-SHA256; the secret is shown once after you add the webhook.'}
+            </FormControl.Caption>
+          )}
         </FormControl>
-      )}
-
-      <RadioGroup name="webhook-ssl">
-        <RadioGroup.Label>SSL verification</RadioGroup.Label>
         <FormControl>
-          <Radio value="enable" checked={!insecureTLS} onChange={() => setInsecureTLS(false)} />
-          <FormControl.Label>Enable SSL verification</FormControl.Label>
+          <FormControl.Label>Name</FormControl.Label>
+          <TextInput block placeholder="e.g. CI notifications" value={name} onChange={(event) => setName(event.target.value)} />
+          <FormControl.Caption>Optional label shown in the webhook list.</FormControl.Caption>
+        </FormControl>
+      </section>
+
+      <section className="nipa-form-section">
+        <h3>Events</h3>
+        <div className="nipa-choices" role="radiogroup" aria-label="Which events trigger this webhook">
+          {EVENT_PRESETS.map((preset) => (
+            <label key={preset.mode} className="nipa-choice" data-selected={mode === preset.mode}>
+              <Radio name="webhook-events" value={preset.mode} checked={mode === preset.mode} onChange={() => choosePreset(preset.mode)} />
+              <span>
+                <span className="nipa-choice-title">{preset.title}</span>
+                <span className="nipa-choice-desc">{preset.description}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+
+        {mode === 'custom' && (
+          <div className="nipa-webhook-events">
+            <div className="nipa-webhook-events-head">
+              <Text style={{ fontSize: 12, color: picked.length === 0 ? 'var(--fgColor-danger)' : 'var(--fgColor-muted)' }}>
+                {picked.length === 0 ? 'Choose at least one event.' : `${picked.length} of ${ALL_EVENTS.length} selected`}
+              </Text>
+              <Stack direction="horizontal" gap="condensed">
+                <Button size="small" variant="invisible" onClick={() => setPicked(ALL_EVENTS)}>
+                  Select all
+                </Button>
+                <Button size="small" variant="invisible" onClick={() => setPicked([])}>
+                  Clear
+                </Button>
+              </Stack>
+            </div>
+            {EVENT_GROUPS.map((group) => {
+              const entries = WEBHOOK_EVENTS.filter((entry) => entry.group === group)
+              const count = entries.filter((entry) => picked.includes(entry.value)).length
+              return (
+                <fieldset key={group} className="nipa-webhook-group">
+                  <legend>
+                    <label className="nipa-webhook-group-label">
+                      <Checkbox
+                        aria-label={`All ${group} events`}
+                        checked={count === entries.length}
+                        indeterminate={count > 0 && count < entries.length}
+                        onChange={() => toggleGroup(group, count < entries.length)}
+                      />
+                      {group}
+                      <span className="nipa-webhook-group-count">
+                        {count}/{entries.length}
+                      </span>
+                    </label>
+                  </legend>
+                  <div className="nipa-webhook-group-items">
+                    {entries.map((entry) => (
+                      <label key={entry.value} className="nipa-webhook-event" title={entry.value}>
+                        <Checkbox value={entry.value} checked={picked.includes(entry.value)} onChange={() => toggleEvent(entry.value)} />
+                        {entry.short}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )
+            })}
+          </div>
+        )}
+
+        {pushSelected && (
+          <FormControl>
+            <FormControl.Label>Only pushes under path</FormControl.Label>
+            <TextInput
+              block
+              leadingVisual={() => <span style={{ color: 'var(--fgColor-muted)' }}>/</span>}
+              placeholder="e.g. assets"
+              value={pathPrefix}
+              onChange={(event) => setPathPrefix(event.target.value)}
+            />
+            <FormControl.Caption>Push events fire only when a file under this folder changed. Leave empty for every push.</FormControl.Caption>
+          </FormControl>
+        )}
+      </section>
+
+      <section className="nipa-form-section">
+        <h3>Options</h3>
+        <FormControl>
+          <Checkbox checked={verifyTLS} onChange={() => setVerifyTLS((value) => !value)} />
+          <FormControl.Label>Verify SSL certificate</FormControl.Label>
+          {verifyTLS ? (
+            <FormControl.Caption>Recommended. Turn off only for receivers with a self-signed certificate.</FormControl.Caption>
+          ) : (
+            <FormControl.Caption>
+              <span style={{ color: 'var(--fgColor-attention)' }}>Certificates are not checked; payloads could be intercepted.</span>
+            </FormControl.Caption>
+          )}
         </FormControl>
         <FormControl>
-          <Radio value="disable" checked={insecureTLS} onChange={() => setInsecureTLS(true)} />
-          <FormControl.Label>Disable (not recommended)</FormControl.Label>
-          <FormControl.Caption>Only for receivers with a self-signed certificate.</FormControl.Caption>
+          <Checkbox checked={isActive} onChange={() => setIsActive((value) => !value)} />
+          <FormControl.Label>Active</FormControl.Label>
+          <FormControl.Caption>Deliver events as soon as they happen. Disabled webhooks keep their settings.</FormControl.Caption>
         </FormControl>
-      </RadioGroup>
-
-      <FormControl>
-        <Checkbox checked={isActive} onChange={() => setIsActive((value) => !value)} />
-        <FormControl.Label>Active</FormControl.Label>
-        <FormControl.Caption>Event details are delivered when this webhook is triggered.</FormControl.Caption>
-      </FormControl>
+      </section>
     </FormDialog>
   )
 }
 
-function WebhookDeliveries({ org, project, webhookId }: { org: string; project: string; webhookId: string }) {
+function WebhookDeliveries({
+  org,
+  project,
+  webhookId,
+  onClose,
+}: {
+  org: string
+  project: string
+  webhookId: string
+  onClose: () => void
+}) {
   const { data: deliveries, error, loading, reload } = useAsync(
     () => listWebhookDeliveries(org, project, webhookId),
     [org, project, webhookId],
@@ -432,37 +593,54 @@ function WebhookDeliveries({ org, project, webhookId }: { org: string; project: 
     setRedelivering(null)
   }
 
-  const columns: Column<WebhookDeliveryResponse>[] = [
-    { id: 'event', header: 'Event', rowHeader: true, renderCell: (delivery) => delivery.event_type },
-    { id: 'state', header: 'State', renderCell: (delivery) => <StateBadge status={delivery.state} /> },
-    { id: 'attempt', header: 'Attempt', renderCell: (delivery) => delivery.attempt },
-    { id: 'response', header: 'Response', renderCell: (delivery) => delivery.response_status ?? '—' },
-    {
-      id: 'error',
-      header: 'Last error',
-      renderCell: (delivery) => (
-        <span style={ellipsis} title={delivery.last_error}>
-          {delivery.last_error || '—'}
-        </span>
-      ),
-    },
-    { id: 'created', header: 'Created', renderCell: (delivery) => <Timestamp value={delivery.created_at} /> },
-    {
-      id: 'actions',
-      header: '',
-      align: 'end',
-      renderCell: (delivery) => (
-        <Button size="small" disabled={redelivering === delivery.id} onClick={() => void redeliver(delivery)}>
-          Redeliver
-        </Button>
-      ),
-    },
-  ]
+  const list = deliveries ?? []
 
   return (
     <>
+      <div className="nipa-webhook-deliveries-head">
+        <span>Recent deliveries</span>
+        <Stack direction="horizontal" gap="condensed">
+          <Button size="small" variant="invisible" leadingVisual={SyncIcon} onClick={reload}>
+            Refresh
+          </Button>
+          <Button size="small" variant="invisible" onClick={onClose}>
+            Hide
+          </Button>
+        </Stack>
+      </div>
       <ErrorBanner error={actionError ?? error} onDismiss={actionError ? clearError : undefined} />
-      <DataTable label="Webhook deliveries" loading={loading} data={deliveries ?? []} columns={columns} empty="No deliveries yet." />
+      {loading && list.length === 0 && <div className="nipa-webhook-delivery-empty">Loading…</div>}
+      {!loading && list.length === 0 && <div className="nipa-webhook-delivery-empty">No deliveries yet.</div>}
+      <ul className="nipa-webhook-delivery-list" aria-label="Webhook deliveries">
+        {list.map((delivery) => (
+          <li key={delivery.id} className="nipa-webhook-delivery">
+            <StateBadge status={delivery.state} />
+            <div className="nipa-srow-main">
+              <div className="nipa-webhook-delivery-line">
+                <Mono>{delivery.event_type}</Mono>
+                <span>·</span>
+                <span>{delivery.response_status ? `HTTP ${delivery.response_status}` : 'No response'}</span>
+                {delivery.attempt > 1 && (
+                  <>
+                    <span>·</span>
+                    <span>attempt {delivery.attempt}</span>
+                  </>
+                )}
+                <span>·</span>
+                <Timestamp value={delivery.created_at} />
+              </div>
+              {delivery.last_error && (
+                <div className="nipa-webhook-delivery-error" title={delivery.last_error}>
+                  {delivery.last_error}
+                </div>
+              )}
+            </div>
+            <Button size="small" disabled={redelivering === delivery.id} onClick={() => void redeliver(delivery)}>
+              Redeliver
+            </Button>
+          </li>
+        ))}
+      </ul>
     </>
   )
 }
