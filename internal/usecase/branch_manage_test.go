@@ -235,6 +235,7 @@ func TestBranch_DeleteThenRecreate(t *testing.T) {
 	uc, perm, repo := newManageBranchFixture(t)
 	ctx := permissionCtx(42)
 
+	commitID := snow.ID(3)
 	perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).Return(true).Times(2)
 	repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(1), "feature").
 		Return(&domain.Branch{ID: 7, ProjectID: 1, Name: "feature"}, nil)
@@ -246,7 +247,7 @@ func TestBranch_DeleteThenRecreate(t *testing.T) {
 
 	repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(1), "feature").Return(nil, domain.NewErrorRecordNotFound())
 	repo.EXPECT().GetDefaultBranch(gomock.Any(), snow.ID(1)).
-		Return(&domain.Branch{ID: 1, ProjectID: 1, Name: "main"}, nil)
+		Return(&domain.Branch{ID: 1, ProjectID: 1, Name: "main", CommitID: &commitID}, nil)
 	repo.EXPECT().ListBranches(gomock.Any(), snow.ID(1), 1, nil, snow.ID(0)).
 		Return([]*domain.Branch{{ID: 1, ProjectID: 1, Name: "main", IsDefault: true}}, nil)
 	repo.EXPECT().CreateBranch(gomock.Any(), gomock.Any()).

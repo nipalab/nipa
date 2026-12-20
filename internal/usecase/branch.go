@@ -642,15 +642,21 @@ func (b *Branch) resolveForkPoint(ctx context.Context, projectID snow.ID, fork B
 		if err != nil {
 			return nil, err
 		}
+		if from.CommitID == nil {
+			return nil, domain.NewErrorConflict(fmt.Sprintf("cannot create branch from empty branch %q", from.Name))
+		}
 		return from.CommitID, nil
 	}
 
 	def, err := b.branchRepo.GetDefaultBranch(ctx, projectID)
 	if domain.IsErrorNotFound(err) {
-		return nil, nil
+		return nil, domain.NewErrorNotFound("default branch not found")
 	}
 	if err != nil {
 		return nil, err
+	}
+	if def.CommitID == nil {
+		return nil, domain.NewErrorConflict(fmt.Sprintf("cannot create branch from empty branch %q", def.Name))
 	}
 	return def.CommitID, nil
 }

@@ -109,6 +109,13 @@ report it). Both editions share it (usecase only; no schema change). Tests:
 pushes, a stored collision, merge requests, client add/push, revert),
 `tests/suite/push_test.go`.
 
+Branch creation (`usecase.Branch.CreateBranch`) always forks from a commit:
+an explicit `CommitID`/`CommitHash`, a named base branch's head, or the default
+branch's head. A base branch with no commits is refused with a 409
+(`cannot create branch from empty branch "<name>"`), and a project without a
+default branch with a 404, so a new project's first commit lands by pushing
+directly to its default branch before branching.
+
 Flow for release tags (`nipa tag`, `nipa tag -c <name> [-m msg] [--branch <b> |
 --commit <id|hash>]`, `nipa tag -d <name>`, `nipa switch --tag <name>`): a tag
 is an immutable project-scoped name pointing at one commit, with an optional

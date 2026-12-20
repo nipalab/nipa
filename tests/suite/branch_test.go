@@ -74,6 +74,26 @@ var _ = Describe("nipa branch", func() {
 		Expect(featureHead).To(Equal(mainHead))
 	})
 
+	It("refuses to create a branch from an empty default branch", func() {
+		project := newProject("branch-empty")
+		parent := workspace()
+		dir := cloneRepo(parent, repoURLFor(orgSlug, project), "work")
+
+		res := runNipa(dir, "branch", "-c", "feature")
+		Expect(res.ExitCode).To(Equal(2))
+		Expect(res.Output()).To(ContainSubstring(`cannot create branch from empty branch "main"`))
+		Expect(loadRepoConfig(dir).Branch).To(Equal("main"))
+
+		writeText(dir, "a.txt", "hello\n")
+		Expect(runNipa(dir, "add", "a.txt").ExitCode).To(Equal(0))
+		push := pushRepo(dir, "first commit")
+		Expect(push.ExitCode).To(Equal(0), push.Output())
+
+		created := runNipa(dir, "branch", "-c", "feature")
+		Expect(created.ExitCode).To(Equal(0), created.Output())
+		Expect(loadRepoConfig(dir).Branch).To(Equal("feature"))
+	})
+
 	It("fails to create a branch that already exists", func() {
 		project := newProject("branch-duplicate")
 		seedRepo(orgSlug, project, map[string][]byte{"a.txt": []byte("a\n")}, "seed")
