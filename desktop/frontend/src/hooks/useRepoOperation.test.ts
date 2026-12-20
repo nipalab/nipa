@@ -102,4 +102,11 @@ describe("describeProgress", () => {
       percent: 50,
     });
   });
+
+  it("labels the externals step", () => {
+    expect(describeProgress({ op: "externals", cancelling: false }).label).toBe("Syncing externals…");
+    expect(describeProgress({ op: "update", cancelling: false, progress: progress({ phase: "externals" }) }).label).toBe("Syncing externals…");
+    expect(describeProgress({ op: "update", cancelling: false, progress: progress({ phase: "external", external: { path: "lib", action: "switched" } }) }).label).toBe("Externals: lib done");
+    expect(describeProgress({ op: "update", cancelling: false, progress: progress({ phase: "external" }) }).label).toBe("Updating…");
+  });
 });

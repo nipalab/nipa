@@ -66,7 +66,10 @@ type Options struct {
 	Login        LoginFunc
 	Runners      Runners // per-root long-operation usecase factories
 	Accounts     Accounts
-	PruneQuiet   time.Duration // quiet period before GUI reads are pruned from the cache; defaults to 30 s
+	// Externals runs the externals RPCs, the externals step of Update,
+	// Switch and Clone and the externals array of Status; nil disables them.
+	Externals  ExternalsRunner
+	PruneQuiet time.Duration // quiet period before GUI reads are pruned from the cache; defaults to 30 s
 	// ThumbnailCacheDir holds rendered thumbnails; empty uses
 	// thumbcache.DefaultDir ($NIPA_THUMBNAIL_CACHE_DIR or <user cache>/nipa/thumbs).
 	ThumbnailCacheDir string
@@ -88,6 +91,7 @@ type Server struct {
 	pid          int
 	login        LoginFunc
 	accounts     Accounts
+	externals    ExternalsRunner
 
 	listener net.Listener
 	grpc     *grpc.Server
@@ -157,6 +161,7 @@ func NewServer(opts Options) (*Server, error) {
 		pid:          os.Getpid(),
 		login:        opts.Login,
 		accounts:     opts.Accounts,
+		externals:    opts.Externals,
 		listener:     listener,
 		repos:        newRegistry(opts.Runners),
 		thumbs:       newThumbnails(opts.ThumbnailCacheDir),

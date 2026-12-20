@@ -23,6 +23,7 @@ type usecaseContainer interface {
 	Lock() *usecase.FileLock
 	Tag() *usecase.Tag
 	Version() *usecase.Version
+	Externals() *usecase.Externals
 	Blame() BlameRunner
 	GitImport() GitImporter
 }
@@ -80,6 +81,7 @@ func (c *Cli) Run(extra ...*cobra.Command) error {
 	rootCmd.AddCommand(c.setupShelveCmd())
 	rootCmd.AddCommand(c.setupImportCmd())
 	rootCmd.AddCommand(c.setupVersionCmd())
+	rootCmd.AddCommand(c.setupExternalsCmd())
 	rootCmd.AddCommand(extra...)
 	return rootCmd.Execute()
 }

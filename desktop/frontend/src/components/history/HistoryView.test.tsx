@@ -224,7 +224,7 @@ describe("HistoryView", () => {
     expect(onRevert).toHaveBeenCalledWith(c2);
     first.unmount();
 
-    view({ detached: "v1.0" });
+    view({ detached: { name: "v1.0", kind: "tag" } });
     await userEvent.click(within(await commitList()).getByText("Paint hero"));
     expect(screen.getByRole("button", { name: /Revert/ })).toHaveAttribute("title", "Switch back to a branch to revert (checked out at tag v1.0)");
   });

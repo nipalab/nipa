@@ -13,7 +13,7 @@ REVISION   ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 LDFLAGS    := $(if $(VERSION),-X 'github.com/nipalab/nipa/internal/version.Version=$(VERSION)') \
               $(if $(REVISION),-X 'github.com/nipalab/nipa/internal/version.Revision=$(REVISION)')
 
-.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server
+.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack jenkins-test jenkins-build godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server
 
 GOLANGCI_LINT_IMAGE ?= docker.io/golangci/golangci-lint:latest
 GCOVR ?= gcovr
@@ -176,6 +176,16 @@ unity-pack:
 ## Run the VS Code extension tests with the 80% coverage gate (needs Node 20+).
 vscode-test:
 	cd plugins/vscode && npm ci && npm run lint && npm test
+
+## Jenkins plugin: unit + JenkinsRule tests, SpotBugs and the JaCoCo 80% line gate.
+jenkins-test:
+	cd plugins/jenkins && ./mvnw -B verify
+
+## Build the Jenkins plugin .hpi into bin/nipa-jenkins.hpi (tests skipped; run jenkins-test).
+jenkins-build:
+	mkdir -p bin
+	cd plugins/jenkins && ./mvnw -B -DskipTests -Dspotbugs.skip=true -Djacoco.skip=true package
+	cp plugins/jenkins/target/nipa.hpi bin/nipa-jenkins.hpi
 
 ## Build the VS Code extension .vsix into bin/.
 vscode-pack:

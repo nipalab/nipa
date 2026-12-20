@@ -15,6 +15,40 @@ check only, while `buildNewTree` keys directories by the path as written, so
 the file was dropped from the tree and, next to `a/g`, the directory `a` was
 built twice.
 
+Externals boundary (`checkExternals` in `usecase/push_externals.go`,
+docs/EXTERNALS.md 4.9.1): after `buildNewTree`, before the write, pushes and
+the merge/squash/rebase strategies (not git import: replayed foreign history
+must stay importable) parse the new root's `.nipaexternals` and refuse a
+malformed or over-64-KiB pushed file (400, the parser's
+`.nipaexternals:<line>: <msg>`) and any written path at or below a declared
+external (400 `path "<p>" is inside external "<ext>" declared in
+.nipaexternals`; merges reword both as a 409 `cannot merge: ...`).
+Removals pass. The root build notes the root listing's `.nipaexternals`
+entry and whether the change writes or removes it (`externalsRoot`), so a
+tree without the file costs nothing more; the base file costs one
+`ListChunksByFiles` plus its chunk reads (only when the push writes
+something), a pushed one only its chunk reads through the pack-aware
+`ProjectChunkReader` (`Push.WithContentReader`). A text-merged file is not
+recorded yet when the merge checks it, so `mergeState.texts` keeps its
+bytes. A stored file that does not parse or is oversized declares nothing.
+The matching is one set lookup per ancestor of each written path. A push
+that writes or removes the file also fills `PushEvent.Externals`, the
+webhook's `externals_changed` (`diffExternals` over the old and new file).
+
+Externals in the browser (`usecase/browser_externals.go`, docs/EXTERNALS.md
+4.9.2): `Branch.TreeListing` (REST tree listing; `TreeAt` keeps its old
+reads for gRPC) adds the externals declared in the listed folder and
+`Inside` for a path at or below one (200 instead of 404).
+`Branch.ExternalsChanges` turns the `.nipaexternals` change of a computed
+diff (commit or MR) into `externals_changed` with the target resolved and,
+for a readable commit-to-commit bump, up to 50 commits (`CommitLogUntil`).
+Targets resolve through `WithExternalProjects` (the `Common` usecase) and
+`HasProjectAccess(read)` on the target; absolute URLs count as this server
+for the request's host and `Config.PublicHosts` (`WithServerHosts`).
+Parsed files are cached per process by content hash (`externalsCache`, 256
+entries, cleared when full). Without the file, a listing sends the same
+statements as `TreeAt` (`TestTreeListing_ExternalsCost`).
+
 Tree invariant (`treeBuilder.build` in `usecase/push.go`): a directory never
 holds a name both as a file and as a subdirectory. `buildNewTree` is the only
 producer of a tree to store (push, the merge/squash/rebase strategies, git

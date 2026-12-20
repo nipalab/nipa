@@ -155,6 +155,15 @@ export function createService(scenario: string): typeof Real {
     Merge: () => ok(done),
     AbortMerge: () => ok(done),
     Revert: () => ok(done),
+    Externals: () => ok({ externals: clone(d.externals), warnings: [] }),
+    SyncExternals: (_root, paths) => {
+      const picked = d.externals.filter((e) => !paths?.length || paths.includes(e.path));
+      return ok({ externals: { results: picked.map((e) => ({ path: e.path, action: "up to date", commit: e.checkedOut })), warnings: [], failed: 0 } });
+    },
+    PinExternals: (_root, paths) => {
+      const picked = d.externals.filter((e) => !paths?.length || paths.includes(e.path));
+      return ok({ results: picked.map((e) => ({ path: e.path, action: "pinned", commit: e.checkedOut })), warnings: [], failed: 0 });
+    },
 
     History: (_root, q) => {
       const limit = q.limit || 50;

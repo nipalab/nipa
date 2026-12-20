@@ -312,6 +312,85 @@ describe('RepoPage', () => {
   })
 })
 
+describe('RepoPage externals', () => {
+  it('lists externals in the tree and explains a path inside one', async () => {
+    stubRepoRoutes((url) => {
+      if (url.includes('/tree?') && url.includes('path=vendor%2Fengine%2Fmath')) {
+        return jsonResponse({
+          path: 'vendor/engine/math',
+          entries: [],
+          external: {
+            path: 'vendor/engine',
+            url: '../engine',
+            commit: 'e1',
+            project: 'acme/engine',
+            rev: 'e1',
+            sub_path: 'math',
+          },
+        })
+      }
+      if (url.includes('/tree?')) {
+        return jsonResponse({
+          path: '',
+          entries: [
+            {
+              name: 'engine',
+              path: 'engine',
+              type: 'external',
+              kind: 'external',
+              external: { path: 'engine', url: '../engine', commit: 'e1', project: 'acme/engine', rev: 'e1' },
+            },
+            { name: 'a.txt', path: 'a.txt', type: 'file' },
+          ],
+        })
+      }
+      return null
+    })
+
+    let view = await renderApp('/acme/game')
+    await waitForText(view.container, 'External:')
+    expect(view.container.querySelector('a[href="/acme/engine/tree/e1"]')?.textContent).toBe('engine')
+    act(() => view.root.unmount())
+
+    view = await renderApp('/acme/game/tree/main/vendor/engine/math')
+    await waitForText(view.container, 'vendor/engine is an external')
+    expect(view.container.textContent).not.toContain('This directory is empty.')
+    const open = [...view.container.querySelectorAll('a')].find((a) => a.textContent === 'Open math there')
+    expect(open?.getAttribute('href')).toBe('/acme/engine/tree/e1/math')
+    act(() => view.root.unmount())
+  })
+
+  it('shows pin changes on the commit page', async () => {
+    stubRepoRoutes((url) => {
+      if (url.includes('/commits/c2/diff')) {
+        return jsonResponse({
+          commit_id: 'c2',
+          files: [],
+          externals_changed: [
+            {
+              path: 'vendor/engine',
+              url: '../engine',
+              old: 'e1',
+              new: 'e3',
+              project: 'acme/engine',
+              commits: [{ id: 'e3', message: 'Engine fix', created_at: new Date().toISOString() }],
+            },
+          ],
+        })
+      }
+      if (url.includes('/commits?')) {
+        return jsonResponse([{ id: 'c2', message: 'bump engine', author_name: 'Bob', created_at: new Date().toISOString() }])
+      }
+      return null
+    })
+    const { container, root } = await renderApp('/acme/game/commits/c2')
+    await waitForText(container, 'Engine fix')
+    expect(container.textContent).toContain('1 external changed')
+    expect(container.querySelector('a[href="/acme/engine/commits/e3"]')).not.toBeNull()
+    act(() => root.unmount())
+  })
+})
+
 describe('BlobPage', () => {
   it('renders text blobs with line numbers', async () => {
     stubRepoRoutes((url) => {

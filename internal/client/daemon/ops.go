@@ -48,6 +48,7 @@ type UpdateRunner interface {
 	Run(ctx context.Context, root string, progress ...usecase.DownloadProgress) error
 	Switch(ctx context.Context, root, branch string, progress ...usecase.DownloadProgress) error
 	SwitchTag(ctx context.Context, root, tagName string, progress ...usecase.DownloadProgress) error
+	SwitchCommit(ctx context.Context, root, commit string, progress ...usecase.DownloadProgress) error
 	SetSparse(root string, paths []string) error
 	TargetTree(ctx context.Context, root string, target usecase.SyncTarget) (*serverDomain.TreeNode, error)
 }
@@ -215,7 +216,13 @@ func failureCode(err error) int32 {
 }
 
 func syncResultEvent(branch, commitID string) *daemonpb.OpEvent {
+	return syncResultWithExternals(branch, commitID, nil)
+}
+
+// syncResultWithExternals is the result of update, switch and clone with
+// the outcome of the externals step that ran after them (nil: none).
+func syncResultWithExternals(branch, commitID string, externals *daemonpb.ExternalsOutcome) *daemonpb.OpEvent {
 	return opResultEvent(&daemonpb.OpResult{Outcome: &daemonpb.OpResult_Sync{
-		Sync: &daemonpb.SyncResult{Branch: branch, CommitId: commitID},
+		Sync: &daemonpb.SyncResult{Branch: branch, CommitId: commitID, Externals: externals},
 	}})
 }

@@ -397,6 +397,86 @@ commit's (`LoadCommit`) or found by `WalkCommits` over the last
 capability; the server has no hash lookup RPC). `SyncTarget.Commit` lets
 `TargetTree` preview a commit switch.
 
+Externals sync and commands (`usecase/externals*.go`, docs/EXTERNALS.md
+4.4-4.7): `usecase.Externals` is built with a fresh-local-repo factory
+(`ExternalsLocalRepo`, a `*localrepo.LocalRepo` in production) and an
+`ExternalsConnector` (`newExternals`/`externalsConnector` in
+`cmd/nipa/externals.go`, shared by the CLI, `nipa serve` and `nipa mcp`:
+a new grpc client + session + `Auth` per origin; the CLI's auth prompts, the
+daemon's and MCP's never do). Every nested operation runs the ordinary usecases on the
+nested folder with its own local repository (`hostOps`, `externals_ops.go`:
+`Repo.CloneRooted` / `Repo.CloneDetached`, `Update.SwitchCommit` /
+`SwitchTag` / `Switch` / `RunResult` / `SetSparse`), one connection and one
+`MakeSureLoggedIn` per origin for the run (a failed dial or login is cached
+and fails that server's externals only). `externalOps` is the seam the tests
+stub (`Externals.newOps`). `Repo.CloneDetached` clones straight at a commit
+(one manifest fetch, `Config.Head` commit or tag, `Config.Branch` = `branch=`
+or the default branch); a hex pin clones `branch=` (the hash is searched in it) while that branch has a
+commit, else the default branch (`hexPinBranch`: gone with a 404, empty, or
+not given), and then `SwitchCommit`s.
+`Sync` (`externalsRun.level`) opens the parent under its shared lock, reads
+the working `.nipaexternals` (`readExternalsFile`: a tracked file whose hash
+differs warns, a tracked file missing from disk stops the level without
+removing anything, a parse error is one failed result named
+`.nipaexternals`), loads `externals_state` (localrepo meta), syncs each entry
+(`entry`/`apply`/`cloneEntry`), then the entries that left the file
+(`removed`, deleted only when `nestedDirty` finds nothing: status of the copy
+and of every working copy below it, incl. missing tracked files
+(`statusDirty`), shelves, pending merge/revert/shelf; the
+state forgets the entry only once it is deleted or knowingly kept, so a failed
+removal is retried by the next sync), and saves the state. Every deletion of a nested copy (`removed`, the URL/root
+replace in `entry`, `externals remove`) goes through `deleteNestedCopy`:
+`guardNestedTarget` applies the working-copy write guard (`dirGuard.check`, no
+folder between the parent root and the mount point may be a symlink or
+junction; refused with `refusing to remove|sync %q: %q is a symbolic link`,
+also before a sync enters the entry), and the delete runs through an
+`os.Root` on the parent; a mount point that is itself a link is only
+unlinked, and `nestedRemovable` skips `nestedDirty` for it, so nothing the
+link points at is inspected or deleted. A sync never clones, switches,
+updates or recurses through such a linked mount point (dangling or not): only
+the URL/root replace may unlink it; every other case fails with
+`refusing to sync`. A copy reported moved keeps the previous state's sparse
+set, so a `sparse=` change made meanwhile is applied once it is back. Per entry: outside the parent's sparse set → skipped;
+tracked by the parent at/under the path (`SnapshotFile`/`TracksUnder`) →
+failed; depth > 8 or the target key (`host/org/project/path`) already on the
+chain → failed; no `.nipa/config` → clone (optional ones only in mode `all`,
+and their state is dropped); a copy of another project/root → replaced when
+the state shows the file changed URL/root and the copy is clean, refused
+otherwise; pin unchanged and the copy elsewhere (`movedFrom`) → `moved`, left
+alone; `sparse=` changed (vs state, or adopting a copy) → `SetSparse` then the
+switch/update; pinned → `SwitchCommit` unless already at the pin; floating →
+`Switch` when off the branch, else `RunResult` (1 RPC when up to date);
+tag-only → `SwitchTag` when the tag changed or moved (1 `GetTagByName`).
+A pinned entry with `tag=` warns on tag drift only when applied. Failures are
+`ExternalResult`s with `Err`, recorded in the state (`Error`, `NoAccess` for
+401/403/404, keeping the last applied pin) and returned together as
+`*ExternalsSyncError` after the whole run; the CLI prints it on stderr and
+returns `errExternalsFailed` (wraps `ErrExitCode`, so `main` exits 1
+silently). Recursion syncs each synced external's own file with its own state
+(re-rooted externals have none). `List` reads only configs, commits and the
+state (`describe`; a sparse-only change vs the state is `out of date`, a
+linked mount point an error), `Status` adds `WorkingCopy.Status` per copy. Edits
+(`Add`/`Remove`/`Pin`/`Bump`, `externals_edit.go`) refuse a detached or
+re-rooted parent, rewrite lines through `externals.File`, write the file
+atomically and stage it with `WorkingCopy.Add`; `Add` then runs `Sync` for
+that path in mode `all`; `Pin` records the new pin as applied in the state so
+the next sync does not call the copy moved (it guards the mount like sync,
+refusing a linked one, and refuses a copy of another project or `root=`; it
+keeps the sparse set last applied, since it applies no `sparse=` change).
+`Remove` checks and deletes the nested copy (`removeNested`) before it
+rewrites the file and state, so a refused or failed deletion keeps the entry
+declared. `UnpinnedExternals` feeds the
+`nipa tag -c` warning, `checkStagedExternals` (push) parses a staged root
+`.nipaexternals` before any upload. CLI: `cli/externals.go`
+(`syncExternalsAfter` after clone/update/switch, `--externals` /
+`--no-externals`), `nipa status` lists non-ok states (`statusExternals`;
+`outside sparse` counts as ok) and `output.Status.Externals`
+(`output.External`, whose own `ExternalStatus` keeps the type acyclic for the
+MCP schema generator). The daemon runs the same usecase (`ListExternals`,
+`SyncExternals`, the edit RPCs and the externals step of its
+`Update`/`Switch`/`Clone`, see `daemon.md`); MCP only lists (`nipa_externals`)
+and its `nipa_update`/`nipa_switch` do not sync externals.
+
 Parent boundary (`internal/client/boundary`, docs/EXTERNALS.md 4.2): a folder
 below the root is opaque when declared in the root `.nipaexternals` (parsed
 by the pure `internal/externals`; a parse failure only becomes

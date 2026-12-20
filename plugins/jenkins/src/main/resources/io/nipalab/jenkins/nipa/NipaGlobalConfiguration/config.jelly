@@ -1,0 +1,8 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:section title="Nipa">
+    <f:entry title="Nipa servers" description="Webhooks are accepted from these servers; jobs and nipaReportCheck refer to a server by its ID.">
+      <f:repeatableProperty field="servers" header="Nipa server" add="Add Nipa server" minimum="0"/>
+    </f:entry>
+  </f:section>
+</j:jelly>

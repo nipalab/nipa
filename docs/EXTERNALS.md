@@ -1,6 +1,10 @@
 # Nipa externals (design proposal)
 
-Status: **proposal**, nothing implemented; open questions decided (section 10). Covers what `svn:externals` and
+Status: phase 1a, 1a', 1b and 1c implemented (client: parser, boundary,
+detached commit checkout, re-rooting, externals sync and `nipa externals`,
+daemon/desktop); phase 2 implemented (server push validation and webhook
+field, 4.9.1; web tree entries and pin changes in diffs, 4.9.2); open
+questions decided (section 10). Covers what `svn:externals` and
 `git submodule` do: a working copy of one project brings in another project
 (or a folder of it) at a path, pinned to a known version, such as a shared engine,
 a UI kit used as a Unity package, or an art library used by several games.
@@ -247,8 +251,8 @@ working copy), is opaque to the parent:
   the sync goes on);
 - the parent may not track files at or below an external path: `nipa
   externals add` refuses when `TracksUnder(path)` is true, and a sync that
-  meets such a tree skips that external with an error (phase 2 also makes
-  the server refuse it, 4.9).
+  meets such a tree skips that external with an error (the server refuses
+  writes there too, 4.9.1).
 
 #### 4.2.1 Re-rooted externals (`root=`)
 
@@ -395,6 +399,48 @@ comments and order are kept.
   `nipa gc --externals` runs it in each.
 - **`nipa tag -c`**: warns about unpinned externals (4.1).
 
+#### 4.5.1 As implemented (phase 1b)
+
+- Source of truth is the working `.nipaexternals` after the parent sync; a
+  tracked file with local changes is used with a warning, a tracked file
+  missing from disk stops that level (nothing is removed), an untracked one
+  is used as is.
+- `externals_state` entries also keep `tag`, `branch`, `float`, `root`,
+  `optional`, `checked_out` (the commit the copy was left at; `moved` means
+  the copy's commit differs from it while the pin did not change) and the
+  last failure (`error`, `no_access`), so a cheap `list` can say `no access`.
+  The pin of a pinned entry is its `commit=` only (`tag=`/`branch=` next to
+  it are informational), of a tag-only one the tag, of a floating one the
+  branch.
+- Extra list states: `out of date` (the file's pin differs from the last
+  applied one, e.g. after a failed sync) and `outside sparse`; `nipa status`
+  lists every state but `ok` and `outside sparse`.
+- Pinned entries are cloned straight at the commit (`Repo.CloneDetached`,
+  one manifest fetch); a hex-hash pin clones the branch, then
+  `switch --commit`s. A tag-only entry costs one `GetTagByName` per sync (it
+  follows the tag if the tag moved), like a floating one costs one
+  `GetBranchByName`; a `tag=` next to `commit=` is checked for drift only
+  when the pin is applied.
+- `add` records `branch=` (the given or default branch) with the resolved
+  head commit so `bump` works out of the box; `add` of an optional entry
+  checks it out (adding is the opt-in); `add` adopts a nested copy already
+  at the path when it is of the same project.
+- Editing commands (`add`, `remove`, `pin`, `bump`) are refused while the
+  parent's HEAD is detached and inside a re-rooted copy. `pin` turns a
+  floating entry into a pinned one (branch kept), fills `branch=` from a copy
+  on a branch, and drops `tag=` when the copy is no longer at that tag;
+  `bump` drops `tag=` too. `remove --keep-line` (4.5) is not implemented:
+  deleting an optional external's folder drops it.
+- Deleting a nested copy checks every working copy below it as well; an
+  untracked file counts as a local change.
+- A copy whose URL or root changed in the file is replaced when clean; one
+  that never was applied and holds another project is refused.
+- `nipa merge`/`revert` do not run the externals step (run `nipa externals
+  sync`); `nipa switch` to the branch already checked out does not either.
+- Exit code: the parent's output and one line per external are printed,
+  then `N externals not synced: ...` on stderr and exit 1.
+- Daemon/MCP: see 4.8.1 (phase 1c).
+
 ### 4.6 Recursion and cycles
 
 An external may have its own `.nipaexternals`; sync recurses depth-first
@@ -437,6 +483,31 @@ reached twice through different chains is allowed (two copies), and
   inside an external (`FindRepoRootFrom` already stops at the nearest
   `.nipa/config`).
 
+#### 4.8.1 As implemented (phase 1c)
+
+- Daemon RPCs: `ListExternals(root, status)`, `SyncExternals(root, paths,
+  force, mode)` and, beyond 4.8, the edit calls `AddExternal`,
+  `RemoveExternal`, `PinExternals`, `BumpExternals` (the CLI commands'
+  options). Syncs/add/bump are operations through the coordinator's
+  exclusive slot with an `external` `OpEvent` per external; remove/pin are
+  unary under the exclusive slot. Results are `ExternalsOutcome` (every
+  external's result, `failed`, the CLI's summary line as `error`); a failed
+  external is never an RPC failure. The JSON bridge needs no change (it
+  exposes every RPC from the service descriptor).
+- The daemon's `Update`, `Switch` (which also takes `commit` now) and `Clone`
+  run the externals step like the CLI, mode from the request's `externals`
+  field (default `default`), and return its outcome in `SyncResult.externals`.
+  The parent `Update` stays forced (GUIs confirm through `SyncPlan`), but the
+  nested syncs do not force: a nested copy with local changes is a failed
+  result; `SyncExternals{force}` overwrites.
+- `Status.externals` lists the not-`ok` externals (cheap list, `outside
+  sparse` left out); a root without `.nipaexternals` costs one stat.
+- One externals usecase per daemon (`Options.Externals`), built by the same
+  `cmd/nipa/externals.go` factory as the CLI's, with non-prompting auth.
+- MCP: read-only `nipa_externals` (the list data); `nipa_switch` takes
+  `commit`; MCP's update/switch do not run the externals step.
+- Desktop: the Externals group in the Changes view (see `DESKTOP.md`).
+
 ### 4.9 Server awareness (phase 2)
 
 All additive; the free and enterprise servers share it through
@@ -465,6 +536,128 @@ All additive; the free and enterprise servers share it through
 - No new REST routes are strictly needed for the above. Any added route
   gets a maintenance class (`testdata/maintenance_routes.golden`), any
   gRPC method an entry in `maintenance_classes.go`.
+
+#### 4.9.1 As implemented (phase 2 step 1: push validation, webhook field)
+
+- **Where.** `usecase.checkExternals` (`internal/usecase/push_externals.go`)
+  runs right after `buildNewTree` and before the repository write, so a
+  refusal writes nothing. Both servers get it from the shared usecase layer.
+  Checked: pushes (`Push.Push`, unary and streamed) and MR merges with the
+  `merge`, `squash` and `rebase` strategies (every replayed rebase commit is
+  checked); a fast-forward lands commits that were pushed, hence checked,
+  already. Not checked: `nipa import git`. An import replays history written
+  outside Nipa, a refusal would make that repository unimportable at that
+  commit forever (history cannot be edited), and clients already treat such
+  a tree safely (a file that does not parse declares nothing; an external
+  over tracked files is skipped with an error).
+- **What.** The `.nipaexternals` of the *new* root decides: the pushed file
+  when the change writes it, else the base tree's, none when the change
+  removes it. A pushed file that does not parse (any `*externals.ParseError`,
+  conflict markers included) refuses the change with the parser's message,
+  `.nipaexternals:<line>: <msg>`; warnings (unknown options) do not. A pushed
+  file over 64 KiB (`MaxExternalsFileSize`, by its declared size or by its
+  decoded content) is refused. A *stored* file that does not parse or is
+  over the cap (only possible from before this check) declares nothing, like
+  on the client, so it never blocks unrelated pushes. Every written path at
+  or below a declared path (`domain.PrefixCovers` semantics: `vendor/extfoo`
+  is not inside `vendor/ext`) refuses the change with
+  `path "<p>" is inside external "<ext>" declared in .nipaexternals` (up to
+  10 named, then `(+N more)`). Removals are never refused, so the parent can
+  always stop tracking files under an external, and removing the file frees
+  its paths in the same push. A push is a user error (gRPC
+  `InvalidArgument`, printed as is by every client); a merge is a conflict
+  (`FailedPrecondition`) prefixed `cannot merge:` (and the replayed commit
+  for a rebase).
+- **Cost.** The tree build reads the root listing anyway; it notes the
+  root's `.nipaexternals` entry and whether the change writes or removes it.
+  A tree without the file sends **no extra statement** (the push cost pins,
+  `TestApplyPush_OneFilePushCost` and friends, are unchanged). With the file
+  in the base tree and not touched, one chunk list read
+  (`ListChunksByFiles`, a `ContentChunkListByContents` on a cold cache) and
+  the file's chunk reads, skipped for a push that only removes; with the
+  file in the push, only its chunk reads (no prefetch for a one-chunk file).
+  Then one set lookup per ancestor of each written path, whatever the number
+  of externals (`TestApplyPush_ExternalsFileCost`).
+- **Reading the bytes.** Pushed chunks are stored and recorded before the
+  push call in every upload mode (direct confirm, proxy bundles with
+  receipts), so they are read through the pack-aware `ProjectChunkReader`
+  (`Push.WithContentReader`, wired in `serverapp`), never the raw store, and
+  decoded with the row's encoding. A text-merged `.nipaexternals` (both
+  sides edited it) is stored by the merge but recorded only with the commit,
+  so the merge keeps its content in memory (`mergeState.texts`) and the
+  check reads that.
+- **Webhook.** A push that writes or removes the file adds
+  `externals_changed: [{path, url, old, new}]` to its `push` change (old
+  empty when added, new empty when removed; each is the commit pin, else
+  `tag=<name>`, `branch=<name>` for a floating entry or `head`). It is
+  computed after the commit, only for such pushes (one extra read of the old
+  file); a URL change counts, comment and option-only edits do not.
+  `docs/WEBHOOKS.md`.
+
+#### 4.9.2 As implemented (phase 2 step 2: web tree, pin changes in diffs)
+
+- **Tree listing.** `GET …/tree` (not `?recursive=1`) goes through
+  `Branch.TreeListing` (`internal/usecase/browser_externals.go`), which
+  parses the listed commit's root `.nipaexternals` and returns the
+  externals declared *directly* in the listed folder. The parent boundary
+  rule keeps their folders out of the tree, so they are added as entries of
+  `type: "external"`, `kind: "external"` with an `external` object, sorted
+  with the directories; a folder the parent still tracks at a declared path
+  (only possible from before the push check) keeps its `type` and gains
+  `kind`/`external`. `external` is `{path, url, commit?, tag?, branch?,
+  float?, root?, optional?}` as written, plus `project` (`org/project`),
+  `rev`, `target_path` and `pin_not_found` only when the URL names a project of this server
+  that the caller can read (`ResolveBySlug` + `HasProjectAccess(read)`, the
+  check the browser itself uses). `rev` is the commit pin (a hex pin
+  resolved to its id), the commit of a followed tag, the branch of a
+  floating entry, or empty (default branch); a commit pin that is not a
+  commit of the target gives no `rev` and `pin_not_found: true`, and the SPA
+  shows it as text rather than linking another revision. `target_path` is
+  `root=`, else the URL path. A missing or unreadable target shows only what the file
+  already says, so the listing never confirms that a project exists.
+- **This server.** Relative URLs (`/org/project`, `../project`, resolved
+  against the parent's org) always; an absolute URL when its host is the
+  one the request reached (`Host`) or a host of `PUBLIC_BASE_URL` /
+  `EMAIL_BASE_URL` (`Config.PublicHosts`, `Branch.WithServerHosts`).
+- **Paths inside an external.** A listed path at or below a declared
+  external answers 200 with the tracked entries (normally none) and a
+  top-level `external` whose `sub_path` is the rest of the path, instead of
+  404; the SPA shows a banner pointing into the target project.
+- **Visibility.** A caller who cannot read `.nipaexternals` sees no
+  externals; a declared path the caller may neither read nor descend into
+  is left out (path rules of the parent apply to the mount path).
+- **Cost.** Without the file the statements are exactly `TreeAt`'s: a
+  sub-folder listing reads the root listing it walks through anyway
+  (`ListTreeEntries` instead of `GetTreeChildByName`, the same
+  `TreeListingGet`, or a tree cache hit), a root listing already carries
+  the file. With the file, one `ListChunksByFiles` for a sub-folder listing
+  and the file's chunk reads (pack-aware `ProjectChunkReader`), skipped once
+  that content was parsed (a per-process cache of 256 parsed files keyed by
+  content hash and encoding; contents never change). Then one project
+  lookup per distinct target of the externals in the folder. Pinned by
+  `TestTreeListing_ExternalsCost` (cold and with the tree cache).
+- **Diffs.** `GET …/commits/{commit}/diff` and `GET …/merge-requests/{id}/diff`
+  gain `externals_changed: [{path, url, old, new, project?, commits?,
+  commits_truncated?}]` when the diff changes the root `.nipaexternals`
+  (the webhook shape, 4.9.1, from the same `diffExternals`). It is computed
+  from the diff the caller already gets (`Branch.ExternalsChanges`): the
+  file's old/new contents the diff loaded are parsed, so a diff without the
+  file costs nothing and a caller who cannot read the file gets no list.
+  `project` follows the tree rule; `old_commit`/`new_commit` are the commit
+  pins as ids of that project (a hex pin resolved; `old_commit` only when the
+  URL did not change, the old pin belonging to the old target), and the SPA
+  links pins only through them. `commits` (newest first, at most 50,
+  `commits_truncated` beyond) is the target's first-parent log from the new
+  pin back to the old one (`CommitLogUntil`), only when the caller can read
+  the target, both sides are commit pins of the same URL and the new commit
+  descends from the old one (a downgrade or an unrelated commit lists
+  nothing; a truncated list cannot tell). Otherwise only the two pins.
+  Pin changes never fail the diff: lookup errors only log.
+- **SPA.** `components/repo/Externals.tsx`: tree rows with a submodule icon,
+  the target link (`/<org>/<project>/tree/<rev>/<target_path>`) or the URL
+  as text, and the pin; `ExternalBanner` on a path inside an external; an
+  "Externals" box above the file changes of the commit, compare and merge
+  request pages (`path: old → new`, the commit list when present).
 
 ---
 
@@ -499,7 +692,8 @@ All additive; the free and enterprise servers share it through
 | `.nipa/config` `root` + localrepo format v2 (`working_root` table) | re-rooted copies (4.2.1) | old clients refuse every clone upgraded to v2 ("newer than this nipa supports") |
 | Proto (server) | none in phase 1 | — |
 | Daemon proto | `ListExternals`, `SyncExternals`, `Status.externals` (additive) | old desktop builds ignore them |
-| REST tree entry | optional `kind`/`external` (phase 2) | additive |
+| REST tree entry | optional `kind`/`external` (phase 2), entry `type: "external"`, `TreeResponse.external` | additive (old SPA builds show such an entry as a file link) |
+| REST diffs | optional `externals_changed` on commit and MR diffs (phase 2) | additive |
 
 One localrepo `upgradeSteps` entry (v2, for `root`); no server migration
 in phase 1 or 2.
@@ -513,8 +707,12 @@ would do, not a constraint the design works around.
 - An old client cloning a parent gets the file and no external folder. Its
   `status` shows nothing unusual. If someone manually clones the external
   into the path, the old client's walk would list those files as untracked,
-  and a careless `add .` could push them. Phase 2's push validation refuses
-  that push server-side.
+  and a careless `add .` could push them. The server refuses that push
+  (4.9.1) with `path "..." is inside external "..." declared in
+  .nipaexternals`, which an old client prints like any other push error; it
+  also refuses a malformed `.nipaexternals` an old client would push
+  unchecked. The same holds for a new client whose copy does not see the
+  declaration (a sparse copy without the root file, a re-rooted copy).
 - An old client inside a nested external (detached at `commit`) can
   `status`, `update` (re-syncs the same commit) and `switch <branch>`.
   `push` is refused with a "detached at tag" message, which is wrong in

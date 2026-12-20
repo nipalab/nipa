@@ -8,6 +8,7 @@ import { CopyButton } from '../components/CopyButton'
 import { LoadMore } from '../components/LoadMore'
 import { BranchSelector } from '../components/repo/BranchSelector'
 import { ChangesView } from '../components/repo/ChangesView'
+import { ExternalsChanges } from '../components/repo/Externals'
 import { DiffView } from '../components/repo/DiffView'
 import { ImportedLabel } from '../components/repo/ImportedLabel'
 import { IssueChips, collectIssueKeys, useIssues } from '../components/repo/IssueChips'
@@ -111,6 +112,7 @@ function CommitDetail({ org, project, id, branch }: { org: string; project: stri
       {diffLoading && <Loading />}
       {/* ChangesView carries the file count and diffstat in its toolbar, and
           the changed files as a folder tree (or list) at the left. */}
+      <ExternalsChanges changes={diff?.externals_changed} />
       {diff && (files.length > 0 ? <ChangesView key={id} files={files} /> : <DiffView files={files} />)}
     </>
   )

@@ -55,7 +55,7 @@ func (b *Branch) replayMergeReference(ctx context.Context, projectID snow.ID, st
 		if len(result.Conflicts) > 0 {
 			return nil, nil, nil, conflictError(conflictPaths(result), "")
 		}
-		merged, stored, err := b.materialize(ctx, projectID, result, targetTree)
+		merged, stored, err := b.materialize(ctx, projectID, result, targetTree, nil)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -85,7 +85,7 @@ func (b *Branch) replayMergeReference(ctx context.Context, projectID snow.ID, st
 			return nil, nil, nil, conflictError(conflictPaths(result), label)
 		}
 		var added []ChunkRow
-		current, added, err = b.materialize(ctx, projectID, result, current)
+		current, added, err = b.materialize(ctx, projectID, result, current, nil)
 		if err != nil {
 			return nil, nil, nil, err
 		}

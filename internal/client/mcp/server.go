@@ -76,6 +76,7 @@ type UseCases struct {
 	Tag       *usecase.Tag
 	Update    *usecase.Update
 	Merge     *usecase.Merge
+	Externals *usecase.Externals
 	Connector Connector
 	Auth      *usecase.Auth
 	// Close releases the per-call client connection and local repository

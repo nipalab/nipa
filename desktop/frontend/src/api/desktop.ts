@@ -120,6 +120,9 @@ import type {
   SvgCompare,
   SvgSide,
   SvgViewBox,
+  External as RawExternal,
+  ExternalResult,
+  ExternalsOutcome as RawExternalsOutcome,
 } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
 import type { NotifySettings, Settings as RawSettings, Tool } from "../../bindings/github.com/nipalab/nipa/desktop/internal/workspace/models";
 
@@ -207,9 +210,27 @@ export type AssetReferences = Omit<RawAssetReferences, "uses" | "usedBy" | "unkn
 export type Provenance = { enabled: boolean; origins: Origin[] };
 export type { DaemonInfo, DiffHunk, DiffLine, FileChange, FileDiff, FileSide, ImageCompare, ImageInfo, ImageLayer, ImageOptions, ImageRef, ImageStats, ModelCompare, ModelSide, ModelStats, OpOutcome, OpProgress, Repo, RepoChanged };
 
+export type External = Omit<RawExternal, "sparse"> & { sparse: string[] };
+export type ExternalsList = { externals: External[]; warnings: string[] };
+export type ExternalsOutcome = Omit<RawExternalsOutcome, "results" | "warnings"> & { results: ExternalResult[]; warnings: string[] };
+export type { ExternalResult };
+export type DetachedKind = "tag" | "commit";
+
+const external = (e: RawExternal): External => ({ ...e, sparse: e.sparse ?? [] });
+export const externalsOutcome = (o: RawExternalsOutcome | null | undefined): ExternalsOutcome => ({
+  failed: o?.failed ?? 0,
+  error: o?.error,
+  results: o?.results ?? [],
+  warnings: o?.warnings ?? [],
+});
+
 export type ChangeSet = {
   branch: string;
+  // detached is the tag name or the full commit id while HEAD is detached;
+  // detachedKind says which.
   detached?: string;
+  detachedKind?: DetachedKind;
+  externals?: External[];
   pending?: PendingOp;
   pendingRemaining?: number;
   staged: FileChange[];
@@ -229,6 +250,8 @@ const pendingOp = (op: string | undefined): PendingOp | "" => (op === "merge" ||
 const changeSet = (c: Changes): ChangeSet => ({
   branch: c.branch,
   detached: c.detached || undefined,
+  detachedKind: c.detached ? (c.detachedKind === "commit" ? "commit" : "tag") : undefined,
+  externals: c.externals?.length ? c.externals.map(external) : undefined,
   pending: pendingOp(c.pending) || undefined,
   pendingRemaining: c.pendingRemaining ?? 0,
   staged: c.staged ?? [],
@@ -424,6 +447,12 @@ export const desktop = {
   shelve: (root: string, input: Partial<ShelveInput>): Cancellable<OpOutcome> => Service.Shelve(root, { name: "", paths: [], includeUntracked: false, ...input }),
   applyShelf: (root: string, id: string, keep: boolean): Cancellable<OpOutcome> => Service.ApplyShelf(root, id, keep),
   abortShelfApply: (root: string): Cancellable<OpOutcome> => Service.AbortShelfApply(root),
+  externals: async (root: string): Promise<ExternalsList> => {
+    const l = await Service.Externals(root);
+    return { externals: (l?.externals ?? []).map(external), warnings: l?.warnings ?? [] };
+  },
+  syncExternals: (root: string, paths: string[] = [], force = false): Cancellable<OpOutcome> => Service.SyncExternals(root, paths, force),
+  pinExternals: async (root: string, paths: string[]): Promise<ExternalsOutcome> => externalsOutcome(await Service.PinExternals(root, paths)),
   dropShelf: (root: string, id: string): Promise<void> => Service.DropShelf(root, id),
   shelfFiles: async (root: string, id: string): Promise<FileDiff[]> => (await Service.ShelfFiles(root, id)) ?? [],
   syncPlan: async (root: string, target: { branch?: string; tag?: string } = {}): Promise<string[]> =>

@@ -59,6 +59,33 @@ func addReadTools(srv *mcp.Server, s *server) {
 		Description: "Describe the merge or revert waiting in the working copy: the base/ours/theirs revisions and each conflicted file (kind, binary, resolved). Runs offline; empty when nothing is pending.",
 		Annotations: readOnly(),
 	}, s.conflicts)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "nipa_externals",
+		Description: "List the externals declared in .nipaexternals (nested working copies of other projects): path, URL, pin, checked-out commit and state (ok, missing, moved, modified, not pinned, optional, out of date, outside sparse, no access, error), recursively. Runs offline; status adds each external's file status (hashes its files).",
+		Annotations: readOnly(),
+	}, s.externals)
+}
+
+type externalsInput struct {
+	Repo   string `json:"repo,omitempty" jsonschema:"Path inside a nipa working copy (defaults to the server working directory)"`
+	Status bool   `json:"status,omitempty" jsonschema:"Run a full status inside each external and report modified ones"`
+}
+
+func (s *server) externals(ctx context.Context, _ *mcp.CallToolRequest, in externalsInput) (*mcp.CallToolResult, output.ExternalsList, error) {
+	var zero output.ExternalsList
+	root, uc, err := s.open(in.Repo)
+	if err != nil {
+		return nil, zero, toolError(err)
+	}
+	defer uc.close()
+	if uc.Externals == nil {
+		return nil, zero, notConfigured("externals are")
+	}
+	infos, warnings, err := uc.Externals.List(ctx, root, usecase.ExternalsListOptions{Status: in.Status})
+	if err != nil {
+		return nil, zero, toolError(err)
+	}
+	return nil, output.ExternalsList{Externals: output.NewExternals(infos), Warnings: warnings}, nil
 }
 
 type statusInput struct {

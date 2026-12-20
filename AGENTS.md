@@ -60,7 +60,9 @@ enterprise).
   Unity `plugins/unity` (`make unity-test`; Core stays free of
   `UnityEngine`/`UnityEditor` and C# 9 compatible), Godot `plugins/godot`
   (C++17 core + GDExtension, `make godot-test`/`godot-build`), VS Code
-  `plugins/vscode` (`make vscode-test`; never call `UnwatchRepo`).
+  `plugins/vscode` (`make vscode-test`; never call `UnwatchRepo`); Jenkins
+  `plugins/jenkins` (REST + webhooks + `nipa` CLI checkout, not the bridge;
+  `make jenkins-test`).
 
 ## Where the details are
 
@@ -71,7 +73,7 @@ enterprise).
 | Proto/gRPC surface, push/manifest streams, chunk transfer, storage backends | `docs/internals/protocol.md` | `docs/PUSH_OPTIMIZATION.md`, `docs/POSTGRES.md` |
 | `nipa serve` daemon and JSON bridge | `docs/internals/daemon.md` | `docs/DAEMON.md` |
 | Desktop app | `docs/internals/desktop.md` | `docs/DESKTOP.md` |
-| Unity, Godot, VS Code plugins | `docs/internals/plugins.md` | `docs/UNITY_PLUGIN.md`, `docs/GODOT_PLUGIN.md`, `docs/VSCODE_EXTENSION.md` |
+| Unity, Godot, VS Code, Jenkins plugins | `docs/internals/plugins.md` | `docs/UNITY_PLUGIN.md`, `docs/GODOT_PLUGIN.md`, `docs/VSCODE_EXTENSION.md`, `docs/JENKINS.md` |
 | Asset previews/diffs, budgets, provenance, references | `docs/internals/assets.md` | `docs/AI.md` |
 | `nipa mcp`, LLM generation | `docs/internals/ai.md` | `docs/AI.md` |
 | `nipa import git` | `docs/internals/git-import.md` | `docs/GIT_IMPORT.md` |

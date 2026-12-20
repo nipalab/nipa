@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"github.com/nipalab/nipa/internal/repository/dbtx"
 	sqlcSqlite "github.com/nipalab/nipa/internal/repository/sqlc/sqlite"
 	"github.com/nipalab/nipa/internal/repository/treecache"
+	"github.com/nipalab/nipa/internal/snow"
+	"github.com/nipalab/nipa/internal/treehash"
 	"github.com/nipalab/nipa/internal/usecase"
 )
 
@@ -473,4 +476,73 @@ func TestFileReads_FolderOfFoldersCostDoesNotGrowWithPushesWarmCache(t *testing.
 	require.NoError(t, err)
 	require.Empty(t, files)
 	require.Zero(t, f.counter.statements.Load(), "and now the chunk lists too")
+}
+
+// fixtureChunks serves the fixture's raw chunks (sha256 of the content) from
+// memory, counting reads: what the push reads of a .nipaexternals.
+type fixtureChunks struct {
+	data map[domain.Hash][]byte
+	gets int
+}
+
+func (c *fixtureChunks) Get(_ context.Context, _ snow.ID, hash domain.Hash) ([]byte, error) {
+	c.gets++
+	data, ok := c.data[hash]
+	if !ok {
+		return nil, domain.NewErrorNotFound("chunk not found")
+	}
+	return data, nil
+}
+
+func (c *fixtureChunks) add(content string) {
+	if c.data == nil {
+		c.data = map[domain.Hash][]byte{}
+	}
+	c.data[domain.Hash(sha256.Sum256([]byte(content)))] = []byte(content)
+}
+
+// TestApplyPush_ExternalsFileCost pins what the root .nipaexternals check
+// adds to a one-file push (docs/EXTERNALS.md 4.9): nothing for a tree
+// without the file (TestApplyPush_OneFilePushCost is unchanged); with it in
+// the base tree, one chunk list read and one chunk read; when the push
+// writes the file, only the chunk read of the pushed content. The push
+// transaction is the same either way.
+func TestApplyPush_ExternalsFileCost(t *testing.T) {
+	f := newPathHistoryFixture(t)
+	decl := "vendor/ext  ../engine  commit=4fz1k9q2ab\n"
+	chunks := &fixtureChunks{}
+	chunks.add(decl)
+	f.push.WithContentReader(chunks)
+	f.commit(map[string]string{".nipaexternals": decl, "a/b/leaf/f.txt": "seed", "vendor/keep.txt": "keep"})
+	reads, writes := f.logPush()
+	f.push.WithContentReader(chunks)
+	chunks.gets = 0
+
+	f.commit(map[string]string{"a/b/leaf/f.txt": "changed"})
+	require.Equal(t, 1, count(reads.names, "ContentChunkListByContents"), "the base file's chunk list")
+	require.Equal(t, 4, count(reads.names, "TreeListingGet"), "one listing read per rebuilt directory, as without the file")
+	require.Len(t, reads.args["ContentChunkListByContents"], 1)
+	require.Equal(t, 1, chunks.gets)
+	require.Equal(t, []string{
+		"ChunkListByHashesForProject", "FileContentUpsertMany", "ContentChunkInsertMany",
+		"TreeResolveOrAllocate", "TreeListingsForProject", "TreeInsertMany",
+		"CommitInsert", "CommitPathChangeInsertMany", "CommitPathIndexMark", "BranchUpdateCommit",
+	}, writes().names)
+
+	// Writing inside the external is refused before the transaction.
+	head := f.head
+	ch := domain.Hash(sha256.Sum256([]byte("x")))
+	require.NoError(t, f.pushes.InsertChunksIfNotExist(f.ctx, 1, []usecase.ChunkRef{{Hash: ch, SizeBytes: 1}}))
+	_, err := f.push.Push(f.ctx, 1, "main", "", "change", []*domain.PushFile{{Path: "vendor/ext/x", Mode: 0o644, SizeBytes: 1,
+		FileHash: treehash.FileHash([]domain.Hash{ch}), ChunkHashes: []domain.Hash{ch}}}, nil, "", head)
+	require.ErrorContains(t, err, `path "vendor/ext/x" is inside external "vendor/ext" declared in .nipaexternals`)
+
+	// A push of the file itself reads its pushed content, no chunk list.
+	reads.names = nil
+	next := "vendor/other  ../engine  commit=4fz1k9q2ab\n"
+	chunks.add(next)
+	before := chunks.gets
+	f.commit(map[string]string{".nipaexternals": next})
+	require.Zero(t, count(reads.names, "ContentChunkListByContents"))
+	require.Equal(t, before+1, chunks.gets)
 }

@@ -84,6 +84,7 @@ message StatusResponse {
     repeated string resolved = 12; // conflicts already settled through ResolveConflict
     repeated string warnings = 13; // non-fatal problems, e.g. a malformed .nipaexternals disabling declared externals
     string root = 14; // project folder a re-rooted clone (nipa clone --root) shows as its root; the paths above are relative to it
+    repeated ExternalInfo externals = 15; // externals not ok (as nipa status lists them, outside-sparse ones left out); local metadata only, no file status
 }
 
 message StatusHead {
@@ -104,12 +105,15 @@ message RestoreRequest {
 
 message UpdateRequest {
     string root = 1;
+    string externals = 2; // externals step after the update: "" or default, all, none (docs/EXTERNALS.md 4.5)
 }
 
 message SwitchRequest {
     string root = 1;
     string branch = 2;
     string tag = 3; // when set, detaches HEAD at this tag instead of switching to a branch
+    string externals = 4; // externals step after the switch: "" or default, all, none
+    string commit = 5; // when set (base36 id or hex hash), detaches HEAD at this commit; exclusive with branch and tag
 }
 
 message PushRequest {
@@ -437,6 +441,7 @@ message OpFailure {
 message SyncResult {
     string branch = 1;
     string commit_id = 2; // base36 snow ID of the new head
+    ExternalsOutcome externals = 3; // the externals step that ran after update, switch or clone; unset when it did not run (mode none, or nothing to do)
 }
 
 message PushResult {
@@ -470,6 +475,7 @@ message OpResult {
         RestoreRevisionResult restore = 5;
         ShelveResult shelve = 6;
         ShelveApplyResult shelve_apply = 7;
+        ExternalsOutcome externals = 8; // SyncExternals, AddExternal, BumpExternals
     }
 }
 
@@ -497,6 +503,7 @@ message OpEvent {
         OpProgress progress = 3;
         OpResult result = 4;
         OpFailure failure = 5;
+        ExternalResult external = 6; // one external done (SyncExternals and the externals step of Update/Switch/Clone); coalesced like progress, the terminal result lists them all
     }
 }
 
@@ -1003,6 +1010,7 @@ message CloneRequest {
     string branch = 2; // empty: the default branch
     repeated string sparse = 3; // directory prefixes; empty: full checkout
     string target = 4; // empty or missing directory to clone into
+    string externals = 5; // externals step after the clone: "" or default, all, none
 }
 
 message SetSparseRequest {
@@ -1275,6 +1283,104 @@ message BlameEvent {
     }
 }
 
+// ExternalInfo is one external as `nipa externals list` shows it
+// (docs/EXTERNALS.md 4.4).
+message ExternalInfo {
+    string path = 1; // mount path from the watched root (a/b/c for one declared inside the external a/b)
+    string url = 2; // as declared
+    string resolved = 3; // canonical clone URL
+    string pin = 4; // "commit x", "tag v1", "branch main (floating)"; empty when none
+    string commit = 5;
+    string tag = 6;
+    string branch = 7;
+    bool float = 8;
+    string source_root = 9; // root= of the entry (the project folder mounted)
+    repeated string sparse = 10;
+    bool optional = 11;
+    string checked_out = 12; // the nested copy's commit; empty when not checked out
+    string head = 13; // "branch main", "commit x", "tag \"v1\""
+    string state = 14; // ok, missing, moved, modified, not pinned, optional, out of date, outside sparse, no access, error
+    string detail = 15;
+    ExternalFileStatus status = 16; // the nested copy's file status (ListExternalsRequest.status only)
+}
+
+message ExternalFileStatus {
+    repeated string staged = 1;
+    repeated string deleted = 2;
+    repeated string modified = 3;
+    repeated string untracked = 4;
+    repeated string missing = 5;
+    repeated string conflicts = 6;
+}
+
+message ListExternalsRequest {
+    string root = 1;
+    bool status = 2; // run a full status inside every checked-out external (hashes its files)
+}
+message ListExternalsResponse {
+    repeated ExternalInfo externals = 1;
+    repeated string warnings = 2; // remarks about the files (local changes, unknown options)
+}
+
+// ExternalResult is what an externals operation did to one external.
+message ExternalResult {
+    string path = 1;
+    string action = 2; // cloned, switched, updated, up to date, skipped (optional), moved, removed, kept, replaced, pinned, already pinned, failed
+    string commit = 3; // the nested copy's commit afterwards, when known
+    string detail = 4;
+    string error = 5; // set when this external failed
+    string message = 6; // the CLI line after "external <path>: "
+}
+
+// ExternalsOutcome lists every external an operation touched. Failures are
+// per-external results, never an RPC failure.
+message ExternalsOutcome {
+    repeated ExternalResult results = 1;
+    repeated string warnings = 2;
+    int32 failed = 3; // results with an error
+    string error = 4; // summary when some failed, e.g. "1 external not synced: lib: no permission"
+}
+
+message SyncExternalsRequest {
+    string root = 1;
+    repeated string paths = 2; // mount paths to sync; empty: every entry
+    bool force = 3; // overwrite local changes in the nested copies
+    string mode = 4; // "" or default, all (also optional entries); none is refused
+}
+
+message AddExternalRequest {
+    string root = 1;
+    string path = 2;
+    string url = 3;
+    string branch = 4;
+    string tag = 5;
+    string commit = 6;
+    bool float = 7;
+    string source_root = 8; // root= (a project folder to mount)
+    repeated string sparse = 9;
+    bool optional = 10;
+}
+
+message RemoveExternalRequest {
+    string root = 1;
+    string path = 2;
+    bool keep_files = 3;
+}
+message RemoveExternalResponse {
+    ExternalResult result = 1;
+}
+
+message PinExternalsRequest {
+    string root = 1;
+    repeated string paths = 2; // empty: every entry
+}
+
+message BumpExternalsRequest {
+    string root = 1;
+    repeated string paths = 2; // empty: every pinned entry with branch=
+    bool force = 3;
+}
+
 service NipaDaemon {
     rpc Ping(PingRequest) returns (PingResponse);
     rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
@@ -1368,4 +1474,10 @@ service NipaDaemon {
     rpc ShelveDrop(ShelveDropRequest) returns (ShelveDropResponse);
     rpc ShelveFiles(ShelveFilesRequest) returns (ShelveFilesResponse);
     rpc SyncPlan(SyncPlanRequest) returns (SyncPlanResponse);
+    rpc ListExternals(ListExternalsRequest) returns (ListExternalsResponse);
+    rpc SyncExternals(SyncExternalsRequest) returns (stream OpEvent);
+    rpc AddExternal(AddExternalRequest) returns (stream OpEvent);
+    rpc RemoveExternal(RemoveExternalRequest) returns (RemoveExternalResponse);
+    rpc PinExternals(PinExternalsRequest) returns (ExternalsOutcome);
+    rpc BumpExternals(BumpExternalsRequest) returns (stream OpEvent);
 }

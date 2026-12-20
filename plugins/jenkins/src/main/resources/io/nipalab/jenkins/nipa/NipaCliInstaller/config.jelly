@@ -1,0 +1,21 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:t="/hudson/tools">
+  <f:entry title="Version" field="version"
+           description="Release tag of nipalab/nipa, e.g. v26.12.3 (not a server-v* tag: those have no CLI assets).">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:advanced>
+    <f:entry title="Download URL template" field="url"
+             description="Placeholders {version}, {os} (linux, darwin, windows), {arch} (amd64, arm64) and {ext} (tar.gz, or zip on Windows). The archive must hold nipa (nipa.exe) at its top level or in its top directory.">
+      <f:textbox checkMethod="post" default="${descriptor.defaultUrl}"/>
+    </f:entry>
+    <f:entry title="Checksums URL template" field="checksumsUrl"
+             description="sha256sum-format file listing the archive (same placeholders); installation fails when the archive's SHA-256 does not match or is not listed.">
+      <f:textbox checkMethod="post" default="${descriptor.defaultChecksumsUrl}"/>
+    </f:entry>
+    <f:entry title="Skip checksum verification" field="skipChecksum">
+      <f:checkbox checkMethod="post"/>
+    </f:entry>
+    <t:label/>
+  </f:advanced>
+</j:jelly>

@@ -3,7 +3,7 @@ import { desktop, type Cancellable, type OpOutcome, type OpProgress } from "@/ap
 import { formatBytes } from "@/lib/diff";
 import { translate } from "@/i18n";
 
-export type OpName = "push" | "update" | "sparse" | "clone" | "switch" | "revert" | "merge" | "restore" | "shelve";
+export type OpName = "push" | "update" | "sparse" | "clone" | "switch" | "revert" | "merge" | "restore" | "shelve" | "externals";
 
 export type OpState = { op: OpName; progress?: OpProgress; cancelling: boolean };
 
@@ -57,7 +57,7 @@ export function useRepoOperation(root: string, handlers: Handlers) {
   return { state, run, cancel };
 }
 
-const verbs: Record<OpName, string> = { push: translate("useRepoOperation.pushing"), update: translate("useRepoOperation.updating"), sparse: translate("useRepoOperation.updatingCheckout"), clone: translate("useRepoOperation.cloning"), switch: translate("useRepoOperation.switching"), revert: translate("useRepoOperation.reverting"), merge: translate("useRepoOperation.merging"), restore: translate("useRepoOperation.gettingVersion"), shelve: translate("useRepoOperation.shelving") };
+const verbs: Record<OpName, string> = { push: translate("useRepoOperation.pushing"), update: translate("useRepoOperation.updating"), sparse: translate("useRepoOperation.updatingCheckout"), clone: translate("useRepoOperation.cloning"), switch: translate("useRepoOperation.switching"), revert: translate("useRepoOperation.reverting"), merge: translate("useRepoOperation.merging"), restore: translate("useRepoOperation.gettingVersion"), shelve: translate("useRepoOperation.shelving"), externals: translate("useRepoOperation.syncingExternals") };
 
 export function describeProgress(state: OpState): { label: string; percent?: number } {
   const p = state.progress;
@@ -66,6 +66,8 @@ export function describeProgress(state: OpState): { label: string; percent?: num
   if (p.phase === "queued") {
     return { label: p.ahead > 0 ? translate("repoOperation.waiting", { count: p.ahead }) : translate("useRepoOperation.waitingForAnotherOperation") };
   }
+  if (p.phase === "externals") return { label: translate("useRepoOperation.text", { value: verbs.externals }) };
+  if (p.phase === "external" && p.external) return { label: translate("useRepoOperation.externalDone", { path: p.external.path }) };
   if (p.phase === "verify" && p.objectsTotal > 0) {
     return { label: translate("repoOperation.verifying", { count: p.objectsTotal }) };
   }

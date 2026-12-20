@@ -14,7 +14,8 @@ const EventOpProgress = "op:progress"
 
 // OpProgress reports a running push or update. Phase is "queued" while
 // another operation holds the clone, then the daemon's phase names (push,
-// update, upload, download).
+// update, upload, download), and "external" with External set each time an
+// external is done (SyncExternals and the externals step of Update/Switch).
 type OpProgress struct {
 	Root         string `json:"root"`
 	Op           string `json:"op"`
@@ -24,6 +25,8 @@ type OpProgress struct {
 	ObjectsTotal int64  `json:"objectsTotal"`
 	BytesDone    int64  `json:"bytesDone"`
 	BytesTotal   int64  `json:"bytesTotal"`
+	// External is the external just finished while Phase is "external".
+	External *ExternalResult `json:"external,omitempty"`
 }
 
 type OpOutcome struct {
@@ -34,6 +37,9 @@ type OpOutcome struct {
 	Merge      *MergeOutcome      `json:"merge,omitempty"`
 	Shelf      *Shelf             `json:"shelf,omitempty"`
 	ShelfApply *ShelfApplyOutcome `json:"shelfApply,omitempty"`
+	// Externals is the externals step of Update/Switch/Clone or the result
+	// of SyncExternals; unset when it did not run.
+	Externals *ExternalsOutcome `json:"externals,omitempty"`
 }
 
 // Push uploads the staged files and commits them with message. Cancelling the
@@ -89,6 +95,10 @@ func (s *Service) streamOp(ctx context.Context, client daemonpb.NipaDaemonClient
 			progress.Phase = p.GetPhase()
 			progress.ObjectsDone, progress.ObjectsTotal = p.GetObjectsDone(), p.GetObjectsTotal()
 			progress.BytesDone, progress.BytesTotal = p.GetBytesDone(), p.GetBytesTotal()
+		case ev.GetExternal() != nil:
+			progress.Phase = "external"
+			r := toExternalResult(ev.GetExternal())
+			progress.External = &r
 		case ev.GetFailure() != nil:
 			return OpOutcome{}, failureError(ev.GetFailure())
 		default:
@@ -118,6 +128,9 @@ func toOutcome(result *daemonpb.OpResult) OpOutcome {
 	if r := result.GetRestore(); r != nil {
 		return OpOutcome{CommitID: r.GetCommitId()}
 	}
+	if e := result.GetExternals(); e != nil {
+		return OpOutcome{Externals: toExternalsOutcome(e)}
+	}
 	sync := result.GetSync()
-	return OpOutcome{Branch: sync.GetBranch(), CommitID: sync.GetCommitId()}
+	return OpOutcome{Branch: sync.GetBranch(), CommitID: sync.GetCommitId(), Externals: toExternalsOutcome(sync.GetExternals())}
 }

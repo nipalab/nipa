@@ -109,6 +109,11 @@ nipa update
   nipa versions refuse to open it.
 - The target must be empty or not exist yet; to adopt a folder that already
   has files, use `nipa init` (see "Start from an existing folder").
+- `--externals=none|default|all` (default `default`) syncs the externals the
+  project declares in `.nipaexternals` after the clone: `default` skips
+  `optional` entries, `all` includes them, `none` (or `--no-externals`) skips
+  the step. The same flags exist on `nipa update` and `nipa switch` (see
+  "Externals").
 
 `nipa add` marks files, and directories recursively, for the next push. Files
 that are unchanged are skipped cheaply. Paths are **relative to the repository
@@ -190,7 +195,10 @@ Shows the working copy state, using these markers:
 | `C` | Conflict from a merge or revert |
 
 Flags: `--no-cache` rehashes every tracked file instead of trusting the stat
-cache, `--json` prints the machine-readable form. The header shows the current
+cache, `--json` prints the machine-readable form, `--externals` runs a full
+status inside every external. An `Externals:` section lists the externals that
+are not `ok` (from local metadata only; with `--externals`, every external and
+its file changes); JSON carries them as `externals`. The header shows the current
 branch, or `HEAD detached at tag "..."` while a release tag is checked out, and
 `Root: <folder>/` in a clone made with `nipa clone --root`.
 
@@ -276,6 +284,77 @@ there`.
 | `nipa tag -d <name>` | Delete a tag, freeing the name. |
 
 Tag names are project-scoped and unique; `--json` is available when listing.
+`nipa tag -c` warns when externals are not pinned (floating or tag-only
+entries): `N externals are not pinned; the tag will not reproduce them`.
+
+## Externals
+
+Externals bring another project, or a folder of one, into the working copy as
+a nested working copy (like `svn:externals` or git submodules; design in
+`docs/EXTERNALS.md`). They are declared in the tracked `.nipaexternals` at the
+root, one line per external:
+
+```
+third_party/engine   ../engine        commit=4fz1k9q2ab branch=main
+Packages/com.acme.ui /acme/ui-kit     tag=v2.1.0 commit=9kk20xq1zz
+art/shared           ../art-lib       commit=7qq1x0aa2b sparse=textures optional
+vendor/physics       ../physics       commit=2bb9k1m0qq root=src
+tools/lib            ../lib           branch=main float
+```
+
+Each external is an ordinary working copy with its own `.nipa`: `cd` into it
+to switch, edit and push. The parent never tracks, scans or pushes its files.
+
+| Command | Effect |
+| --- | --- |
+| `nipa externals` / `nipa externals list [--json] [--status]` | Path, URL, pin, checked-out commit and state of each external (nested ones too). States: `ok`, `missing`, `moved` (you checked out another commit inside), `modified` (only with `--status`), `not pinned` (floating or tag-only), `optional` (not checked out), `out of date` (the file changed since the last sync), `outside sparse`, `no access`, `error`. Without `--status` nothing is hashed and the server is not asked. |
+| `nipa externals add <path> <url> [--branch b \| --tag t \| --commit id] [--float] [--root p] [--sparse a,b] [--optional]` | Declare an external, stage `.nipaexternals` and check the external out. The pin defaults to the head commit of `--branch` (or of the default branch), recorded with `branch=` so `bump` can move it; `--tag` records the tag and the commit it names; `--float` follows the branch head instead of pinning. |
+| `nipa externals remove <path> [--keep-files]` | Remove the line and stage the file. The nested copy is deleted only when clean (no local changes, untracked files, shelves or pending merge/revert); otherwise it stays as an undeclared nested working copy. |
+| `nipa externals sync [<path>...] [--force] [--externals=default\|all]` | Bring the externals to the file (what clone/update/switch run afterwards). |
+| `nipa externals pin [<path>...]` | Record each external's checked-out commit as `commit=` (after you pushed inside it), stage the file. A floating entry becomes pinned; a copy with a pending merge or revert is refused. |
+| `nipa externals bump [<path>...] [--force]` | Move entries with `branch=` to the head of their branch, stage the file and sync them. |
+
+The editing commands (`add`, `remove`, `pin`, `bump`) rewrite only the lines
+they touch, so comments and order are kept, and refuse while the parent's HEAD
+is detached (the staged change could not be pushed); the result is staged, push
+it to share it.
+
+URLs: absolute (`host[:port]/org/project`, another server allowed), same server
+(`/org/project`) or same org (`../project`); a URL path is a sparse prefix as in
+`nipa clone`. `root=` mounts a folder of the project as the external's root (a
+re-rooted clone, see `nipa clone --root`); `sparse=` is relative to it.
+
+After `nipa clone`, `nipa update` and `nipa switch` succeed, the externals are
+synced (`--externals=none|default|all`, `--no-externals`):
+
+- a new entry is cloned, detached at its pin (`commit=`), at its tag
+  (tag-only), or on its branch (`float`); `optional` entries only with
+  `--externals=all`, but once checked out they are synced like the others
+  (deleting the folder drops it again);
+- a changed pin switches the external; local changes the switch would
+  overwrite refuse it like a normal update (`--force` overwrites);
+- a floating external is updated, a tag-only one follows its tag;
+- an external you moved yourself (another commit checked out inside while the
+  file kept the pin) is left alone and reported as `moved`;
+- an entry that left the file has its copy deleted when clean, kept otherwise;
+- a `sparse=` change is applied; a `nipa sparse-checkout` made inside the
+  external is kept while the file's `sparse=` does not change;
+- entries outside the parent's sparse checkout are skipped, and an entry
+  where the parent itself tracks files is refused;
+- externals of externals are synced too (8 levels at most; a cycle is
+  refused).
+
+Each external prints one line (`external third_party/engine: switched to
+9kk20xq1zz`). The parent operation is never undone: when some externals could
+not be synced (no access, not logged in to their server, refused local
+changes, ...) the command prints `N externals not synced: ...` on stderr and
+exits 1. When the parent was already up to date, the externals check reads only
+local state, plus one request per floating or tag-only external. The source of
+truth is the working `.nipaexternals`: one with local changes is used with a
+warning. `nipa push` refuses a malformed `.nipaexternals` before uploading.
+`nipa merge` merges the file as text (two bumps of the same external conflict)
+and does not sync externals: run `nipa externals sync` afterwards. Externals are
+not available inside a re-rooted clone.
 
 ## Merge and revert
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowDownToLine, FolderTree, GitBranch, GitMerge, Search, Tag, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, FolderTree, GitBranch, GitCommitHorizontal, GitMerge, Search, Tag, Trash2 } from "lucide-react";
 import { desktop, type ChangeSet, type ConflictSet, type OpOutcome, type Repo, type RepoActivity, type ShelveInput } from "@/api/desktop";
 import { BranchesView } from "@/components/branches/BranchesView";
 import { ChangesView } from "@/components/changes/ChangesView";
@@ -27,6 +27,7 @@ import { usePersistedState } from "@/hooks/usePersistedState";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { RepoNavContext, type RepoNav } from "@/hooks/useTextTools";
 import { shortId } from "@/lib/history";
+import { checkedOutAt, checkedOutAtTitle, detachedLabel, detachedOf } from "@/lib/detached";
 import { labels, useSimple } from "@/lib/mode";
 import { repoSetting } from "@/lib/settings";
 import { shortcutHint } from "@/lib/shortcuts";
@@ -51,9 +52,10 @@ type RepoViewProps = {
   intent?: Intent;
   leading?: ReactNode;
   onSearch?: () => void;
+  onOpenRepo?: (repo: Repo) => void;
 };
 
-export function RepoView({ repo, removing, onRemove, notify, activity, intent, leading, onSearch }: RepoViewProps) {
+export function RepoView({ repo, removing, onRemove, notify, activity, intent, leading, onSearch, onOpenRepo }: RepoViewProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const simple = useSimple();
@@ -120,7 +122,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
   const pending = changes.data?.pending;
   const conflicts = useQuery({ queryKey: ["conflicts", repo.root], queryFn: () => desktop.conflicts(repo.root), enabled: !repo.error && !!pending });
   const refresh = () => {
-    for (const key of ["changes", "diff", "locks", "history", "branches", "tags", "conflicts", "conflict-texts", "conflict-diff", "disk-usage", "files", "file", "blame", "shelves", "shelf-files", "activity"]) void queryClient.invalidateQueries({ queryKey: [key, repo.root] });
+    for (const key of ["changes", "diff", "locks", "history", "branches", "tags", "conflicts", "conflict-texts", "conflict-diff", "disk-usage", "files", "file", "blame", "shelves", "shelf-files", "activity", "externals"]) void queryClient.invalidateQueries({ queryKey: [key, repo.root] });
   };
   const finishing = useRef(false);
   const tagCheckout = useRef("");
@@ -155,15 +157,23 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
         if (outcome.merge?.conflicts?.length) setTab("conflicts");
         return;
       }
+      if (op === "externals") {
+        notify(...describeExternals(outcome));
+        return;
+      }
       if (op === "restore") {
         notify(translate("repoView.isNowTheVersion", { current: restored.current, value: shortId(outcome.commitId ?? "") }), "success");
         return;
       }
       void queryClient.invalidateQueries({ queryKey: ["repos"] });
       setUpdated(true);
-      if (op === "sparse") notify(translate("repoView.checkoutUpdated"), "success");
-      else if (op === "switch") notify(tagCheckout.current ? translate("repoView.checkedOutTag", { current: tagCheckout.current }) : translate("repoView.switchedTo", { branch: outcome.branch || repo.branch }), "success");
-      else notify(translate("repoView.upToDateWith", { branch: outcome.branch || repo.branch }), "success");
+      let text: string;
+      if (op === "sparse") text = translate("repoView.checkoutUpdated");
+      else if (op === "switch") text = tagCheckout.current ? translate("repoView.checkedOutTag", { current: tagCheckout.current }) : translate("repoView.switchedTo", { branch: outcome.branch || repo.branch });
+      else text = translate("repoView.upToDateWith", { branch: outcome.branch || repo.branch });
+      const ext = outcome.externals;
+      if (ext && externalsFailed(ext)) notify(translate("repoView.externalsNotSynced", { text, summary: externalsSummary(ext) }));
+      else notify(text, "success");
     },
     onError: (op, err) => {
       finishing.current = false;
@@ -179,6 +189,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
     },
   });
   const op = operation.state;
+  const head = detachedOf(changes.data);
   const detached = changes.data?.detached;
   const shelve = (input: Partial<ShelveInput>) => operation.run("shelve", () => desktop.shelve(repo.root, input));
   const shelveThen = (paths: string[], name: string, next: () => void) => {
@@ -212,6 +223,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
       },
     });
   };
+  const syncExternals = (paths: string[]) => operation.run("externals", () => desktop.syncExternals(repo.root, paths));
   const revert = (mode: "continue" | "skip" | "abort") => operation.run("revert", () => desktop.revert(repo.root, { mode }));
   const merge = (source: string) => operation.run("merge", () => desktop.merge(repo.root, source));
   const abortMerge = () => operation.run("merge", () => desktop.abortMerge(repo.root));
@@ -233,7 +245,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
   const busyNote = () => notify(translate("repoView.waitUntilFinishes", { toLowerCase: opLabel[op!.op].toLowerCase() }));
   const startUpdate = () => {
     if (op) return busyNote();
-    if (detached) return notify(translate("repoView.checkedOutAtTag", { detached }));
+    if (head) return notify(checkedOutAt(head));
     if (maintenance.sync) return notify(maintenance.sync);
     guarded({ target: {}, verb: translate("repoView.updating"), shelfName: translate("repoView.beforeUpdating"), start: () => operation.run("update", () => desktop.update(repo.root)) });
   };
@@ -287,7 +299,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
         return checkoutTag(target);
       case "issue-branch":
         if (op) return busyNote();
-        if (detached) return notify(translate("repoView.checkedOutAtTag", { detached }));
+        if (head) return notify(checkedOutAt(head));
         if (maintenance.writes) return notify(maintenance.writes);
         return void branchFromIssue(target);
     }
@@ -326,10 +338,10 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
             {leading}
             <h1 className="truncate text-sm font-semibold">{repo.name}</h1>
             {!repo.error &&
-              (detached ? (
-                <Badge className="text-warning" title={translate("repoView.checkedOutAtTag2", { detached, branch: repo.branch })}>
-                  <Tag />
-                  {detached}
+              (head ? (
+                <Badge className="text-warning" title={checkedOutAtTitle(head, repo.branch)}>
+                  {head.kind === "commit" ? <GitCommitHorizontal /> : <Tag />}
+                  {detachedLabel(head)}
                 </Badge>
               ) : (
                 <Badge>
@@ -448,6 +460,8 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
                     notify={notify}
                     onOpenFile={showFile}
                     focusMessage={focusMessage}
+                    onSyncExternals={syncExternals}
+                    onOpenRepo={onOpenRepo}
                   />
                 ) : current === "history" ? (
                   <HistoryView
@@ -455,7 +469,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
                     path={historyNav?.path}
                     root={repo.root}
                     branch={repo.branch}
-                    detached={detached}
+                    detached={head}
                     busy={!!op}
                     notify={notify}
                     onRevert={(commit) => operation.run("revert", () => desktop.revert(repo.root, { target: commit.id }))}
@@ -512,7 +526,32 @@ const opLabel: Record<OpName, string> = {
   merge: translate("repoView.merge"),
   restore: translate("repoView.gettingTheVersion"),
   shelve: translate("repoView.shelving"),
+  externals: translate("repoView.externalsSync"),
 };
+
+// externalsSummary is the daemon's summary of failed externals, or the
+// failed results themselves when it sent none.
+export function externalsSummary(o: { error?: string; results?: { path: string; error?: string }[] | null }): string {
+  if (o.error) return o.error;
+  return (o.results ?? [])
+    .filter((r) => r.error)
+    .map((r) => `${r.path}: ${r.error}`)
+    .join("; ");
+}
+
+// externalsFailed: some externals failed, or the externals step could not run
+// at all (a malformed .nipaexternals: an error summary with no failed result).
+export function externalsFailed(ext: OpOutcome["externals"]): boolean {
+  return !!ext && (ext.failed > 0 || !!ext.error);
+}
+
+export function describeExternals(outcome: OpOutcome): [string, "error" | "success"] {
+  const ext = outcome.externals;
+  if (ext && externalsFailed(ext)) return [externalsSummary(ext), "error"];
+  const n = ext?.results?.length ?? 0;
+  if (n === 0) return [translate("repoView.noExternalsToSync"), "success"];
+  return [translate("repoView.externalsSynced", { count: n }), "success"];
+}
 
 export function describeShelve(outcome: OpOutcome): [string, "error" | "success" | undefined, boolean] {
   if (outcome.shelf) {
@@ -629,12 +668,17 @@ function Banners({ changes, conflicts: set, branch, busy, blocked: writes, onSwi
       </div>
     );
   }
-  if (changes.detached) {
+  const head = detachedOf(changes);
+  if (head) {
     return (
       <div role="status" className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-5 py-2 text-[12px]">
-        <Tag className="size-3.5 text-warning" />
+        {head.kind === "commit" ? <GitCommitHorizontal className="size-3.5 text-warning" /> : <Tag className="size-3.5 text-warning" />}
         <span className="mr-auto">
-          <Trans i18nKey="repoView.detachedNotice" values={{ tag: changes.detached }} components={[<span className="font-medium" />]} />
+          {head.kind === "commit" ? (
+            <Trans i18nKey="repoView.detachedNoticeCommit" values={{ commit: detachedLabel(head) }} components={[<span className="font-medium" />]} />
+          ) : (
+            <Trans i18nKey="repoView.detachedNotice" values={{ tag: head.name }} components={[<span className="font-medium" />]} />
+          )}
         </span>
         <Button size="sm" disabled={busy} onClick={() => onSwitch(branch)}>
           <GitBranch />

@@ -38,7 +38,7 @@ func (s *Server) ListRepos(context.Context, *daemonpb.ListReposRequest) (*daemon
 // Status returns the working-copy status from the clone's local snapshot and
 // stat cache; no_cache forces a full rehash of every tracked file.
 func (s *Server) Status(ctx context.Context, req *daemonpb.StatusRequest) (*daemonpb.StatusResponse, error) {
-	var status *clientDomain.Status
+	var resp *daemonpb.StatusResponse
 	err := s.repos.withRepo(ctx, req.GetRoot(), false, func(rp *repo) error {
 		gen := rp.changes.generation()
 		st, err := rp.wc.Status(ctx, usecase.StatusOptions{NoCache: req.GetNoCache()})
@@ -46,13 +46,14 @@ func (s *Server) Status(ctx context.Context, req *daemonpb.StatusRequest) (*daem
 			return err
 		}
 		rp.rememberStatus(gen, st)
-		status = st
+		resp = statusToPB(st)
+		resp.Externals, resp.Warnings = s.statusExternals(ctx, rp.root, resp.Warnings)
 		return nil
 	})
 	if err != nil {
 		return nil, toStatusError(err)
 	}
-	return statusToPB(status), nil
+	return resp, nil
 }
 
 // Stage adds paths to the staged set, unstages others, and returns the

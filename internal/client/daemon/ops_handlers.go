@@ -1,44 +1,72 @@
 package daemon
 
 import (
+	clientDomain "github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
 	"github.com/nipalab/nipa/internal/client/usecase"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// Update fetches the branch head and materializes it in the working copy.
+// Update fetches the branch head and materializes it in the working copy,
+// then syncs the externals (request field externals, default mode default,
+// like `nipa update`).
 func (s *Server) Update(req *daemonpb.UpdateRequest, stream daemonpb.NipaDaemon_UpdateServer) error {
 	ctx := stream.Context()
 	return s.runOp(ctx, req.GetRoot(), "update", stream.Send, func(rp *repo, progress *progressAdapter) (*daemonpb.OpEvent, error) {
 		if rp.update == nil {
 			return nil, status.Error(codes.FailedPrecondition, "update is not configured")
 		}
+		mode, err := usecase.ParseExternalsMode(req.GetExternals())
+		if err != nil {
+			return nil, err
+		}
 		if err := rp.update.Run(ctx, rp.root, progress); err != nil {
 			return nil, err
 		}
-		return syncResultEvent(rp.config().Branch, rp.headCommitID()), nil
+		ext := s.externalsStep(ctx, rp.root, mode, progress)
+		return syncResultWithExternals(rp.config().Branch, rp.headCommitID(), ext), nil
 	})
 }
 
 // Switch changes the configured branch and materializes its head, or detaches
-// HEAD at a tag when the request carries one.
+// HEAD at a tag or a commit when the request carries one, then syncs the
+// externals like `nipa switch`.
 func (s *Server) Switch(req *daemonpb.SwitchRequest, stream daemonpb.NipaDaemon_SwitchServer) error {
 	ctx := stream.Context()
 	return s.runOp(ctx, req.GetRoot(), "switch", stream.Send, func(rp *repo, progress *progressAdapter) (*daemonpb.OpEvent, error) {
 		if rp.update == nil {
 			return nil, status.Error(codes.FailedPrecondition, "switch is not configured")
 		}
-		if tag := req.GetTag(); tag != "" {
-			if err := rp.update.SwitchTag(ctx, rp.root, tag, progress); err != nil {
-				return nil, err
-			}
-			return syncResultEvent(rp.config().Branch, rp.headCommitID()), nil
-		}
-		if err := rp.update.Switch(ctx, rp.root, req.GetBranch(), progress); err != nil {
+		mode, err := usecase.ParseExternalsMode(req.GetExternals())
+		if err != nil {
 			return nil, err
 		}
-		return syncResultEvent(req.GetBranch(), rp.headCommitID()), nil
+		targets := 0
+		for _, t := range []string{req.GetBranch(), req.GetTag(), req.GetCommit()} {
+			if t != "" {
+				targets++
+			}
+		}
+		if targets > 1 {
+			return nil, clientDomain.NewUserError("switch takes one of branch, tag or commit")
+		}
+		branch := req.GetBranch()
+		switch {
+		case req.GetTag() != "":
+			err = rp.update.SwitchTag(ctx, rp.root, req.GetTag(), progress)
+			branch = rp.config().Branch
+		case req.GetCommit() != "":
+			err = rp.update.SwitchCommit(ctx, rp.root, req.GetCommit(), progress)
+			branch = rp.config().Branch
+		default:
+			err = rp.update.Switch(ctx, rp.root, branch, progress)
+		}
+		if err != nil {
+			return nil, err
+		}
+		ext := s.externalsStep(ctx, rp.root, mode, progress)
+		return syncResultWithExternals(branch, rp.headCommitID(), ext), nil
 	})
 }
 

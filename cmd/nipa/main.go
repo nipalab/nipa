@@ -59,6 +59,18 @@ func main() {
 	lockUsecase := usecase.NewFileLock(authUsecase, grpcClient, localrepo.NewLocalRepo())
 	tagUsecase := usecase.NewTag(authUsecase, grpcClient, localrepo.NewLocalRepo())
 	versionUsecase := usecase.NewVersion(grpcClient)
+	// One connection per external server, with its own session and login
+	// (a cross-server external prompts for its host).
+	externalsUsecase := newExternals(func() *grpc.Client {
+		transport := grpc.NewTransport()
+		session := usecase.NewSession(secureStorage, transport, prompter).
+			WithSSHLogin(resolveSigners(prompter.PromptPassphrase))
+		return grpc.NewClient(transport, session, clientOpts...)
+	}, func(c *grpc.Client) *usecase.Auth {
+		return usecase.NewAuth(c, secureStorage, prompter).
+			WithSSHLogin(resolveSigners(prompter.PromptPassphrase)).
+			WithCleartextWarning(os.Stderr)
+	})
 	registry := &Registry{
 		authUsecase:       authUsecase,
 		repoUsecase:       repoUsecase,
@@ -73,6 +85,7 @@ func main() {
 		lockUsecase:       lockUsecase,
 		tagUsecase:        tagUsecase,
 		versionUsecase:    versionUsecase,
+		externalsUsecase:  externalsUsecase,
 		blameUsecase:      usecase.NewBlame(authUsecase, grpcClient, localrepo.NewLocalRepo()),
 		gitImporter:       gitimport.NewImporter(gitimport.NewGRPCTransport(grpcClient)),
 	}

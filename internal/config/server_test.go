@@ -166,3 +166,12 @@ func TestDatabaseConnDurationsIgnoreNegatives(t *testing.T) {
 	require.Zero(t, cfg.DatabaseConnMaxLifetime())
 	require.Zero(t, cfg.DatabaseConnMaxIdleTime())
 }
+
+func TestPublicHosts(t *testing.T) {
+	require.Empty(t, (&Config{}).PublicHosts())
+	require.Equal(t, []string{"nipa.example.com", "localhost:6745"},
+		(&Config{PublicBaseURL: "https://Nipa.example.com/x", EmailBaseURL: "http://localhost:6745/"}).PublicHosts())
+	require.Equal(t, []string{"nipa.example.com"},
+		(&Config{PublicBaseURL: "nipa.example.com", EmailBaseURL: "https://nipa.example.com"}).PublicHosts())
+	require.Empty(t, (&Config{PublicBaseURL: "ftp://bad"}).PublicHosts())
+}

@@ -23,6 +23,7 @@ type fakeUsecaseContainer struct {
 	lock       *usecase.FileLock
 	tag        *usecase.Tag
 	version    *usecase.Version
+	externals  *usecase.Externals
 	blame      BlameRunner
 	gitImport  GitImporter
 }
@@ -42,8 +43,11 @@ func (f *fakeUsecaseContainer) Issue() *usecase.Issue     { return f.issue }
 func (f *fakeUsecaseContainer) Lock() *usecase.FileLock   { return f.lock }
 func (f *fakeUsecaseContainer) Tag() *usecase.Tag         { return f.tag }
 func (f *fakeUsecaseContainer) Version() *usecase.Version { return f.version }
-func (f *fakeUsecaseContainer) Blame() BlameRunner        { return f.blame }
-func (f *fakeUsecaseContainer) GitImport() GitImporter    { return f.gitImport }
+func (f *fakeUsecaseContainer) Externals() *usecase.Externals {
+	return f.externals
+}
+func (f *fakeUsecaseContainer) Blame() BlameRunner     { return f.blame }
+func (f *fakeUsecaseContainer) GitImport() GitImporter { return f.gitImport }
 
 func TestNewCli(t *testing.T) {
 	c := NewCli(&fakeUsecaseContainer{}, &fakeConnector{})
