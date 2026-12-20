@@ -258,9 +258,12 @@ Direct: `go build ./...`, `go vet ./...`, `go test ./...`.
 
 ## SonarQube / CI
 
-- CI runs `go build ./...`, `go vet ./...`, `go test -race -coverprofile=...
-  -coverpkg=./...` (cross-package coverage, so the REST/e2e integration tests
-  count towards the handler/usecase packages they exercise).
+- CI runs `go vet ./...` in the `lint` job and `go test -race -coverprofile=...
+  -coverpkg=./...` for the Go suite (cross-package coverage, so the REST/e2e
+  integration tests count towards the handler/usecase packages they exercise).
+  the slow packages listed in `HEAVY_GO_PACKAGES` (`.github/workflows/ci.yml`)
+  run in a parallel no-race job; `tests/cmd/covermerge` merges the profiles in
+  the `coverage` job before the 80% gate and SonarQube.
 - `sonar-project.properties` excludes generated code
   (`internal/repository/sqlc/**`, `ee/repository/postgres/sqlc/**`), swagger,
   and cmd mains from analysis; coverage expects `coverage.out`.

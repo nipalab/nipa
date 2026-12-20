@@ -7,6 +7,34 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
+env:
+  # Packages moved out of the race-enabled job because they dominate its wall
+  # time; they run in parallel without -race and their coverage is merged back.
+  HEAVY_GO_PACKAGES: |
+    github.com/nipalab/nipa/db
+    github.com/nipalab/nipa/ee/billing
+    github.com/nipalab/nipa/ee/chunkgc
+    github.com/nipalab/nipa/ee/e2e
+    github.com/nipalab/nipa/ee/repository/postgres
+    github.com/nipalab/nipa/ee/storageusage
+    github.com/nipalab/nipa/ee/treeconvert
+    github.com/nipalab/nipa/internal/chunker
+    github.com/nipalab/nipa/internal/client/cli
+    github.com/nipalab/nipa/internal/client/daemon
+    github.com/nipalab/nipa/internal/client/grpc
+    github.com/nipalab/nipa/internal/client/localrepo
+    github.com/nipalab/nipa/internal/client/mcp
+    github.com/nipalab/nipa/internal/client/sshkey
+    github.com/nipalab/nipa/internal/client/usecase
+    github.com/nipalab/nipa/internal/diff
+    github.com/nipalab/nipa/internal/e2e
+    github.com/nipalab/nipa/internal/gitimport
+    github.com/nipalab/nipa/internal/preview
+    github.com/nipalab/nipa/internal/repository/sqlite
+    github.com/nipalab/nipa/internal/serverapp
+    github.com/nipalab/nipa/internal/treeconvert
+    github.com/nipalab/nipa/internal/usecase
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -19,15 +47,80 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # go vet type-checks every package (tests included) and go test compiles
-      # them, so a separate `go build ./...` only adds a non-race build.
-      - name: Vet
-        run: go vet ./...
-
       - name: Run Tests & Generate Reports
         run: |
           set -o pipefail
-          go test -race -timeout 20m -covermode=atomic -coverprofile=coverage.out -coverpkg=./... ./... 2>&1 | tee report.json
+          packages=$(go list ./... | grep -v -F -x -f <(printf '%s\n' "$HEAVY_GO_PACKAGES"))
+          go test -race -timeout 20m -covermode=atomic -coverprofile=coverage.out -coverpkg=./... $packages 2>&1 | tee report.json
+
+      - name: Upload Go coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-race
+          path: |
+            coverage.out
+            report.json
+          retention-days: 1
+
+  # Runs beside the race-enabled suite instead of inside it; the packages in
+  # HEAVY_GO_PACKAGES dominate its wall time and run faster without -race.
+  # Their atomic coverage profiles are merged back in the coverage job.
+  heavy-tests:
+    name: Heavy Go tests (no race)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run Tests & Generate Coverage
+        run: |
+          set -o pipefail
+          go test -timeout 20m -covermode=atomic -coverprofile=coverage.out -coverpkg=./... $HEAVY_GO_PACKAGES 2>&1 | tee report.json
+
+      - name: Upload Go coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-heavy
+          path: |
+            coverage.out
+            report.json
+          retention-days: 1
+
+  coverage:
+    name: Go coverage gate
+    runs-on: ubuntu-latest
+    needs: [test, heavy-tests]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Download race coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-race
+          path: coverage-race
+
+      - name: Download heavy coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-heavy
+          path: coverage-heavy
+
+      - name: Merge coverage and reports
+        run: |
+          go run ./tests/cmd/covermerge -out coverage.out coverage-race/coverage.out coverage-heavy/coverage.out
+          cat coverage-race/report.json coverage-heavy/report.json > report.json
 
       - name: Enforce coverage threshold
         env:
@@ -128,6 +221,10 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Runs here instead of in the test job so it overlaps the Go suite.
+      - name: Vet
+        run: go vet ./...
+
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.14.0
@@ -199,7 +296,7 @@ jobs:
   sonarqube:
     name: SonarQube
     runs-on: ubuntu-latest
-    needs: [test, extra-coverage, godot-coverage]
+    needs: [coverage, extra-coverage, godot-coverage]
     steps:
       - uses: actions/checkout@v4
         with:
