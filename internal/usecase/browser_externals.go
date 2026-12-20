@@ -47,6 +47,9 @@ type ExternalTarget struct {
 	// Path is the folder of the target that the external mounts: root=,
 	// else the URL path; "" for the project root.
 	Path string
+	// PinNotFound is set when the commit pin is not a commit of the target:
+	// Rev is then empty and there is no revision to link to.
+	PinNotFound bool
 }
 
 // TreeExternal is an external in a tree listing: Name and Path are where it
@@ -357,7 +360,9 @@ func (b *Branch) externalTarget(ctx context.Context, e externals.Entry, origin E
 	if t.Path == "" {
 		t.Path = res.Path
 	}
-	t.Rev = b.externalRev(ctx, project.ID, e)
+	var ok bool
+	t.Rev, ok = b.externalRev(ctx, project.ID, e)
+	t.PinNotFound = !ok
 	return t
 }
 
@@ -378,21 +383,25 @@ func (b *Branch) readableProject(ctx context.Context, org, name string) *domain.
 }
 
 // externalRev is the revision of a readable target to browse an entry at.
-func (b *Branch) externalRev(ctx context.Context, projectID snow.ID, e externals.Entry) string {
+// ok is false for a commit pin that is not a commit of the target (a typo,
+// another project's commit): there is nothing to browse at, and falling back
+// to the default branch would show other content than the pin names.
+func (b *Branch) externalRev(ctx context.Context, projectID snow.ID, e externals.Entry) (string, bool) {
 	switch {
 	case e.Commit != "":
-		if id, ok := b.pinCommitID(ctx, projectID, e.Commit); ok {
-			return id.Base36()
+		id, ok := b.pinCommitID(ctx, projectID, e.Commit)
+		if !ok {
+			return "", false
 		}
-		return e.Commit
+		return id.Base36(), true
 	case e.Float:
-		return e.Branch
+		return e.Branch, true
 	case e.Tag != "" && b.tags != nil:
 		if tag, err := b.tags.GetTagByName(ctx, projectID, e.Tag); err == nil {
-			return tag.CommitID.Base36()
+			return tag.CommitID.Base36(), true
 		}
 	}
-	return ""
+	return "", true
 }
 
 // pinCommitID resolves a commit pin (hex hash or base36 id) to a commit of

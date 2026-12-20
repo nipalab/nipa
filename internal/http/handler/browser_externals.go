@@ -40,6 +40,7 @@ func toExternalResponse(ext usecase.TreeExternal) *model.ExternalResponse {
 		resp.Project = ext.Target.Org + "/" + ext.Target.Project
 		resp.Rev = ext.Target.Rev
 		resp.TargetPath = ext.Target.Path
+		resp.PinNotFound = ext.Target.PinNotFound
 	}
 	return resp
 }

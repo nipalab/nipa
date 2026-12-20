@@ -45,6 +45,9 @@ type ExternalResponse struct {
 	Rev        string `json:"rev,omitempty"`
 	TargetPath string `json:"target_path,omitempty"`
 	SubPath    string `json:"sub_path,omitempty"`
+	// PinNotFound marks a commit pin that is not a commit of Project: there
+	// is no revision to browse (Rev is empty), so clients must not link it.
+	PinNotFound bool `json:"pin_not_found,omitempty"`
 }
 
 // ExternalChangeResponse is one external a diff adds, removes, re-pins or

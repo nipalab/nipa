@@ -127,7 +127,9 @@ func TestBranch_PinCommits(t *testing.T) {
 	repo.EXPECT().GetCommitByHash(gomock.Any(), project, hash).Return(nil, domain.NewErrorRecordNotFound()).Times(2)
 	_, ok := uc.pinCommitID(ctx, project, hash.String())
 	require.False(t, ok)
-	require.Equal(t, hash.String(), uc.externalRev(ctx, project, externals.Entry{Commit: hash.String()}), "an unknown hex pin is linked as written")
+	rev, ok := uc.externalRev(ctx, project, externals.Entry{Commit: hash.String()})
+	require.False(t, ok, "an unknown pin has no revision to browse")
+	require.Empty(t, rev)
 }
 
 func TestBranch_ExternalsChanges_ReadsUnloadedSides(t *testing.T) {

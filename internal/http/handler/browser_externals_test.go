@@ -297,3 +297,20 @@ func TestHandler_MergeRequestDiffListsExternalsChanges(t *testing.T) {
 	require.Len(t, changes[0].Commits, 1)
 	require.Equal(t, f.engine[1].CommitID.Base36(), changes[0].Commits[0].ID)
 }
+
+func TestHandler_TreeExternalWithUnknownPin(t *testing.T) {
+	f := newExternalsFixture(t)
+	admin := &domain.Claims{UserID: f.env.userID, IsAdmin: true}
+	// A commit of another project is no commit of default/engine.
+	f.env.seedPushTo(t, "main", f.parent.CommitID.Base36(), map[string]string{
+		".nipaexternals": f.declaration(f.secret.CommitID.Base36(), true),
+	})
+	status, vendor := f.tree(t, admin, map[string]string{"rev": "main", "path": "vendor"})
+	require.Equal(t, http.StatusOK, status)
+	engine := entryByName(vendor.Entries, "engine").External
+	require.Equal(t, "default/engine", engine.Project)
+	require.True(t, engine.PinNotFound)
+	require.Empty(t, engine.Rev, "no revision to link to")
+	require.Equal(t, f.secret.CommitID.Base36(), engine.Commit, "the pin as written")
+	require.False(t, entryByName(vendor.Entries, "secret").External.PinNotFound)
+}

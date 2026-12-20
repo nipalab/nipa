@@ -24,7 +24,7 @@ function joinPath(...parts: (string | undefined)[]): string {
 // project's tree at the pinned revision; null when the target is not
 // browsable here.
 export function externalTreeUrl(external: ExternalResponse): string | null {
-  if (!external.project) return null
+  if (!external.project || external.pin_not_found) return null
   const [org, project] = splitProject(external.project)
   return treeUrl(org, project, external.rev ?? '', joinPath(external.target_path, external.sub_path))
 }
@@ -66,6 +66,7 @@ export function ExternalTarget({ external }: { external: ExternalResponse }) {
         <Mono>{external.url}</Mono>
       )}{' '}
       @ <Mono>{pin}</Mono>
+      {external.pin_not_found && <span style={{ color: 'var(--fgColor-danger)' }}> (commit not found in {external.project})</span>}
       {external.optional && <span style={{ color: 'var(--fgColor-muted)' }}> · optional</span>}
     </span>
   )

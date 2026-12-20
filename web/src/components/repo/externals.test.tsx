@@ -46,6 +46,7 @@ describe('external helpers', () => {
     expect(externalTreeUrl({ ...ENGINE, sub_path: 'math/vec' })).toBe('/acme/engine/tree/4fz1k9q2ab12/src/math/vec')
     expect(externalTreeUrl({ ...ENGINE, rev: undefined, target_path: undefined })).toBe('/acme/engine/tree')
     expect(externalTreeUrl(OFF_SERVER)).toBeNull()
+    expect(externalTreeUrl({ ...ENGINE, rev: undefined, pin_not_found: true })).toBeNull()
   })
 
   it('names what an external follows', () => {
@@ -81,6 +82,16 @@ describe('RepoTree externals', () => {
     const legacy = container.querySelector('[data-external="vendor/legacy"]')!
     expect(legacy.querySelector('a[aria-label="Tracked files at legacy"]')?.getAttribute('href')).toBe('/acme/game/tree/main/vendor/legacy')
     expect(container.textContent).toContain('keep.txt')
+  })
+})
+
+describe('ExternalTarget', () => {
+  it('shows an unknown pin as text with a note', async () => {
+    const container = await mount(<RepoTree org="acme" project="game" rev="main" entries={[
+      { name: 'engine', path: 'engine', type: 'external', kind: 'external', external: { ...ENGINE, path: 'engine', rev: undefined, pin_not_found: true } },
+    ]} />)
+    expect(container.querySelector('a')).toBeNull()
+    expect(container.textContent).toContain('commit not found in acme/engine')
   })
 })
 

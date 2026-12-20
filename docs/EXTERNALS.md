@@ -606,12 +606,14 @@ All additive; the free and enterprise servers share it through
   (only possible from before the push check) keeps its `type` and gains
   `kind`/`external`. `external` is `{path, url, commit?, tag?, branch?,
   float?, root?, optional?}` as written, plus `project` (`org/project`),
-  `rev` and `target_path` only when the URL names a project of this server
+  `rev`, `target_path` and `pin_not_found` only when the URL names a project of this server
   that the caller can read (`ResolveBySlug` + `HasProjectAccess(read)`, the
   check the browser itself uses). `rev` is the commit pin (a hex pin
   resolved to its id), the commit of a followed tag, the branch of a
-  floating entry, or empty (default branch); `target_path` is `root=`, else
-  the URL path. A missing or unreadable target shows only what the file
+  floating entry, or empty (default branch); a commit pin that is not a
+  commit of the target gives no `rev` and `pin_not_found: true`, and the SPA
+  shows it as text rather than linking another revision. `target_path` is
+  `root=`, else the URL path. A missing or unreadable target shows only what the file
   already says, so the listing never confirms that a project exists.
 - **This server.** Relative URLs (`/org/project`, `../project`, resolved
   against the parent's org) always; an absolute URL when its host is the

@@ -156,6 +156,8 @@ export interface ExternalResponse {
   rev?: string
   target_path?: string
   sub_path?: string
+  // pin_not_found: the commit pin is not a commit of project; nothing to link.
+  pin_not_found?: boolean
 }
 
 export interface TreeEntryResponse {
