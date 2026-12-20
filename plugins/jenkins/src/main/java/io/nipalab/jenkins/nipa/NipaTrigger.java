@@ -280,12 +280,30 @@ public class NipaTrigger extends Trigger<Job<?, ?>> {
             if (org == null) {
                 return FormValidation.ok();
             }
-            if (!NipaGlobalConfiguration.get().bindings(server, org, project).isEmpty()) {
-                return FormValidation.ok();
+            List<NipaBinding> bindings = NipaGlobalConfiguration.get().bindings(server, org, project);
+            String where = server == null ? "" : " under server '" + server + "'";
+            if (bindings.isEmpty()) {
+                return FormValidation.warning("No Nipa project " + org + "/" + project + " is configured" + where
+                        + " in Manage Jenkins → System → Nipa; deliveries for it will be rejected.");
             }
-            return FormValidation.warning("No Nipa project " + org + "/" + project + " is configured"
-                    + (server == null ? "" : " under server '" + server + "'")
-                    + " in Manage Jenkins → System → Nipa; deliveries for it will be rejected.");
+            // A binding only helps when its credentials resolve: without a webhook
+            // secret every delivery is 401, without a token nothing is scheduled.
+            boolean anySecret = false;
+            for (NipaBinding b : bindings) {
+                boolean secret = b.project().webhookSecret() != null;
+                if (secret && b.project().token() != null) {
+                    return FormValidation.ok();
+                }
+                anySecret |= secret;
+            }
+            if (!anySecret) {
+                return FormValidation.warning("Nipa project " + org + "/" + project + where
+                        + " has no webhook secret credential (missing or not selected) in Manage Jenkins → System → Nipa;"
+                        + " deliveries for it will be rejected.");
+            }
+            return FormValidation.warning("Nipa project " + org + "/" + project + where
+                    + " has no service token credential (missing or not selected) in Manage Jenkins → System → Nipa;"
+                    + " deliveries are accepted but no build can be scheduled.");
         }
 
         @POST

@@ -169,7 +169,10 @@ properties([pipelineTriggers([
 - `org`, `project` — the project slugs. They must match a project configured
   under the server (any server when `server` is empty); otherwise the form
   warns *No Nipa project acme/game is configured ...; deliveries for it will
-  be rejected*, because there is no secret to verify them with.
+  be rejected*, because there is no secret to verify them with. It also warns
+  when the configured project's webhook secret credential is missing or not
+  selected (deliveries are rejected with 401), or when its service token is
+  missing (deliveries are accepted but no build can be scheduled).
 - `events` — comma or space separated; default as above.
 - `branchRegex` — optional, whole-string match against the pushed branch
   (`push`) or the merge request **target** branch (`mr.*`); tag events ignore it.

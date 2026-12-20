@@ -400,8 +400,10 @@ class NipaConfigurationTest {
 
     @Test
     void triggerWarnsWhenTheProjectIsNotConfigured(JenkinsRule j) throws Exception {
+        TestSupport.addSecret("tok", TestSupport.TOKEN);
+        TestSupport.addSecret("hook", TestSupport.SECRET);
         NipaServer server = new NipaServer("nipa", "https://nipa.example.com");
-        server.setProjects(List.of(new NipaProject("acme", "game")));
+        server.setProjects(List.of(TestSupport.project("acme", "game", "tok", "hook")));
         NipaGlobalConfiguration.get().setServers(List.of(server, new NipaServer("other", "https://other.example.com")));
         FreeStyleProject p = j.createFreeStyleProject();
         NipaTrigger.DescriptorImpl d = j.jenkins.getDescriptorByType(NipaTrigger.DescriptorImpl.class);
@@ -423,5 +425,43 @@ class NipaConfigurationTest {
         // no job context or no CONFIGURE: nothing is revealed
         assertEquals(FormValidation.Kind.OK, d.doCheckProject(null, "tools", "acme", "").kind);
         assertEquals(FormValidation.Kind.OK, d.doCheckOrg(null, "").kind);
+    }
+
+    @Test
+    void triggerWarnsWhenTheBindingCannotAuthenticate(JenkinsRule j) throws Exception {
+        TestSupport.addSecret("tok", TestSupport.TOKEN);
+        TestSupport.addSecret("hook", TestSupport.SECRET);
+        NipaServer server = new NipaServer("nipa", "https://nipa.example.com");
+        server.setProjects(List.of(
+                TestSupport.project("acme", "nohook", "tok", null),
+                TestSupport.project("acme", "gonehook", "tok", "deleted"),
+                TestSupport.project("acme", "notoken", null, "hook"),
+                TestSupport.project("acme", "split", null, "hook")));
+        NipaServer other = new NipaServer("other", "https://other.example.com");
+        other.setProjects(List.of(TestSupport.project("acme", "split", "tok", null)));
+        NipaGlobalConfiguration.get().setServers(List.of(server, other));
+        FreeStyleProject p = j.createFreeStyleProject();
+        NipaTrigger.DescriptorImpl d = j.jenkins.getDescriptorByType(NipaTrigger.DescriptorImpl.class);
+
+        for (String project : List.of("nohook", "gonehook")) {
+            FormValidation v = d.doCheckProject(p, project, "acme", "");
+            assertEquals(FormValidation.Kind.WARNING, v.kind, project);
+            assertTrue(v.getMessage().contains("has no webhook secret credential"), v.getMessage());
+            assertTrue(v.getMessage().contains("will be rejected"), v.getMessage());
+        }
+        FormValidation noToken = d.doCheckProject(p, "notoken", "acme", "nipa");
+        assertEquals(FormValidation.Kind.WARNING, noToken.kind);
+        assertTrue(noToken.getMessage().contains("has no service token credential"), noToken.getMessage());
+        // neither server's binding has both credentials: a secret exists, so the token is what's missing
+        FormValidation split = d.doCheckProject(p, "split", "acme", "");
+        assertEquals(FormValidation.Kind.WARNING, split.kind);
+        assertTrue(split.getMessage().contains("has no service token credential"), split.getMessage());
+        // the warning never reveals credential ids
+        assertFalse(d.doCheckProject(p, "gonehook", "acme", "").getMessage().contains("deleted"));
+        // once one binding is complete the form is happy
+        TestSupport.addSecret("hook2", "other-secret");
+        other.setProjects(List.of(TestSupport.project("acme", "split", "tok", "hook2")));
+        assertEquals(FormValidation.Kind.OK, d.doCheckProject(p, "split", "acme", "").kind);
+        assertEquals(FormValidation.Kind.WARNING, d.doCheckProject(p, "split", "acme", "nipa").kind);
     }
 }
