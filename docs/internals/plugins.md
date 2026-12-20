@@ -110,8 +110,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   private `.hpi` (`make jenkins-build` -> `bin/nipa-jenkins.hpi`). Unlike the
   editor plugins it never talks to the daemon: it uses the REST API with a
   project service token, receives webhooks and runs the `nipa` CLI on agents
-  for checkouts (Multibranch `SCMSource` + `SCM` since phase 3; no polling,
-  empty changelogs):
+  for checkouts (Multibranch `SCMSource` + `SCM` since phase 3; automatic MR
+  checks, changelogs and web UI links since phase 4; no polling):
   `NipaGlobalConfiguration` (list of `NipaServer`: id, URL, skip-TLS, and a
   nested repeatable list of `NipaProject`: org,
   project, service-token and webhook-secret Secret-text credential ids, because
@@ -205,8 +205,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   lightweight Jenkinsfile; `NipaSCM` (`build(head, rev)`): `checkout` runs
   `NipaCheckout` with `fixedRef` (branch/MR source pinned to the commit, or the
   tag), env = build env + the agent computer's `PATH`, adds
-  `NipaCheckoutAction`; `NullChangeLogParser`, no polling; descriptor not
-  applicable to jobs; `NipaBranchEnvironmentContributor` gives Multibranch
+  `NipaCheckoutAction` (now with the web project URL), then writes the
+  changelog; no polling; descriptor not applicable to jobs; `NipaBranchEnvironmentContributor` gives Multibranch
   builds `NIPA_SERVER/ORG/PROJECT/BRANCH/TAG/MR_*/HEAD_COMMIT` (head from
   `SCMHead.HeadByItem`, commit from `SCMRevisionAction`) so
   `nipaReportCheck`/`nipaCheckout()` work unchanged; `NipaSCMHeadEvent`
@@ -214,7 +214,42 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `SCMSourceOwner` has a matching source; push/branch.*/tag.*/mr.* mapped to
   CREATED/UPDATED/REMOVED, MR events also name the source branch head; heads
   without revisions, the source re-reads REST; `WebhookPayload` reads
-  `changes[0].created` and `branch.name` of `branch.*`). Tests: JUnit 5 +
+  `changes[0].created` and `branch.name` of `branch.*`). Phase 4:
+  `NipaReportChecksTrait` (`@Symbol("nipaReportChecks")`, `checkName` setter,
+  default `jenkins`, no context effect) is in `defaultTraits()`;
+  `NipaSCMSource.traitsVersion` (1 for new sources, absent = 0 in phase-3
+  XML) makes `readResolve` append the trait once to old sources, so removal
+  persists afterwards; `reportChecksTrait()` looks it up. `NipaAutoChecks`
+  (`RunListener`): for runs whose job's `SourceByItem` is a `NipaSCMSource`
+  with the trait and whose `HeadByItem` is a `NipaMergeRequestSCMHead`,
+  `onStarted` posts `pending` and `onCompleted` posts `success` (SUCCESS) /
+  `failed` (anything else) through `NipaApiClient.reportCheck(..., 10s
+  timeout)`, `head_commit_id` = `SCMRevisionAction` revision (manual builds at
+  start: `source.fetch(head)`), `details_url` = root URL + `run.getUrl()` or
+  omitted; every outcome is one build-log line, nothing throws (409 =
+  "skipped, MR head moved"); the final report is skipped when
+  `NipaReportedChecksAction` (InvisibleAction, names recorded by
+  `NipaReportCheckStep` before its POST) has the same name. Changelog:
+  `NipaChangeLog.previousCommit` = first `NipaSCMRevision` in the
+  `SCMRevisionAction`s of up to 20 earlier builds; `compute` reads
+  `NipaApiClient.getCommitLog` (`GET .../commits?branch=&start=&limit=101`,
+  no `branch` for tags) until the previous id, caps at 100 (log line), empty
+  + log line when the previous id is not in the history, API errors = empty +
+  log; JSON file read by `NipaChangeLogParser` into `NipaChangeLogSet`
+  (`Entry`: id, msg, author name/email, `created_at` ms, no paths;
+  `getAuthor` = `User.getById(name, false)` else unknown, never created;
+  `index.jelly`/`digest.jelly`); `NipaSCM.getBrowser()` =
+  `NipaRepositoryBrowser` (project web URL, `getChangeSetLink` =
+  `/commits/<id>`). Links: `NipaWebLinks` (web routes of `web/src/App.tsx`:
+  `/{org}/{project}`, `/tree/{branch}`, `/tags`, `/merges/{n}`,
+  `/commits/{id}`, `encode` like `encodeURIComponent`); `NipaSCMSource`
+  `retrieveActions(event)` (project) and `retrieveActions(head)` (branch,
+  MR with title, tag list) return `ObjectMetadataAction` + `NipaLinkAction`
+  (sidebar link with absolute `urlName`, icon `webapp/images/nipa.svg`);
+  `NipaRunLinks` (`TransientActionFactory<Run>`, nothing stored): Multibranch
+  revision → commit link, else `NipaEnvironmentAction` MR + head commit, else
+  `NipaCheckoutAction` commit / tag list / branch. `nipaCheckout` writes no
+  changelog (not an SCM). Tests: JUnit 5 +
   `@WithJenkins` + an in-process `FakeNipa` (`com.sun.net.httpserver`), a
   `FakeCli` shell script standing in for `nipa` (logs argv and whether the
   token env is set), an in-process release server for the installer, and
@@ -222,6 +257,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `NipaMultibranchTest` (`WorkflowMultiBranchProject` indexing, lightweight
   Jenkinsfile, `checkout scm` with `FakeCli`, `nipaReportCheck` in `MR-3`,
   webhook → event → build, `mr.closed` → dead job, `configRoundtrip`),
+  `NipaAutoChecksTest` (pending/success/failed, rename, opt-out, phase-3 XML
+  migration, manual same-name / other-name, 409/500, no root URL),
+  `NipaChangeLogTest` (two builds, cap, reset, API error, rendering, browser),
+  `NipaLinksTest` (routes, metadata, job/build links),
   `NipaCheckoutRealCliTest` (skipped unless `NIPA_IT_CLI`, `NIPA_IT_SERVER`,
   `NIPA_IT_ORG`, `NIPA_IT_PROJECT`, `NIPA_IT_TOKEN` are set);
   `make jenkins-test` = `./mvnw -B verify` (tests, SpotBugs, JaCoCo >= 80%

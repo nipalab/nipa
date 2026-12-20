@@ -1,0 +1,26 @@
+<?jelly escape-by-default='true'?>
+<!-- The Changes page of a build: every Nipa commit since the previous build. -->
+<j:jelly xmlns:j="jelly:core">
+  <j:set var="browser" value="${it.browser}"/>
+  <h2>Nipa commits</h2>
+  <table class="pane jenkins-pane nipa-changelog">
+    <j:forEach var="cs" items="${it.logs}">
+      <tr class="pane">
+        <td class="changeset">
+          <a id="detail${cs.commitId}" name="detail${cs.commitId}"/>
+          <div class="changeset-message">
+            <b>
+              <j:set var="link" value="${browser == null ? null : browser.getChangeSetLink(cs)}"/>
+              <j:choose>
+                <j:when test="${link != null}"><a href="${link}">${cs.commitId}</a></j:when>
+                <j:otherwise>${cs.commitId}</j:otherwise>
+              </j:choose>
+              by ${cs.authorName}
+            </b>
+            <pre style="white-space: pre-wrap">${cs.msg}</pre>
+          </div>
+        </td>
+      </tr>
+    </j:forEach>
+  </table>
+</j:jelly>

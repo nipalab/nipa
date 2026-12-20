@@ -67,7 +67,15 @@ public final class NipaModels {
     public record Commit(
             @JsonProperty("id") String id,
             @JsonProperty("message") String message,
-            @JsonProperty("author_name") String authorName) {}
+            @JsonProperty("author_name") String authorName,
+            @JsonProperty("author_email") String authorEmail,
+            @JsonProperty("created_at") String createdAt) {
+
+        /** {@code created_at} in epoch milliseconds, 0 when absent or unreadable. */
+        public long createdAtMillis() {
+            return epochMillis(createdAt);
+        }
+    }
 
     /**
      * {@code GET .../merge-requests/{number}} ({@code MergeRequestResponse}). It

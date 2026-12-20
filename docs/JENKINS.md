@@ -9,9 +9,10 @@ It covers the webhook trigger, the `NIPA_*` build variables and the
 `nipaReportCheck` step (phase 1), checking projects out on agents with the
 `nipa` CLI (phase 2): a **Nipa CLI** tool installer under Manage Jenkins →
 Tools and the `nipaCheckout` step / *Check out from Nipa* Freestyle build
-step, and a **Multibranch Pipeline** branch source (phase 3, see
-[Multibranch Pipeline](#multibranch-pipeline)). Polling and changelogs are not
-part of it.
+step, a **Multibranch Pipeline** branch source (phase 3, see
+[Multibranch Pipeline](#multibranch-pipeline)) and, for Multibranch jobs,
+automatic merge request checks, changelogs and links to the Nipa web UI
+(phase 4). SCM polling is not part of it.
 
 ## Requirements
 
@@ -60,8 +61,8 @@ As a project admin, **Settings → Service tokens** (or
 
 | Scope | Used for |
 | --- | --- |
-| `read` | resolving the branch / tag / merge request head for each webhook; Multibranch indexing (`GET .../branches`, `.../tags`, `.../merge-requests`, `.../commits`) |
-| `checks:write` | `nipaReportCheck` |
+| `read` | resolving the branch / tag / merge request head for each webhook; Multibranch indexing (`GET .../branches`, `.../tags`, `.../merge-requests`, `.../commits`) and changelogs (`GET .../commits?start=`) |
+| `checks:write` | `nipaReportCheck`; automatic merge request checks of Multibranch `MR-<n>` jobs |
 | `contents:read` | `nipaCheckout` and Multibranch `checkout scm` (`nipa clone` / `switch` / `update` on the agent, through `NIPA_SERVICE_TOKEN`); Multibranch reading the Jenkinsfile and probing for it (`GET .../tree`, `GET .../blob`) |
 
 ```json
@@ -227,7 +228,16 @@ that is not configured fails the step before any call. It posts
 `POST .../merge-requests/{n}/checks`. When the source branch moved past
 `headCommit` Nipa answers 409: the step logs a warning and the build goes on
 (the new head gets its own `mr.synchronized` build). A rejected token (401),
-missing scope (403) or unknown merge request (404) fails the step.
+missing scope (403) or unknown merge request (404) fails the step. In a
+Multibranch `MR-<n>` job the check is reported automatically (see
+[Automatic merge request checks](#automatic-merge-request-checks)); a
+`nipaReportCheck` with the same name replaces the automatic final report.
+
+A build started by the `nipa` trigger shows **View merge request in Nipa**
+(MR events) and **View commit in Nipa** (`NIPA_HEAD_COMMIT`) in its sidebar; a
+build that ran `nipaCheckout` without trigger variables links the checked-out
+commit (or the branch, or the tag list). The links need the project to be
+configured, for its server URL.
 
 ## Install the nipa CLI (Manage Jenkins → Tools)
 
@@ -438,7 +448,8 @@ each project is its own Multibranch job.
 The source uses the configured project's service token, which needs `read`
 (listing branches, tags and merge requests), `contents:read` (finding and
 reading the Jenkinsfile over REST, and `checkout scm` on the agent) and
-`checks:write` if the Jenkinsfile calls `nipaReportCheck`.
+`checks:write` for the automatic merge request checks (on by default) and
+`nipaReportCheck`.
 
 ### Behaviours (traits)
 
@@ -447,11 +458,13 @@ reading the Jenkinsfile over REST, and `checkout scm` on the agent) and
 | **Discover branches** (`nipaBranchDiscovery`) | on, *Exclude branches that are also filed as merge requests* | one per branch, in the *Branches* tab. *Exclude ...* leaves out a branch that is the source of an open merge request (it is built as the `MR-<n>` job instead); *Only branches that are also filed as merge requests* and *All branches* are the other strategies (`strategyId` 1, 2, 3). |
 | **Discover merge requests** (`nipaMergeRequestDiscovery`) | on | `MR-<number>` per **open** merge request, in the *Merge Requests* tab; the MR title is attached as the job's display metadata. `CHANGE_ID`, `CHANGE_TARGET`, `CHANGE_BRANCH` are set by Branch API. |
 | **Discover tags** (`nipaTagDiscovery`) | off | one per tag, in the *Tags* tab. Branch API never builds discovered tags on its own (start them by hand or add a tag build strategy). The tag timestamp is its `created_at`. |
+| **Report merge request checks** (`nipaReportChecks`, field `checkName`, default `jenkins`) | on | every build of an `MR-<n>` job reports a status check on the merge request, see [Automatic merge request checks](#automatic-merge-request-checks). Remove the behaviour to turn it off. |
 
 The built-in *Filter by name (with regular expression)* and *Filter by name
 (with wildcards)* traits work on the job names (`main`, `MR-3`, `v1.2.0`).
 
-Job DSL (dynamic DSL) configuration:
+Job DSL (dynamic DSL) configuration (a `traits` block replaces the defaults,
+so list `nipaReportChecks()` to keep automatic checks):
 
 ```groovy
 multibranchPipelineJob('game') {
@@ -464,6 +477,7 @@ multibranchPipelineJob('game') {
             nipaBranchDiscovery { strategyId(1) }
             nipaMergeRequestDiscovery()
             nipaTagDiscovery()
+            nipaReportChecks { checkName('jenkins') }
             headRegexFilter { regex('main|release/.*|MR-.*|v.*') }
           }
         }
@@ -506,7 +520,86 @@ Every build gets `NIPA_SERVER`, `NIPA_ORG`, `NIPA_PROJECT`, `NIPA_BRANCH`
 `NIPA_MR_TARGET` and `NIPA_HEAD_COMMIT` (the built commit), like a
 webhook-triggered build (`NIPA_EVENT` and `NIPA_DELIVERY` are not set), and
 after `checkout scm` the `NIPA_CHECKOUT_*` variables; `checkout scm` also
-returns them as a map. So `nipaReportCheck` needs no arguments in an MR job.
+returns them as a map. So `nipaReportCheck` needs no arguments in an MR job
+(for an extra check next to the automatic one, e.g. `name: 'lint'`).
+
+### Automatic merge request checks
+
+With **Report merge request checks** (default), every build of an `MR-<n>`
+job reports the check `jenkins` (or the configured `checkName`) on the merge
+request at the built commit (`head_commit_id` = the build's revision, the
+source branch head), with the build page as details link:
+
+| When | State |
+| --- | --- |
+| the build starts | `pending` |
+| the build completes with SUCCESS | `success` |
+| the build completes with UNSTABLE, FAILURE, ABORTED or NOT_BUILT | `failed` (Nipa knows only `pending`, `success`, `failed`) |
+
+- The details link is left out when the Jenkins URL (Manage Jenkins → System →
+  Jenkins Location) is not set.
+- Reporting never changes the build result: each report is one line in the
+  build log (*Nipa: reported check 'jenkins' = success on acme/game !3 at
+  &lt;commit&gt;*). When the MR moved on, Nipa answers 409 and the log says
+  *not reported: skipped, MR head moved past &lt;commit&gt;* (the new head gets
+  its own build); a rejected token, a missing `checks:write` scope or a server
+  error is logged the same way. Each report waits at most 10 s.
+- **Manual call wins:** when the Jenkinsfile calls `nipaReportCheck` with the
+  same check name (anywhere in the build, any state), the automatic final
+  report of that build is skipped (*not reporting check 'jenkins'
+  automatically: the build reported it with nipaReportCheck*); the automatic
+  `pending` at the start is still sent. A `nipaReportCheck` with another name
+  does not affect the automatic one.
+- Branch and tag jobs report nothing. Plain (non-Multibranch) jobs with the
+  `nipa(...)` trigger are unchanged: they report with `nipaReportCheck`.
+- A manual *Build Now* of an MR job reports `pending` at the MR's current
+  head (read over REST, the build's revision is only known once the Pipeline
+  loads); the final report uses the built revision.
+
+**Turning it off or renaming the check.** In the source's *Behaviours*, remove
+*Report merge request checks* (off) or change its *Check name*. Sources
+created before this behaviour existed get it added once, when Jenkins loads a
+configuration saved by an older plugin version (the source records a
+`traitsVersion`); after that the saved trait list decides, so removing it
+stays removed across restarts. Job DSL / scripted configurations set the
+whole trait list: include `nipaReportChecks()` to keep the checks.
+
+### Changelog
+
+`checkout scm` records the commits since the previous build of the same job:
+`GET .../commits?branch=<branch>&start=<built commit>&limit=101` (the MR's
+source branch for `MR-<n>`; a tag's history from its commit), newest first,
+until the previous build's commit. The previous commit is the revision of the
+latest earlier build of the job (up to 20 builds back). The build's
+**Changes** page lists each commit (id, author, message) with a link to the
+commit page of the Nipa web UI (`/<org>/<project>/commits/<id>`).
+
+- First build of a job, or the same commit as the previous build: no changes.
+- More than 100 commits: the newest 100 are listed and the log says *Nipa:
+  changelog capped at 100 commits*.
+- The previous commit is not in the history of the new one (branch reset or
+  force-switched, MR source branch rewritten): no changes, and the log says
+  *the previous build's commit ... is not in the history of ...*.
+- The commit log cannot be read: no changes, *Nipa: no changelog: ...*, and
+  the build goes on.
+- The REST commit log carries no file list, so entries have no affected paths.
+  An author is linked to the Jenkins user whose id is the Nipa author name
+  when one exists; users are never created.
+
+`nipaCheckout` records no changelog (it is a plain step, not an SCM checkout).
+
+### Links to Nipa
+
+| Where | Link |
+| --- | --- |
+| Multibranch job (folder) | **View project in Nipa** → `/<org>/<project>` |
+| branch job | **View branch in Nipa** → `/<org>/<project>/tree/<branch>` |
+| `MR-<n>` job | **View merge request in Nipa** → `/<org>/<project>/merges/<n>` (the MR title stays the job's display name) |
+| tag job | **View tags in Nipa** → `/<org>/<project>/tags` |
+| every build | **View commit in Nipa** → `/<org>/<project>/commits/<built commit>` |
+
+The URLs are the server URL of the configured project plus the web UI routes,
+also exposed as scm-api `ObjectMetadataAction`s for other plugins.
 
 ### Webhooks
 
@@ -546,7 +639,6 @@ pipeline {
   stages {
     stage('Checkout') {
       steps {
-        script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'pending' } }
         checkout scm            // the default checkout of a declarative pipeline does the same
       }
     }
@@ -554,22 +646,21 @@ pipeline {
       steps { sh './build.sh' }
     }
   }
-  post {
-    success { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'success' } } }
-    unsuccessful { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'failed' } } }
-  }
 }
 ```
+
+No `nipaReportCheck` is needed: `MR-<n>` builds report `pending`, then
+`success` or `failed`, automatically. A Jenkinsfile written for phase 3 that
+still calls `nipaReportCheck state: ...` with the default name keeps working:
+its calls win over the automatic final report.
 
 ### Limits
 
 - One Nipa project per Multibranch job (no organization folder / navigator).
 - MR jobs build the source branch head, not a merge with the target; only
   open merge requests are discovered.
-- No changelog yet: builds show no changes (the SCM records an empty
-  changelog), and there is no SCM polling (`checkout scm` jobs are driven by
-  webhooks and indexing). Automatic MR check reporting is not done; call
-  `nipaReportCheck` in the Jenkinsfile.
+- No SCM polling (`checkout scm` jobs are driven by webhooks and indexing).
+- Changelog entries have no affected files (the REST commit log has none).
 - `tree`/`blob` resolve `rev` as a branch name first, then as a commit id, so a
   branch named exactly like a commit id would shadow that commit.
 
@@ -606,6 +697,9 @@ pipeline {
   `checkout scm`; anyone who can configure a Multibranch job can point it at
   any configured project, like `nipaCheckout`. Branch API events are fired
   only after the webhook signature matched, and carry no revision.
+- Automatic merge request checks use the same project token from the
+  controller; log lines carry the status and Nipa's message only. Links to
+  Nipa are built from the configured server URL, never from webhook payloads.
 - The CLI installer downloads only http(s) URLs and verifies the SHA-256
   against the release's checksums file unless that is explicitly turned off;
   its form checks need Overall/Administer, like the rest of the tool

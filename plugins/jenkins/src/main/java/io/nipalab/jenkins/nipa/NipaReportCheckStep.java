@@ -6,6 +6,7 @@ import hudson.EnvVars;
 import hudson.Extension;
 import hudson.Util;
 import hudson.model.Item;
+import hudson.model.Run;
 import hudson.model.TaskListener;
 import hudson.util.ListBoxModel;
 import java.io.Serial;
@@ -148,6 +149,11 @@ public class NipaReportCheckStep extends Step {
             String details = pick(step.detailsUrl, env.get("BUILD_URL"));
 
             NipaModels.CheckRequest request = new NipaModels.CheckRequest(step.name, step.state, details, head);
+            Run<?, ?> run = getContext().get(Run.class);
+            if (run != null) {
+                // the Jenkinsfile owns this check now: NipaAutoChecks skips its final report
+                NipaReportedChecksAction.record(run, step.name);
+            }
             try {
                 binding.client().reportCheck(org, project, mr, request);
                 listener.getLogger().printf("Nipa: reported check '%s' = %s on %s/%s !%d at %s%n",

@@ -59,6 +59,9 @@ final class NipaCheckout {
     /** Set by {@link NipaSCM}: the exact ref of a Multibranch head, bypassing the {@code NIPA_*} defaults. */
     @CheckForNull
     Ref fixedRef;
+    /** Set by {@link #perform}: the project's page in the Nipa web UI. */
+    @CheckForNull
+    String projectUrl;
 
     /** What to check out: a branch (maybe pinned to a commit), a tag, a commit, or the default branch. */
     record Ref(@CheckForNull String cloneBranch, @CheckForNull String tag, @CheckForNull String pin) {
@@ -106,6 +109,7 @@ final class NipaCheckout {
                     + " org/project, so checkouts need a server URL without a path");
         }
         String url = binding.server().getUrl() + "/" + o + "/" + p;
+        projectUrl = NipaWebLinks.project(binding.server().getUrl(), o, p);
         if (binding.server().isSkipTlsVerify()) {
             listener.getLogger().println("WARNING: 'Skip TLS verification' applies to the plugin's REST calls only;"
                     + " the nipa CLI still verifies the server certificate");

@@ -155,9 +155,10 @@ public class NipaCheckoutStep extends Step {
         protected Map<String, String> run() throws Exception {
             StepContext c = getContext();
             Run<?, ?> run = c.get(Run.class);
-            Map<String, String> env = step.spec().perform(run, c.get(FilePath.class), c.get(EnvVars.class),
+            NipaCheckout spec = step.spec();
+            Map<String, String> env = spec.perform(run, c.get(FilePath.class), c.get(EnvVars.class),
                     c.get(Launcher.class), c.get(TaskListener.class));
-            run.addOrReplaceAction(new NipaCheckoutAction(env));
+            run.addOrReplaceAction(new NipaCheckoutAction(env, spec.projectUrl));
             HashMap<String, String> result = new HashMap<>();
             result.put("dir", env.get(NipaCheckout.ENV_DIR));
             result.put("branch", env.get(NipaCheckout.ENV_BRANCH));

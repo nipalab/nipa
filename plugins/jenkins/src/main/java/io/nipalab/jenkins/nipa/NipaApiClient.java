@@ -121,6 +121,20 @@ public class NipaApiClient {
     }
 
     /**
+     * {@code GET .../commits?branch=&start=&limit=}: the history of {@code branch}
+     * (the default branch when null) starting at commit {@code start}, newest first.
+     */
+    public List<Commit> getCommitLog(String org, String project, @CheckForNull String branch, String start, int limit)
+            throws IOException, InterruptedException {
+        StringBuilder path = new StringBuilder(projectPath(org, project)).append("/commits?");
+        if (branch != null && !branch.isEmpty()) {
+            path.append("branch=").append(encode(branch)).append('&');
+        }
+        path.append("start=").append(encode(start)).append("&limit=").append(limit);
+        return Arrays.asList(get(path.toString(), Commit[].class));
+    }
+
+    /**
      * The latest commit on {@code branch}, via {@code GET .../commits?branch=&limit=1}
      * (one call; the branch list has no by-name lookup). Throws a 404
      * {@link NipaApiException} when the branch does not exist or has no commits.
@@ -194,9 +208,16 @@ public class NipaApiClient {
 
     public Check reportCheck(String org, String project, long number, CheckRequest check)
             throws IOException, InterruptedException {
+        return reportCheck(org, project, number, check, TIMEOUT);
+    }
+
+    /** {@link #reportCheck(String, String, long, CheckRequest)} with its own request timeout. */
+    public Check reportCheck(String org, String project, long number, CheckRequest check, Duration timeout)
+            throws IOException, InterruptedException {
         String path = projectPath(org, project) + "/merge-requests/" + number + "/checks";
         byte[] body = MAPPER.writeValueAsBytes(check);
         HttpRequest request = request(path)
+                .timeout(timeout)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();

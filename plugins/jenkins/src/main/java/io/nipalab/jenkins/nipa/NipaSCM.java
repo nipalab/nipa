@@ -13,7 +13,6 @@ import hudson.model.Job;
 import hudson.model.Run;
 import hudson.model.TaskListener;
 import hudson.scm.ChangeLogParser;
-import hudson.scm.NullChangeLogParser;
 import hudson.scm.PollingResult;
 import hudson.scm.SCM;
 import hudson.scm.SCMDescriptor;
@@ -21,6 +20,7 @@ import hudson.scm.SCMRevisionState;
 import java.io.File;
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import jenkins.scm.api.SCMHead;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -30,7 +30,8 @@ import org.kohsuke.stapler.DataBoundSetter;
  * The {@code scm} of a Multibranch build on a {@link NipaSCMSource}: {@code
  * checkout scm} runs {@link NipaCheckout} (the {@code nipa} CLI on the agent)
  * for the head's branch pinned to the built commit, the MR source branch
- * pinned to the built commit, or the tag. No polling and no changelog.
+ * pinned to the built commit, or the tag. The changelog lists the commits
+ * since the previous build of the job ({@link NipaChangeLog}); no polling.
  */
 public class NipaSCM extends SCM {
     static final String WHO = "checkout scm (Nipa)";
@@ -202,7 +203,27 @@ public class NipaSCM extends SCM {
                 : new NipaCheckout.Ref(branch, null, commit);
         Map<String, String> values = co.perform(build, workspace, checkoutEnvironment(build, workspace, listener),
                 launcher, listener);
-        build.addOrReplaceAction(new NipaCheckoutAction(values));
+        build.addOrReplaceAction(new NipaCheckoutAction(values, co.projectUrl));
+        if (changelogFile != null) {
+            NipaChangeLog.write(changelogFile, changelog(build, listener));
+        }
+    }
+
+    /** The commits since the previous build; empty (with a log line) when they cannot be read. */
+    private List<NipaChangeLogSet.Record> changelog(Run<?, ?> build, TaskListener listener)
+            throws InterruptedException {
+        try {
+            String built = resolveCommit();
+            if (built == null) {
+                return List.of();
+            }
+            // a tag's history is read from the default branch's endpoint: only start= matters
+            return NipaChangeLog.compute(binding().client(), org, project, tag == null ? branch : null, built,
+                    NipaChangeLog.previousCommit(build), listener);
+        } catch (IOException e) {
+            listener.getLogger().println("Nipa: no changelog: " + e.getMessage());
+            return List.of();
+        }
     }
 
     /**
@@ -226,8 +247,15 @@ public class NipaSCM extends SCM {
 
     @Override
     public ChangeLogParser createChangeLogParser() {
-        // Changelogs are not recorded yet (no commit range is computed): every build has an empty one.
-        return new NullChangeLogParser();
+        return new NipaChangeLogParser();
+    }
+
+    /** Commit links into the Nipa web UI; null when the project is not configured (any more). */
+    @CheckForNull
+    @Override
+    public NipaRepositoryBrowser getBrowser() {
+        String url = NipaWebLinks.configured(server, org, project);
+        return url == null ? null : new NipaRepositoryBrowser(url);
     }
 
     @Override

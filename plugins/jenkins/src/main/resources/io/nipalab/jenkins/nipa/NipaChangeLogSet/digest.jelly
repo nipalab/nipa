@@ -1,0 +1,21 @@
+<?jelly escape-by-default='true'?>
+<!-- The changes summary on the build page. -->
+<j:jelly xmlns:j="jelly:core">
+  <j:set var="browser" value="${it.browser}"/>
+  <j:choose>
+    <j:when test="${it.emptySet}">No changes.</j:when>
+    <j:otherwise>
+      Changes
+      <ol>
+        <j:forEach var="cs" items="${it.logs}">
+          <li>
+            <j:out value="${cs.msgAnnotated}"/>
+            (<a href="changes#detail${cs.commitId}">detail</a>
+            <j:set var="link" value="${browser == null ? null : browser.getChangeSetLink(cs)}"/>
+            <j:if test="${link != null}"> / <a href="${link}">Nipa</a></j:if>)
+          </li>
+        </j:forEach>
+      </ol>
+    </j:otherwise>
+  </j:choose>
+</j:jelly>
