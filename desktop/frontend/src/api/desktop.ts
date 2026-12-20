@@ -121,6 +121,8 @@ import type {
   SvgSide,
   SvgViewBox,
   External as RawExternal,
+  ExternalFiles as RawExternalFiles,
+  ExternalInput,
   ExternalResult,
   ExternalsOutcome as RawExternalsOutcome,
 } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
@@ -210,13 +212,25 @@ export type AssetReferences = Omit<RawAssetReferences, "uses" | "usedBy" | "unkn
 export type Provenance = { enabled: boolean; origins: Origin[] };
 export type { DaemonInfo, DiffHunk, DiffLine, FileChange, FileDiff, FileSide, ImageCompare, ImageInfo, ImageLayer, ImageOptions, ImageRef, ImageStats, ModelCompare, ModelSide, ModelStats, OpOutcome, OpProgress, Repo, RepoChanged };
 
-export type External = Omit<RawExternal, "sparse"> & { sparse: string[] };
+export type ExternalFiles = { [K in keyof RawExternalFiles]: string[] };
+export type External = Omit<RawExternal, "sparse" | "files"> & { sparse: string[]; files?: ExternalFiles };
 export type ExternalsList = { externals: External[]; warnings: string[] };
 export type ExternalsOutcome = Omit<RawExternalsOutcome, "results" | "warnings"> & { results: ExternalResult[]; warnings: string[] };
 export type { ExternalResult };
+// NewExternal is what Add external asks for (`nipa externals add`); sparse
+// is optional here.
+export type NewExternal = Omit<ExternalInput, "sparse"> & { sparse?: string[] };
 export type DetachedKind = "tag" | "commit";
 
-const external = (e: RawExternal): External => ({ ...e, sparse: e.sparse ?? [] });
+const externalFiles = (f: RawExternalFiles): ExternalFiles => ({
+  staged: f.staged ?? [],
+  modified: f.modified ?? [],
+  deleted: f.deleted ?? [],
+  untracked: f.untracked ?? [],
+  missing: f.missing ?? [],
+  conflicts: f.conflicts ?? [],
+});
+const external = ({ files, ...e }: RawExternal): External => ({ ...e, sparse: e.sparse ?? [], ...(files ? { files: externalFiles(files) } : {}) });
 export const externalsOutcome = (o: RawExternalsOutcome | null | undefined): ExternalsOutcome => ({
   failed: o?.failed ?? 0,
   error: o?.error,
@@ -451,7 +465,16 @@ export const desktop = {
     const l = await Service.Externals(root);
     return { externals: (l?.externals ?? []).map(external), warnings: l?.warnings ?? [] };
   },
+  // externalsStatus is externals plus each nested copy's file status (it
+  // hashes their files: ask on demand).
+  externalsStatus: async (root: string): Promise<ExternalsList> => {
+    const l = await Service.ExternalsStatus(root);
+    return { externals: (l?.externals ?? []).map(external), warnings: l?.warnings ?? [] };
+  },
   syncExternals: (root: string, paths: string[] = [], force = false): Cancellable<OpOutcome> => Service.SyncExternals(root, paths, force),
+  addExternal: (root: string, input: NewExternal): Cancellable<OpOutcome> => Service.AddExternal(root, { ...input, sparse: input.sparse ?? [] }),
+  bumpExternals: (root: string, paths: string[] = [], force = false): Cancellable<OpOutcome> => Service.BumpExternals(root, paths, force),
+  removeExternal: (root: string, path: string, keepFiles: boolean): Promise<ExternalResult> => Service.RemoveExternal(root, path, keepFiles),
   pinExternals: async (root: string, paths: string[]): Promise<ExternalsOutcome> => externalsOutcome(await Service.PinExternals(root, paths)),
   dropShelf: (root: string, id: string): Promise<void> => Service.DropShelf(root, id),
   shelfFiles: async (root: string, id: string): Promise<FileDiff[]> => (await Service.ShelfFiles(root, id)) ?? [],

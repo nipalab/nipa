@@ -35,8 +35,12 @@ const (
 type Set struct {
 	root     string
 	declared []string
-	warning  error
-	memo     map[string]bool
+	// folded maps serverDomain.FoldPath of each declared path to it: declared
+	// paths are matched ignoring case, like the server's push check, so
+	// Vendor/Ext is the external vendor/ext on every file system.
+	folded  map[string]string
+	warning error
+	memo    map[string]bool
 }
 
 // Load reads the declared externals of the working copy at root. A missing
@@ -78,6 +82,10 @@ func FromFile(root string, data []byte, present bool) *Set {
 	}
 	s.declared = file.Paths()
 	sort.Strings(s.declared)
+	s.folded = make(map[string]string, len(s.declared))
+	for _, d := range s.declared {
+		s.folded[serverDomain.FoldPath(d)] = d
+	}
 	return s
 }
 
@@ -153,17 +161,22 @@ func (s *Set) Covering(rel string) (string, bool) {
 }
 
 // DeclaredCovering returns the declared path at or above rel, ignoring
-// nested working copies (no file system access).
+// nested working copies (no file system access). Case is ignored
+// (strings.EqualFold per path), as in the server's push check.
 func (s *Set) DeclaredCovering(rel string) (string, bool) {
-	if s == nil {
+	if s == nil || len(s.folded) == 0 {
 		return "", false
 	}
 	rel = strings.Trim(rel, "/")
 	if rel == "" || rel == "." {
 		return "", false
 	}
-	for _, d := range s.declared {
-		if serverDomain.PrefixCovers(d, rel) {
+	folded := serverDomain.FoldPath(rel)
+	for i := 0; i <= len(folded); i++ {
+		if i < len(folded) && folded[i] != '/' {
+			continue
+		}
+		if d, ok := s.folded[folded[:i]]; ok {
 			return d, true
 		}
 	}
@@ -186,8 +199,11 @@ func InsideError(b string) error {
 }
 
 func (s *Set) isDeclared(rel string) bool {
-	i := sort.SearchStrings(s.declared, rel)
-	return i < len(s.declared) && s.declared[i] == rel
+	if len(s.folded) == 0 {
+		return false
+	}
+	_, ok := s.folded[serverDomain.FoldPath(rel)]
+	return ok
 }
 
 func (s *Set) nested(rel string) bool {

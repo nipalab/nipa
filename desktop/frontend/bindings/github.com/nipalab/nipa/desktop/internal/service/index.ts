@@ -38,6 +38,8 @@ export type {
     DiskUsage,
     Draft,
     External,
+    ExternalFiles,
+    ExternalInput,
     ExternalResult,
     ExternalsList,
     ExternalsOutcome,

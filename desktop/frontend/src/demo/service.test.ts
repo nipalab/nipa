@@ -51,6 +51,18 @@ describe("demo service", () => {
     expect((await s.PinExternals(ROOT, null)).results).toHaveLength(2);
   });
 
+  it("adds, bumps, removes the demo externals and shows their files", async () => {
+    const s = createService("default");
+    const status = await s.ExternalsStatus(ROOT);
+    expect(status.externals!.find((e) => e.path === "ThirdParty/Physics")!.files!.modified).toEqual(["Source/Solver.cpp"]);
+    expect(status.externals!.find((e) => e.path !== "ThirdParty/Physics")!.files!.modified).toEqual([]);
+    expect((await s.AddExternal(ROOT, { path: "Art", url: "../art", sparse: [] })).externals!.results![0].path).toBe("Art");
+    expect((await s.BumpExternals(ROOT, [], false)).externals!.results).toEqual([{ path: "Packages/com.studio.shared", action: "up to date", commit: "4fz1k9q2xa" }]);
+    expect((await s.BumpExternals(ROOT, ["ThirdParty/Physics"], false)).externals!.results).toEqual([]);
+    expect(await s.RemoveExternal(ROOT, "Art", true)).toEqual({ path: "Art", action: "kept" });
+    expect(await s.RemoveExternal(ROOT, "Art", false)).toEqual({ path: "Art", action: "removed" });
+  });
+
   it("reads the scenario from the query string", () => {
     expect(scenarioFrom("?scenario=conflicts")).toBe("conflicts");
     expect(scenarioFrom("")).toBe("default");

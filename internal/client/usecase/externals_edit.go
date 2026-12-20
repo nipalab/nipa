@@ -149,6 +149,15 @@ func (x *Externals) prepareAdd(ctx context.Context, l *editLevel, req ExternalAd
 	if err := checkAddBoundary(l.root, e.Path); err != nil {
 		return e, err
 	}
+	// The sync that follows refuses a linked mount point; refuse it before
+	// the line is written.
+	link, err := guardNestedTarget(l.root, e.Path, "sync")
+	if err == nil && link != "" {
+		err = refusedLinkError("sync", e.Path, e.Path, link)
+	}
+	if err != nil {
+		return e, err
+	}
 	if err := checkParentTracks(l.lr, e.Path); err != nil {
 		return e, err
 	}

@@ -143,6 +143,25 @@ func TestEndToEnd_MergeRequestRefusesFilesInsideExternals(t *testing.T) {
 	}
 }
 
+// TestEndToEnd_MergeRequestRefusesFilesInsideExternalsIgnoringCase is the
+// same with a path that differs from the declared one only in case.
+func TestEndToEnd_MergeRequestRefusesFilesInsideExternalsIgnoringCase(t *testing.T) {
+	t.Parallel()
+	env := setupStrategyEnv(t)
+	env.commit(t, env.mainDir, "keep.txt", "keep\n", "seed main")
+	featureDir := env.branch(t, "feature")
+	env.commit(t, featureDir, "Vendor/EXT/a.txt", "a\n", "feature adds a vendored file")
+	env.commit(t, env.mainDir, ".nipaexternals", "vendor/ext  ../engine  "+externalsPin+"\n", "main declares the external")
+	before := branchHeadCommit(t, env.dbConn, "main")
+
+	number := env.createMR(t, "feature", "Files inside an external")
+	for _, strategy := range []string{"merge", "squash", "rebase"} {
+		_, err := env.merge(t, number, strategy, false)
+		requireRefused(t, err, codes.FailedPrecondition, "cannot merge: ", `path "Vendor/EXT/a.txt" is inside external "vendor/ext" declared in .nipaexternals`)
+		require.Equal(t, before.ID, branchHeadCommit(t, env.dbConn, "main").ID, "%s must not land", strategy)
+	}
+}
+
 // TestEndToEnd_MergeRequestChecksTheTextMergedExternals merges two branches
 // that both edited .nipaexternals: the text merge is clean, and its result,
 // stored but not recorded yet, is what the check parses.

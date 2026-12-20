@@ -160,6 +160,17 @@ export function createService(scenario: string): typeof Real {
       const picked = d.externals.filter((e) => !paths?.length || paths.includes(e.path));
       return ok({ externals: { results: picked.map((e) => ({ path: e.path, action: "up to date", commit: e.checkedOut })), warnings: [], failed: 0 } });
     },
+    ExternalsStatus: () =>
+      ok({
+        externals: clone(d.externals).map((e) => ({ ...e, files: e.path === "ThirdParty/Physics" ? clone(d.externalFiles) : { ...clone(d.externalFiles), modified: [], untracked: [] } })),
+        warnings: [],
+      }),
+    AddExternal: (_root, input) => ok({ externals: { results: [{ path: input.path, action: "cloned", commit: "7qq1x0aa2b" }], warnings: [], failed: 0 } }),
+    BumpExternals: (_root, paths) => {
+      const picked = d.externals.filter((e) => e.branch && e.commit && (!paths?.length || paths.includes(e.path)));
+      return ok({ externals: { results: picked.map((e) => ({ path: e.path, action: "up to date", commit: e.commit })), warnings: [], failed: 0 } });
+    },
+    RemoveExternal: (_root, path, keepFiles) => ok({ path, action: keepFiles ? "kept" : "removed" }),
     PinExternals: (_root, paths) => {
       const picked = d.externals.filter((e) => !paths?.length || paths.includes(e.path));
       return ok({ results: picked.map((e) => ({ path: e.path, action: "pinned", commit: e.checkedOut })), warnings: [], failed: 0 });

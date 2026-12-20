@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -272,7 +273,7 @@ func (p *directPlan) salvage(root, path string, layout workingLayout, missing ma
 		delete(missing, c.Hash)
 	}
 	if !sameFileState(src, layout.info) {
-		return &materializeError{path: path, err: fmt.Errorf("%s changed while it was being restored; run the restore again", path)}
+		return &materializeError{path: path, err: errors.New("it changed while it was being restored; run the restore again")}
 	}
 	return nil
 }

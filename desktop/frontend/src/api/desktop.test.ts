@@ -116,6 +116,10 @@ const service = vi.hoisted(() => ({
   Externals: vi.fn(),
   SyncExternals: vi.fn(),
   PinExternals: vi.fn(),
+  ExternalsStatus: vi.fn(),
+  AddExternal: vi.fn(),
+  BumpExternals: vi.fn(),
+  RemoveExternal: vi.fn(),
 }));
 vi.mock("../../bindings/github.com/nipalab/nipa/desktop/internal/service", () => ({ Service: service }));
 
@@ -190,6 +194,41 @@ describe("desktop api", () => {
     expect(await desktop.pinExternals("/a", ["lib"])).toEqual({ results: [], warnings: [], failed: 0, error: undefined });
     expect(await desktop.pinExternals("/a", ["lib"])).toEqual({ results: [{ path: "lib", action: "pinned" }], warnings: [], failed: 0 });
     expect(service.PinExternals).toHaveBeenCalledWith("/a", ["lib"]);
+  });
+
+  it("adds, bumps, removes externals and reads their file status", async () => {
+    service.ExternalsStatus.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      externals: [
+        { path: "lib", sparse: null, files: { staged: null, modified: ["a"], deleted: null, untracked: ["b"], missing: null, conflicts: null } },
+        { path: "art", sparse: [], files: null },
+      ],
+      warnings: null,
+    });
+    expect(await desktop.externalsStatus("/a")).toEqual({ externals: [], warnings: [] });
+    expect(await desktop.externalsStatus("/a")).toEqual({
+      externals: [
+        { path: "lib", sparse: [], files: { staged: [], modified: ["a"], deleted: [], untracked: ["b"], missing: [], conflicts: [] } },
+        { path: "art", sparse: [] },
+      ],
+      warnings: [],
+    });
+
+    const call = Object.assign(Promise.resolve({}), { cancel: vi.fn() });
+    service.AddExternal.mockReturnValue(call);
+    expect(desktop.addExternal("/a", { path: "lib", url: "../lib", tag: "v1" })).toBe(call);
+    expect(service.AddExternal).toHaveBeenCalledWith("/a", { path: "lib", url: "../lib", tag: "v1", sparse: [] });
+    desktop.addExternal("/a", { path: "lib", url: "../lib", sparse: ["x"] });
+    expect(service.AddExternal).toHaveBeenLastCalledWith("/a", { path: "lib", url: "../lib", sparse: ["x"] });
+
+    service.BumpExternals.mockReturnValue(call);
+    expect(desktop.bumpExternals("/a")).toBe(call);
+    expect(service.BumpExternals).toHaveBeenCalledWith("/a", [], false);
+    desktop.bumpExternals("/a", ["lib"], true);
+    expect(service.BumpExternals).toHaveBeenLastCalledWith("/a", ["lib"], true);
+
+    service.RemoveExternal.mockResolvedValue({ path: "lib", action: "removed" });
+    expect(await desktop.removeExternal("/a", "lib", true)).toEqual({ path: "lib", action: "removed" });
+    expect(service.RemoveExternal).toHaveBeenCalledWith("/a", "lib", true);
   });
 
   it("forwards diffs and operations", async () => {

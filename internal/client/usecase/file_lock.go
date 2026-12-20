@@ -68,7 +68,7 @@ func (f *FileLock) Lock(ctx context.Context, root, path string, opts LockOptions
 	}
 	lock, err := f.client.LockFile(ctx, url.Org, url.Project, path, branch, opts.TTL)
 	if err != nil {
-		return nil, err
+		return nil, serverMessageInRoot(root, err)
 	}
 	var scopeWarning string
 	if lock != nil {
@@ -118,7 +118,7 @@ func (f *FileLock) Unlock(ctx context.Context, root, path, branch string) error 
 		branch = cfg.Branch
 	}
 	if err := f.client.UnlockFile(ctx, url.Org, url.Project, path, branch); err != nil {
-		return err
+		return serverMessageInRoot(root, err)
 	}
 	if pins := f.pins(); pins != nil {
 		if err := pins.Unpin(ctx, root, path); err != nil {

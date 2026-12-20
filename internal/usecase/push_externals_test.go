@@ -169,6 +169,26 @@ func TestPushExternals_FileUnderPushedExternalRefused(t *testing.T) {
 	require.NotContains(t, err.Error(), "extfoo")
 }
 
+func TestPushExternals_CaseInsensitiveRefused(t *testing.T) {
+	m := &extChunks{}
+	files := []*domain.PushFile{
+		m.encodedFile(t, externals.FileName, validExternals),
+		plainFile(t, "Vendor/Ext/x"),
+		plainFile(t, "ART"),
+		plainFile(t, "Vendor/ExtFoo/ok.txt"),
+	}
+	err := firstPush(t, m, false, files)
+	require400(t, err, `path "Vendor/Ext/x" is inside external "vendor/ext" declared in .nipaexternals`)
+	require.Contains(t, err.Error(), `path "ART" is inside external "art"`)
+	require.NotContains(t, err.Error(), "ExtFoo")
+}
+
+func TestExternalsBoundary_FoldsUnicode(t *testing.T) {
+	declared := []string{"Straße/Kit"} // Kelvin sign
+	require400(t, externalsBoundary(declared, []*domain.PushFile{{Path: "STRAẞE/kit/a"}}), `inside external "Straße/Kit"`)
+	require.NoError(t, externalsBoundary(declared, []*domain.PushFile{{Path: "straße/kitten/a"}, {Path: "straße"}}))
+}
+
 func TestPushExternals_SiblingPrefixNotRefused(t *testing.T) {
 	m := &extChunks{}
 	files := []*domain.PushFile{

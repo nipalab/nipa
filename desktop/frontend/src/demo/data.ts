@@ -651,6 +651,8 @@ export const externals: External[] = [
   },
 ];
 
+export const externalFiles = { staged: [], modified: ["Source/Solver.cpp"], deleted: [], untracked: ["Source/Scratch.txt"], missing: [], conflicts: [] };
+
 export const cleanUp = { objects: 1_204, bytes: 812_000_000, skipped: false, reason: "" };
 
 export const llmSettings: LLMSettings = { endpoint: "http://localhost:11434/v1", model: "qwen2.5-coder:14b", keySaved: false, configured: true };

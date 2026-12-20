@@ -384,7 +384,7 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 	result, err := p.pushClient.Push(commitCtx, nipaUrl.Org, nipaUrl.Project, branch, baseTreeHash, message, files, removed, parent2, baseCommitID)
 	if err != nil {
 		obs.FinishSpan(commitSpan, err)
-		return nil, nil, err
+		return nil, nil, serverMessageInRoot(root, err)
 	}
 	if err := p.localRepo.SaveCommit(result.CommitID.Base36(), result.CommitHash.String()); err != nil {
 		obs.FinishSpan(commitSpan, err)
@@ -824,7 +824,7 @@ func classifyStaged(root string, staged []string, baseByPath map[string]domain.S
 		switch {
 		case err == nil:
 			if !info.Mode().IsRegular() {
-				return nil, nil, domain.NewUserError(fmt.Sprintf("%q is not a regular file", path))
+				return nil, nil, domain.NewUserError(fmt.Sprintf("%q is not a regular file", displayPath(root, path)))
 			}
 			cfg, isBinary := profileForFile(path, abs)
 			sf := stagedFile{path: path, root: root, info: statOf(info), cfg: cfg, isBinary: isBinary}
@@ -834,7 +834,7 @@ func classifyStaged(root string, staged []string, baseByPath map[string]domain.S
 			toRead = append(toRead, sf)
 		case isMissing(err):
 			if _, inBase := baseByPath[path]; !inBase {
-				return nil, nil, domain.NewUserError(fmt.Sprintf("staged file %q does not exist", path))
+				return nil, nil, domain.NewUserError(fmt.Sprintf("staged file %q does not exist", displayPath(root, path)))
 			}
 			removed = append(removed, path)
 		default:

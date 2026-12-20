@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	clientDomain "github.com/nipalab/nipa/internal/client/domain"
+	"github.com/nipalab/nipa/internal/externals"
 )
 
 // moveOutAndLink moves the folder rel of the parent out of the working copy
@@ -89,20 +90,77 @@ func TestExternalsDelete_LinkedMountPointOnlyUnlinked(t *testing.T) {
 	require.FileExists(t, filepath.Join(real2, ".nipa", "config"))
 }
 
-func TestExternalsDelete_LinkedCopyReplacedOnSourceChange(t *testing.T) {
+func TestExternalsSync_LinkedCopyNotReplacedOnSourceChange(t *testing.T) {
 	fx := newExtFixture(t, "one ../one commit=1\n")
 	fx.mustSync(ExternalsSyncOptions{})
 	real1 := moveOutAndLink(t, fx.root, "one")
 	require.NoError(t, os.WriteFile(filepath.Join(real1, "edit.txt"), []byte("x"), 0o644))
 
 	fx.write("one ../other commit=3\n")
-	results := fx.mustSync(ExternalsSyncOptions{})
-	require.Equal(t, ExternalReplaced, results[0].Action)
+	fx.ops.reset()
+	results, err := fx.sync(ExternalsSyncOptions{})
+	require.Error(t, err)
+	require.Equal(t, ExternalFailed, results[0].Action)
+	require.ErrorContains(t, results[0].Err, `refusing to sync "one": "one" is a symbolic link`)
+	require.Empty(t, fx.ops.calls)
 	require.FileExists(t, filepath.Join(real1, "edit.txt"), "the linked copy is left alone")
 	require.FileExists(t, filepath.Join(real1, ".nipa", "config"))
 	info, err := os.Lstat(filepath.Join(fx.root, "one"))
 	require.NoError(t, err)
-	require.True(t, info.IsDir(), "a real folder replaces the link")
+	require.NotZero(t, info.Mode()&os.ModeSymlink, "the link stays")
+}
+
+// A mount point linked to a folder of the working copy itself is refused
+// too: the sync would write into the parent's own files.
+func TestExternalsSync_MountPointLinkedInsideRefused(t *testing.T) {
+	fx := newExtFixture(t, "one ../one commit=1\n")
+	inside := filepath.Join(fx.root, "src")
+	require.NoError(t, os.MkdirAll(inside, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(inside, "keep.txt"), []byte("k"), 0o644))
+	symlinkOrSkip(t, "src", filepath.Join(fx.root, "one"))
+
+	results, err := fx.sync(ExternalsSyncOptions{})
+	var syncErr *ExternalsSyncError
+	require.ErrorAs(t, err, &syncErr)
+	require.Equal(t, ExternalFailed, results[0].Action)
+	require.ErrorContains(t, results[0].Err, `refusing to sync "one": "one" is a symbolic link`)
+	require.Empty(t, fx.ops.calls)
+	require.NoDirExists(t, filepath.Join(inside, ".nipa"), "nothing is cloned through the link")
+	entries, err := os.ReadDir(inside)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.NotContains(t, fx.state().Entries, "one")
+}
+
+// An optional entry is refused as well: the link is the mount point
+// whatever the mode.
+func TestExternalsSync_OptionalLinkedMountPointRefused(t *testing.T) {
+	fx := newExtFixture(t, "one ../one commit=1 optional\n")
+	symlinkOrSkip(t, t.TempDir(), filepath.Join(fx.root, "one"))
+	results, err := fx.sync(ExternalsSyncOptions{})
+	require.Error(t, err)
+	require.ErrorContains(t, results[0].Err, `refusing to sync "one": "one" is a symbolic link`)
+}
+
+func TestExternalsAdd_LinkedMountPointRefused(t *testing.T) {
+	for name, target := range map[string]func(t *testing.T, root string) string{
+		"outside":  func(t *testing.T, _ string) string { return t.TempDir() },
+		"inside":   func(t *testing.T, root string) string { return filepath.Join(root, "src") },
+		"dangling": func(t *testing.T, _ string) string { return filepath.Join(t.TempDir(), "gone") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newExtFixture(t, "")
+			require.NoError(t, os.MkdirAll(filepath.Join(fx.root, "src"), 0o755))
+			dest := target(t, fx.root)
+			symlinkOrSkip(t, dest, filepath.Join(fx.root, "Packages", "ui"))
+			_, _, err := fx.x.Add(context.Background(), fx.root, ExternalAddRequest{Path: "Packages/ui", URL: "../ui", Commit: "1"}, ExternalsSyncOptions{})
+			require.ErrorContains(t, err, `refusing to sync "Packages/ui": "Packages/ui" is a symbolic link`)
+			require.NoFileExists(t, filepath.Join(fx.root, externals.FileName), "the line is not written")
+			require.Empty(t, fx.staged())
+			require.Empty(t, fx.ops.calls)
+			require.NoDirExists(t, filepath.Join(dest, ".nipa"))
+		})
+	}
 }
 
 func TestDeleteNestedCopy_FolderWithLinkInside(t *testing.T) {

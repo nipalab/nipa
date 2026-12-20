@@ -2,11 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { External } from "@/api/desktop";
+import { setMode } from "@/lib/mode";
 import { readSetting } from "@/lib/utils";
 import { renderWithProviders } from "@/test/render";
-import { canOpen, canPin, ExternalsPanel, externalRoot, stateLabel } from "./ExternalsPanel";
+import { canBump, canForce, canOpen, canPin, describeRemove, ExternalsPanel, externalRoot, fileRows, stateLabel } from "./ExternalsPanel";
 
-const api = vi.hoisted(() => ({ externals: vi.fn(), pinExternals: vi.fn(), addRepo: vi.fn() }));
+const api = vi.hoisted(() => ({ externals: vi.fn(), pinExternals: vi.fn(), addRepo: vi.fn(), removeExternal: vi.fn(), externalsStatus: vi.fn() }));
 vi.mock("@/api/desktop", () => ({ desktop: api }));
 
 const ext = (over: Partial<External>): External => ({ path: "lib", url: "https://nipa.test/org/lib", pin: "commit c1", sparse: [], state: "ok", ...over });
@@ -16,16 +17,28 @@ const moved = ext({ path: "art/shared", commit: "c1", pin: "tag v1", checkedOut:
 const missing = ext({ path: "tools", pin: "", state: "missing" });
 
 const onSync = vi.fn();
+const onAdd = vi.fn();
+const onBump = vi.fn();
 const onOpenRepo = vi.fn();
 const notify = vi.fn();
-const panel = (props: { busy?: boolean; refresh?: number; sync?: boolean } = {}) =>
+const panel = (props: { busy?: boolean; refresh?: number; sync?: boolean; edit?: boolean } = {}) =>
   renderWithProviders(
-    <ExternalsPanel root="/work/game/" busy={props.busy ?? false} notify={notify} refresh={props.refresh} onSync={props.sync === false ? undefined : onSync} onOpenRepo={onOpenRepo} />,
+    <ExternalsPanel
+      root="/work/game/"
+      busy={props.busy ?? false}
+      notify={notify}
+      refresh={props.refresh}
+      onSync={props.sync === false ? undefined : onSync}
+      onAdd={props.edit ? onAdd : undefined}
+      onBump={props.edit ? onBump : undefined}
+      onOpenRepo={onOpenRepo}
+    />,
   );
 
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
+  setMode("full");
   api.externals.mockResolvedValue({ externals: [lib, moved, missing], warnings: [".nipaexternals has local changes"] });
 });
 
@@ -134,6 +147,147 @@ describe("ExternalsPanel", () => {
   });
 });
 
+describe("ExternalsPanel editing", () => {
+  const bumpable = ext({ path: "vendor/lib", commit: "c1aaaaaaaaaaaa", branch: "main", pin: "commit c1aaaaaaaa", checkedOut: "c1aaaaaaaaaaaa", state: "modified" });
+
+  it("offers Add on an empty list in full mode only", async () => {
+    api.externals.mockResolvedValue({ externals: [], warnings: [] });
+    const { unmount } = panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await userEvent.click(within(region).getByRole("button", { name: /^Add/ }));
+    const dialog = screen.getByRole("dialog", { name: "Add external" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Path in this repository" }), "vendor/engine");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "URL" }), "../engine");
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Version" }));
+    await userEvent.click(screen.getByRole("option", { name: /Tag/ }));
+    const add = within(dialog).getByRole("button", { name: "Add" });
+    expect(add).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Tag name" }), "v2");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Project folder to mount (optional)" }), "src");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Sparse folders (optional, comma-separated)" }), "a, b");
+    await userEvent.click(within(dialog).getByRole("checkbox"));
+    await userEvent.click(add);
+    expect(onAdd).toHaveBeenCalledWith({ path: "vendor/engine", url: "../engine", tag: "v2", root: "src", sparse: ["a", "b"], optional: true });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    unmount();
+
+    setMode("simple");
+    const simple = panel({ edit: true });
+    await waitFor(() => expect(api.externals).toHaveBeenCalledTimes(2));
+    expect(simple.container).toBeEmptyDOMElement();
+  });
+
+  it("cancels the add dialog with the button or Escape", async () => {
+    panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await userEvent.click(within(region).getByRole("button", { name: /^Add/ }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(within(region).getByRole("button", { name: /^Add/ }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it("bumps all or one pinned external with a branch", async () => {
+    api.externals.mockResolvedValue({ externals: [bumpable, missing], warnings: [] });
+    panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await userEvent.click(within(region).getByRole("button", { name: /Bump all/ }));
+    expect(onBump).toHaveBeenCalledWith([]);
+    await userEvent.click(within(region).getByRole("button", { name: "Bump vendor/lib to the latest commit of main" }));
+    expect(onBump).toHaveBeenLastCalledWith(["vendor/lib"]);
+    expect(within(region).queryByRole("button", { name: /Bump tools/ })).not.toBeInTheDocument();
+  });
+
+  it("hides Bump all without a bumpable entry", async () => {
+    panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    expect(within(region).queryByRole("button", { name: /Bump all/ })).not.toBeInTheDocument();
+  });
+
+  it("force-syncs after a confirmation", async () => {
+    api.externals.mockResolvedValue({ externals: [bumpable, lib], warnings: [] });
+    panel();
+    const region = await screen.findByRole("region", { name: "Externals" });
+    expect(within(region).getAllByRole("button", { name: /^Force sync/ })).toHaveLength(1);
+    await userEvent.click(within(region).getByRole("button", { name: "Force sync vendor/lib" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Force sync vendor/lib?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(onSync).not.toHaveBeenCalled();
+    await userEvent.click(within(region).getByRole("button", { name: "Force sync vendor/lib" }));
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Overwrite and sync" }));
+    expect(onSync).toHaveBeenCalledWith(["vendor/lib"], true);
+  });
+
+  it("removes an external, keeping or deleting the nested copy", async () => {
+    api.removeExternal
+      .mockResolvedValueOnce({ path: "vendor/lib", action: "removed" })
+      .mockResolvedValueOnce({ path: "vendor/lib", action: "kept", detail: "it has local changes" })
+      .mockRejectedValueOnce(new Error("HEAD is detached"));
+    panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    const remove = async (keep: boolean, confirm = true) => {
+      await userEvent.click(within(region).getByRole("button", { name: "Remove vendor/lib" }));
+      const dialog = screen.getByRole("alertdialog", { name: "Remove external vendor/lib?" });
+      const box = within(dialog).getByRole("checkbox", { name: "Keep the nested copy's files on disk" });
+      expect(box).not.toBeChecked();
+      if (keep) await userEvent.click(box);
+      await userEvent.click(within(dialog).getByRole("button", { name: confirm ? "Remove" : "Cancel" }));
+    };
+    await remove(false, false);
+    expect(api.removeExternal).not.toHaveBeenCalled();
+    await remove(false);
+    expect(api.removeExternal).toHaveBeenCalledWith("/work/game/", "vendor/lib", false);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("vendor/lib removed. Push to share the new .nipaexternals.", "success"));
+    await remove(true);
+    expect(api.removeExternal).toHaveBeenLastCalledWith("/work/game/", "vendor/lib", true);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("vendor/lib removed from .nipaexternals; its files were kept: it has local changes", "success"));
+    await remove(false);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Could not remove vendor/lib: HEAD is detached"));
+  });
+
+  it("hides Remove and Add without the edit handlers", async () => {
+    panel();
+    const region = await screen.findByRole("region", { name: "Externals" });
+    expect(within(region).queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /^Add/ })).not.toBeInTheDocument();
+  });
+
+  it("shows a nested copy's changed files on demand", async () => {
+    let resolve: (v: unknown) => void = () => {};
+    api.externalsStatus.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    panel();
+    const region = await screen.findByRole("region", { name: "Externals" });
+    expect(api.externalsStatus).not.toHaveBeenCalled();
+    await userEvent.click(within(region).getByRole("button", { name: "Show changed files in vendor/lib" }));
+    expect(api.externalsStatus).toHaveBeenCalledWith("/work/game/");
+    const files = within(region).getByRole("group", { name: "Changed files in vendor/lib" });
+    expect(within(files).getByText("Reading files")).toBeInTheDocument();
+    resolve({
+      externals: [
+        { ...lib, files: { staged: ["s.txt"], modified: ["m.txt"], deleted: [], untracked: ["u.txt"], missing: [], conflicts: ["c.txt"] } },
+        { ...moved, files: { staged: [], modified: [], deleted: [], untracked: [], missing: [], conflicts: [] } },
+      ],
+      warnings: [],
+    });
+    expect(await within(files).findByText("m.txt")).toBeInTheDocument();
+    expect(within(files).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Cc.txt", "As.txt", "Mm.txt", "?u.txt"]);
+    await userEvent.click(within(region).getByRole("button", { name: "Show changed files in art/shared" }));
+    expect(within(region).getByRole("group", { name: "Changed files in art/shared" })).toHaveTextContent("No local changes");
+    await userEvent.click(within(region).getByRole("button", { name: "Show changed files in vendor/lib" }));
+    expect(within(region).queryByRole("group", { name: "Changed files in vendor/lib" })).not.toBeInTheDocument();
+  });
+
+  it("reports a failed file status", async () => {
+    api.externalsStatus.mockRejectedValueOnce(new Error("locked"));
+    panel();
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await userEvent.click(within(region).getByRole("button", { name: "Show changed files in vendor/lib" }));
+    expect(await within(region).findByText("Could not read the files: locked")).toBeInTheDocument();
+  });
+});
+
 describe("external helpers", () => {
   it("labels states and decides the actions", () => {
     for (const [state, label] of [
@@ -160,5 +314,20 @@ describe("external helpers", () => {
     expect(externalRoot("C:\\work\\game", "lib")).toBe("C:\\work\\game/lib");
     expect(externalRoot("C:\\work\\game\\//", "lib")).toBe("C:\\work\\game/lib");
     expect(externalRoot("/", "lib")).toBe("/lib");
+  });
+
+  it("decides bump and force, lists files and describes removals", () => {
+    expect(canBump(ext({ branch: "main", commit: "c1" }))).toBe(true);
+    expect(canBump(ext({ branch: "main", float: true }))).toBe(false);
+    expect(canBump(ext({ tag: "v1", commit: "c1" }))).toBe(false);
+    expect(canForce(ext({ checkedOut: "c1", state: "moved" }))).toBe(true);
+    expect(canForce(ext({ checkedOut: "c1", state: "ok" }))).toBe(false);
+    expect(canForce(ext({ state: "modified" }))).toBe(false);
+    expect(fileRows({ staged: [], modified: [], deleted: ["d"], untracked: [], missing: ["x"], conflicts: [] })).toEqual([
+      { code: "D", path: "d" },
+      { code: "!", path: "x" },
+    ]);
+    expect(describeRemove({ path: "", action: "kept" }, "lib")).toBe("lib removed from .nipaexternals; its files were kept on disk.");
+    expect(describeRemove({ path: "lib", action: "removed" }, "x")).toBe("lib removed. Push to share the new .nipaexternals.");
   });
 });

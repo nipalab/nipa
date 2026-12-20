@@ -21,8 +21,12 @@ the merge/squash/rebase strategies (not git import: replayed foreign history
 must stay importable) parse the new root's `.nipaexternals` and refuse a
 malformed or over-64-KiB pushed file (400, the parser's
 `.nipaexternals:<line>: <msg>`) and any written path at or below a declared
-external (400 `path "<p>" is inside external "<ext>" declared in
-.nipaexternals`; merges reword both as a 409 `cannot merge: ...`).
+external, compared ignoring case (`domain.FoldPath`, `strings.EqualFold`
+semantics with simple Unicode folding, so `Vendor/Ext/x` is inside
+`vendor/ext` and `vendor/extfoo` is not; the set is keyed by the fold, still
+one lookup per ancestor, no statement) (400 `path "<p>" is inside external
+"<ext>" declared in .nipaexternals`, `<ext>` as declared; merges reword both
+as a 409 `cannot merge: ...`).
 Removals pass. The root build notes the root listing's `.nipaexternals`
 entry and whether the change writes or removes it (`externalsRoot`), so a
 tree without the file costs nothing more; the base file costs one

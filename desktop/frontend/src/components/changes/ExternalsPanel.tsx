@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, ChevronDown, ChevronRight, FolderOpen, Pin, RefreshCw } from "lucide-react";
-import { desktop, type External, type Repo } from "@/api/desktop";
+import { Boxes, ChevronDown, ChevronRight, CircleArrowUp, Files, FolderOpen, Loader2, Pin, Plus, RefreshCw, Trash2, Zap } from "lucide-react";
+import { desktop, type External, type ExternalFiles, type ExternalResult, type NewExternal, type Repo } from "@/api/desktop";
+import { AddExternalDialog } from "@/components/changes/AddExternalDialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import type { Notify } from "@/hooks/useLocks";
 import { shortId } from "@/lib/history";
+import { useSimple } from "@/lib/mode";
 import { cn, errorMessage, readSetting, writeSetting } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
@@ -12,6 +15,7 @@ import { translate } from "@/i18n";
 const OPEN_KEY = "nipa.externals.open";
 
 export const externalsKey = (root: string) => ["externals", root];
+export const externalsStatusKey = (root: string) => ["externals-status", root];
 
 // Not checked out (or not readable), so there is no nested clone to open.
 const UNOPENABLE = new Set(["missing", "optional", "outside sparse", "no access"]);
@@ -45,6 +49,38 @@ export const canOpen = (e: External): boolean => !!e.checkedOut && !UNOPENABLE.h
 // (moved, a floating or tag-only entry, or no pin at all).
 export const canPin = (e: External): boolean => canOpen(e) && e.checkedOut !== e.commit;
 
+// canBump: a pinned entry that names the branch bump moves along.
+export const canBump = (e: External): boolean => !!e.branch && !e.float && !!e.commit;
+
+// States where a plain sync leaves the nested copy alone or is refused over
+// its local changes; Force sync overwrites them.
+const FORCEABLE = new Set(["modified", "moved", "out of date", "error"]);
+
+// canForce: a checked-out copy a plain sync would not bring to its pin.
+export const canForce = (e: External): boolean => canOpen(e) && FORCEABLE.has(e.state);
+
+// fileRows flattens a nested copy's file status into (code, path) rows,
+// conflicts first.
+export function fileRows(f: ExternalFiles): { code: string; path: string }[] {
+  const groups: [string, string[]][] = [
+    ["C", f.conflicts],
+    ["A", f.staged],
+    ["M", f.modified],
+    ["D", f.deleted],
+    ["!", f.missing],
+    ["?", f.untracked],
+  ];
+  return groups.flatMap(([code, paths]) => paths.map((path) => ({ code, path })));
+}
+
+// describeRemove is the notice after RemoveExternal: the line is gone in
+// both cases; "kept" means the nested copy stayed on disk.
+export function describeRemove(r: ExternalResult, path: string): string {
+  const p = r.path || path;
+  if (r.action === "kept") return r.detail ? translate("externalsPanel.removedKeptWhy", { path: p, detail: r.detail }) : translate("externalsPanel.removedKept", { path: p });
+  return translate("externalsPanel.removed", { path: p });
+}
+
 // externalRoot joins the clone root and an external's mount path, dropping
 // trailing separators of the root (a loop, not a regex: no backtracking).
 export const externalRoot = (root: string, path: string): string => {
@@ -59,24 +95,46 @@ type ExternalsPanelProps = {
   notify: Notify;
   // refresh changes whenever the clone's status was re-read.
   refresh?: number;
-  onSync?: (paths: string[]) => void;
+  onSync?: (paths: string[], force?: boolean) => void;
+  onAdd?: (input: NewExternal) => void;
+  onBump?: (paths: string[]) => void;
   onOpenRepo?: (repo: Repo) => void;
 };
 
 // ExternalsPanel lists the nested working copies declared in .nipaexternals
-// (docs/EXTERNALS.md 4.8): path, pin and state, with Sync, Pin current and
-// Open as repository. It renders nothing when the clone has no externals.
-export function ExternalsPanel({ root, busy, notify, refresh, onSync, onOpenRepo }: ExternalsPanelProps) {
+// (docs/EXTERNALS.md 4.8): path, pin and state, with Add, Sync (and Force
+// sync), Bump, Pin current, Files, Open as repository and Remove. Without
+// externals it shows only the Add header (advanced mode with onAdd), else
+// nothing.
+export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onBump, onOpenRepo }: ExternalsPanelProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const simple = useSimple();
   const [open, setOpenState] = useState(() => readSetting(OPEN_KEY) !== "closed");
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [keepFiles, setKeepFiles] = useState(false);
+  const [forcing, setForcing] = useState<string | null>(null);
+  const [shown, setShown] = useState<string[]>([]);
   const list = useQuery({ queryKey: externalsKey(root), queryFn: () => desktop.externals(root) });
+  const files = useQuery({ queryKey: externalsStatusKey(root), queryFn: () => desktop.externalsStatus(root), enabled: shown.length > 0 });
   const seen = useRef(refresh);
   useEffect(() => {
     if (refresh === seen.current) return;
     seen.current = refresh;
     void queryClient.invalidateQueries({ queryKey: externalsKey(root) });
+    void queryClient.invalidateQueries({ queryKey: externalsStatusKey(root) });
   }, [refresh, root, queryClient]);
+  const remove = useMutation({
+    mutationFn: ({ path, keep }: { path: string; keep: boolean }) => desktop.removeExternal(root, path, keep),
+    onSuccess: (result, { path }) => {
+      void queryClient.invalidateQueries({ queryKey: externalsKey(root) });
+      void queryClient.invalidateQueries({ queryKey: ["changes", root] });
+      setShown((s) => s.filter((p) => p !== path));
+      notify(describeRemove(result, path), "success");
+    },
+    onError: (err, { path }) => notify(translate("externalsPanel.removeFailed", { path, error: errorMessage(err) })),
+  });
   const pin = useMutation({
     mutationFn: (path: string) => desktop.pinExternals(root, [path]),
     onSuccess: (outcome, path) => {
@@ -100,7 +158,69 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onOpenRepo
   });
 
   const externals = list.data?.externals ?? [];
-  if (externals.length === 0) return null;
+  const canAdd = !!onAdd && !simple;
+  const dialogs = (
+    <>
+      {adding && onAdd && (
+        <AddExternalDialog
+          busy={busy}
+          onCancel={() => setAdding(false)}
+          onAdd={(input) => {
+            setAdding(false);
+            onAdd(input);
+          }}
+        />
+      )}
+      {removing && (
+        <ConfirmDialog
+          title={translate("externalsPanel.removeTitle", { path: removing })}
+          message={t("externalsPanel.removeMessage")}
+          confirmLabel={t("externalsPanel.remove")}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            remove.mutate({ path: removing, keep: keepFiles });
+            setRemoving(null);
+          }}
+        >
+          <label className="flex items-center gap-2 text-[12px]">
+            <input type="checkbox" checked={keepFiles} onChange={(e) => setKeepFiles(e.target.checked)} />
+            {t("externalsPanel.keepFiles")}
+          </label>
+        </ConfirmDialog>
+      )}
+      {forcing !== null && onSync && (
+        <ConfirmDialog
+          title={translate("externalsPanel.forceTitle", { path: forcing })}
+          message={t("externalsPanel.forceMessage")}
+          confirmLabel={t("externalsPanel.forceConfirm")}
+          onCancel={() => setForcing(null)}
+          onConfirm={() => {
+            onSync([forcing], true);
+            setForcing(null);
+          }}
+        />
+      )}
+    </>
+  );
+  const addButton = canAdd && (
+    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAdding(true)} title={t("externalsPanel.addTitle")}>
+      <Plus />
+      {t("externalsPanel.add")}
+    </Button>
+  );
+  if (externals.length === 0) {
+    if (!canAdd || !list.isSuccess) return null;
+    return (
+      <section aria-label={t("externalsPanel.externals")} className="flex shrink-0 items-center gap-2 border-t border-border bg-sidebar pr-2">
+        <span className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <Boxes className="size-3.5" />
+          {t("externalsPanel.externals")}
+        </span>
+        {addButton}
+        {dialogs}
+      </section>
+    );
+  }
   const warnings = list.data?.warnings ?? [];
   const attention = externals.filter((e) => e.state !== "ok" && e.state !== "optional" && e.state !== "outside sparse").length;
   const setOpen = (next: boolean) => {
@@ -108,7 +228,9 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onOpenRepo
     setOpenState(next);
   };
   const Chevron = open ? ChevronDown : ChevronRight;
-  const working = busy || pin.isPending || openRepo.isPending;
+  const working = busy || pin.isPending || openRepo.isPending || remove.isPending;
+  const bumpable = externals.some(canBump);
+  const toggleFiles = (path: string) => setShown((s) => (s.includes(path) ? s.filter((p) => p !== path) : [...s, path]));
   return (
     <section aria-label={t("externalsPanel.externals")} className="flex max-h-[45%] shrink-0 flex-col border-t border-border">
       <div className="flex shrink-0 items-center gap-2 bg-sidebar pr-2">
@@ -120,6 +242,13 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onOpenRepo
           </span>
           {attention > 0 && <span className="rounded-full bg-warning/20 px-1.5 text-[10px] font-normal normal-case tracking-normal text-warning">{t("externalsPanel.needAttention", { count: attention })}</span>}
         </button>
+        {addButton}
+        {onBump && bumpable && (
+          <Button size="sm" variant="ghost" disabled={working} onClick={() => onBump([])} title={t("externalsPanel.bumpAllTitle")}>
+            <CircleArrowUp />
+            {t("externalsPanel.bumpAll")}
+          </Button>
+        )}
         {onSync && (
           <Button size="sm" variant="ghost" disabled={working} onClick={() => onSync([])} title={t("externalsPanel.syncAllTitle")}>
             <RefreshCw />
@@ -127,6 +256,7 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onOpenRepo
           </Button>
         )}
       </div>
+      {dialogs}
       {open && (
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {warnings.map((w) => (
@@ -140,8 +270,23 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onOpenRepo
               external={e}
               busy={working}
               onSync={onSync ? () => onSync([e.path]) : undefined}
+              onForce={onSync ? () => setForcing(e.path) : undefined}
+              onBump={onBump ? () => onBump([e.path]) : undefined}
               onPin={() => pin.mutate(e.path)}
               onOpen={() => openRepo.mutate(e.path)}
+              onRemove={
+                canAdd
+                  ? () => {
+                      setKeepFiles(false);
+                      setRemoving(e.path);
+                    }
+                  : undefined
+              }
+              filesShown={shown.includes(e.path)}
+              onToggleFiles={() => toggleFiles(e.path)}
+              files={files.data?.externals.find((x) => x.path === e.path)?.files}
+              filesLoading={files.isFetching && !files.data}
+              filesError={files.isError ? errorMessage(files.error) : undefined}
             />
           ))}
         </ul>
@@ -154,40 +299,110 @@ type ExternalRowProps = {
   external: External;
   busy: boolean;
   onSync?: () => void;
+  onForce?: () => void;
+  onBump?: () => void;
   onPin: () => void;
   onOpen: () => void;
+  onRemove?: () => void;
+  filesShown: boolean;
+  onToggleFiles: () => void;
+  files?: ExternalFiles;
+  filesLoading: boolean;
+  filesError?: string;
 };
 
-function ExternalRow({ external: e, busy, onSync, onPin, onOpen }: ExternalRowProps) {
+function ExternalRow({ external: e, busy, onSync, onForce, onBump, onPin, onOpen, onRemove, filesShown, onToggleFiles, files, filesLoading, filesError }: ExternalRowProps) {
   const { t } = useTranslation();
   const at = e.checkedOut ? translate("externalsPanel.at", { commit: shortId(e.checkedOut) }) : t("externalsPanel.notCheckedOut");
   return (
-    <li className="flex items-center gap-1.5 border-b border-border px-3 py-1.5 text-[12px] last:border-b-0">
-      <span className="min-w-0 flex-1" title={e.url}>
-        <span className="block truncate font-medium">{e.path}</span>
-        <span className="block truncate text-[11px] text-muted-foreground">
-          {e.pin || t("externalsPanel.noPin")} · {at}
+    <li className="border-b border-border text-[12px] last:border-b-0">
+      <div className="flex items-center gap-1.5 px-3 py-1.5">
+        <span className="min-w-0 flex-1" title={e.url}>
+          <span className="block truncate font-medium">{e.path}</span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {e.pin || t("externalsPanel.noPin")} · {at}
+          </span>
+          {e.detail && e.state !== "ok" && <span className="block truncate text-[11px] text-muted-foreground" title={e.detail}>{e.detail}</span>}
         </span>
-        {e.detail && e.state !== "ok" && <span className="block truncate text-[11px] text-muted-foreground" title={e.detail}>{e.detail}</span>}
-      </span>
-      <span className={cn("shrink-0 rounded-full px-1.5 text-[10px]", stateTone(e.state))} title={e.detail || undefined}>
-        {stateLabel(e.state)}
-      </span>
-      {onSync && (
-        <Button size="icon" variant="ghost" disabled={busy} onClick={onSync} aria-label={translate("externalsPanel.syncPath", { path: e.path })} title={t("externalsPanel.sync")}>
-          <RefreshCw />
-        </Button>
-      )}
-      {canPin(e) && (
-        <Button size="icon" variant="ghost" disabled={busy} onClick={onPin} aria-label={translate("externalsPanel.pinPath", { path: e.path })} title={t("externalsPanel.pinCurrent")}>
-          <Pin />
-        </Button>
-      )}
-      {canOpen(e) && (
-        <Button size="icon" variant="ghost" disabled={busy} onClick={onOpen} aria-label={translate("externalsPanel.openPath", { path: e.path })} title={t("externalsPanel.open")}>
-          <FolderOpen />
-        </Button>
-      )}
+        <span className={cn("shrink-0 rounded-full px-1.5 text-[10px]", stateTone(e.state))} title={e.detail || undefined}>
+          {stateLabel(e.state)}
+        </span>
+        {onSync && (
+          <Button size="icon" variant="ghost" disabled={busy} onClick={onSync} aria-label={translate("externalsPanel.syncPath", { path: e.path })} title={t("externalsPanel.sync")}>
+            <RefreshCw />
+          </Button>
+        )}
+        {onForce && canForce(e) && (
+          <Button size="icon" variant="ghost" disabled={busy} onClick={onForce} aria-label={translate("externalsPanel.forcePath", { path: e.path })} title={t("externalsPanel.force")}>
+            <Zap />
+          </Button>
+        )}
+        {onBump && canBump(e) && (
+          <Button size="icon" variant="ghost" disabled={busy} onClick={onBump} aria-label={translate("externalsPanel.bumpPath", { path: e.path, branch: e.branch })} title={t("externalsPanel.bump")}>
+            <CircleArrowUp />
+          </Button>
+        )}
+        {canPin(e) && (
+          <Button size="icon" variant="ghost" disabled={busy} onClick={onPin} aria-label={translate("externalsPanel.pinPath", { path: e.path })} title={t("externalsPanel.pinCurrent")}>
+            <Pin />
+          </Button>
+        )}
+        {canOpen(e) && (
+          <Button size="icon" variant="ghost" aria-pressed={filesShown} onClick={onToggleFiles} aria-label={translate("externalsPanel.filesPath", { path: e.path })} title={t("externalsPanel.files")} className={cn(filesShown && "bg-muted")}>
+            <Files />
+          </Button>
+        )}
+        {canOpen(e) && (
+          <Button size="icon" variant="ghost" disabled={busy} onClick={onOpen} aria-label={translate("externalsPanel.openPath", { path: e.path })} title={t("externalsPanel.open")}>
+            <FolderOpen />
+          </Button>
+        )}
+        {onRemove && (
+          <Button size="icon" variant="ghost" disabled={busy} onClick={onRemove} aria-label={translate("externalsPanel.removePath", { path: e.path })} title={t("externalsPanel.remove")} className="hover:text-danger">
+            <Trash2 />
+          </Button>
+        )}
+      </div>
+      {filesShown && <ExternalFileList path={e.path} files={files} loading={filesLoading} error={filesError} />}
     </li>
+  );
+}
+
+const codeTone: Record<string, string> = { C: "text-danger", A: "text-success", M: "text-warning", D: "text-danger", "!": "text-danger", "?": "text-muted-foreground" };
+
+// ExternalFileList is the nested copy's file status under its row.
+function ExternalFileList({ path, files, loading, error }: { path: string; files?: ExternalFiles; loading: boolean; error?: string }) {
+  const { t } = useTranslation();
+  let body;
+  if (error) body = <p className="text-danger">{translate("externalsPanel.filesFailed", { error })}</p>;
+  else if (loading || !files)
+    body = (
+      <p className="flex items-center gap-1.5 text-muted-foreground">
+        <Loader2 className="size-3 animate-spin" />
+        {t("externalsPanel.readingFiles")}
+      </p>
+    );
+  else {
+    const rows = fileRows(files);
+    body =
+      rows.length === 0 ? (
+        <p className="text-muted-foreground">{t("externalsPanel.noLocalChanges")}</p>
+      ) : (
+        <ul>
+          {rows.map((r) => (
+            <li key={`${r.code}:${r.path}`} className="flex gap-2 font-mono">
+              <span className={cn("w-3 shrink-0 text-center", codeTone[r.code])}>{r.code}</span>
+              <span className="min-w-0 truncate" title={r.path}>
+                {r.path}
+              </span>
+            </li>
+          ))}
+        </ul>
+      );
+  }
+  return (
+    <div role="group" aria-label={translate("externalsPanel.filesOf", { path })} className="max-h-40 overflow-y-auto bg-background/40 px-3 pb-2 pl-6 text-[11px]">
+      {body}
+    </div>
   );
 }

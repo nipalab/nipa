@@ -512,6 +512,29 @@ Sonar never compile it.
   externals step by default; when some externals failed, the success toast
   becomes an error toast with the summary. The list refreshes after
   operations, on `repo:changed` and on every status poll.
+  Editing (advanced mode only; simple mode keeps the list read-only):
+  - Add (header; also shown as a bare "Externals" header with Add when the
+    clone has none yet) opens a form like `nipa externals add`: path, URL,
+    version (default branch head, a branch head pinned, follow a branch
+    `--float`, a tag, a commit), project folder to mount (`root=`), sparse
+    folders (comma-separated) and Optional. It runs the daemon
+    `AddExternal` as an operation ("Adding external…"; toast "<path>
+    added. Push to share the new .nipaexternals.").
+  - Bump all (header, when some entry is pinned with a `branch=`) and the
+    per-row Bump run the daemon `BumpExternals` (no force) as an operation
+    ("N externals bumped. Push to share the new pins.").
+  - Force sync (per row, on a checked-out copy in state `modified`,
+    `moved`, `out of date` or `error`) asks for confirmation, then runs
+    `SyncExternals{force}` (local changes inside the copy are overwritten).
+  - Remove (per row) confirms with a "Keep the nested copy's files on
+    disk" checkbox (off by default = the CLI's `remove`: the nested copy is
+    deleted only when clean; on = `--keep-files`), then calls the daemon
+    `RemoveExternal`; the toast says whether the files were kept and why.
+  - Show changed files (per checked-out row, every mode) expands the nested
+    copy's file status under the row (conflicts, staged, modified, deleted,
+    missing, untracked with a one-letter code). It is read on demand with
+    `ListExternals{status}` (one call for every external, hashing their
+    files) and refreshed with the list.
 - Godot scenes: the daemon's `MergeGodotResource` (see `docs/DAEMON.md`)
   merges a conflicted `.tscn`/`.tres` section by section without markers.
   The Conflicts tab offers it as "Merge scene" above the text editor of a

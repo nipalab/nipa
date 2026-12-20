@@ -502,15 +502,16 @@ func (run *externalsRun) entry(ctx context.Context, p *parentLevel, prefix strin
 	if err := checkParentTracks(p.lr, e.Path); err != nil {
 		return fail(err)
 	}
+	// A mount point that is itself a link (to a folder outside or inside the
+	// working copy, or dangling) is refused before anything is read through
+	// it: opening the copy behind it would write there, and a sync never
+	// clones, switches, updates, replaces or recurses through it.
 	link, err := guardNestedTarget(p.root, e.Path, "sync")
+	if err == nil && link != "" {
+		err = refusedLinkError("sync", e.Path, e.Path, link)
+	}
 	if err != nil {
 		return fail(err)
-	}
-	// A mount point that is itself a link is never synced through (it may
-	// lead out of the working copy); only a source change replaces it,
-	// unlinking it first.
-	refuseLink := func() string {
-		return fail(refusedLinkError("sync", e.Path, e.Path, link))
 	}
 	if depth+1 > maxExternalsDepth {
 		return fail(clientDomain.NewUserError(fmt.Sprintf("externals nest deeper than %d levels", maxExternalsDepth)))
@@ -534,9 +535,6 @@ func (run *externalsRun) entry(ctx context.Context, p *parentLevel, prefix strin
 			run.report(ExternalResult{Path: full, Action: ExternalSkippedOpt})
 			return ""
 		}
-		if link != "" {
-			return refuseLink()
-		}
 		return run.cloneEntry(ctx, full, target, e, res, want, state, ExternalCloned, "")
 	}
 	if !sameProject(nested.cfg.Url, res) || nested.cfg.Root != e.Root {
@@ -556,10 +554,6 @@ func (run *externalsRun) entry(ctx context.Context, p *parentLevel, prefix strin
 		return fail(clientDomain.NewUserError(fmt.Sprintf("%s holds a working copy of %s, not %s", e.Path, describeNested(nested.cfg), describeWant(res, e.Root))).
 			WithHint("move that folder away, then sync again", "nipa externals sync "+e.Path))
 	}
-	if link != "" {
-		return refuseLink()
-	}
-
 	pinChanged := !had || !prev.SamePin(want)
 	sparseChanged := (had && !prev.SameSparse(want)) || (!had && len(want.Sparse) > 0)
 	moved := !pinChanged && movedFrom(nested, e, prev)

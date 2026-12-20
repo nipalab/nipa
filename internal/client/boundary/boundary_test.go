@@ -168,3 +168,23 @@ func TestDeclaredCovering(t *testing.T) {
 	_, ok = none.DeclaredCovering("a")
 	require.False(t, ok)
 }
+
+// Declared paths match ignoring case, like the server's push check: on a
+// case-insensitive file system Vendor/Engine is the external's folder.
+func TestDeclared_IgnoresCase(t *testing.T) {
+	root := t.TempDir()
+	s := FromFile(root, []byte("vendor/engine ../engine commit=4fz1k9q2ab\n"), true)
+	b, ok := s.DeclaredCovering("Vendor/ENGINE/src/a.c")
+	require.True(t, ok)
+	require.Equal(t, "vendor/engine", b, "the declared spelling is reported")
+	require.True(t, s.SkipDir("VENDOR/Engine"))
+	require.False(t, s.SkipDir("Vendor/EngineFoo"))
+	_, ok = s.DeclaredCovering("Vendor/EngineFoo/a.c")
+	require.False(t, ok)
+	require.EqualError(t, s.Check("Vendor/Engine/x"), `path is inside external "vendor/engine"; run the command there`)
+
+	empty := FromFile(root, nil, false)
+	require.False(t, empty.SkipDir("Vendor"))
+	_, ok = empty.DeclaredCovering("Vendor/x")
+	require.False(t, ok)
+}

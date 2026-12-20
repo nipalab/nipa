@@ -764,7 +764,7 @@ func (d *Diff) scanFile(root, p string, old diff.Entry, tracked bool, statCache 
 		if errors.Is(err, os.ErrNotExist) {
 			return diff.Entry{}, nil, false, nil
 		}
-		return diff.Entry{}, nil, false, fmt.Errorf("stat %s: %w", p, err)
+		return diff.Entry{}, nil, false, fmt.Errorf("stat %s: %w", displayPath(root, p), err)
 	}
 	if tracked && !noCache {
 		if entry, cached := statCache[p]; cached && statMatches(entry, info) {
@@ -775,7 +775,7 @@ func (d *Diff) scanFile(root, p string, old diff.Entry, tracked bool, statCache 
 			}
 			binary, err := probeBinaryFile(fp)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return diff.Entry{}, nil, false, fmt.Errorf("read %s: %w", p, err)
+				return diff.Entry{}, nil, false, fmt.Errorf("read %s: %w", displayPath(root, p), err)
 			}
 			if err == nil && binary {
 				return diff.Entry{
@@ -802,7 +802,7 @@ func (d *Diff) scanFile(root, p string, old diff.Entry, tracked bool, statCache 
 		if errors.Is(err, os.ErrNotExist) {
 			return diff.Entry{}, nil, false, nil
 		}
-		return diff.Entry{}, nil, false, fmt.Errorf("read %s: %w", p, err)
+		return diff.Entry{}, nil, false, fmt.Errorf("read %s: %w", displayPath(root, p), err)
 	}
 	hashes, sizes := chunkHashesAndSizes(hf.chunks)
 	mode := serverModeFromPerm(info.Mode())

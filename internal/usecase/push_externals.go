@@ -186,18 +186,19 @@ func checkExternals(ctx context.Context, root *pushTreeNode, files []*domain.Pus
 }
 
 // externalsBoundary refuses written paths covered by a declared external
-// (domain.PrefixCovers), naming the first few.
+// (domain.PrefixCovers, compared case-insensitively: on a case-insensitive
+// file system Vendor/Ext/x is inside vendor/ext), naming the first few.
 func externalsBoundary(declared []string, files []*domain.PushFile) error {
 	if len(declared) == 0 {
 		return nil
 	}
-	set := make(map[string]struct{}, len(declared))
+	set := make(map[string]string, len(declared))
 	for _, p := range declared {
-		set[p] = struct{}{}
+		set[domain.FoldPath(p)] = p
 	}
 	var refused []string
 	for _, f := range files {
-		if ext, ok := coveringExternal(set, f.Path); ok {
+		if ext, ok := coveringExternalFold(set, f.Path); ok {
 			refused = append(refused, fmt.Sprintf("path %q is inside external %q declared in %s", f.Path, ext, externals.FileName))
 		}
 	}
@@ -228,6 +229,24 @@ func coveringExternal(set map[string]struct{}, path string) (string, bool) {
 		return path, true
 	}
 	return "", false
+}
+
+// coveringExternalFold is coveringExternal over a set keyed by
+// domain.FoldPath (values are the declared paths): the folded path's
+// ancestors are its prefixes at slashes, so it is still one lookup per
+// ancestor.
+func coveringExternalFold(set map[string]string, path string) (string, bool) {
+	folded := domain.FoldPath(path)
+	for i := 0; i < len(folded); i++ {
+		if folded[i] != '/' {
+			continue
+		}
+		if ext, ok := set[folded[:i]]; ok {
+			return ext, true
+		}
+	}
+	ext, ok := set[folded]
+	return ext, ok
 }
 
 // ExternalChange is one external a push adds, removes, re-pins or re-points

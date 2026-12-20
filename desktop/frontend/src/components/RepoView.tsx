@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowDownToLine, FolderTree, GitBranch, GitCommitHorizontal, GitMerge, Search, Tag, Trash2 } from "lucide-react";
-import { desktop, type ChangeSet, type ConflictSet, type OpOutcome, type Repo, type RepoActivity, type ShelveInput } from "@/api/desktop";
+import { desktop, type ChangeSet, type ConflictSet, type NewExternal, type OpOutcome, type Repo, type RepoActivity, type ShelveInput } from "@/api/desktop";
 import { BranchesView } from "@/components/branches/BranchesView";
 import { ChangesView } from "@/components/changes/ChangesView";
 import { useSyncGuard, type SyncAction } from "@/components/changes/SyncGuard";
@@ -157,8 +157,8 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
         if (outcome.merge?.conflicts?.length) setTab("conflicts");
         return;
       }
-      if (op === "externals") {
-        notify(...describeExternals(outcome));
+      if (op === "externals" || op === "addExternal" || op === "bumpExternals") {
+        notify(...describeExternals(outcome, op));
         return;
       }
       if (op === "restore") {
@@ -223,7 +223,9 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
       },
     });
   };
-  const syncExternals = (paths: string[]) => operation.run("externals", () => desktop.syncExternals(repo.root, paths));
+  const syncExternals = (paths: string[], force = false) => operation.run("externals", () => desktop.syncExternals(repo.root, paths, force));
+  const addExternal = (input: NewExternal) => operation.run("addExternal", () => desktop.addExternal(repo.root, input));
+  const bumpExternals = (paths: string[]) => operation.run("bumpExternals", () => desktop.bumpExternals(repo.root, paths));
   const revert = (mode: "continue" | "skip" | "abort") => operation.run("revert", () => desktop.revert(repo.root, { mode }));
   const merge = (source: string) => operation.run("merge", () => desktop.merge(repo.root, source));
   const abortMerge = () => operation.run("merge", () => desktop.abortMerge(repo.root));
@@ -461,6 +463,8 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
                     onOpenFile={showFile}
                     focusMessage={focusMessage}
                     onSyncExternals={syncExternals}
+                    onAddExternal={addExternal}
+                    onBumpExternals={bumpExternals}
                     onOpenRepo={onOpenRepo}
                   />
                 ) : current === "history" ? (
@@ -527,6 +531,8 @@ const opLabel: Record<OpName, string> = {
   restore: translate("repoView.gettingTheVersion"),
   shelve: translate("repoView.shelving"),
   externals: translate("repoView.externalsSync"),
+  addExternal: translate("repoView.addExternal"),
+  bumpExternals: translate("repoView.bumpExternals"),
 };
 
 // externalsSummary is the daemon's summary of failed externals, or the
@@ -545,10 +551,12 @@ export function externalsFailed(ext: OpOutcome["externals"]): boolean {
   return !!ext && (ext.failed > 0 || !!ext.error);
 }
 
-export function describeExternals(outcome: OpOutcome): [string, "error" | "success"] {
+export function describeExternals(outcome: OpOutcome, op: "externals" | "addExternal" | "bumpExternals" = "externals"): [string, "error" | "success"] {
   const ext = outcome.externals;
   if (ext && externalsFailed(ext)) return [externalsSummary(ext), "error"];
   const n = ext?.results?.length ?? 0;
+  if (op === "addExternal") return [translate("repoView.externalAdded", { path: ext?.results?.[0]?.path ?? "" }), "success"];
+  if (op === "bumpExternals") return [n === 0 ? translate("repoView.noExternalsToBump") : translate("repoView.externalsBumped", { count: n }), "success"];
   if (n === 0) return [translate("repoView.noExternalsToSync"), "success"];
   return [translate("repoView.externalsSynced", { count: n }), "success"];
 }

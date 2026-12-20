@@ -362,6 +362,42 @@ export interface External {
      */
     "state": string;
     "detail"?: string;
+
+    /**
+     * Files is the nested copy's file status, filled by ExternalsStatus only
+     * (nil when not checked out or not asked).
+     */
+    "files"?: ExternalFiles | null;
+}
+
+/**
+ * ExternalFiles is the file status of one nested copy (`nipa externals list
+ * --status`), in the external's own paths.
+ */
+export interface ExternalFiles {
+    "staged": string[] | null;
+    "modified": string[] | null;
+    "deleted": string[] | null;
+    "untracked": string[] | null;
+    "missing": string[] | null;
+    "conflicts": string[] | null;
+}
+
+/**
+ * ExternalInput is a new external, as `nipa externals add` takes it. At most
+ * one of Branch (with Float to follow it), Tag and Commit; none pins the
+ * default branch's head.
+ */
+export interface ExternalInput {
+    "path": string;
+    "url": string;
+    "branch"?: string;
+    "tag"?: string;
+    "commit"?: string;
+    "float"?: boolean;
+    "root"?: string;
+    "sparse": string[] | null;
+    "optional"?: boolean;
 }
 
 /**

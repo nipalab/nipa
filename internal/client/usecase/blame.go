@@ -333,7 +333,7 @@ func (w *blameWalk) version(commitID string) (blameVersion, error) {
 	if w.fetched != nil {
 		*w.fetched = append(*w.fetched, missing...)
 	}
-	lines, err := readText(w.path, &blobReader{load: w.b.repo.LoadChunk, entry: entry})
+	lines, err := readText(w.display, &blobReader{load: w.b.repo.LoadChunk, entry: entry})
 	if err != nil {
 		return blameVersion{}, err
 	}

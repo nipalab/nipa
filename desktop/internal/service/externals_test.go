@@ -19,7 +19,26 @@ type externalsDaemon struct {
 	syncReq *daemonpb.SyncExternalsRequest
 	pin     *daemonpb.ExternalsOutcome
 	pinReq  *daemonpb.PinExternalsRequest
+	addReq  *daemonpb.AddExternalRequest
+	bumpReq *daemonpb.BumpExternalsRequest
+	rmReq   *daemonpb.RemoveExternalRequest
+	rm      *daemonpb.RemoveExternalResponse
 	extErr  error
+}
+
+func (d *externalsDaemon) AddExternal(_ context.Context, req *daemonpb.AddExternalRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
+	d.addReq = req
+	return d.opStream()
+}
+
+func (d *externalsDaemon) BumpExternals(_ context.Context, req *daemonpb.BumpExternalsRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
+	d.bumpReq = req
+	return d.opStream()
+}
+
+func (d *externalsDaemon) RemoveExternal(_ context.Context, req *daemonpb.RemoveExternalRequest, _ ...grpc.CallOption) (*daemonpb.RemoveExternalResponse, error) {
+	d.rmReq = req
+	return d.rm, d.extErr
 }
 
 func (d *externalsDaemon) ListExternals(_ context.Context, req *daemonpb.ListExternalsRequest, _ ...grpc.CallOption) (*daemonpb.ListExternalsResponse, error) {
@@ -188,4 +207,87 @@ func TestService_ChangesHeadKindAndExternals(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, changes.DetachedKind)
 	require.Nil(t, changes.Externals)
+}
+
+func TestService_ExternalsStatusCarriesFiles(t *testing.T) {
+	svc, d, _ := newExternalsService(t)
+	info := libInfo()
+	info.Status = &daemonpb.ExternalFileStatus{Modified: []string{"a.txt"}, Untracked: []string{"b.txt"}}
+	d.list = &daemonpb.ListExternalsResponse{Externals: []*daemonpb.ExternalInfo{info, {Path: "art", State: "missing"}}}
+	list, err := svc.ExternalsStatus(ctx, "/work/game")
+	require.NoError(t, err)
+	require.True(t, d.listReq.GetStatus())
+	want := libExternal()
+	want.Files = &ExternalFiles{
+		Staged: []string{}, Modified: []string{"a.txt"}, Deleted: []string{}, Untracked: []string{"b.txt"},
+		Missing: []string{}, Conflicts: []string{},
+	}
+	require.Equal(t, []External{want, {Path: "art", State: "missing", Sparse: []string{}}}, list.Externals)
+}
+
+func TestService_AddExternal(t *testing.T) {
+	svc, d, rec := newExternalsService(t)
+	d.op = opEvents(
+		&daemonpb.OpEvent{Event: &daemonpb.OpEvent_Started{Started: &daemonpb.OpStarted{Phase: "externals"}}}, &daemonpb.OpEvent{Event: &daemonpb.OpEvent_Result{Result: &daemonpb.OpResult{Outcome: &daemonpb.OpResult_Externals{Externals: &daemonpb.ExternalsOutcome{
+			Results: []*daemonpb.ExternalResult{{Path: "vendor/lib", Action: "cloned", Commit: "c1"}},
+		}}}}})
+	out, err := svc.AddExternal(ctx, "/work/game", ExternalInput{
+		Path: "vendor/lib", URL: "../lib", Branch: "main", Float: true, Root: "src", Sparse: []string{"a", "b"}, Optional: true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []ExternalResult{{Path: "vendor/lib", Action: "cloned", Commit: "c1"}}, out.Externals.Results)
+	require.Equal(t, "/work/game", d.addReq.GetRoot())
+	require.Equal(t, "vendor/lib", d.addReq.GetPath())
+	require.Equal(t, "../lib", d.addReq.GetUrl())
+	require.Equal(t, "main", d.addReq.GetBranch())
+	require.True(t, d.addReq.GetFloat())
+	require.Equal(t, "src", d.addReq.GetSourceRoot())
+	require.Equal(t, []string{"a", "b"}, d.addReq.GetSparse())
+	require.True(t, d.addReq.GetOptional())
+	require.Equal(t, []any{OpProgress{Root: "/work/game", Op: "addExternal", Phase: "externals"}}, rec.snapshot(), "progress carries the add op")
+
+	d.op = opEvents(&daemonpb.OpEvent{Event: &daemonpb.OpEvent_Failure{Failure: &daemonpb.OpFailure{Code: 400, Message: "path is already declared"}}})
+	_, err = svc.AddExternal(ctx, "/work/game", ExternalInput{Path: "vendor/lib", URL: "../lib", Tag: "v1", Commit: "c1"})
+	require.EqualError(t, err, "path is already declared")
+	require.Equal(t, "v1", d.addReq.GetTag())
+	require.Equal(t, "c1", d.addReq.GetCommit())
+}
+
+func TestService_BumpExternals(t *testing.T) {
+	svc, d, rec := newExternalsService(t)
+	d.op = opEvents(
+		&daemonpb.OpEvent{Event: &daemonpb.OpEvent_Started{Started: &daemonpb.OpStarted{Phase: "externals"}}}, &daemonpb.OpEvent{Event: &daemonpb.OpEvent_Result{Result: &daemonpb.OpResult{Outcome: &daemonpb.OpResult_Externals{Externals: &daemonpb.ExternalsOutcome{
+			Results: []*daemonpb.ExternalResult{{Path: "vendor/lib", Action: "switched", Commit: "c2"}},
+		}}}}})
+	out, err := svc.BumpExternals(ctx, "/work/game", []string{"vendor/lib"}, true)
+	require.NoError(t, err)
+	require.Equal(t, "c2", out.Externals.Results[0].Commit)
+	require.Equal(t, []string{"vendor/lib"}, d.bumpReq.GetPaths())
+	require.True(t, d.bumpReq.GetForce())
+	require.Equal(t, "/work/game", d.bumpReq.GetRoot())
+	require.Equal(t, []any{OpProgress{Root: "/work/game", Op: "bumpExternals", Phase: "externals"}}, rec.snapshot())
+}
+
+func TestService_RemoveExternal(t *testing.T) {
+	svc, d, _ := newExternalsService(t)
+	d.rm = &daemonpb.RemoveExternalResponse{Result: &daemonpb.ExternalResult{Path: "vendor/lib", Action: "kept", Detail: "it has local changes"}}
+	out, err := svc.RemoveExternal(ctx, "/work/game", "vendor/lib", true)
+	require.NoError(t, err)
+	require.Equal(t, ExternalResult{Path: "vendor/lib", Action: "kept", Detail: "it has local changes"}, out)
+	require.Equal(t, "vendor/lib", d.rmReq.GetPath())
+	require.True(t, d.rmReq.GetKeepFiles())
+
+	d.extErr = status.Error(codes.FailedPrecondition, "HEAD is detached")
+	_, err = svc.RemoveExternal(ctx, "/work/game", "vendor/lib", false)
+	require.EqualError(t, err, "HEAD is detached")
+	require.False(t, d.rmReq.GetKeepFiles())
+}
+
+func TestService_ExternalsEditClientErrors(t *testing.T) {
+	svc := New(func(context.Context) (Session, error) { return nil, status.Error(codes.Unavailable, "no daemon") }, &memStore{}, nil)
+	t.Cleanup(func() { _ = svc.ServiceShutdown() })
+	_, err := svc.RemoveExternal(ctx, "/work/game", "lib", false)
+	require.Error(t, err)
+	_, err = svc.ExternalsStatus(ctx, "/work/game")
+	require.Error(t, err)
 }
