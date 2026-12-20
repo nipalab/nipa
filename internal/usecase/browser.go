@@ -8,6 +8,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/diff"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/snow"
 )
 
@@ -27,74 +28,90 @@ func NewBranchWithChunks(permUc permissionUsecase, branchRepo branchRepository, 
 // TreeAt returns the readable subtree at path for a branch name, commit id or
 // the default branch when rev is empty. Hidden paths return not found.
 func (b *Branch) TreeAt(ctx context.Context, projectID snow.ID, rev, path string) (*domain.TreeNode, error) {
-	node, _, err := b.treeAt(ctx, projectID, rev, path, false)
-	return node, err
+	listing, err := b.listTree(ctx, projectID, rev, path, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	return listing.Node, nil
 }
 
 // TreeAtWithHistory returns the readable subtree at path together with the
 // latest commit that touched the directory and each of its entries.
 func (b *Branch) TreeAtWithHistory(ctx context.Context, projectID snow.ID, rev, path string) (*domain.TreeNode, *TreeHistory, error) {
-	return b.treeAt(ctx, projectID, rev, path, true)
+	listing, err := b.listTree(ctx, projectID, rev, path, true, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return listing.Node, listing.History, nil
 }
 
-func (b *Branch) treeAt(ctx context.Context, projectID snow.ID, rev, path string, withHistory bool) (*domain.TreeNode, *TreeHistory, error) {
+// listTree lists the directory at path; with an origin it also adds the
+// externals of the root .nipaexternals (TreeListing), and a path at or
+// below a declared external that the parent does not track lists as an
+// empty directory with Inside set instead of not found.
+func (b *Branch) listTree(ctx context.Context, projectID snow.ID, rev, path string, withHistory bool, origin *ExternalsOrigin) (*TreeListing, error) {
 	if !b.permUc.HasProjectAccess(ctx, projectID, domain.PermissionRead) {
-		return nil, nil, domain.NewErrorNoPermission()
+		return nil, domain.NewErrorNoPermission()
 	}
 	commitID, err := b.resolveRevision(ctx, projectID, rev)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	path = strings.Trim(path, "/")
 	if commitID == nil {
 		if path != "" {
-			return nil, nil, domain.NewErrorNotFound(fmt.Sprintf("path %q not found", path))
+			return nil, domain.NewErrorNotFound(fmt.Sprintf("path %q not found", path))
 		}
-		return &domain.TreeNode{}, &TreeHistory{ByPath: map[string]*domain.CommitLogEntry{}}, nil
+		return &TreeListing{Node: &domain.TreeNode{}, History: &TreeHistory{ByPath: map[string]*domain.CommitLogEntry{}}}, nil
 	}
 	filter, err := b.permUc.CompileFilter(ctx, projectID, domain.PermissionRead)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if filter.All() {
-		node, err := b.shallowDirAt(ctx, *commitID, path)
+	var node *domain.TreeNode
+	var file *externals.File
+	switch {
+	case filter.All() && origin != nil:
+		node, file, err = b.shallowDirWithExternals(ctx, projectID, *commitID, path)
+	case filter.All():
+		node, err = b.shallowDirAt(ctx, *commitID, path)
+	default:
+		var root *domain.TreeNode
+		root, err = b.commitTreeManifest(ctx, projectID, *commitID, true)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		if node == nil {
-			return nil, nil, domain.NewErrorNotFound(fmt.Sprintf("path %q not found", path))
+		if origin != nil {
+			file = b.fileExternals(ctx, projectID, root.FileChildren)
 		}
-		if !withHistory {
-			return node, nil, nil
+		node = root
+		if path != "" {
+			if !filter.CanDescend(path) {
+				return nil, domain.NewErrorNotFound(fmt.Sprintf("path %q not found", path))
+			}
+			node = findLoadedTreeNode(root, path)
 		}
-		history, err := b.treeHistory(ctx, projectID, *commitID, path, node)
-		if err != nil {
-			return nil, nil, err
-		}
-		return node, history, nil
 	}
-	root, err := b.commitTreeManifest(ctx, projectID, *commitID, true)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	node := root
-	if path != "" {
-		if !filter.CanDescend(path) {
-			return nil, nil, domain.NewErrorNotFound(fmt.Sprintf("path %q not found", path))
+	listing := &TreeListing{Node: node}
+	if origin != nil {
+		b.addExternals(ctx, listing, file, path, filter, *origin)
+	}
+	if node == nil {
+		if listing.Inside == nil {
+			return nil, domain.NewErrorNotFound(fmt.Sprintf("path %q not found", path))
 		}
-		node = findLoadedTreeNode(root, path)
-		if node == nil {
-			return nil, nil, domain.NewErrorNotFound(fmt.Sprintf("path %q not found", path))
+		listing.Node = &domain.TreeNode{}
+		return listing, nil
+	}
+	if withHistory {
+		if listing.History, err = b.treeHistory(ctx, projectID, *commitID, path, node); err != nil {
+			return nil, err
 		}
 	}
-	if !withHistory {
-		return node, nil, nil
-	}
-	history, err := b.treeHistory(ctx, projectID, *commitID, path, node)
-	if err != nil {
-		return nil, nil, err
-	}
-	return node, history, nil
+	return listing, nil
 }
 
 // shallowDirAt loads the direct files and sub-directories of path using the

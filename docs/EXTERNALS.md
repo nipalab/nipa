@@ -1,7 +1,9 @@
 # Nipa externals (design proposal)
 
-Status: phase 1a, 1a' and 1b implemented (client: parser, boundary, detached
-commit checkout, re-rooting, externals sync and `nipa externals`); open
+Status: phase 1a, 1a', 1b and 1c implemented (client: parser, boundary,
+detached commit checkout, re-rooting, externals sync and `nipa externals`,
+daemon/desktop); phase 2 implemented (server push validation and webhook
+field, 4.9.1; web tree entries and pin changes in diffs, 4.9.2); open
 questions decided (section 10). Covers what `svn:externals` and
 `git submodule` do: a working copy of one project brings in another project
 (or a folder of it) at a path, pinned to a known version, such as a shared engine,
@@ -591,8 +593,71 @@ All additive; the free and enterprise servers share it through
   computed after the commit, only for such pushes (one extra read of the old
   file); a URL change counts, comment and option-only edits do not.
   `docs/WEBHOOKS.md`.
-- Not yet (step 2): the web tree `external` entries and the pin rendering in
-  MR and commit diffs.
+
+#### 4.9.2 As implemented (phase 2 step 2: web tree, pin changes in diffs)
+
+- **Tree listing.** `GET …/tree` (not `?recursive=1`) goes through
+  `Branch.TreeListing` (`internal/usecase/browser_externals.go`), which
+  parses the listed commit's root `.nipaexternals` and returns the
+  externals declared *directly* in the listed folder. The parent boundary
+  rule keeps their folders out of the tree, so they are added as entries of
+  `type: "external"`, `kind: "external"` with an `external` object, sorted
+  with the directories; a folder the parent still tracks at a declared path
+  (only possible from before the push check) keeps its `type` and gains
+  `kind`/`external`. `external` is `{path, url, commit?, tag?, branch?,
+  float?, root?, optional?}` as written, plus `project` (`org/project`),
+  `rev`, `target_path` and `pin_not_found` only when the URL names a project of this server
+  that the caller can read (`ResolveBySlug` + `HasProjectAccess(read)`, the
+  check the browser itself uses). `rev` is the commit pin (a hex pin
+  resolved to its id), the commit of a followed tag, the branch of a
+  floating entry, or empty (default branch); a commit pin that is not a
+  commit of the target gives no `rev` and `pin_not_found: true`, and the SPA
+  shows it as text rather than linking another revision. `target_path` is
+  `root=`, else the URL path. A missing or unreadable target shows only what the file
+  already says, so the listing never confirms that a project exists.
+- **This server.** Relative URLs (`/org/project`, `../project`, resolved
+  against the parent's org) always; an absolute URL when its host is the
+  one the request reached (`Host`) or a host of `PUBLIC_BASE_URL` /
+  `EMAIL_BASE_URL` (`Config.PublicHosts`, `Branch.WithServerHosts`).
+- **Paths inside an external.** A listed path at or below a declared
+  external answers 200 with the tracked entries (normally none) and a
+  top-level `external` whose `sub_path` is the rest of the path, instead of
+  404; the SPA shows a banner pointing into the target project.
+- **Visibility.** A caller who cannot read `.nipaexternals` sees no
+  externals; a declared path the caller may neither read nor descend into
+  is left out (path rules of the parent apply to the mount path).
+- **Cost.** Without the file the statements are exactly `TreeAt`'s: a
+  sub-folder listing reads the root listing it walks through anyway
+  (`ListTreeEntries` instead of `GetTreeChildByName`, the same
+  `TreeListingGet`, or a tree cache hit), a root listing already carries
+  the file. With the file, one `ListChunksByFiles` for a sub-folder listing
+  and the file's chunk reads (pack-aware `ProjectChunkReader`), skipped once
+  that content was parsed (a per-process cache of 256 parsed files keyed by
+  content hash and encoding; contents never change). Then one project
+  lookup per distinct target of the externals in the folder. Pinned by
+  `TestTreeListing_ExternalsCost` (cold and with the tree cache).
+- **Diffs.** `GET …/commits/{commit}/diff` and `GET …/merge-requests/{id}/diff`
+  gain `externals_changed: [{path, url, old, new, project?, commits?,
+  commits_truncated?}]` when the diff changes the root `.nipaexternals`
+  (the webhook shape, 4.9.1, from the same `diffExternals`). It is computed
+  from the diff the caller already gets (`Branch.ExternalsChanges`): the
+  file's old/new contents the diff loaded are parsed, so a diff without the
+  file costs nothing and a caller who cannot read the file gets no list.
+  `project` follows the tree rule; `old_commit`/`new_commit` are the commit
+  pins as ids of that project (a hex pin resolved; `old_commit` only when the
+  URL did not change, the old pin belonging to the old target), and the SPA
+  links pins only through them. `commits` (newest first, at most 50,
+  `commits_truncated` beyond) is the target's first-parent log from the new
+  pin back to the old one (`CommitLogUntil`), only when the caller can read
+  the target, both sides are commit pins of the same URL and the new commit
+  descends from the old one (a downgrade or an unrelated commit lists
+  nothing; a truncated list cannot tell). Otherwise only the two pins.
+  Pin changes never fail the diff: lookup errors only log.
+- **SPA.** `components/repo/Externals.tsx`: tree rows with a submodule icon,
+  the target link (`/<org>/<project>/tree/<rev>/<target_path>`) or the URL
+  as text, and the pin; `ExternalBanner` on a path inside an external; an
+  "Externals" box above the file changes of the commit, compare and merge
+  request pages (`path: old → new`, the commit list when present).
 
 ---
 
@@ -627,7 +692,8 @@ All additive; the free and enterprise servers share it through
 | `.nipa/config` `root` + localrepo format v2 (`working_root` table) | re-rooted copies (4.2.1) | old clients refuse every clone upgraded to v2 ("newer than this nipa supports") |
 | Proto (server) | none in phase 1 | — |
 | Daemon proto | `ListExternals`, `SyncExternals`, `Status.externals` (additive) | old desktop builds ignore them |
-| REST tree entry | optional `kind`/`external` (phase 2) | additive |
+| REST tree entry | optional `kind`/`external` (phase 2), entry `type: "external"`, `TreeResponse.external` | additive (old SPA builds show such an entry as a file link) |
+| REST diffs | optional `externals_changed` on commit and MR diffs (phase 2) | additive |
 
 One localrepo `upgradeSteps` entry (v2, for `root`); no server migration
 in phase 1 or 2.

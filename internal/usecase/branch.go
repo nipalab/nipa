@@ -103,6 +103,11 @@ type Branch struct {
 	visible        *visibleChunkCache
 	chunkRows      chunkRowLookup
 	storage        storageWriteGate
+	// externalProjects, serverHosts and externalsFiles serve the externals
+	// of tree listings and diffs (browser_externals.go).
+	externalProjects externalProjectLookup
+	serverHosts      []string
+	externalsFiles   *externalsCache
 }
 
 // WithStorageGate refuses merges into projects whose store is read-only.
@@ -136,6 +141,8 @@ func NewBranch(permUc permissionUsecase, branchRepo branchRepository, snowNode s
 		branchRepo: branchRepo,
 		snowNode:   snowNode,
 		visible:    newVisibleChunkCache(visibleChunksTTL, DefaultVisibleChunksCacheHashes, time.Now),
+
+		externalsFiles: &externalsCache{},
 	}
 }
 

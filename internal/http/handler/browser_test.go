@@ -27,6 +27,13 @@ func (env *handlerTestEnv) seedFiles(t *testing.T, files map[string]string) *dom
 
 func (env *handlerTestEnv) seedPushTo(t *testing.T, branch, baseCommitID string, files map[string]string) *domain.PushResult {
 	t.Helper()
+	return env.seedProjectPush(t, snow.ID(1), branch, baseCommitID, files)
+}
+
+// seedProjectPush pushes files (path -> content) to a branch of a project as
+// the admin user.
+func (env *handlerTestEnv) seedProjectPush(t *testing.T, projectID snow.ID, branch, baseCommitID string, files map[string]string) *domain.PushResult {
+	t.Helper()
 
 	ctx := domain.ContextWithClaim(context.Background(), domain.Claims{UserID: env.userID, IsAdmin: true})
 	pushFiles := make([]*domain.PushFile, 0, len(files))
@@ -35,7 +42,7 @@ func (env *handlerTestEnv) seedPushTo(t *testing.T, branch, baseCommitID string,
 		require.NoError(t, err)
 		hashes := make([]domain.Hash, 0, len(chunks))
 		for _, c := range chunks {
-			err := env.chunkUc.UploadForProject(ctx, snow.ID(1), c.Hash, c.Data)
+			err := env.chunkUc.UploadForProject(ctx, projectID, c.Hash, c.Data)
 			require.NoError(t, err)
 			hashes = append(hashes, c.Hash)
 		}
@@ -48,7 +55,7 @@ func (env *handlerTestEnv) seedPushTo(t *testing.T, branch, baseCommitID string,
 			ChunkHashes: hashes,
 		})
 	}
-	result, err := env.pusher.Push(ctx, snow.ID(1), branch, "", "seed", pushFiles, nil, "", baseCommitID)
+	result, err := env.pusher.Push(ctx, projectID, branch, "", "seed", pushFiles, nil, "", baseCommitID)
 	require.NoError(t, err)
 	return result
 }

@@ -67,6 +67,13 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `components/repo/IssuePicker.tsx` adds "Reference issue" (search through
   `searchIssues`, insert the key into the description) to the merge request
   create page and edit dialog; details in `docs/WEB_UI.md` "Issue tracker API".
+- Externals (`docs/EXTERNALS.md` 4.9.2): `components/repo/Externals.tsx`
+  renders tree entries with `external` (`RepoTree` `ExternalRow`: submodule
+  icon, link into the target project at the pin when `project` is set, else
+  the URL as text), `ExternalBanner` on `RepoPage` when the listing carries a
+  top-level `external` (a path inside an external), and `ExternalsChanges`
+  (the diffs' `externals_changed`) above the file changes of the commit,
+  compare and merge request pages.
 - Billing (`docs/BILLING.md`): `BillingPage` + `components/BillingPlan.tsx`
   show the plan card and editor only when `GET /auth/capabilities` carries
   `billing`, the editor showing the storage each seat/pack adds and the plan

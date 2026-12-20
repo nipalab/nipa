@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import { getCommitDiff, getTag } from '../api/endpoints'
 import { BranchSelector } from '../components/repo/BranchSelector'
 import { DiffView } from '../components/repo/DiffView'
+import { ExternalsChanges } from '../components/repo/Externals'
 import { RepoPageShell } from '../components/repo/RepoPageShell'
 import { useRepoChrome } from '../components/repo/useRepoChrome'
 import { useTags } from '../components/repo/useTags'
@@ -95,6 +96,7 @@ export default function ComparePage() {
       {same && <EmptyState>Both sides point to the same commit, so there is nothing to compare.</EmptyState>}
       {loading && <Loading />}
       {diff && diff.files.length === 0 && <EmptyState>There are no differences between these revisions.</EmptyState>}
+      <ExternalsChanges changes={diff?.externals_changed} />
       {diff && diff.files.length > 0 && <DiffView files={diff.files} />}
     </RepoPageShell>
   )

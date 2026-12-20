@@ -7,6 +7,7 @@ import type { TreeEntryResponse } from '../api/models'
 import { BranchSelector } from '../components/repo/BranchSelector'
 import { CloneButton, cloneUrl } from '../components/repo/CloneButton'
 import { CommitBar } from '../components/repo/CommitBar'
+import { ExternalBanner } from '../components/repo/Externals'
 import { GoToFileDialog } from '../components/repo/GoToFileDialog'
 import { Readme } from '../components/repo/Readme'
 import { RepoBreadcrumb } from '../components/repo/RepoBreadcrumb'
@@ -125,7 +126,8 @@ export default function RepoPage() {
       {!emptyProject && <ErrorBanner error={error} />}
       {loading && <Loading />}
       {emptyProject && <EmptyRepository org={org} project={project} />}
-      {!loading && tree && tree.entries.length === 0 && (
+      {!loading && tree?.external && <ExternalBanner external={tree.external} />}
+      {!loading && tree && tree.entries.length === 0 && !tree.external && (
         <EmptyState>{emptyRepo ? 'This branch has no commits yet.' : 'This directory is empty.'}</EmptyState>
       )}
       {!loading && tree && tree.entries.length > 0 && (

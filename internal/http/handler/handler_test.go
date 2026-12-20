@@ -228,8 +228,10 @@ func newHandlerTestEnv(t *testing.T) *handlerTestEnv {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = chunkStore.Close() })
 	pushRepo := sqlite.NewPushRepository(dbConn)
-	branchUc := usecase.NewBranchWithChunks(permissionUc, branchRepo, node, usecase.NewProjectChunkReader(usecase.StaticStores(chunkStore)))
-	pusher := usecase.NewPush(permissionUc, branchRepo, pushRepo, node)
+	chunkReader := usecase.NewProjectChunkReader(usecase.StaticStores(chunkStore))
+	common := usecase.NewCommon(orgRepo, sqlite.NewProjectRepository(dbConn))
+	branchUc := usecase.NewBranchWithChunks(permissionUc, branchRepo, node, chunkReader).WithExternalProjects(common)
+	pusher := usecase.NewPush(permissionUc, branchRepo, pushRepo, node).WithContentReader(chunkReader)
 	chunkUc := usecase.NewChunk(pushRepo, chunkStore, usecase.ChunkTransferConfig{
 		SigningKey:  "test-chunk-signing-key",
 		PresignTTL:  time.Hour,
@@ -262,7 +264,7 @@ func newHandlerTestEnv(t *testing.T) *handlerTestEnv {
 		mfa:           mfaUc,
 		user:          usecase.NewUser(node, userRepo, stubPasswordHasher{}),
 		sshKey:        usecase.NewSSHKey(node, sqlite.NewSSHKeyRepository(dbConn)),
-		common:        usecase.NewCommon(orgRepo, sqlite.NewProjectRepository(dbConn)),
+		common:        common,
 		permission:    permissionUc,
 		org:           orgUc,
 		group:         usecase.NewGroup(groupRepo, node, permissionUc, orgUc),

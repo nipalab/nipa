@@ -112,6 +112,18 @@ commit that touched the directory) and `last_commit` on every entry;
 `?recursive=1` flattens every readable file under `?path=` with repo-relative
 paths (used for "go to file" search). History walks at most 50 first-parent
 commits, comparing subtree hashes, and stops once every entry is resolved.
+Externals declared in the root `.nipaexternals` appear in the folder that
+holds them as entries of `type: "external"` with an `external` object (URL,
+pin, and `project`/`rev`/`target_path` when the target is a project here the
+caller can read; the row then links to that project's tree). Listing a path
+inside an external answers 200 with a top-level `external` (`sub_path` is the
+rest of the path) and the page shows a banner pointing to the target. Commit
+and merge request diffs carry `externals_changed` when `.nipaexternals`
+changed: `{path, url, old, new}` plus `project`, `old_commit`/`new_commit`
+(the pins as commit ids of that project, used for links) and up to 50 `commits`
+(`commits_truncated`) when the caller can read the target and both pins are
+commits; the pages show them in an "Externals" box above the file changes
+(docs/EXTERNALS.md 4.9.2).
 
 `GET …/commits?path=` keeps only the commits that touched a file or directory
 (read from the path change index over at most 10,000 first-parent commits).

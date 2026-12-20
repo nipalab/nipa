@@ -3,6 +3,7 @@ import { KebabHorizontalIcon } from '@primer/octicons-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { TreeEntryResponse } from '../../api/models'
+import { ExternalIcon, ExternalTarget, externalTreeUrl } from './Externals'
 import { fileIcon } from './fileIcon'
 import { absoluteTime, commitTitle, relativeTime } from './format'
 import { blobUrl, commitUrl, commitsUrl, parentPath, treeUrl } from './repoPaths'
@@ -20,7 +21,11 @@ function TreeRow({
 }) {
   const navigate = useNavigate()
   const [hover, setHover] = useState(false)
-  const { Icon, color } = fileIcon(entry.name, entry.type)
+  const external = entry.external
+  if (external) {
+    return <ExternalRow org={org} project={project} rev={rev} entry={entry} />
+  }
+  const { Icon, color } = fileIcon(entry.name, entry.type === 'tree' ? 'tree' : 'file')
   const last = entry.last_commit
   const target =
     entry.type === 'tree' ? treeUrl(org, project, rev, entry.path) : blobUrl(org, project, rev, entry.path)
@@ -90,6 +95,62 @@ function TreeRow({
             </ActionMenu.Overlay>
           </ActionMenu>
         </div>
+      </td>
+    </tr>
+  )
+}
+
+// ExternalRow is an external folder (another project mounted at this path):
+// its name links into the target project when the viewer can browse it there,
+// and the pin takes the last-commit column.
+function ExternalRow({
+  org,
+  project,
+  rev,
+  entry,
+}: {
+  org: string
+  project: string
+  rev: string
+  entry: TreeEntryResponse
+}) {
+  const external = entry.external!
+  const url = externalTreeUrl(external)
+  return (
+    <tr style={{ borderTop: '1px solid var(--borderColor-muted)' }} data-external={entry.path}>
+      <td style={{ padding: '6px 8px 6px 16px', width: '34%' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, maxWidth: '100%' }}>
+          <span style={{ color: 'var(--fgColor-accent)', flexShrink: 0, display: 'inline-flex' }}>
+            <ExternalIcon />
+          </span>
+          {url ? (
+            <PrimerLink
+              as={Link}
+              to={url}
+              title={`External: ${external.project}`}
+              style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            >
+              {entry.name}
+            </PrimerLink>
+          ) : (
+            <span title={`External: ${external.url}`} style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {entry.name}
+            </span>
+          )}
+        </span>
+      </td>
+      <td
+        colSpan={2}
+        style={{ padding: '6px 8px', maxWidth: 0, color: 'var(--fgColor-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+      >
+        External: <ExternalTarget external={external} />
+      </td>
+      <td style={{ width: 44, padding: '0 8px' }}>
+        {entry.type === 'tree' && (
+          <PrimerLink as={Link} to={treeUrl(org, project, rev, entry.path)} aria-label={`Tracked files at ${entry.name}`} style={{ fontSize: 12 }}>
+            files
+          </PrimerLink>
+        )}
       </td>
     </tr>
   )

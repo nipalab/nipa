@@ -2,7 +2,6 @@ package handler
 
 import (
 	nethttp "net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -104,7 +103,7 @@ func (h *Handler) ListCommits(appCtx http.AppContext) {
 }
 
 func (h *Handler) GetCommitDiff(appCtx http.AppContext) {
-	_, project, err := h.resolveProject(appCtx)
+	org, project, err := h.resolveProject(appCtx)
 	if err != nil {
 		appCtx.HandleError(err)
 		return
@@ -138,11 +137,13 @@ func (h *Handler) GetCommitDiff(appCtx http.AppContext) {
 	for _, file := range files {
 		resp.Files = append(resp.Files, toDiffFileResponse(file))
 	}
+	resp.ExternalsChanged = toExternalChangeResponses(
+		h.useCase.Branch().ExternalsChanges(appCtx.Context(), project.ID, files, externalsOrigin(appCtx, org, project)))
 	_ = appCtx.WriteJson(nethttp.StatusOK, resp)
 }
 
 func (h *Handler) GetTree(appCtx http.AppContext) {
-	_, project, err := h.resolveProject(appCtx)
+	org, project, err := h.resolveProject(appCtx)
 	if err != nil {
 		appCtx.HandleError(err)
 		return
@@ -174,34 +175,26 @@ func (h *Handler) GetTree(appCtx http.AppContext) {
 		_ = appCtx.WriteJson(nethttp.StatusOK, resp)
 		return
 	}
-	if appCtx.QueryParameter("history") == "1" {
-		node, history, err := h.useCase.Branch().TreeAtWithHistory(appCtx.Context(), project.ID, rev, path)
-		if err != nil {
-			appCtx.HandleError(err)
-			return
-		}
-		resp := toTreeResponse(path, node)
-		if history != nil {
-			if history.Latest != nil {
-				latest := toCommitResponse(history.Latest)
-				resp.LatestCommit = &latest
-			}
-			for i := range resp.Entries {
-				if commit, ok := history.ByPath[resp.Entries[i].Path]; ok {
-					summary := toCommitResponse(commit)
-					resp.Entries[i].LastCommit = &summary
-				}
-			}
-		}
-		_ = appCtx.WriteJson(nethttp.StatusOK, resp)
-		return
-	}
-	node, err := h.useCase.Branch().TreeAt(appCtx.Context(), project.ID, rev, path)
+	listing, err := h.useCase.Branch().TreeListing(appCtx.Context(), project.ID, rev, path,
+		appCtx.QueryParameter("history") == "1", externalsOrigin(appCtx, org, project))
 	if err != nil {
 		appCtx.HandleError(err)
 		return
 	}
-	_ = appCtx.WriteJson(nethttp.StatusOK, toTreeResponse(path, node))
+	resp := toTreeListingResponse(path, listing)
+	if history := listing.History; history != nil {
+		if history.Latest != nil {
+			latest := toCommitResponse(history.Latest)
+			resp.LatestCommit = &latest
+		}
+		for i := range resp.Entries {
+			if commit, ok := history.ByPath[resp.Entries[i].Path]; ok {
+				summary := toCommitResponse(commit)
+				resp.Entries[i].LastCommit = &summary
+			}
+		}
+	}
+	_ = appCtx.WriteJson(nethttp.StatusOK, resp)
 }
 
 func (h *Handler) GetBlob(appCtx http.AppContext) {
@@ -282,12 +275,7 @@ func toTreeResponse(path string, node *domain.TreeNode) model.TreeResponse {
 			Hash:      file.Hash.String(),
 		})
 	}
-	sort.SliceStable(resp.Entries, func(i, j int) bool {
-		if resp.Entries[i].Type != resp.Entries[j].Type {
-			return resp.Entries[i].Type == "tree"
-		}
-		return resp.Entries[i].Name < resp.Entries[j].Name
-	})
+	sortTreeEntries(resp.Entries)
 	return resp
 }
 
