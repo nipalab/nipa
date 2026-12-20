@@ -2,12 +2,14 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/merge"
 	"github.com/nipalab/nipa/internal/snow"
 )
@@ -140,6 +142,10 @@ func (b *Branch) MergeForMergeRequest(ctx context.Context, projectID snow.ID, ta
 		if err != nil {
 			return mergeTreeClash(err, step.label)
 		}
+		content := chunkExternalsContent{chunks: b.chunks, branchRepo: b.branchRepo, projectID: projectID, texts: step.texts}
+		if _, err := checkExternals(ctx, root, step.files, content); err != nil {
+			return mergeExternalsError(err, step.label)
+		}
 		if step.commit != nil {
 			req := buildApplyRequest(b.snowNode, projectID, target.ID, parentID, nil, parentHashes, step.commit.Message, "", root)
 			if prevChanges != nil {
@@ -195,6 +201,24 @@ type mergeLanding struct {
 	removed []string
 	label   string
 	commit  *domain.Commit
+	// texts are the text-merged .nipaexternals contents by file hash: stored
+	// but not recorded yet, so not readable through the chunk reader.
+	texts map[domain.Hash][]byte
+}
+
+// mergeExternalsError rewords a refusal of checkExternals for a merge: the
+// merged tree would hold a malformed .nipaexternals or files inside an
+// external, which no push may produce either.
+func mergeExternalsError(err error, label string) error {
+	var de *domain.Error
+	if !errors.As(err, &de) || de.Code != 400 {
+		return err
+	}
+	prefix := ""
+	if label != "" {
+		prefix = label + ": "
+	}
+	return domain.NewErrorConflict(fmt.Sprintf("%scannot merge: %s; fix it on the source branch and merge again", prefix, de.Message))
 }
 
 // replayMerge computes the commits a merge, squash or rebase lands on the
@@ -209,7 +233,7 @@ func (b *Branch) replayMerge(ctx context.Context, projectID snow.ID, strategy st
 			return nil, nil, err
 		}
 		files, removed := mergeDelta(state.target, state.current)
-		if err := land(mergeLanding{files: files, removed: removed}); err != nil {
+		if err := land(mergeLanding{files: files, removed: removed, texts: state.texts}); err != nil {
 			return nil, nil, err
 		}
 		return state, stored, nil
@@ -230,7 +254,7 @@ func (b *Branch) replayMerge(ctx context.Context, projectID snow.ID, strategy st
 		}
 		stored = append(stored, added...)
 		files, removed := mergeDelta(state.target, state.current)
-		if err := land(mergeLanding{files: files, removed: removed, label: label, commit: commit}); err != nil {
+		if err := land(mergeLanding{files: files, removed: removed, label: label, commit: commit, texts: state.texts}); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -245,10 +269,13 @@ func (b *Branch) replayMerge(ctx context.Context, projectID snow.ID, strategy st
 type mergeState struct {
 	target, current map[string]merge.File
 	loaded          map[string]struct{}
+	// texts holds the text-merged root .nipaexternals contents by file hash,
+	// for the externals check of the landed trees.
+	texts map[domain.Hash][]byte
 }
 
 func newMergeState() *mergeState {
-	return &mergeState{target: map[string]merge.File{}, current: map[string]merge.File{}, loaded: map[string]struct{}{}}
+	return &mergeState{target: map[string]merge.File{}, current: map[string]merge.File{}, loaded: map[string]struct{}{}, texts: map[domain.Hash][]byte{}}
 }
 
 // mergeStep runs one three-way merge of theirs onto the current state, with
@@ -291,7 +318,7 @@ func (b *Branch) mergeStep(ctx context.Context, projectID snow.ID, state *mergeS
 		return nil, conflictError(conflictPaths(result), label)
 	}
 	var stored []ChunkRow
-	state.current, stored, err = b.materialize(ctx, projectID, result, state.current)
+	state.current, stored, err = b.materialize(ctx, projectID, result, state.current, state.texts)
 	if err != nil {
 		return nil, err
 	}
@@ -335,7 +362,7 @@ func (b *Branch) commitRoot(ctx context.Context, projectID snow.ID, commitID sno
 // replace the current entry, text merges are computed and stored, deletions
 // are dropped and conflicts are reported. It returns the chunks stored for
 // text merges so the caller can attribute them. On error nothing is written.
-func (b *Branch) materialize(ctx context.Context, projectID snow.ID, result *merge.Result, current map[string]merge.File) (map[string]merge.File, []ChunkRow, error) {
+func (b *Branch) materialize(ctx context.Context, projectID snow.ID, result *merge.Result, current map[string]merge.File, texts map[domain.Hash][]byte) (map[string]merge.File, []ChunkRow, error) {
 	merged := make(map[string]merge.File, len(current))
 	for path, file := range current {
 		merged[path] = file
@@ -368,6 +395,9 @@ func (b *Branch) materialize(ctx context.Context, projectID snow.ID, result *mer
 			}
 			stored = append(stored, chunks...)
 			merged[path] = file
+			if path == externals.FileName && texts != nil {
+				texts[file.Hash] = content
+			}
 		}
 	}
 	for _, path := range result.Deleted {

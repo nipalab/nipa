@@ -249,8 +249,8 @@ working copy), is opaque to the parent:
   the sync goes on);
 - the parent may not track files at or below an external path: `nipa
   externals add` refuses when `TracksUnder(path)` is true, and a sync that
-  meets such a tree skips that external with an error (phase 2 also makes
-  the server refuse it, 4.9).
+  meets such a tree skips that external with an error (the server refuses
+  writes there too, 4.9.1).
 
 #### 4.2.1 Re-rooted externals (`root=`)
 
@@ -535,6 +535,65 @@ All additive; the free and enterprise servers share it through
   gets a maintenance class (`testdata/maintenance_routes.golden`), any
   gRPC method an entry in `maintenance_classes.go`.
 
+#### 4.9.1 As implemented (phase 2 step 1: push validation, webhook field)
+
+- **Where.** `usecase.checkExternals` (`internal/usecase/push_externals.go`)
+  runs right after `buildNewTree` and before the repository write, so a
+  refusal writes nothing. Both servers get it from the shared usecase layer.
+  Checked: pushes (`Push.Push`, unary and streamed) and MR merges with the
+  `merge`, `squash` and `rebase` strategies (every replayed rebase commit is
+  checked); a fast-forward lands commits that were pushed, hence checked,
+  already. Not checked: `nipa import git`. An import replays history written
+  outside Nipa, a refusal would make that repository unimportable at that
+  commit forever (history cannot be edited), and clients already treat such
+  a tree safely (a file that does not parse declares nothing; an external
+  over tracked files is skipped with an error).
+- **What.** The `.nipaexternals` of the *new* root decides: the pushed file
+  when the change writes it, else the base tree's, none when the change
+  removes it. A pushed file that does not parse (any `*externals.ParseError`,
+  conflict markers included) refuses the change with the parser's message,
+  `.nipaexternals:<line>: <msg>`; warnings (unknown options) do not. A pushed
+  file over 64 KiB (`MaxExternalsFileSize`, by its declared size or by its
+  decoded content) is refused. A *stored* file that does not parse or is
+  over the cap (only possible from before this check) declares nothing, like
+  on the client, so it never blocks unrelated pushes. Every written path at
+  or below a declared path (`domain.PrefixCovers` semantics: `vendor/extfoo`
+  is not inside `vendor/ext`) refuses the change with
+  `path "<p>" is inside external "<ext>" declared in .nipaexternals` (up to
+  10 named, then `(+N more)`). Removals are never refused, so the parent can
+  always stop tracking files under an external, and removing the file frees
+  its paths in the same push. A push is a user error (gRPC
+  `InvalidArgument`, printed as is by every client); a merge is a conflict
+  (`FailedPrecondition`) prefixed `cannot merge:` (and the replayed commit
+  for a rebase).
+- **Cost.** The tree build reads the root listing anyway; it notes the
+  root's `.nipaexternals` entry and whether the change writes or removes it.
+  A tree without the file sends **no extra statement** (the push cost pins,
+  `TestApplyPush_OneFilePushCost` and friends, are unchanged). With the file
+  in the base tree and not touched, one chunk list read
+  (`ListChunksByFiles`, a `ContentChunkListByContents` on a cold cache) and
+  the file's chunk reads, skipped for a push that only removes; with the
+  file in the push, only its chunk reads (no prefetch for a one-chunk file).
+  Then one set lookup per ancestor of each written path, whatever the number
+  of externals (`TestApplyPush_ExternalsFileCost`).
+- **Reading the bytes.** Pushed chunks are stored and recorded before the
+  push call in every upload mode (direct confirm, proxy bundles with
+  receipts), so they are read through the pack-aware `ProjectChunkReader`
+  (`Push.WithContentReader`, wired in `serverapp`), never the raw store, and
+  decoded with the row's encoding. A text-merged `.nipaexternals` (both
+  sides edited it) is stored by the merge but recorded only with the commit,
+  so the merge keeps its content in memory (`mergeState.texts`) and the
+  check reads that.
+- **Webhook.** A push that writes or removes the file adds
+  `externals_changed: [{path, url, old, new}]` to its `push` change (old
+  empty when added, new empty when removed; each is the commit pin, else
+  `tag=<name>`, `branch=<name>` for a floating entry or `head`). It is
+  computed after the commit, only for such pushes (one extra read of the old
+  file); a URL change counts, comment and option-only edits do not.
+  `docs/WEBHOOKS.md`.
+- Not yet (step 2): the web tree `external` entries and the pin rendering in
+  MR and commit diffs.
+
 ---
 
 ## 5. ACL, locks, sparse and storage
@@ -582,8 +641,12 @@ would do, not a constraint the design works around.
 - An old client cloning a parent gets the file and no external folder. Its
   `status` shows nothing unusual. If someone manually clones the external
   into the path, the old client's walk would list those files as untracked,
-  and a careless `add .` could push them. Phase 2's push validation refuses
-  that push server-side.
+  and a careless `add .` could push them. The server refuses that push
+  (4.9.1) with `path "..." is inside external "..." declared in
+  .nipaexternals`, which an old client prints like any other push error; it
+  also refuses a malformed `.nipaexternals` an old client would push
+  unchecked. The same holds for a new client whose copy does not see the
+  declaration (a sparse copy without the root file, a re-rooted copy).
 - An old client inside a nested external (detached at `commit`) can
   `status`, `update` (re-syncs the same commit) and `switch <branch>`.
   `push` is refused with a "detached at tag" message, which is wrong in

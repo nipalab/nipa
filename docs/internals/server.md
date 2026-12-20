@@ -15,6 +15,26 @@ check only, while `buildNewTree` keys directories by the path as written, so
 the file was dropped from the tree and, next to `a/g`, the directory `a` was
 built twice.
 
+Externals boundary (`checkExternals` in `usecase/push_externals.go`,
+docs/EXTERNALS.md 4.9.1): after `buildNewTree`, before the write, pushes and
+the merge/squash/rebase strategies (not git import: replayed foreign history
+must stay importable) parse the new root's `.nipaexternals` and refuse a
+malformed or over-64-KiB pushed file (400, the parser's
+`.nipaexternals:<line>: <msg>`) and any written path at or below a declared
+external (400 `path "<p>" is inside external "<ext>" declared in
+.nipaexternals`; merges reword both as a 409 `cannot merge: ...`).
+Removals pass. The root build notes the root listing's `.nipaexternals`
+entry and whether the change writes or removes it (`externalsRoot`), so a
+tree without the file costs nothing more; the base file costs one
+`ListChunksByFiles` plus its chunk reads (only when the push writes
+something), a pushed one only its chunk reads through the pack-aware
+`ProjectChunkReader` (`Push.WithContentReader`). A text-merged file is not
+recorded yet when the merge checks it, so `mergeState.texts` keeps its
+bytes. A stored file that does not parse or is oversized declares nothing.
+The matching is one set lookup per ancestor of each written path. A push
+that writes or removes the file also fills `PushEvent.Externals`, the
+webhook's `externals_changed` (`diffExternals` over the old and new file).
+
 Tree invariant (`treeBuilder.build` in `usecase/push.go`): a directory never
 holds a name both as a file and as a subdirectory. `buildNewTree` is the only
 producer of a tree to store (push, the merge/squash/rebase strategies, git

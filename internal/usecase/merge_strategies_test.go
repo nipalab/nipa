@@ -527,15 +527,15 @@ func TestMaterialize_ContentErrors(t *testing.T) {
 
 	uc, _, _ := newStrategyBranch(t)
 	uc.chunks = &stubChunkReader{err: errors.New("chunk gone")}
-	_, _, err := uc.materialize(context.Background(), snow.ID(1), result, map[string]merge.File{})
+	_, _, err := uc.materialize(context.Background(), snow.ID(1), result, map[string]merge.File{}, nil)
 	require.Error(t, err, "base content error")
 
 	uc.chunks = &stubChunkReader{data: map[domain.Hash][]byte{baseHash: []byte("one\n"), theirsHash: []byte("two\n")}}
-	_, _, err = uc.materialize(context.Background(), snow.ID(1), result, map[string]merge.File{})
+	_, _, err = uc.materialize(context.Background(), snow.ID(1), result, map[string]merge.File{}, nil)
 	require.Error(t, err, "ours content error")
 
 	uc.chunks = &stubChunkReader{data: map[domain.Hash][]byte{baseHash: []byte("one\n"), oursHash: []byte("one\n")}}
-	_, _, err = uc.materialize(context.Background(), snow.ID(1), result, map[string]merge.File{})
+	_, _, err = uc.materialize(context.Background(), snow.ID(1), result, map[string]merge.File{}, nil)
 	require.Error(t, err, "theirs content error")
 
 	uc.chunks = &stubChunkReader{data: map[domain.Hash][]byte{
@@ -544,7 +544,7 @@ func TestMaterialize_ContentErrors(t *testing.T) {
 		theirsHash: []byte("two\n"),
 	}}
 	uc.WithChunkUploader(stubChunkUploader{err: errors.New("upload failed")})
-	_, _, err = uc.materialize(context.Background(), snow.ID(1), result, map[string]merge.File{})
+	_, _, err = uc.materialize(context.Background(), snow.ID(1), result, map[string]merge.File{}, nil)
 	require.Error(t, err, "stored content error")
 }
 
@@ -561,7 +561,7 @@ func TestMaterialize_ReturnsStoredChunks(t *testing.T) {
 	uc.chunks = &stubChunkReader{data: map[domain.Hash][]byte{chunkHash: []byte("one\n")}}
 	uc.WithChunkUploader(stubChunkUploader{})
 
-	merged, stored, err := uc.materialize(context.Background(), snow.ID(1), &merge.Result{Entries: map[string]merge.Entry{"a.txt": entry}}, map[string]merge.File{})
+	merged, stored, err := uc.materialize(context.Background(), snow.ID(1), &merge.Result{Entries: map[string]merge.Entry{"a.txt": entry}}, map[string]merge.File{}, nil)
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	require.NotEmpty(t, stored)

@@ -60,6 +60,9 @@ type PushEvent struct {
 	// Imported marks ref moves of a Git import; their commits are never
 	// linked to issues.
 	Imported bool
+	// Externals lists the externals the push adds, removes or re-pins; set
+	// only when it changed the root .nipaexternals.
+	Externals []ExternalChange
 }
 
 // HookEmitter fans events out to the project webhooks that subscribe to them.
@@ -331,6 +334,9 @@ func newPushChange(event PushEvent) webhook.PushChange {
 		change.FilesTruncated = true
 	}
 	change.Files = files
+	for _, x := range event.Externals {
+		change.ExternalsChanged = append(change.ExternalsChanged, webhook.ExternalChange{Path: x.Path, URL: x.URL, Old: x.Old, New: x.New})
+	}
 	return change
 }
 

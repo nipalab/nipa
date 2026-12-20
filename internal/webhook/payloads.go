@@ -26,6 +26,19 @@ type PushChange struct {
 	Message        string     `json:"message,omitempty"`
 	Files          []PushFile `json:"files"`
 	FilesTruncated bool       `json:"files_truncated,omitempty"`
+	// ExternalsChanged lists the externals a push adds, removes, re-pins or
+	// re-points; present only when it changed the root .nipaexternals.
+	ExternalsChanged []ExternalChange `json:"externals_changed,omitempty"`
+}
+
+// ExternalChange is one entry of externals_changed: Old is empty for an added
+// external, New for a removed one; each is the commit pin, or tag=<name>,
+// branch=<name> (floating) or head for an unpinned entry.
+type ExternalChange struct {
+	Path string `json:"path"`
+	URL  string `json:"url"`
+	Old  string `json:"old"`
+	New  string `json:"new"`
 }
 
 type PushFile struct {
