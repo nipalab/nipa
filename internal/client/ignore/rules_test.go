@@ -3,9 +3,12 @@ package ignore
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/nipalab/nipa/internal/pathmatch"
 )
 
 func writeFile(t *testing.T, root, rel, content string) {
@@ -50,6 +53,79 @@ func TestDetectGenerated_UnityAtRoot(t *testing.T) {
 		{Dir: "Library", Files: 1, Pattern: "/Library/"},
 		{Dir: "Temp", Files: 1, Pattern: "/Temp/"},
 	}, got)
+}
+
+func TestRuleFor(t *testing.T) {
+	tests := []struct {
+		rel  string
+		dir  bool
+		want string
+	}{
+		{"notes.txt", false, "/notes.txt"},
+		{"Assets/Mesh/hero.fbx", false, "/Assets/Mesh/hero.fbx"},
+		{"Library", true, "/Library/"},
+		{"Assets/Mesh", true, "/Assets/Mesh/"},
+	}
+	for _, tt := range tests {
+		got, err := RuleFor(tt.rel, tt.dir)
+		require.NoError(t, err)
+		require.Equal(t, tt.want, got)
+		p := parseRule(t, got)
+		require.True(t, p.Matches(tt.rel, tt.dir), "%q should match %q", got, tt.rel)
+		if strings.Contains(tt.rel, "/") {
+			require.False(t, p.Matches("elsewhere/"+tt.rel, tt.dir), "%q must be anchored", got)
+		} else {
+			require.False(t, p.Matches("sub/"+tt.rel, tt.dir), "%q must be anchored", got)
+		}
+	}
+}
+
+func TestRuleFor_RejectsUnsupportedPaths(t *testing.T) {
+	for _, rel := range []string{"", ".", "/abs", "dir/", "a//b", "../x", "a/../b", "a*", "a?", " a", "a ", "a\nb"} {
+		_, err := RuleFor(rel, false)
+		require.Error(t, err, "%q", rel)
+	}
+}
+
+func parseRule(t *testing.T, rule string) *pathmatch.Patterns {
+	t.Helper()
+	return pathmatch.Compile([]string{rule})
+}
+
+func TestAppendLocalRules(t *testing.T) {
+	root := t.TempDir()
+	n, err := AppendLocalRules(root, []string{"/build/", "/notes.txt"})
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	data, err := os.ReadFile(filepath.Join(root, ".nipa", "ignore"))
+	require.NoError(t, err)
+	require.Equal(t, "/build/\n/notes.txt\n", string(data))
+	_, err = os.Stat(filepath.Join(root, FileName))
+	require.True(t, os.IsNotExist(err), "local rules never touch .nipaignore")
+
+	n, err = AppendLocalRules(root, []string{"/build/"})
+	require.NoError(t, err)
+	require.Zero(t, n)
+
+	m, err := New(root)
+	require.NoError(t, err)
+	require.True(t, m.Ignores("build/a.o", false))
+	require.True(t, m.Ignores("notes.txt", false))
+}
+
+func TestAppendLocalRules_Errors(t *testing.T) {
+	_, err := AppendLocalRules(filepath.Join(t.TempDir(), "missing"), []string{"x"})
+	require.Error(t, err)
+
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o644))
+	_, err = AppendLocalRules(file, []string{"x"})
+	require.Error(t, err)
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".nipa"), []byte("x"), 0o644))
+	_, err = AppendLocalRules(root, []string{"x"})
+	require.Error(t, err)
 }
 
 func TestAppendRules(t *testing.T) {

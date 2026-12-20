@@ -183,3 +183,66 @@ describe("FileList tree", () => {
     expect(header).not.toBeNull();
   });
 });
+
+describe("FileList ignore menu", () => {
+  const set = {
+    staged: [
+      { path: "staged/new.txt", status: "added", kind: "text" },
+      { path: "staged/mod.txt", status: "modified", kind: "text" },
+      { path: "dist/a.js", status: "added", kind: "text" },
+    ],
+    unstaged: [
+      { path: "new.log", status: "untracked", kind: "text" },
+      { path: "edit.txt", status: "modified", kind: "text" },
+      { path: "logs/a.txt", status: "untracked", kind: "text" },
+      { path: "logs/keep.txt", status: "modified", kind: "text" },
+    ],
+  } as ChangeSet;
+
+  it("offers shared and local ignore on an untracked file", async () => {
+    const onIgnore = vi.fn();
+    list(set, { onIgnore });
+    fireEvent.contextMenu(screen.getByTitle("new.log"), { clientX: 20, clientY: 30 });
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Add to .nipaignore", "Add to .nipa/ignore (local only)"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Add to .nipaignore" }));
+    expect(onIgnore).toHaveBeenCalledWith({ path: "new.log", dir: false, local: false, unstage: [] });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    fireEvent.contextMenu(screen.getByTitle("new.log"), { clientX: 20, clientY: 30 });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add to .nipa/ignore (local only)" }));
+    expect(onIgnore).toHaveBeenLastCalledWith({ path: "new.log", dir: false, local: true, unstage: [] });
+  });
+
+  it("offers ignore and unstage on staged new files only", async () => {
+    const onIgnore = vi.fn();
+    list(set, { onIgnore });
+    fireEvent.contextMenu(screen.getByTitle("staged/new.txt"), { clientX: 1, clientY: 2 });
+    expect(screen.getByRole("menu")).toHaveTextContent("Add to .nipaignore and unstage");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add to .nipaignore and unstage" }));
+    expect(onIgnore).toHaveBeenCalledWith({ path: "staged/new.txt", dir: false, local: false, unstage: ["staged/new.txt"] });
+
+    fireEvent.contextMenu(screen.getByTitle("staged/mod.txt"), { clientX: 1, clientY: 2 });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("offers folder ignore in tree mode and unstages staged new files", async () => {
+    const onIgnore = vi.fn();
+    list(set, { mode: "tree", onIgnore, onToggleFolder: vi.fn() });
+    fireEvent.contextMenu(screen.getByTitle("logs"), { clientX: 5, clientY: 6 });
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Add folder to .nipaignore" })).toHaveAttribute("title", "Tracked changes inside stay listed");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Add folder to .nipa/ignore (local only)" }));
+    expect(onIgnore).toHaveBeenCalledWith({ path: "logs", dir: true, local: true, unstage: [] });
+
+    fireEvent.contextMenu(screen.getByTitle("dist"), { clientX: 5, clientY: 6 });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add folder to .nipaignore and unstage" }));
+    expect(onIgnore).toHaveBeenLastCalledWith({ path: "dist", dir: true, local: false, unstage: ["dist/a.js"] });
+  });
+
+  it("hides the ignore actions for tracked edits and ignore files", () => {
+    list(set, { onIgnore: vi.fn() });
+    fireEvent.contextMenu(screen.getByTitle("edit.txt"), { clientX: 1, clientY: 1 });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});

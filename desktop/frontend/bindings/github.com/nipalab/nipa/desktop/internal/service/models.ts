@@ -718,6 +718,14 @@ export interface IgnoreRules {
     "local": string;
 }
 
+/**
+ * IgnoreTarget is a repo-relative path to add to an ignore file.
+ */
+export interface IgnoreTarget {
+    "path": string;
+    "dir": boolean;
+}
+
 export interface ImageCompare {
     "old": ImageInfo | null;
     "new": ImageInfo | null;

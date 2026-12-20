@@ -417,6 +417,15 @@ export function IgnoreFolders(root: string, patterns: string[] | null): $Cancell
 }
 
 /**
+ * IgnorePaths appends anchored rules for targets to the clone's shared
+ * .nipaignore, or to its local .nipa/ignore when local is true, and returns
+ * the rules used and how many were new.
+ */
+export function IgnorePaths(root: string, targets: $models.IgnoreTarget[] | null, local: boolean): $CancellablePromise<ignore$0.ApplyResult> {
+    return $Call.ByID(1404597126, root, targets, local);
+}
+
+/**
  * IgnoreRules reads the clone's ignore files; missing files are empty.
  */
 export function IgnoreRules(root: string): $CancellablePromise<$models.IgnoreRules> {

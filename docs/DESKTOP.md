@@ -611,7 +611,9 @@ Sonar never compile it.
   of the background service) and external tools per extension (`.blend` → Blender), which
   `OpenFile` uses instead of the system default (`open -a` for macOS app
   bundles). The Details tab edits the clone's `.nipaignore` (versioned) and
-  `.nipa/ignore` (local).
+  `.nipa/ignore` (local); the Changes tab's right-click menu also adds an
+  untracked file or folder to either file (staged-new files are unstaged
+  too), and tracked edits are left unignorable because tracking wins.
 - Merge requests tab: the list (Open/Drafts/Merged/Closed/All, server-side
   search, 50 per page) with status, branches, approvals and changes
   requested, and "New" (source = the clone's branch, target = the default

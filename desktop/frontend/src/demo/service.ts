@@ -335,6 +335,7 @@ export function createService(scenario: string): typeof Real {
     SaveIgnoreRules: () => ok(undefined),
     GeneratedFolders: () => ok([]),
     IgnoreFolders: () => ok(0),
+    IgnorePaths: () => ok({ added: 1, rules: [] }),
     CanImportGitignore: () => ok(false),
     ImportGitignore: () => ok({ added: 0, unsupported: [] }),
     OpenLink: () => ok({ root: d.ROOT, tab: "changes", number: 0, commit: "", server: "", org: "", project: "", path: "", action: "", branch: "" }),

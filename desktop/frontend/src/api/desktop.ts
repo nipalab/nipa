@@ -104,6 +104,7 @@ import type {
   TableRow,
   TableSheet,
   IgnoreRules,
+  IgnoreTarget,
   Navigation,
   RepoActivity as RawRepoActivity,
   TeamEvent,
@@ -128,7 +129,8 @@ import type {
 } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
 import type { NotifySettings, Settings as RawSettings, Tool } from "../../bindings/github.com/nipalab/nipa/desktop/internal/workspace/models";
 
-export type { IgnoreRules, MaintenanceWindow, Navigation, NotifySettings, TeamEvent, Tool };
+export type { IgnoreRules, IgnoreTarget, MaintenanceWindow, Navigation, NotifySettings, TeamEvent, Tool };
+export type IgnoreApplied = { added: number; rules: string[] };
 export type Settings = Omit<RawSettings, "tools"> & { tools: Tool[] };
 export type RepoActivity = Omit<RawRepoActivity, "events" | "maintenance"> & { events: TeamEvent[]; maintenance?: MaintenanceWindow[] };
 const settings = (s: RawSettings): Settings => ({ ...s, tools: s.tools ?? [] });
@@ -301,6 +303,10 @@ export const desktop = {
   metaWarnings: async (root: string): Promise<MetaWarning[]> => (await Service.MetaWarnings(root)) ?? [],
   generatedFolders: async (root: string, paths: string[]): Promise<GeneratedFolder[]> => (await Service.GeneratedFolders(root, paths)) ?? [],
   ignoreFolders: (root: string, patterns: string[]): Promise<number> => Service.IgnoreFolders(root, patterns),
+  ignorePaths: async (root: string, targets: IgnoreTarget[], local: boolean): Promise<IgnoreApplied> => {
+    const r = await Service.IgnorePaths(root, targets, local);
+    return { added: r.added, rules: r.rules ?? [] };
+  },
   canImportGitignore: (root: string): Promise<boolean> => Service.CanImportGitignore(root),
   importGitignore: async (root: string): Promise<GitignoreImport> => {
     const r = await Service.ImportGitignore(root);
