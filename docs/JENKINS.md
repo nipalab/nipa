@@ -6,10 +6,12 @@ distributed as a private `.hpi` built from this repository; it is not on the
 public Jenkins update center.
 
 It covers the webhook trigger, the `NIPA_*` build variables and the
-`nipaReportCheck` step (phase 1), and checking projects out on agents with the
+`nipaReportCheck` step (phase 1), checking projects out on agents with the
 `nipa` CLI (phase 2): a **Nipa CLI** tool installer under Manage Jenkins →
 Tools and the `nipaCheckout` step / *Check out from Nipa* Freestyle build
-step. A full Jenkins `SCM` (polling, changelogs) is not part of it.
+step, and a **Multibranch Pipeline** branch source (phase 3, see
+[Multibranch Pipeline](#multibranch-pipeline)). Polling and changelogs are not
+part of it.
 
 ## Requirements
 
@@ -17,7 +19,8 @@ step. A full Jenkins `SCM` (polling, changelogs) is not part of it.
 | --- | --- |
 | Jenkins | 2.580.3 (current LTS line) or newer |
 | Java (Jenkins controller) | 21 |
-| Plugins pulled in | Credentials, Plain Credentials, Jackson 2 API, Structs, Pipeline: Step API |
+| Plugins pulled in | Credentials, Plain Credentials, Jackson 2 API, Structs, Pipeline: Step API, SCM API |
+| For Multibranch | Pipeline: Multibranch (brings Branch API); not required otherwise |
 | Agents that check out | Linux, macOS or Windows on amd64/arm64 (the platforms the `nipa` CLI is released for) |
 
 Built against parent POM `org.jenkins-ci.plugins:plugin`
@@ -57,9 +60,9 @@ As a project admin, **Settings → Service tokens** (or
 
 | Scope | Used for |
 | --- | --- |
-| `read` | resolving the branch / tag / merge request head for each webhook |
+| `read` | resolving the branch / tag / merge request head for each webhook; Multibranch indexing (`GET .../branches`, `.../tags`, `.../merge-requests`, `.../commits`) |
 | `checks:write` | `nipaReportCheck` |
-| `contents:read` | `nipaCheckout` (`nipa clone` / `switch` / `update` on the agent, through `NIPA_SERVICE_TOKEN`) |
+| `contents:read` | `nipaCheckout` and Multibranch `checkout scm` (`nipa clone` / `switch` / `update` on the agent, through `NIPA_SERVICE_TOKEN`); Multibranch reading the Jenkinsfile and probing for it (`GET .../tree`, `GET .../blob`) |
 
 ```json
 {"name": "Jenkins", "scopes": ["read", "checks:write", "contents:read"]}
@@ -419,6 +422,157 @@ The import may rewrite tracked `.import` files; the next build's
 `nipa switch/update --force` restores them. Keep `reports/` outside the
 checkout `dir` so it never mixes with project files.
 
+## Multibranch Pipeline
+
+A Multibranch Pipeline job can use one Nipa project as its branch source:
+**New Item → Multibranch Pipeline → Branch Sources → Add source → Nipa**.
+There is no organization folder: a service token belongs to one project, so
+each project is its own Multibranch job.
+
+| Field | Meaning |
+| --- | --- |
+| Server | the server id; *(the only server with this project)* when the project is configured under one server only |
+| Organization, Project | dropdowns of the projects configured under Manage Jenkins → System → Nipa (as for the trigger). The project must have a service token; without a webhook secret the field warns that only periodic indexing finds changes |
+| Behaviours | the standard scm-api traits list (below) |
+
+The source uses the configured project's service token, which needs `read`
+(listing branches, tags and merge requests), `contents:read` (finding and
+reading the Jenkinsfile over REST, and `checkout scm` on the agent) and
+`checks:write` if the Jenkinsfile calls `nipaReportCheck`.
+
+### Behaviours (traits)
+
+| Trait | Default | Jobs |
+| --- | --- | --- |
+| **Discover branches** (`nipaBranchDiscovery`) | on, *Exclude branches that are also filed as merge requests* | one per branch, in the *Branches* tab. *Exclude ...* leaves out a branch that is the source of an open merge request (it is built as the `MR-<n>` job instead); *Only branches that are also filed as merge requests* and *All branches* are the other strategies (`strategyId` 1, 2, 3). |
+| **Discover merge requests** (`nipaMergeRequestDiscovery`) | on | `MR-<number>` per **open** merge request, in the *Merge Requests* tab; the MR title is attached as the job's display metadata. `CHANGE_ID`, `CHANGE_TARGET`, `CHANGE_BRANCH` are set by Branch API. |
+| **Discover tags** (`nipaTagDiscovery`) | off | one per tag, in the *Tags* tab. Branch API never builds discovered tags on its own (start them by hand or add a tag build strategy). The tag timestamp is its `created_at`. |
+
+The built-in *Filter by name (with regular expression)* and *Filter by name
+(with wildcards)* traits work on the job names (`main`, `MR-3`, `v1.2.0`).
+
+Job DSL (dynamic DSL) configuration:
+
+```groovy
+multibranchPipelineJob('game') {
+  branchSources {
+    branchSource {
+      source {
+        nipa {
+          server('nipa'); org('acme'); project('game')
+          traits {
+            nipaBranchDiscovery { strategyId(1) }
+            nipaMergeRequestDiscovery()
+            nipaTagDiscovery()
+            headRegexFilter { regex('main|release/.*|MR-.*|v.*') }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+### What is built
+
+Indexing lists branches (`GET .../branches`), open merge requests
+(`GET .../merge-requests?status=open`, all pages) and tags with the project's
+token. Revisions are Nipa commit ids: a branch's head commit, a tag's commit,
+and for a merge request **the head of its source branch** (Nipa has no merge
+ref, so the MR job builds the source branch as is, not a merge result). A head
+qualifies when its commit has a `Jenkinsfile` (or the configured script
+path); the plugin answers that from `GET .../tree?rev=<commit>` and reads the
+Jenkinsfile with `GET .../blob?rev=<commit>&path=Jenkinsfile`, so no agent and
+no clone are needed to load the Pipeline (*Obtained Jenkinsfile from
+&lt;commit&gt;*).
+
+`checkout scm` runs the same code as `nipaCheckout` on the agent (the `nipa`
+CLI, token only in `NIPA_SERVICE_TOKEN`, see [7. Check out](#7-check-out-nipacheckout)):
+
+| Job | Checkout |
+| --- | --- |
+| branch | `nipa clone -b <branch>` (or `switch --force <branch>` in a reused workspace) then `switch --force --commit <built commit>` |
+| `MR-<n>` | the same with the MR's source branch |
+| tag | `nipa clone` then `switch --force --tag <tag>` |
+
+The CLI is the only Nipa CLI installation or `nipa` on the agent's `PATH`
+(the agent's own `PATH`: `checkout scm` does not see `withEnv`/`tools {}`
+changes). For a specific installation, `dir`, `sparse` or `clean`, call
+`nipaCheckout(...)` instead of `checkout scm`: every build of the Multibranch
+job has the `NIPA_*` variables, so its defaults pick the same ref and commit.
+
+Every build gets `NIPA_SERVER`, `NIPA_ORG`, `NIPA_PROJECT`, `NIPA_BRANCH`
+(branch, or MR source branch), `NIPA_TAG`, `NIPA_MR_NUMBER`, `NIPA_MR_SOURCE`,
+`NIPA_MR_TARGET` and `NIPA_HEAD_COMMIT` (the built commit), like a
+webhook-triggered build (`NIPA_EVENT` and `NIPA_DELIVERY` are not set), and
+after `checkout scm` the `NIPA_CHECKOUT_*` variables; `checkout scm` also
+returns them as a map. So `nipaReportCheck` needs no arguments in an MR job.
+
+### Webhooks
+
+Use the same webhook as for the trigger (step 4), with the events
+`push`, `branch.created`, `branch.deleted`, `tag.created`, `tag.deleted`,
+`mr.created`, `mr.synchronized`, `mr.reopened`, `mr.ready_for_review`,
+`mr.closed` and `mr.merged`. After the signature is verified, the endpoint
+fires a Branch API event for every Multibranch job whose Nipa source is
+for that server/org/project (in addition to triggering `nipa(...)` jobs; the
+answer is `202 accepted for multibranch sources` when only Multibranch jobs
+match):
+
+| Nipa event | Branch API event | Heads |
+| --- | --- | --- |
+| `push` (`created: true`) / `branch.created` | CREATED | the branch |
+| `push` | UPDATED | the branch |
+| `push` (`deleted: true`) / `branch.deleted` | REMOVED | the branch |
+| `tag.created` / `tag.deleted` | CREATED / REMOVED | the tag |
+| `mr.created`, `mr.reopened` | CREATED | `MR-<n>` and its source branch |
+| `mr.synchronized`, `mr.ready_for_review` | UPDATED | `MR-<n>` and its source branch |
+| `mr.closed`, `mr.merged` | REMOVED | `MR-<n>` and its source branch |
+| `ping`, `mr.check_reported`, `mr.updated`, others | none | |
+
+The event carries no revision: Branch API asks the source, which re-reads the
+heads over REST, so commit ids from the payload are never used. A removed
+branch, tag or closed MR is no longer listed and its job is marked dead
+(the orphaned item strategy decides when it is deleted). Naming the MR's
+source branch in MR events lets the branch job drop out while the MR is open
+and come back once it is closed or merged. Without webhooks, configure
+*Scan Multibranch Pipeline Triggers → Periodically if not otherwise run*.
+
+### Jenkinsfile
+
+```groovy
+pipeline {
+  agent any
+  stages {
+    stage('Checkout') {
+      steps {
+        script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'pending' } }
+        checkout scm            // the default checkout of a declarative pipeline does the same
+      }
+    }
+    stage('Build') {
+      steps { sh './build.sh' }
+    }
+  }
+  post {
+    success { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'success' } } }
+    unsuccessful { script { if (env.NIPA_MR_NUMBER) { nipaReportCheck state: 'failed' } } }
+  }
+}
+```
+
+### Limits
+
+- One Nipa project per Multibranch job (no organization folder / navigator).
+- MR jobs build the source branch head, not a merge with the target; only
+  open merge requests are discovered.
+- No changelog yet: builds show no changes (the SCM records an empty
+  changelog), and there is no SCM polling (`checkout scm` jobs are driven by
+  webhooks and indexing). Automatic MR check reporting is not done; call
+  `nipaReportCheck` in the Jenkinsfile.
+- `tree`/`blob` resolve `rev` as a branch name first, then as a commit id, so a
+  branch named exactly like a commit id would shadow that commit.
+
 ## Security notes
 
 - The endpoint is unauthenticated by Jenkins (`UnprotectedRootAction`) and
@@ -448,6 +602,10 @@ checkout `dir` so it never mixes with project files.
   that can run `nipaCheckout` for a configured project can read that
   project's contents with its token (the step needs no permission beyond
   running the build), so limit who can configure jobs accordingly.
+- A Multibranch source uses the configured project's token for indexing and
+  `checkout scm`; anyone who can configure a Multibranch job can point it at
+  any configured project, like `nipaCheckout`. Branch API events are fired
+  only after the webhook signature matched, and carry no revision.
 - The CLI installer downloads only http(s) URLs and verifies the SHA-256
   against the release's checksums file unless that is explicitly turned off;
   its form checks need Overall/Administer, like the rest of the tool

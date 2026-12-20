@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.concurrent.Future;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import jenkins.scm.api.SCMEvent;
 import jenkins.util.Timer;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
@@ -89,10 +90,11 @@ public class NipaWebhookAction implements UnprotectedRootAction {
             reply(rsp, 401, "invalid signature");
             return;
         }
-        handle(binding, Util.fixEmptyAndTrim(req.getHeader("X-Nipa-Delivery")), body, rsp);
+        handle(binding, Util.fixEmptyAndTrim(req.getHeader("X-Nipa-Delivery")), body, SCMEvent.originOf(req), rsp);
     }
 
-    private void handle(NipaBinding binding, String delivery, byte[] body, StaplerResponse2 rsp) throws IOException {
+    private void handle(NipaBinding binding, String delivery, byte[] body, String origin, StaplerResponse2 rsp)
+            throws IOException {
         WebhookPayload payload;
         try {
             payload = WebhookPayload.parse(body);
@@ -124,13 +126,19 @@ public class NipaWebhookAction implements UnprotectedRootAction {
             reply(rsp, 200, "pong");
             return;
         }
+        // Multibranch sources of this project get a Branch API event (they re-read heads over REST).
+        boolean multibranch = NipaSCMHeadEvent.fireIfWanted(binding.serverId(), payload, origin);
         List<Job<?, ?>> jobs = NipaWebhookDispatcher.matchingJobs(binding.serverId(), payload);
         if (jobs.isEmpty()) {
-            reply(rsp, 200, "no matching jobs");
+            if (multibranch) {
+                reply(rsp, 202, "accepted for multibranch sources");
+            } else {
+                reply(rsp, 200, "no matching jobs");
+            }
             return;
         }
         lastDispatch = Timer.get().submit(() -> dispatch(binding, delivery, keys, payload, jobs));
-        reply(rsp, 202, "accepted for " + jobs.size() + " job(s)");
+        reply(rsp, 202, "accepted for " + jobs.size() + " job(s)" + (multibranch ? " and multibranch sources" : ""));
     }
 
     private Integer dispatch(NipaBinding binding, String delivery, List<String> keys, WebhookPayload p,

@@ -16,8 +16,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import io.nipalab.jenkins.nipa.NipaModels.Branch;
@@ -25,8 +28,10 @@ import io.nipalab.jenkins.nipa.NipaModels.Check;
 import io.nipalab.jenkins.nipa.NipaModels.CheckRequest;
 import io.nipalab.jenkins.nipa.NipaModels.Commit;
 import io.nipalab.jenkins.nipa.NipaModels.MergeRequest;
+import io.nipalab.jenkins.nipa.NipaModels.MergeRequestList;
 import io.nipalab.jenkins.nipa.NipaModels.Project;
 import io.nipalab.jenkins.nipa.NipaModels.Tag;
+import io.nipalab.jenkins.nipa.NipaModels.Tree;
 import io.nipalab.jenkins.nipa.NipaModels.Version;
 
 /**
@@ -38,6 +43,7 @@ public class NipaApiClient {
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
+    static final int MR_PAGE_SIZE = 100;
 
     private final String baseUrl;
     @CheckForNull
@@ -127,6 +133,65 @@ public class NipaApiClient {
         return commits.get(0).id();
     }
 
+    /** One page of {@code GET .../merge-requests?status=&after=&limit=}. */
+    public MergeRequestList getMergeRequests(String org, String project, String status, String after, int limit)
+            throws IOException, InterruptedException {
+        StringBuilder path = new StringBuilder(projectPath(org, project)).append("/merge-requests?limit=").append(limit);
+        if (status != null && !status.isEmpty()) {
+            path.append("&status=").append(encode(status));
+        }
+        if (after != null && !after.isEmpty()) {
+            path.append("&after=").append(encode(after));
+        }
+        return get(path.toString(), MergeRequestList.class);
+    }
+
+    /** Every open merge request, following {@code next_cursor} page by page. */
+    public List<MergeRequest> getOpenMergeRequests(String org, String project)
+            throws IOException, InterruptedException {
+        List<MergeRequest> all = new ArrayList<>();
+        String after = null;
+        // A cursor that does not advance would loop forever; MR numbers only grow.
+        Set<String> seen = new HashSet<>();
+        do {
+            MergeRequestList page = getMergeRequests(org, project, "open", after, MR_PAGE_SIZE);
+            if (page.mergeRequests() != null) {
+                all.addAll(page.mergeRequests());
+            }
+            after = page.nextCursor();
+        } while (after != null && !after.isEmpty() && seen.add(after));
+        return all;
+    }
+
+    /**
+     * One directory at a revision ({@code GET .../tree?rev=&path=}); {@code rev} is
+     * a branch name or a commit id, {@code path} empty for the root. Needs the
+     * {@code contents:read} scope.
+     */
+    public Tree getTree(String org, String project, String rev, String path) throws IOException, InterruptedException {
+        return get(projectPath(org, project) + "/tree?" + revAndPath(rev, path), Tree.class);
+    }
+
+    /** The raw content of one file at a revision ({@code GET .../blob?rev=&path=}, {@code contents:read}). */
+    public byte[] getBlob(String org, String project, String rev, String path) throws IOException, InterruptedException {
+        String p = projectPath(org, project) + "/blob?" + revAndPath(rev, path);
+        HttpRequest request = request(p).setHeader("Accept", "*/*").GET().build();
+        HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() / 100 != 2) {
+            throw new NipaApiException("GET", p.substring(0, p.indexOf('?')), response.statusCode(),
+                    errorMessage(response.body()));
+        }
+        return response.body();
+    }
+
+    private static String revAndPath(String rev, String path) {
+        StringBuilder q = new StringBuilder("rev=").append(encode(rev));
+        if (path != null && !path.isEmpty()) {
+            q.append("&path=").append(encode(path));
+        }
+        return q.toString();
+    }
+
     public Check reportCheck(String org, String project, long number, CheckRequest check)
             throws IOException, InterruptedException {
         String path = projectPath(org, project) + "/merge-requests/" + number + "/checks";
@@ -145,7 +210,7 @@ public class NipaApiClient {
     private HttpRequest.Builder request(String path) {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .timeout(TIMEOUT)
-                .header("Accept", "application/json")
+                .setHeader("Accept", "application/json")
                 .header("User-Agent", "nipa-jenkins-plugin");
         if (token != null && !token.isEmpty()) {
             b.header("Authorization", "Bearer " + token);

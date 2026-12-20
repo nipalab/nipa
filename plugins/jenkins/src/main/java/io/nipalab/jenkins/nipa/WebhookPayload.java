@@ -16,6 +16,7 @@ record WebhookPayload(
         String project,
         String actor,
         String branch,
+        boolean branchCreated,
         boolean branchDeleted,
         String tag,
         long mrNumber,
@@ -92,12 +93,19 @@ record WebhookPayload(
         }
         JsonNode change = root.path("changes").path(0);
         JsonNode mr = root.path("merge_request");
+        String event = text(root.path("event"));
+        // push: changes[0].branch; branch.created / branch.deleted: branch.name
+        String branch = text(change.path("branch"));
+        if (branch.isEmpty() && event.startsWith("branch.")) {
+            branch = text(root.path("branch").path("name"));
+        }
         return new WebhookPayload(
-                text(root.path("event")),
+                event,
                 text(root.path("organization").path("slug")),
                 text(root.path("project").path("slug")),
                 text(root.path("actor").path("username")),
-                text(change.path("branch")),
+                branch,
+                change.path("created").asBoolean(false),
                 change.path("deleted").asBoolean(false),
                 text(root.path("tag").path("name")),
                 mr.path("number").asLong(0),

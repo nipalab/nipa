@@ -110,7 +110,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   private `.hpi` (`make jenkins-build` -> `bin/nipa-jenkins.hpi`). Unlike the
   editor plugins it never talks to the daemon: it uses the REST API with a
   project service token, receives webhooks and runs the `nipa` CLI on agents
-  for checkouts (no `SCM`/`SCMSource`: no polling or changelogs):
+  for checkouts (Multibranch `SCMSource` + `SCM` since phase 3; no polling,
+  empty changelogs):
   `NipaGlobalConfiguration` (list of `NipaServer`: id, URL, skip-TLS, and a
   nested repeatable list of `NipaProject`: org,
   project, service-token and webhook-secret Secret-text credential ids, because
@@ -180,10 +181,47 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `NIPA_SERVICE_TOKEN` (and `NO_COLOR`) in the process env only, output
   through `MaskingOutputStream` (replaces the token, keeps a tail for the
   error message and the contents:read / revoked-token hints);
-  `NipaCheckoutAction` exposes `NIPA_CHECKOUT_DIR/BRANCH/TAG/COMMIT`. Tests: JUnit 5 +
+  `NipaCheckoutAction` exposes `NIPA_CHECKOUT_DIR/BRANCH/TAG/COMMIT`.
+  Multibranch (phase 3, dependency `scm-api`; `branch-api`/`workflow-multibranch`
+  test scope): `NipaSCMSource` (`@Symbol("nipa")` among SCMSourceDescriptors,
+  one project per job, server optional, org/project dropdowns reuse
+  `NipaTrigger.DescriptorImpl.orgItems`/`projectItems`; `retrieve` lists
+  `GET .../branches`, open MRs `GET .../merge-requests?status=open` (all pages,
+  `NipaApiClient.getOpenMergeRequests`) and `GET .../tags` through
+  `NipaSCMSourceContext`/`NipaSCMSourceRequest` (standard scm-api trait
+  pattern, so `headRegexFilter`/wildcard traits work); heads
+  `NipaBranchSCMHead`, `NipaMergeRequestSCMHead` (`MR-<n>`,
+  `ChangeRequestSCMHead2`, origin DEFAULT, target branch, checkout HEAD),
+  `NipaTagSCMHead` (`TagSCMHead`, timestamp = tag `created_at`); revision
+  `NipaSCMRevision` = commit id, MR = source branch head from the branch list;
+  single-head `retrieve` and by-name `retrieve` (`MR-n`, branch, tag);
+  categories Branches / Merge Requests / Tags enabled by the traits);
+  traits `NipaBranchDiscoveryTrait` (`strategyId` 1 exclude MR source branches
+  (default) / 2 only / 3 all, via `SCMHeadFilter`s over the request's open MR
+  source branches), `NipaMergeRequestDiscoveryTrait`, `NipaTagDiscoveryTrait`
+  (defaults: branches(1) + MRs); `NipaSCMFileSystem` (+ `BuilderImpl`) reads
+  `GET .../tree?rev=<commit>&path=` (cached per dir) and `GET .../blob`
+  (contents:read), used for the criteria probe (`createProbe`) and the
+  lightweight Jenkinsfile; `NipaSCM` (`build(head, rev)`): `checkout` runs
+  `NipaCheckout` with `fixedRef` (branch/MR source pinned to the commit, or the
+  tag), env = build env + the agent computer's `PATH`, adds
+  `NipaCheckoutAction`; `NullChangeLogParser`, no polling; descriptor not
+  applicable to jobs; `NipaBranchEnvironmentContributor` gives Multibranch
+  builds `NIPA_SERVER/ORG/PROJECT/BRANCH/TAG/MR_*/HEAD_COMMIT` (head from
+  `SCMHead.HeadByItem`, commit from `SCMRevisionAction`) so
+  `nipaReportCheck`/`nipaCheckout()` work unchanged; `NipaSCMHeadEvent`
+  (fired by `NipaWebhookAction` after verification and dedupe, only when some
+  `SCMSourceOwner` has a matching source; push/branch.*/tag.*/mr.* mapped to
+  CREATED/UPDATED/REMOVED, MR events also name the source branch head; heads
+  without revisions, the source re-reads REST; `WebhookPayload` reads
+  `changes[0].created` and `branch.name` of `branch.*`). Tests: JUnit 5 +
   `@WithJenkins` + an in-process `FakeNipa` (`com.sun.net.httpserver`), a
   `FakeCli` shell script standing in for `nipa` (logs argv and whether the
   token env is set), an in-process release server for the installer, and
+  `NipaSCMSourceTest` (discovery/traits/probe/file system/events),
+  `NipaMultibranchTest` (`WorkflowMultiBranchProject` indexing, lightweight
+  Jenkinsfile, `checkout scm` with `FakeCli`, `nipaReportCheck` in `MR-3`,
+  webhook → event → build, `mr.closed` → dead job, `configRoundtrip`),
   `NipaCheckoutRealCliTest` (skipped unless `NIPA_IT_CLI`, `NIPA_IT_SERVER`,
   `NIPA_IT_ORG`, `NIPA_IT_PROJECT`, `NIPA_IT_TOKEN` are set);
   `make jenkins-test` = `./mvnw -B verify` (tests, SpotBugs, JaCoCo >= 80%
