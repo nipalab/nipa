@@ -240,6 +240,10 @@ describe("ignore commands", () => {
     expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toMatchObject({
       targets: [{ path: "new.txt", dir: false }],
     });
+    await run("nipa.addToIgnore", repo.sc);
+    expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toMatchObject({
+      targets: [{ path: "new.txt", dir: false }],
+    });
 
     const dup = Uri.file(path.join(root, "new.txt"));
     await run("nipa.addToIgnore", dup, dup);
@@ -265,6 +269,17 @@ describe("ignore commands", () => {
     daemon.on("IgnorePaths", () => ({ status: 400, json: { code: "InvalidArgument", message: 'cannot ignore "a*b"' } }));
     await run("nipa.addToIgnore", Uri.file(path.join(root, "a.txt")));
     expect(fake.messages.at(-1)).toMatchObject({ level: "error", text: 'Nipa: cannot ignore "a*b"' });
+  });
+
+  it("does not fall back to the active editor when explicit targets are skipped", async () => {
+    const root = roots[0];
+    await start();
+    fake.activeFile = path.join(root, "a.txt");
+    await run("nipa.addToIgnore", Uri.file(path.join(root, ".nipaignore")));
+    expect(fake.messages.at(-1)?.text).toBe("Select a file or folder in a Nipa clone first.");
+    await run("nipa.addToIgnore", Uri.file("/elsewhere/a.txt"));
+    expect(fake.messages.at(-1)?.text).toBe("Select a file or folder in a Nipa clone first.");
+    expect(daemon.calls.some((c) => c.method === "IgnorePaths")).toBe(false);
   });
 });
 

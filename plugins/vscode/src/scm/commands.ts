@@ -296,7 +296,9 @@ export async function ignoreTargets(model: Model, args: unknown[]): Promise<Igno
     seen.add(key);
     out.push({ repo, path: rel, dir });
   };
-  for (const item of flatten(args)) {
+  const items = flatten(args);
+  const explicit = items.some((item) => isResourceState(item) || isUri(item));
+  for (const item of items) {
     if (isResourceState(item)) {
       const rel = relativeTo(item.repo.root, item.resourceUri.fsPath);
       if (rel) {
@@ -310,7 +312,7 @@ export async function ignoreTargets(model: Model, args: unknown[]): Promise<Igno
       }
     }
   }
-  if (out.length === 0) {
+  if (!explicit) {
     const active = vscode.window.activeTextEditor?.document.uri;
     if (active?.scheme === "file") {
       const repo = model.repositoryFor(active.fsPath);
