@@ -301,6 +301,13 @@ func (s *fsnotifySource) dropTree(dir string) {
 }
 
 func (s *fsnotifySource) addRecursive(dir string) error {
+	// Boundaries (a declared external or a nested working copy) get no watch
+	// at all, unless dir is the watched root itself.
+	if rel, err := filepath.Rel(s.root, dir); err == nil && rel != "." {
+		if _, inside := s.bounds.Covering(filepath.ToSlash(rel)); inside {
+			return nil
+		}
+	}
 	// Add the watch before reading the entries: a child directory created
 	// between the walk reading this directory and adding its watch would
 	// otherwise never be watched. With the watch already in place, the child
