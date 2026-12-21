@@ -423,4 +423,87 @@ class NipaCliInstallerTest {
         assertNull(NipaCliInstaller.expectedSha256(hex + "  b.zip", "a.zip"));
         assertEquals(here(), new NipaCliInstaller.DetectPlatform().call());
     }
+
+    /** An installer that reports a fixed agent platform instead of asking the agent JVM. */
+    private static NipaCliInstaller simulated(String version, String base, NipaCliInstaller.Platform p) {
+        NipaCliInstaller i = new NipaCliInstaller(null, version) {
+            @Override
+            Platform detectPlatform(hudson.remoting.VirtualChannel channel) {
+                return p;
+            }
+        };
+        i.setUrl(base + "/{version}/nipa-{version}-{os}-{arch}.{ext}");
+        i.setChecksumsUrl(base + "/{version}/SHA256SUMS-cli.txt");
+        return i;
+    }
+
+    /**
+     * Simulates the release assets each supported agent downloads (Linux, macOS
+     * and Windows on amd64/arm64): the asset name, tar.gz vs zip, nipa vs
+     * nipa.exe, the executable bit and the reuse marker. The archives are
+     * extracted on this (Linux) JVM; a real macOS or Windows agent is not run.
+     */
+    @Test
+    void simulatedAgentPlatformsGetTheirReleaseAsset() throws Exception {
+        assumeTrue(!Functions.isWindows());
+        List<NipaCliInstaller.Platform> platforms = List.of(
+                NipaCliInstaller.Platform.of("Linux", "aarch64"),
+                NipaCliInstaller.Platform.of("Mac OS X", "aarch64"),
+                NipaCliInstaller.Platform.of("Mac OS X", "x86_64"),
+                NipaCliInstaller.Platform.of("Windows Server 2022", "amd64"),
+                NipaCliInstaller.Platform.of("Windows 11", "aarch64"));
+        for (NipaCliInstaller.Platform p : platforms) {
+            String version = "v5.0.0-" + p.os() + "-" + p.arch();
+            publish(version, p, p.windows() ? "MZ fake exe" : "#!/bin/sh\necho nipa\n");
+            NipaInstallation tool = new NipaInstallation("sim-" + p.os() + "-" + p.arch(), null, List.<ToolProperty<?>>of());
+            NipaCliInstaller installer = simulated(version, base(), p);
+            hits.clear();
+            ByteArrayOutputStream log = new ByteArrayOutputStream();
+
+            FilePath home = installer.performInstallation(tool, j.jenkins, listener(log));
+
+            String asset = "nipa-" + version + "-" + p.os() + "-" + p.arch() + (p.windows() ? ".zip" : ".tar.gz");
+            assertEquals(List.of("/" + version + "/" + asset, "/" + version + "/SHA256SUMS-cli.txt"), hits);
+            assertEquals("nipa-" + version + "-" + p.os() + "-" + p.arch(), home.getName());
+            FilePath bin = home.child(p.windows() ? "nipa.exe" : "nipa");
+            assertTrue(bin.exists(), bin.getRemote());
+            if (!p.windows()) {
+                assertTrue(new File(bin.getRemote()).canExecute(), "executable bit on " + p);
+            }
+            assertTrue(log.toString(StandardCharsets.UTF_8).contains("(" + p.os() + "/" + p.arch() + ")"));
+            // the marker makes the next build reuse it without downloading
+            hits.clear();
+            assertEquals(home, installer.performInstallation(tool, j.jenkins, listener(log)));
+            assertTrue(hits.isEmpty(), hits.toString());
+        }
+    }
+
+    @Test
+    void pathLookupFollowsTheAgentsConventions() throws Exception {
+        assumeTrue(!Functions.isWindows());
+        Path spaced = Files.createDirectories(work.resolve("Program Files/nipa"));
+        Path exe = Files.writeString(spaced.resolve("nipa.exe"), "MZ");
+        assertTrue(exe.toFile().setExecutable(true, false));
+        Path unix = Files.createDirectories(work.resolve("bin"));
+        Path nipa = Files.writeString(unix.resolve("nipa"), "#!/bin/sh\n");
+
+        // Windows: ';' separated, entries may be quoted and contain spaces, the binary is nipa.exe
+        String winPath = "C:\\Windows\\system32;;\"" + spaced + "\";" + unix;
+        assertEquals(exe.toString(), NipaCheckout.FindOnPath.find(winPath, "nipa.exe", ";"));
+        assertNull(NipaCheckout.FindOnPath.find(winPath, "nipa", ";"), "not executable yet");
+        assertTrue(nipa.toFile().setExecutable(true, false));
+        assertEquals(nipa.toString(), NipaCheckout.FindOnPath.find(winPath, "nipa", ";"));
+        // macOS / Linux: ':' separated; an entry of only quotes is skipped
+        assertEquals(nipa.toString(), NipaCheckout.FindOnPath.find("\"\":/nonexistent:" + unix, "nipa", ":"));
+        assertNull(NipaCheckout.FindOnPath.find(unix + ";" + spaced, "nipa", ":"), "';' is not a separator there");
+
+        // the installation's binary inside its home, per agent kind
+        assertEquals("C:/tools/nipa\\nipa.exe",
+                new NipaInstallation("w", "C:/tools/nipa/", List.<ToolProperty<?>>of()).executable(false));
+        assertEquals("/Users/ci/tools/nipa/nipa",
+                new NipaInstallation("m", "/Users/ci/tools/nipa", List.<ToolProperty<?>>of()).executable(true));
+        hudson.EnvVars env = new hudson.EnvVars();
+        new NipaInstallation("w", "C:\\tools\\nipa", List.<ToolProperty<?>>of()).buildEnvVars(env);
+        assertEquals("C:\\tools\\nipa", env.get("PATH+NIPA"));
+    }
 }

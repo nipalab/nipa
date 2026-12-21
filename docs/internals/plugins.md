@@ -101,13 +101,23 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `UnwatchRepo` (not ref-counted, it would unwatch the desktop's clone).
   vitest against `test/fakes/vscode.ts` + a fake bridge, 80% gate,
   `NIPA_VSCODE_DAEMON_BIN` runs the real-daemon test; `make vscode-test` /
-  `vscode-pack`, `.github/workflows/vscode-extension.yml`.
+  `vscode-pack`, `.github/workflows/vscode-extension.yml`. Add to ignore calls
+  the daemon's `IgnorePaths` RPC (`internal/client/ignore` via
+  `daemon/ignore.go`). Releases: `make release-vscode version=vX.Y.Z` tags
+  `code-vX.Y.Z` (must match `package.json` and `CHANGELOG.md`), and
+  `.github/workflows/vscode-release.yml` runs the tests against a real daemon,
+  packs `nipa-X.Y.Z.vsix` + `.sha256`, attaches them to the GitHub release
+  (`--latest=false`) and publishes to the VS Code Marketplace only when the
+  `VSCE_PAT` secret exists and the tag is stable. `code-v*` tags do not match
+  `v*`, so they never trigger the product release workflows or `git describe`.
 - **Jenkins plugin** (`plugins/jenkins`, Apache 2.0, user docs in
   `docs/JENKINS.md`): Java 21 / Maven (wrapper `plugins/jenkins/mvnw`), parent
   POM `org.jenkins-ci.plugins:plugin` 6.2250.va_d01d559a_209, `jenkins.version`
   2.580.3 with `bom-2.580.x` 7583.vcc321db_c34c1; package
   `io.nipalab.jenkins.nipa`, artifact `io.nipalab.jenkins:nipa`, shipped as a
-  private `.hpi` (`make jenkins-build` -> `bin/nipa-jenkins.hpi`). Unlike the
+  private `.hpi` (`make jenkins-build` -> `bin/nipa-jenkins.hpi`, version
+  `0.1.0-SNAPSHOT` from the pom's `${revision}${changelist}`; releases come
+  from `jenkins-v*` tags). Unlike the
   editor plugins it never talks to the daemon: it uses the REST API with a
   project service token, receives webhooks and runs the `nipa` CLI on agents
   for checkouts (Multibranch `SCMSource` + `SCM` since phase 3; automatic MR
@@ -265,4 +275,31 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `NipaCheckoutRealCliTest` (skipped unless `NIPA_IT_CLI`, `NIPA_IT_SERVER`,
   `NIPA_IT_ORG`, `NIPA_IT_PROJECT`, `NIPA_IT_TOKEN` are set);
   `make jenkins-test` = `./mvnw -B verify` (tests, SpotBugs, JaCoCo >= 80%
-  line gate). Keep `plugins/jenkins` free of Go files.
+  line gate). Phase 5 (release polish): JCasC needs no plugin code
+  (`configuration-as-code` + its `test-harness` are test scope only): the
+  root symbols are `unclassified: nipa` (servers → projects, credential ids
+  only) and `tool: nipa` (installer `nipaCli`); `NipaServer`/`NipaProject` have
+  no symbols (plain nested lists). JCasC binds through
+  `NipaGlobalConfiguration.setServers`, so that setter runs `validate` and
+  throws `IllegalArgumentException` (JCasC reports a `ConfiguratorException`,
+  the old list stays); `configure` still validates first for the form's
+  `FormException`, and XML load bypasses both (`NipaCascTest`, YAML in
+  `src/test/resources/io/nipalab/jenkins/nipa/casc*.yaml`). `DeliveryCache`
+  is file-backed for `NipaWebhookAction`: `$JENKINS_HOME/nipa-webhook-deliveries.txt`
+  (header `# nipa-webhook-deliveries v1`, one key per line, oldest first,
+  keys > 512 chars or with CR/LF stay in memory only), loaded in the
+  constructor (missing = empty; non-UTF-8, unknown header or I/O error = empty
+  + warning), written behind 1 s after a change on `jenkins.util.Timer` (one
+  pending save per burst; `AtomicFileWriter`; save errors logged), flushed by
+  the `@Terminator` `NipaWebhookAction.flushDeliveries`; a crash loses at most
+  that last second (`DeliveryCacheTest`, `NipaWebhookRestartTest` with
+  `JenkinsSessionExtension`). Platforms: `NipaCliInstaller.detectPlatform`
+  is the seam tests override to simulate darwin/windows × amd64/arm64 asset
+  downloads; `FindOnPath.find(path, binary, separator)` drops quotes around
+  Windows `PATH` entries. Release: `.github/workflows/jenkins-release.yml` on
+  `jenkins-v*` builds with `-Dchangelist= -Drevision=<X.Y.Z>`, checks the
+  manifest's `Plugin-Version`, uploads `nipa-jenkins-X.Y.Z.hpi` +
+  `SHA256SUMS-jenkins.txt` (`--latest=false`, prerelease for suffixed tags);
+  `make release-jenkins version=vX.Y.Z` tags; `v*` globs and
+  `git describe --match 'v*'` never see `jenkins-v*`. Keep `plugins/jenkins`
+  free of Go files.

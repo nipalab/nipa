@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Add untracked files or folders to the shared `.nipaignore` or the local `.nipa/ignore` from the Explorer, the editor tab or the Source Control view; staged-added paths are unstaged.
+- Handle detached commits (`nipa switch --commit`) like detached tags: shown in the status bar, with push disabled and refused until a branch is checked out.
+- Show status warnings (for example a malformed `.nipaexternals`) in the status bar and output channel, and the project root of a re-rooted clone in the branch tooltip.
+- Warn with the failed externals when the externals step after an update or switch does not sync everything.
+
 ## 0.2.1
 
 - Activate for clones nested at any depth in the workspace.

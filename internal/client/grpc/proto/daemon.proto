@@ -103,6 +103,22 @@ message RestoreRequest {
     repeated string paths = 2; // files/directories to restore from the last synced tree
 }
 
+message IgnoreTarget {
+    string path = 1; // relative to the working-copy folder
+    bool dir = 2; // ignore the folder and everything under it
+}
+
+message IgnorePathsRequest {
+    string root = 1;
+    repeated IgnoreTarget targets = 2;
+    bool local = 3; // write to the clone-local .nipa/ignore instead of .nipaignore
+}
+
+message IgnorePathsResponse {
+    int32 added = 1; // rules the ignore file did not hold yet
+    repeated string rules = 2; // anchored rules for the targets
+}
+
 message UpdateRequest {
     string root = 1;
     string externals = 2; // externals step after the update: "" or default, all, none (docs/EXTERNALS.md 4.5)
@@ -1431,6 +1447,7 @@ service NipaDaemon {
     rpc Status(StatusRequest) returns (StatusResponse);
     rpc Stage(StageRequest) returns (StatusResponse);
     rpc Restore(RestoreRequest) returns (StatusResponse);
+    rpc IgnorePaths(IgnorePathsRequest) returns (IgnorePathsResponse);
 
     rpc Update(UpdateRequest) returns (stream OpEvent);
     rpc Switch(SwitchRequest) returns (stream OpEvent);

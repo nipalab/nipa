@@ -1,0 +1,51 @@
+# The JCasC example of docs/JENKINS.md: secrets come from ${...} placeholders only.
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: nipa-game-token
+              description: Nipa service token of acme/game
+              secret: "${NIPA_GAME_TOKEN}"
+          - string:
+              scope: GLOBAL
+              id: nipa-game-hook
+              description: Nipa webhook secret of acme/game
+              secret: "${NIPA_GAME_WEBHOOK_SECRET}"
+unclassified:
+  nipa:
+    servers:
+      - id: nipa
+        url: https://nipa.example.com/
+        projects:
+          - org: acme
+            project: game
+            credentialsId: nipa-game-token
+            webhookSecretCredentialsId: nipa-game-hook
+          - org: acme
+            project: tools
+            credentialsId: nipa-game-token
+      - id: staging
+        url: https://staging.example.com
+        skipTlsVerify: true
+tool:
+  nipa:
+    installations:
+      - name: nipa
+        properties:
+          - installSource:
+              installers:
+                - nipaCli:
+                    version: v26.12.3
+      - name: nipa-mirror
+        properties:
+          - installSource:
+              installers:
+                - nipaCli:
+                    label: windows
+                    version: v26.12.3
+                    url: https://mirror.example.com/nipa/{version}/nipa-{version}-{os}-{arch}.{ext}
+                    checksumsUrl: https://mirror.example.com/nipa/{version}/SHA256SUMS-cli.txt
+      - name: preinstalled
+        home: /opt/nipa/bin

@@ -13,7 +13,7 @@ REVISION   ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 LDFLAGS    := $(if $(VERSION),-X 'github.com/nipalab/nipa/internal/version.Version=$(VERSION)') \
               $(if $(REVISION),-X 'github.com/nipalab/nipa/internal/version.Revision=$(REVISION)')
 
-.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack jenkins-test jenkins-build godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server
+.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack jenkins-test jenkins-build godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server release-jenkins release-vscode
 
 GOLANGCI_LINT_IMAGE ?= docker.io/golangci/golangci-lint:latest
 GCOVR ?= gcovr
@@ -128,10 +128,14 @@ build: web build-server build-client
 ## Build both the free and enterprise servers including the web UI.
 build-all: build build-server-ee
 
-define check-release-version
+define check-release-args
 	@test -n "$(version)" || (echo "usage: make $@ version=vYY.MM.N" && exit 1)
 	@echo "$(version)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$$' || (echo "version must look like vX.Y.Z (got '$(version)')" && exit 1)
 	@git diff-index --quiet HEAD -- || (echo "working tree is dirty; commit or stash first" && exit 1)
+endef
+
+define check-release-version
+	$(check-release-args)
 	@for t in "$(version)" "server-$(version)"; do if git rev-parse -q --verify "refs/tags/$$t" >/dev/null; then echo "tag $$t already exists"; exit 1; fi; done
 endef
 
@@ -148,6 +152,35 @@ release-server:
 	$(check-release-version)
 	git tag -a "server-$(version)" -m "Server release $(version)"
 	@echo "created tag server-$(version); publish it with: git push origin server-$(version)"
+
+## Tag a Jenkins plugin release on a clean HEAD, e.g. `make release-jenkins
+## version=v0.2.0`: jenkins-release.yml builds nipa-jenkins-0.2.0.hpi from the
+## jenkins-v0.2.0 tag and attaches it to that tag's GitHub release. Plugin
+## versions are independent of the v* product versions (git describe and the
+## v* release workflows match 'v*' only, so jenkins-v* tags never leak into them).
+release-jenkins:
+	$(check-release-args)
+	@if git rev-parse -q --verify "refs/tags/jenkins-$(version)" >/dev/null; then echo "tag jenkins-$(version) already exists"; exit 1; fi
+	git tag -a "jenkins-$(version)" -m "Jenkins plugin release $(version)"
+	@echo "created tag jenkins-$(version); publish it with: git push origin jenkins-$(version)"
+
+## Tag a VS Code extension release on a clean HEAD, e.g. `make release-vscode
+## version=v0.3.0`: vscode-release.yml tests the extension, packs
+## nipa-0.3.0.vsix from the code-v0.3.0 tag and attaches it to that tag's
+## GitHub release (plus the VS Code Marketplace when VSCE_PAT exists). Extension
+## versions are independent of the v* product versions (code-v* tags do not
+## match v*).
+release-vscode:
+	$(check-release-args)
+	@want="$${version#v}"; \
+	v=$$(python3 -c 'import json; print(json.load(open("plugins/vscode/package.json"))["version"])'); \
+	c=$$(sed -n 's/^## \(.*\)$$/\1/p' plugins/vscode/CHANGELOG.md | head -1); \
+	if [ "$$v" != "$$want" ] || [ "$$c" != "$$want" ]; then \
+		echo "plugins/vscode/package.json ($$v) and CHANGELOG.md ($$c) must both name $$want"; exit 1; \
+	fi
+	@if git rev-parse -q --verify "refs/tags/code-$(version)" >/dev/null; then echo "tag code-$(version) already exists"; exit 1; fi
+	git tag -a "code-$(version)" -m "VS Code extension release $(version)"
+	@echo "created tag code-$(version); publish it with: git push origin code-$(version)"
 
 proto:
 	protoc --go_out=internal/grpc --go-grpc_out=internal/grpc internal/grpc/proto/server.proto

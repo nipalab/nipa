@@ -102,8 +102,31 @@ class NipaConfigurationTest {
     void duplicateProjectOnAServerIsRejected(JenkinsRule j) throws Exception {
         NipaServer s = new NipaServer("nipa", "https://nipa.example.com");
         s.setProjects(List.of(new NipaProject("acme", "game"), new NipaProject("acme", "game")));
-        NipaGlobalConfiguration.get().setServers(List.of(s));
-        // the form submission goes through configure(), which refuses the duplicate
+        // the setter (also used by Configuration as Code) refuses it and keeps the old list
+        IllegalArgumentException set = assertThrows(IllegalArgumentException.class,
+                () -> NipaGlobalConfiguration.get().setServers(List.of(s)));
+        assertTrue(set.getMessage().contains("Duplicate Nipa project acme/game on server nipa"), set.getMessage());
+        assertTrue(NipaGlobalConfiguration.get().getServers().isEmpty());
+        // a hand-edited config.xml with the duplicate still loads (XStream, no setter) ...
+        Files.writeString(new File(j.jenkins.getRootDir(), NipaGlobalConfiguration.class.getName() + ".xml").toPath(),
+                """
+                <?xml version='1.1' encoding='UTF-8'?>
+                <io.nipalab.jenkins.nipa.NipaGlobalConfiguration>
+                  <servers>
+                    <io.nipalab.jenkins.nipa.NipaServer>
+                      <id>nipa</id>
+                      <url>https://nipa.example.com</url>
+                      <projects>
+                        <io.nipalab.jenkins.nipa.NipaProject><org>acme</org><project>game</project></io.nipalab.jenkins.nipa.NipaProject>
+                        <io.nipalab.jenkins.nipa.NipaProject><org>acme</org><project>game</project></io.nipalab.jenkins.nipa.NipaProject>
+                      </projects>
+                    </io.nipalab.jenkins.nipa.NipaServer>
+                  </servers>
+                </io.nipalab.jenkins.nipa.NipaGlobalConfiguration>
+                """, StandardCharsets.UTF_8);
+        NipaGlobalConfiguration.get().load();
+        assertEquals(2, NipaGlobalConfiguration.get().getServers().get(0).getProjects().size());
+        // ... but the form submission goes through configure(), which refuses the duplicate
         assertThrows(org.htmlunit.FailingHttpStatusCodeException.class, j::configRoundtrip);
 
         Descriptor.FormException dup = assertThrows(Descriptor.FormException.class,

@@ -7,14 +7,32 @@ export interface Change {
   kind: ChangeKind;
 }
 
+export interface DetachedHead {
+  kind: "tag" | "commit";
+  name: string;
+}
+
 export interface Changes {
   branch: string;
-  detachedTag?: string;
+  detached?: DetachedHead;
+  root?: string;
+  warnings: string[];
   pending?: string;
   pendingRemaining: number;
   staged: Change[];
   unstaged: Change[];
   conflicts: Change[];
+}
+
+export function detachedDescription(detached: DetachedHead): string {
+  return detached.kind === "commit" ? `commit ${detached.name}` : `tag "${detached.name}"`;
+}
+
+function detachedHead(head: StatusResponse["head"]): DetachedHead | undefined {
+  if (head?.kind === "tag" || head?.kind === "commit") {
+    return { kind: head.kind, name: head.name };
+  }
+  return undefined;
 }
 
 export function groupStatus(status: StatusResponse): Changes {
@@ -36,7 +54,9 @@ export function groupStatus(status: StatusResponse): Changes {
   const byPath = (a: Change, b: Change) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   return {
     branch: status.branch,
-    detachedTag: status.head?.kind === "tag" ? status.head.name : undefined,
+    detached: detachedHead(status.head),
+    root: status.root || undefined,
+    warnings: status.warnings ?? [],
     pending: status.pending || undefined,
     pendingRemaining: status.pending_remaining ?? 0,
     staged: staged.sort(byPath),

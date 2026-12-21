@@ -19,6 +19,16 @@ export interface StatusHead {
   name: string;
 }
 
+export interface IgnoreTarget {
+  path: string;
+  dir: boolean;
+}
+
+export interface IgnorePathsResponse {
+  added: number;
+  rules: string[];
+}
+
 export interface StatusResponse {
   staged: string[];
   deleted: string[];
@@ -32,6 +42,27 @@ export interface StatusResponse {
   pending: string;
   pending_remaining: number;
   resolved: string[];
+  warnings?: string[];
+  root?: string;
+  externals?: ExternalInfo[];
+}
+
+export interface ExternalInfo {
+  path: string;
+  url: string;
+  resolved: string;
+  pin: string;
+  commit: string;
+  tag: string;
+  branch: string;
+  float: boolean;
+  source_root: string;
+  sparse: string[];
+  optional: boolean;
+  checked_out: string;
+  head: string;
+  state: string;
+  detail: string;
 }
 
 export interface MaintenanceInfo {
@@ -58,9 +89,26 @@ export interface OpProgress {
   bytes_total: string;
 }
 
+export interface ExternalResult {
+  path: string;
+  action: string;
+  commit: string;
+  detail: string;
+  error: string;
+  message: string;
+}
+
+export interface ExternalsOutcome {
+  results: ExternalResult[];
+  warnings: string[];
+  failed: number;
+  error: string;
+}
+
 export interface SyncResult {
   branch: string;
   commit_id: string;
+  externals?: ExternalsOutcome | null;
 }
 
 export interface PushResult {

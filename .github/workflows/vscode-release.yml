@@ -1,0 +1,191 @@
+name: VS Code extension release
+
+# On a code-v* tag (made with `make release-vscode version=vX.Y.Z`): runs the
+# extension tests against a real nipa daemon, packs nipa-X.Y.Z.vsix (see
+# `make vscode-pack`), writes its checksum and attaches both to the GitHub
+# release of that tag. Tags with a suffix (code-v0.4.0-rc.1) are published as
+# prereleases.
+#
+# The VS Code Marketplace publish runs only when the VSCE_PAT secret exists (a
+# Marketplace personal access token for the nipalab publisher) and the tag is
+# not a prerelease; without it the job logs a notice and skips.
+on:
+  push:
+    tags:
+      - 'code-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, e.g. code-v0.3.0
+        required: true
+
+permissions: {}
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Test and pack the .vsix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Version from the tag
+        id: version
+        run: |
+          case "$TAG" in
+            code-v*) ;;
+            *) echo "::error::$TAG is not a code-v* tag"; exit 1 ;;
+          esac
+          version="${TAG#code-v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$TAG must look like code-vX.Y.Z or code-vX.Y.Z-suffix"
+            exit 1
+          fi
+          pkg="$(python3 -c 'import json; print(json.load(open("plugins/vscode/package.json"))["version"])')"
+          heading="$(awk '/^## /{sub(/^## /, ""); print; exit}' plugins/vscode/CHANGELOG.md)"
+          if [ "$version" != "$pkg" ] || [ "$version" != "$heading" ]; then
+            echo "::error::tag $TAG, package.json $pkg and CHANGELOG.md $heading must name the same version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: plugins/vscode/package-lock.json
+
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build nipa CLI
+        run: go build -o bin/nipa ./cmd/nipa
+
+      - name: Test
+        env:
+          NIPA_VSCODE_DAEMON_BIN: ${{ github.workspace }}/bin/nipa
+        run: make vscode-test
+
+      - name: Pack
+        run: make vscode-pack
+
+      - name: Check the VSIX
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          vsix="bin/nipa-$VERSION.vsix"
+          test -f "$vsix"
+          unzip -l "$vsix" > "$RUNNER_TEMP/vsix-list.txt"
+          grep -q 'extension/dist/extension.js' "$RUNNER_TEMP/vsix-list.txt" \
+            || { echo "::error::$vsix has no extension/dist/extension.js"; exit 1; }
+          actual="$(unzip -p "$vsix" extension/package.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+          if [ "$actual" != "$VERSION" ]; then
+            echo "::error::$vsix carries version $actual, expected $VERSION"
+            exit 1
+          fi
+
+      - name: Name and checksum
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp "bin/nipa-$VERSION.vsix" "dist/nipa-$VERSION.vsix"
+          (cd dist && sha256sum "nipa-$VERSION.vsix" > "nipa-$VERSION.vsix.sha256")
+          cat "dist/nipa-$VERSION.vsix.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nipa-vscode
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Attach to the GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: nipa-vscode
+          path: dist
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          prerelease=""
+          case "$TAG" in code-v*-*) prerelease="--prerelease" ;; esac
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            # --latest=false keeps releases/latest on the desktop app (its updater polls it).
+            gh release create "$TAG" --verify-tag --latest=false --title "Nipa VS Code extension ${TAG#code-}" \
+              --notes "VS Code extension. Install nipa-$VERSION.vsix (verify it against nipa-$VERSION.vsix.sha256) or search for Nipa in the Extensions view, see docs/VSCODE_EXTENSION.md." $prerelease
+          fi
+          gh release upload "$TAG" dist/* --clobber
+
+  marketplace:
+    name: Publish to the VS Code Marketplace
+    needs: [build, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: plugins/vscode/package-lock.json
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: nipa-vscode
+          path: dist
+
+      - name: Install vsce
+        if: env.VSCE_PAT != ''
+        working-directory: plugins/vscode
+        run: npm ci --ignore-scripts
+
+      - name: Publish to the VS Code Marketplace
+        if: env.VSCE_PAT != ''
+        working-directory: plugins/vscode
+        run: |
+          case "$TAG" in
+            code-v*-*)
+              echo "::notice::$TAG is a prerelease tag; skipping the VS Code Marketplace publish"
+              exit 0
+              ;;
+          esac
+          npx vsce publish --no-dependencies --skip-duplicate \
+            --packagePath "$GITHUB_WORKSPACE/dist/nipa-$VERSION.vsix"
+
+      - name: Skip the Marketplace publish
+        if: env.VSCE_PAT == ''
+        run: echo "::notice::VSCE_PAT secret is not set; skipping the VS Code Marketplace publish"

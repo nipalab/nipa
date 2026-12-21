@@ -265,11 +265,12 @@ func TestJSONBridge_LoopbackChecks(t *testing.T) {
 
 func TestJSONBridge_MethodsCoverEveryRPC(t *testing.T) {
 	methods := bridgeMethods()
-	for _, name := range []string{"Ping", "Status", "Update", "WatchChanges", "LockStatus", "MetaWarnings", "ProxyLockFile"} {
+	for _, name := range []string{"Ping", "Status", "IgnorePaths", "Update", "WatchChanges", "LockStatus", "MetaWarnings", "ProxyLockFile"} {
 		assert.Contains(t, methods, name)
 	}
 	assert.True(t, methods["Update"].stream)
 	assert.False(t, methods["Ping"].stream)
+	assert.False(t, methods["IgnorePaths"].stream)
 }
 
 func TestServer_PublishesJSONPort(t *testing.T) {
