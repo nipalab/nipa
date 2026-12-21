@@ -2,7 +2,7 @@
   "name": "nipa",
   "displayName": "Nipa",
   "description": "Nipa version control in the Source Control view: status, staging, push, update, branch switching, file locks, conflicts and blame.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "nipalab",
   "license": "Apache-2.0",
   "repository": {
@@ -178,6 +178,18 @@
         "command": "nipa.toggleBlame",
         "title": "Toggle Blame",
         "category": "Nipa"
+      },
+      {
+        "command": "nipa.addToIgnore",
+        "title": "Add to .nipaignore",
+        "category": "Nipa",
+        "icon": "$(ban)"
+      },
+      {
+        "command": "nipa.addToLocalIgnore",
+        "title": "Add to .nipa/ignore (local only)",
+        "category": "Nipa",
+        "icon": "$(eye-off)"
       }
     ],
     "menus": {
@@ -244,6 +256,14 @@
         },
         {
           "command": "nipa.toggleBlame",
+          "when": "nipa.hasRepositories"
+        },
+        {
+          "command": "nipa.addToIgnore",
+          "when": "nipa.hasRepositories"
+        },
+        {
+          "command": "nipa.addToLocalIgnore",
           "when": "nipa.hasRepositories"
         }
       ],
@@ -386,6 +406,16 @@
           "command": "nipa.openInDesktop",
           "group": "4_open",
           "when": "scmProvider == nipa"
+        },
+        {
+          "command": "nipa.addToIgnore",
+          "group": "5_ignore@1",
+          "when": "scmProvider == nipa && ((scmResourceGroup == changes && scmResourceState == untracked) || (scmResourceGroup == staged && scmResourceState == added))"
+        },
+        {
+          "command": "nipa.addToLocalIgnore",
+          "group": "5_ignore@2",
+          "when": "scmProvider == nipa && ((scmResourceGroup == changes && scmResourceState == untracked) || (scmResourceGroup == staged && scmResourceState == added))"
         }
       ],
       "explorer/context": [
@@ -413,6 +443,16 @@
           "command": "nipa.copyLink",
           "group": "7_nipa@5",
           "when": "nipa.hasRepositories && resourceScheme == file"
+        },
+        {
+          "command": "nipa.addToIgnore",
+          "group": "7_nipa@6",
+          "when": "nipa.hasRepositories && resourceScheme == file"
+        },
+        {
+          "command": "nipa.addToLocalIgnore",
+          "group": "7_nipa@7",
+          "when": "nipa.hasRepositories && resourceScheme == file"
         }
       ],
       "editor/title/context": [
@@ -439,6 +479,16 @@
         {
           "command": "nipa.copyLink",
           "group": "7_nipa@5",
+          "when": "nipa.hasRepositories && resourceScheme == file"
+        },
+        {
+          "command": "nipa.addToIgnore",
+          "group": "7_nipa@6",
+          "when": "nipa.hasRepositories && resourceScheme == file"
+        },
+        {
+          "command": "nipa.addToLocalIgnore",
+          "group": "7_nipa@7",
           "when": "nipa.hasRepositories && resourceScheme == file"
         }
       ],

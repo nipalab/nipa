@@ -186,6 +186,88 @@ describe("commands", () => {
   });
 });
 
+describe("ignore commands", () => {
+  it("adds files, folders and staged-added paths to shared or local ignore", async () => {
+    const root = roots[0];
+    await fs.writeFile(path.join(root, "new.txt"), "new");
+    await fs.mkdir(path.join(root, "scratch"), { recursive: true });
+    await fs.mkdir(path.join(root, "build"), { recursive: true });
+    await fs.writeFile(path.join(root, "build", "a.txt"), "a");
+    daemon.on("Status", () => ({ json: status({ untracked: ["new.txt"], staged: ["build/a.txt"], added: ["build/a.txt"] }) }));
+    daemon.on("IgnorePaths", (body) => ({
+      json: { added: body.targets.length, rules: body.targets.map((t: { path: string }) => `/${t.path}`) },
+    }));
+    const api = await start();
+    const repo = api.model.repositories[0];
+
+    await run("nipa.addToIgnore", Uri.file(path.join(root, "new.txt")));
+    expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toEqual({
+      root,
+      targets: [{ path: "new.txt", dir: false }],
+      local: false,
+    });
+    expect(fake.messages.at(-1)?.text).toBe("Added 1 rule to .nipaignore.");
+
+    await run("nipa.addToLocalIgnore", Uri.file(path.join(root, "scratch")));
+    expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toEqual({
+      root,
+      targets: [{ path: "scratch", dir: true }],
+      local: true,
+    });
+    expect(fake.messages.at(-1)?.text).toBe("Added 1 rule to .nipa/ignore.");
+
+    await run("nipa.addToIgnore", Uri.file(path.join(root, "build")));
+    expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toMatchObject({
+      targets: [{ path: "build", dir: true }],
+      local: false,
+    });
+    expect(daemon.calls.filter((c) => c.method === "Stage").at(-1)?.body).toEqual({ root, unstage: ["build/a.txt"] });
+
+    const staged = repo.staged.resourceStates[0];
+    expect((staged as unknown as { change: { path: string } }).change.path).toBe("build/a.txt");
+    await run("nipa.addToIgnore", staged);
+    expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toMatchObject({
+      targets: [{ path: "build/a.txt", dir: false }],
+    });
+
+    await run("nipa.addToIgnore", Uri.file(path.join(root, "ghost.txt")));
+    expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toMatchObject({
+      targets: [{ path: "ghost.txt", dir: false }],
+    });
+
+    fake.activeFile = path.join(root, "new.txt");
+    await run("nipa.addToIgnore");
+    expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toMatchObject({
+      targets: [{ path: "new.txt", dir: false }],
+    });
+
+    const dup = Uri.file(path.join(root, "new.txt"));
+    await run("nipa.addToIgnore", dup, dup);
+    expect(daemon.calls.filter((c) => c.method === "IgnorePaths").at(-1)?.body).toMatchObject({
+      targets: [{ path: "new.txt", dir: false }],
+    });
+  });
+
+  it("reports empty targets, duplicates and daemon failures", async () => {
+    const root = roots[0];
+    await start();
+    fake.activeFile = undefined;
+    await run("nipa.addToIgnore", Uri.file(path.join(root, ".nipaignore")));
+    expect(fake.messages.at(-1)?.text).toBe("Select a file or folder in a Nipa clone first.");
+    expect(daemon.calls.some((c) => c.method === "IgnorePaths")).toBe(false);
+
+    daemon.on("IgnorePaths", () => ({ json: { added: 0, rules: [] } }));
+    await run("nipa.addToIgnore", Uri.file(path.join(root, "a.txt")));
+    expect(fake.messages.at(-1)?.text).toBe("Already in .nipaignore.");
+    await run("nipa.addToLocalIgnore", Uri.file(path.join(root, "a.txt")));
+    expect(fake.messages.at(-1)?.text).toBe("Already in .nipa/ignore.");
+
+    daemon.on("IgnorePaths", () => ({ status: 400, json: { code: "InvalidArgument", message: 'cannot ignore "a*b"' } }));
+    await run("nipa.addToIgnore", Uri.file(path.join(root, "a.txt")));
+    expect(fake.messages.at(-1)).toMatchObject({ level: "error", text: 'Nipa: cannot ignore "a*b"' });
+  });
+});
+
 describe("phase 2 commands", () => {
   it("declares exactly the registered commands", async () => {
     await start();

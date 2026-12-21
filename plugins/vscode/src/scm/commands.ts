@@ -1,3 +1,5 @@
+import * as fs from "node:fs/promises";
+
 import * as vscode from "vscode";
 
 import { describeError } from "../daemon/ops";
@@ -40,6 +42,22 @@ export function registerCommands(host: CommandHost): vscode.Disposable[] {
     }
     for (const [repo, list] of byRepo(targets, (t) => t.repo)) {
       await guard(fn(repo, list));
+    }
+  };
+  const ignoreCommand = (local: boolean) => async (...args: unknown[]) => {
+    const targets = await ignoreTargets(model, args);
+    if (!targets.length) {
+      void vscode.window.showInformationMessage("Select a file or folder in a Nipa clone first.");
+      return;
+    }
+    for (const [repo, list] of byRepo(targets, (t) => t.repo)) {
+      await guard(
+        repo.ignorePaths(
+          list.map((t) => ({ path: t.path, dir: t.dir })),
+          local,
+          stagedAddedUnder(repo, list),
+        ),
+      );
     }
   };
 
@@ -99,6 +117,8 @@ export function registerCommands(host: CommandHost): vscode.Disposable[] {
         }
       }),
     ),
+    vscode.commands.registerCommand("nipa.addToIgnore", ignoreCommand(false)),
+    vscode.commands.registerCommand("nipa.addToLocalIgnore", ignoreCommand(true)),
     vscode.commands.registerCommand("nipa.toggleBlame", () => host.toggleBlame()),
     vscode.commands.registerCommand("nipa.reconnect", () => host.reconnect()),
     vscode.commands.registerCommand("nipa.showOutput", () => host.output.show()),
@@ -128,7 +148,8 @@ interface TargetItem extends vscode.QuickPickItem {
 
 export async function pickAndSwitch(repo: NipaRepository): Promise<void> {
   const { branches, tags } = await repo.listTargets();
-  const current = repo.state?.detachedTag ? undefined : repo.state?.branch;
+  const detached = repo.state?.detached;
+  const current = detached ? undefined : repo.state?.branch;
   const items: TargetItem[] = [
     { label: "Branches", kind: vscode.QuickPickItemKind.Separator },
     ...branches.map((b) => ({
@@ -142,7 +163,7 @@ export async function pickAndSwitch(repo: NipaRepository): Promise<void> {
       { label: "Tags", kind: vscode.QuickPickItemKind.Separator },
       ...tags.map((t) => ({
         label: `$(tag) ${t.name}`,
-        description: t.name === repo.state?.detachedTag ? "checked out" : t.message.split("\n")[0],
+        description: detached?.kind === "tag" && t.name === detached.name ? "checked out" : t.message.split("\n")[0],
         target: { tag: t.name },
       })),
     );
@@ -245,6 +266,77 @@ export function fileTargets(model: Model, args: unknown[]): FileTarget[] {
     }
   }
   return out;
+}
+
+export interface IgnoreFileTarget {
+  repo: NipaRepository;
+  path: string;
+  dir: boolean;
+}
+
+export async function ignoreTargets(model: Model, args: unknown[]): Promise<IgnoreFileTarget[]> {
+  const out: IgnoreFileTarget[] = [];
+  const seen = new Set<string>();
+  const add = async (repo: NipaRepository, rel: string, file: string, knownFile: boolean) => {
+    if (!rel || ignoredPath(rel)) {
+      return;
+    }
+    const key = `${repo.root}\0${rel}`;
+    if (seen.has(key)) {
+      return;
+    }
+    let dir = false;
+    if (!knownFile) {
+      try {
+        dir = (await fs.stat(file)).isDirectory();
+      } catch {
+        dir = false;
+      }
+    }
+    seen.add(key);
+    out.push({ repo, path: rel, dir });
+  };
+  for (const item of flatten(args)) {
+    if (isResourceState(item)) {
+      const rel = relativeTo(item.repo.root, item.resourceUri.fsPath);
+      if (rel) {
+        await add(item.repo, rel, item.resourceUri.fsPath, true);
+      }
+    } else if (isUri(item) && item.scheme === "file") {
+      const repo = model.repositoryFor(item.fsPath);
+      const rel = repo && relativeTo(repo.root, item.fsPath);
+      if (repo && rel) {
+        await add(repo, rel, item.fsPath, false);
+      }
+    }
+  }
+  if (out.length === 0) {
+    const active = vscode.window.activeTextEditor?.document.uri;
+    if (active?.scheme === "file") {
+      const repo = model.repositoryFor(active.fsPath);
+      const rel = repo && relativeTo(repo.root, active.fsPath);
+      if (repo && rel) {
+        await add(repo, rel, active.fsPath, true);
+      }
+    }
+  }
+  return out;
+}
+
+function ignoredPath(rel: string): boolean {
+  return rel === ".nipaignore" || rel === ".nipa/ignore" || rel === ".nipa" || rel.startsWith(".nipa/");
+}
+
+function stagedAddedUnder(repo: NipaRepository, targets: IgnoreFileTarget[]): string[] {
+  const out = new Set<string>();
+  for (const target of targets) {
+    for (const change of repo.state?.staged ?? []) {
+      if (change.kind === "added" && (change.path === target.path || change.path.startsWith(`${target.path}/`))) {
+        out.add(change.path);
+      }
+    }
+  }
+  return [...out];
 }
 
 function flatten(args: unknown[]): unknown[] {

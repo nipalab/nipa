@@ -101,7 +101,15 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `UnwatchRepo` (not ref-counted, it would unwatch the desktop's clone).
   vitest against `test/fakes/vscode.ts` + a fake bridge, 80% gate,
   `NIPA_VSCODE_DAEMON_BIN` runs the real-daemon test; `make vscode-test` /
-  `vscode-pack`, `.github/workflows/vscode-extension.yml`.
+  `vscode-pack`, `.github/workflows/vscode-extension.yml`. Add to ignore calls
+  the daemon's `IgnorePaths` RPC (`internal/client/ignore` via
+  `daemon/ignore.go`). Releases: `make release-vscode version=vX.Y.Z` tags
+  `code-vX.Y.Z` (must match `package.json` and `CHANGELOG.md`), and
+  `.github/workflows/vscode-release.yml` runs the tests against a real daemon,
+  packs `nipa-X.Y.Z.vsix` + `.sha256`, attaches them to the GitHub release
+  (`--latest=false`) and publishes to the VS Code Marketplace only when the
+  `VSCE_PAT` secret exists and the tag is stable. `code-v*` tags do not match
+  `v*`, so they never trigger the product release workflows or `git describe`.
 - **Jenkins plugin** (`plugins/jenkins`, Apache 2.0, user docs in
   `docs/JENKINS.md`): Java 21 / Maven (wrapper `plugins/jenkins/mvnw`), parent
   POM `org.jenkins-ci.plugins:plugin` 6.2250.va_d01d559a_209, `jenkins.version`

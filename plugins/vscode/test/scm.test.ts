@@ -255,6 +255,94 @@ describe("NipaRepository", () => {
     expect(fake.messages.at(-1)?.text).toContain('detached at tag "v1"');
   });
 
+  it("handles a detached commit, status warnings and a re-rooted clone", async () => {
+    current = status({ head: { kind: "commit", name: "abc123" }, warnings: ["malformed .nipaexternals"], root: "src" });
+    const repo = await model.openRepository(root);
+    expect(sc().inputBox.enabled).toBe(false);
+    expect(sc().inputBox.placeholder).toBe("Detached at commit abc123: switch to a branch to push");
+    expect(sc().statusBarCommands?.map((c) => c.title)).toEqual([
+      "$(git-commit) abc123",
+      "$(warning) malformed .nipaexternals",
+      "$(sync)",
+    ]);
+    expect(sc().statusBarCommands?.[0].tooltip).toBe("Detached at commit abc123 · root src/ (click to switch)");
+    expect(sc().statusBarCommands?.[1].tooltip).toBe("malformed .nipaexternals");
+    expect(logs).toContain("status warning: malformed .nipaexternals");
+    await repo!.push();
+    expect(fake.messages.at(-1)?.text).toBe("HEAD is detached at commit abc123. Switch to a branch before pushing.");
+
+    current = status({ head: { kind: "commit", name: "abc123" }, warnings: ["first", "second"] });
+    await repo!.refresh();
+    expect(sc().statusBarCommands?.[1]).toMatchObject({ title: "$(warning) 2 warnings", tooltip: "first\nsecond" });
+    expect(logs).toEqual(expect.arrayContaining(["status warning: first", "status warning: second"]));
+
+    daemon.on("Update", () => ({ lines: [{ result: { sync: { branch: "main", commit_id: "c9" } } }] }));
+    await repo!.update();
+    expect(fake.messages.at(-1)?.text).toBe("Updated commit abc123 to c9.");
+
+    await repo!.refresh();
+    expect(sc().statusBarCommands?.map((c) => c.title)).toEqual(["$(git-commit) abc123", "$(warning) 2 warnings", "$(sync)"]);
+  });
+
+  it("warns when the externals step fails after update or switch", async () => {
+    const repo = await openRepo();
+    daemon.on("Update", () => ({
+      lines: [
+        {
+          result: {
+            sync: {
+              branch: "feature",
+              commit_id: "c2",
+              externals: {
+                failed: 1,
+                error: "1 external not synced: lib: no permission",
+                warnings: ["a remark"],
+                results: [{ path: "lib", action: "failed", error: "no permission", message: "external lib: no permission" }],
+              },
+            },
+          },
+        },
+      ],
+    }));
+    await repo.update();
+    expect(fake.messages.some((m) => m.level === "info" && m.text === "Updated feature to c2.")).toBe(true);
+    const warning = fake.messages.find((m) => m.level === "warning" && m.text === "1 external not synced: lib: no permission");
+    expect(warning?.options?.detail).toBe("lib: no permission");
+    expect(logs).toContain("externals: a remark");
+    expect(logs).toContain("externals: lib: no permission");
+
+    const before = fake.messages.filter((m) => m.level === "warning").length;
+    daemon.on("Switch", () => ({
+      lines: [
+        {
+          result: {
+            sync: {
+              branch: "main",
+              commit_id: "c3",
+              externals: {
+                failed: 1,
+                error: "",
+                warnings: [],
+                results: [{ path: "lib", action: "failed", error: "denied" }],
+              },
+            },
+          },
+        },
+      ],
+    }));
+    await repo.switchTo({ branch: "main" });
+    const warnings = fake.messages.filter((m) => m.level === "warning");
+    expect(warnings).toHaveLength(before + 1);
+    expect(warnings.at(-1)?.text).toBe("1 external failed");
+    expect(warnings.at(-1)?.options?.detail).toBe("lib: denied");
+
+    daemon.on("Switch", () => ({
+      lines: [{ result: { sync: { branch: "main", commit_id: "c3", externals: { failed: 0, error: "", warnings: [], results: [] } } } }],
+    }));
+    await repo.switchTo({ branch: "main" });
+    expect(fake.messages.filter((m) => m.level === "warning")).toHaveLength(before + 1);
+  });
+
   it("updates, reports failures and refuses concurrent operations", async () => {
     const repo = await openRepo();
     daemon.on("Update", () => ({ lines: [{ result: { sync: { branch: "main", commit_id: "c9" } } }] }));
