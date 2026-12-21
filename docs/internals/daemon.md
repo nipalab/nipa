@@ -16,7 +16,7 @@ any path inside a clone to its root (up to 32 parents), validates
 client transport binds one host at a time). `Status`/`Stage` are read-through
 `WorkingCopy` calls under the shared coordinator slot (`Status` reports the
 configured branch and the detached `head` marker); `IgnorePaths`
-(`daemon/ignore.go`, shared slot) validates every target with
+(`daemon/ignore.go`, exclusive slot) validates every target with
 `ignore.RuleFor` before writing, then appends the anchored rules with
 `ignore.AppendRules` (`.nipaignore`) or `ignore.AppendLocalRules`
 (`.nipa/ignore` when `local` is set) and publishes a refresh-everything

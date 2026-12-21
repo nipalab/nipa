@@ -12,10 +12,11 @@ import (
 // shared .nipaignore, or to its local .nipa/ignore when local is set. It is
 // the daemon form of the desktop app's add-to-ignore action: paths are
 // relative to the working-copy folder and each target becomes /path or
-// /dir/.
+// /dir/. It takes the exclusive slot because ignore files are rewritten with
+// an unlocked read-modify-write, so concurrent calls must not lose a rule.
 func (s *Server) IgnorePaths(ctx context.Context, req *daemonpb.IgnorePathsRequest) (*daemonpb.IgnorePathsResponse, error) {
 	var resp *daemonpb.IgnorePathsResponse
-	err := s.repos.withRepo(ctx, req.GetRoot(), false, func(rp *repo) error {
+	err := s.repos.withRepo(ctx, req.GetRoot(), true, func(rp *repo) error {
 		patterns := make([]string, 0, len(req.GetTargets()))
 		for _, target := range req.GetTargets() {
 			rule, err := ignore.RuleFor(target.GetPath(), target.GetDir())

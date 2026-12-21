@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -12,6 +13,45 @@ import (
 
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
 )
+
+func TestServer_IgnorePathsUsesExclusiveSlot(t *testing.T) {
+	root := newTestClone(t)
+	srv := newOpServer(t, RepoOps{})
+	rp, err := srv.repos.watch(root)
+	require.NoError(t, err)
+	release, _, err := rp.coord.Acquire(context.Background(), true)
+	require.NoError(t, err)
+	released := false
+	defer func() {
+		if !released {
+			release()
+		}
+	}()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := srv.IgnorePaths(context.Background(), &daemonpb.IgnorePathsRequest{
+			Root:    root,
+			Targets: []*daemonpb.IgnoreTarget{{Path: "a.txt"}},
+		})
+		done <- err
+	}()
+	require.Eventually(t, func() bool { return rp.coord.queuedLen() == 1 }, 2*time.Second, 10*time.Millisecond,
+		"IgnorePaths must wait for the exclusive slot")
+	select {
+	case err := <-done:
+		t.Fatalf("IgnorePaths returned while the exclusive slot was held: %v", err)
+	default:
+	}
+	release()
+	released = true
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("IgnorePaths did not finish after the exclusive slot was released")
+	}
+}
 
 func TestServer_IgnorePathsSharedAndLocal(t *testing.T) {
 	root := newTestClone(t)

@@ -401,7 +401,9 @@ Notes where the implementation settled details the design left open:
   previous handle and the DSN sets `busy_timeout`, since status and the
   reconciler share a handle.
 - **Ignore paths.** `IgnorePaths` runs `internal/client/ignore` over the
-  watched root under the shared slot: every target is validated with
+  watched root under the exclusive slot (the ignore files are rewritten with
+  an unlocked read-modify-write, so concurrent calls must serialize): every
+  target is validated with
   `ignore.RuleFor` before anything is written (a target the ignore syntax
   cannot match literally is a 400), then `ignore.AppendRules` writes
   `.nipaignore` or `ignore.AppendLocalRules` writes `.nipa/ignore`. It

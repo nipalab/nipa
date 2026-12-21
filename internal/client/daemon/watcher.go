@@ -301,6 +301,13 @@ func (s *fsnotifySource) dropTree(dir string) {
 }
 
 func (s *fsnotifySource) addRecursive(dir string) error {
+	// Add the watch before reading the entries: a child directory created
+	// between the walk reading this directory and adding its watch would
+	// otherwise never be watched. With the watch already in place, the child
+	// arrives as a Create event and handle adds it recursively.
+	if err := s.add(dir); err != nil {
+		return err
+	}
 	return s.bounds.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
