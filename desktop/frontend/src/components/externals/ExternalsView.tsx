@@ -316,8 +316,8 @@ export function ExternalsView({ root, parentUrl, busy, notify, refresh, onSync, 
             key={e.path}
             external={e}
             busy={working}
-            onSync={onSync ? () => onSync([e.path]) : undefined}
-            onForce={onSync && advanced ? () => setForcing(e.path) : undefined}
+            onSync={onSync && own(e) ? () => onSync([e.path]) : undefined}
+            onForce={onSync && advanced && own(e) ? () => setForcing(e.path) : undefined}
             declaredIn={declaredIn(e, externals)}
             onBump={onBump && advanced && own(e) ? () => onBump([e.path]) : undefined}
             onEdit={onEdit && own(e) ? () => setEditing({ mode: "edit", external: e }) : undefined}

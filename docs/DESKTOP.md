@@ -542,7 +542,11 @@ Sonar never compile it.
     Commit. Branches come from `RemoteBranches`; tags (`RemoteTags`) and a
     branch's commits (`RemoteCommits`) 50 at a time with "Load more", the
     search filtering what is loaded; a typed commit id is offered as "Use
-    commit <id>". When a list fails the field becomes a text input.
+    commit <id>" (a hex hash of a listed commit picks that commit). When a
+    list fails the field becomes a text input. The folder pickers browse
+    at the chosen tag's or commit's id; a hex-hash pin (which the server's
+    tree listing does not take) is browsed at the copy's checked-out
+    commit, else its branch, else the default branch.
   - Edit (per row, every mode) opens the same dialog on the entry (path
     fixed, "Keep current" version preselected, options open when the entry
     uses them); Change version (per row, every mode) shows only the version
@@ -553,9 +557,10 @@ Sonar never compile it.
     "<path> changed. Push to share the new .nipaexternals.".
   - An external declared inside another one (a row `vendor/a/sub` under
     `vendor/a`) is listed with "Declared inside vendor/a" and offers
-    Sync, Files and Open only: Edit, Change version, Pin, Bump and Remove
-    change this working copy's `.nipaexternals`, so it is changed by
-    opening its declaring external as a repository.
+    Files and Open only: per-path Sync and the edits (Edit, Change
+    version, Pin, Bump, Remove) address this working copy's
+    `.nipaexternals`, which does not declare it. Sync all reaches it; it is
+    changed by opening its declaring external as a repository.
   - Advanced mode only: Bump all (header, when some entry is pinned with a
     `branch=`) and the per-row Bump run the daemon `BumpExternals` (no
     force) as an operation ("N externals bumped. Push to share the new

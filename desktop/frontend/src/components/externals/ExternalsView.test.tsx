@@ -268,7 +268,7 @@ describe("ExternalsView editing", () => {
     panel({ edit: true });
     const region = await screen.findByRole("region", { name: "Externals" });
     await within(region).findByText("vendor/lib/sub");
-    expect(within(region).getByText("Declared inside vendor/lib: open it as a repository to change this external.")).toBeInTheDocument();
+    expect(within(region).getByText("Declared inside vendor/lib: Sync all updates it; open vendor/lib as a repository to change it.")).toBeInTheDocument();
     for (const name of ["Edit", "Change the version of", "Remove", "Pin"]) {
       expect(within(region).queryAllByRole("button", { name: new RegExp(`^${name}.*vendor/lib/sub`) })).toHaveLength(0);
     }
@@ -277,7 +277,11 @@ describe("ExternalsView editing", () => {
     expect(within(region).getByRole("button", { name: "Pin vendor/lib to its checked-out commit" })).toBeInTheDocument();
     expect(within(region).getByRole("button", { name: /^Remove vendor\/lib$/ })).toBeInTheDocument();
     expect(within(region).getByRole("button", { name: /^Bump vendor\/lib to/ })).toBeInTheDocument();
-    expect(within(region).getByRole("button", { name: "Sync vendor/lib/sub" })).toBeInTheDocument();
+    // Its own sync is refused by the daemon: Sync all reaches it.
+    expect(within(region).queryByRole("button", { name: "Sync vendor/lib/sub" })).not.toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: "Force sync vendor/lib/sub" })).not.toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Sync vendor/lib" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Force sync vendor/lib" })).toBeInTheDocument();
   });
 
   it("hides Remove, Add, Edit and Change version without the edit handlers", async () => {

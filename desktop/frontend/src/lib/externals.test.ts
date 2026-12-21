@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { External } from "@/api/desktop";
 import {
+  browseAt,
   currentVersion,
   declaredIn,
   externalUrl,
+  isHexHash,
   joinFolder,
   needsAttention,
   parseRepoUrl,
@@ -72,6 +74,18 @@ describe("versions", () => {
     expect(currentVersion({ ...entry, commit: undefined, checkedOut: "c2" }).at).toBe("c2");
     expect(currentVersion({ ...entry, commit: undefined, branch: "dev" }).at).toBe("dev");
     expect(currentVersion({ ...entry, commit: undefined, branch: undefined }).at).toBe("");
+    // A hex hash pin is browsed at the copy's commit, its branch or the default.
+    expect(currentVersion({ ...entry, commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", checkedOut: "c2" }).at).toBe("c2");
+    expect(currentVersion({ ...entry, commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }).at).toBe("main");
+    expect(currentVersion({ ...entry, commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", branch: undefined }).at).toBe("");
+  });
+
+  it("never browses at a hex hash", () => {
+    expect(isHexHash("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")).toBe(true);
+    expect(isHexHash("abc123")).toBe(false);
+    expect(browseAt("c1", "main")).toBe("c1");
+    expect(browseAt("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "main")).toBe("main");
+    expect(browseAt("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).toBe("");
   });
 
   it("is ready once the kind has its value", () => {

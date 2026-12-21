@@ -5,7 +5,7 @@ import { desktop } from "@/api/desktop";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { commitTitle, filterCommits, shortId } from "@/lib/history";
-import { type ProjectRef, type Version, type VersionKind } from "@/lib/externals";
+import { browseAt, type ProjectRef, type Version, type VersionKind } from "@/lib/externals";
 import { timeAgo } from "@/lib/time";
 import { cn, errorMessage } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
@@ -191,7 +191,8 @@ function CommitList({ target, value, onChange }: ListProps) {
   const all = useMemo(() => log.data?.pages.flatMap((p) => p.commits) ?? [], [log.data]);
   const shown = filterCommits(all, query);
   const typedId = query.trim();
-  const offerTyped = COMMIT_LIKE.test(typedId) && !shown.some((c) => c.id === typedId);
+  // A typed id or hash of a listed commit is that commit (its base36 id).
+  const offerTyped = COMMIT_LIKE.test(typedId) && !shown.some((c) => c.id === typedId || c.hash.toLowerCase() === typedId.toLowerCase());
   const branchOptions = (branches.data ?? []).map((b) => ({ id: b.name, label: b.name }));
   return (
     <>
@@ -206,14 +207,14 @@ function CommitList({ target, value, onChange }: ListProps) {
         loading={log.isPending && !!target && log.fetchStatus !== "idle"}
         error={log.error}
         typed={!target || log.isError ? value.commit ?? "" : undefined}
-        onTyped={(commit) => onChange({ ...value, commit, at: commit })}
+        onTyped={(commit) => onChange({ ...value, commit, at: browseAt(commit, value.branch) })}
         typedLabel={t("versionPicker.commitIdLabel")}
         empty={shown.length === 0 && !offerTyped}
         more={log.hasNextPage ? () => void log.fetchNextPage() : undefined}
         loadingMore={log.isFetchingNextPage}
       >
         {offerTyped && (
-          <Option selected={value.commit === typedId} onPick={() => onChange({ ...value, branch, commit: typedId, at: typedId })} icon={<GitCommitHorizontal />}>
+          <Option selected={value.commit === typedId} onPick={() => onChange({ ...value, branch, commit: typedId, at: browseAt(typedId, branch) })} icon={<GitCommitHorizontal />}>
             <span className="truncate">{translate("versionPicker.useCommit", { commit: typedId })}</span>
           </Option>
         )}

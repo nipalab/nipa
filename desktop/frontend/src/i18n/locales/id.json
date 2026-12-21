@@ -1822,5 +1822,5 @@
   "versionPicker.loading": "Memuat…",
   "versionPicker.nothing": "Tidak ada yang cocok",
   "externalDialog.urlFolder": "URL sudah menyebut folder {{path}}, dan folder itulah yang dipasang. Hapus dari URL untuk memilih folder lain.",
-  "externalsView.nested": "Dideklarasikan di dalam {{parent}}: buka sebagai repositori untuk mengubah eksternal ini."
+  "externalsView.nested": "Dideklarasikan di dalam {{parent}}: Sinkronkan semua memperbaruinya; buka {{parent}} sebagai repositori untuk mengubahnya."
 }

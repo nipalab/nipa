@@ -1878,5 +1878,5 @@
   "versionPicker.loading": "Loading…",
   "versionPicker.nothing": "Nothing matches",
   "externalDialog.urlFolder": "The URL already names the folder {{path}}, which is what gets mounted. Remove it from the URL to pick another folder.",
-  "externalsView.nested": "Declared inside {{parent}}: open it as a repository to change this external."
+  "externalsView.nested": "Declared inside {{parent}}: Sync all updates it; open {{parent}} as a repository to change it."
 }

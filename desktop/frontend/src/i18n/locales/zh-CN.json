@@ -1822,5 +1822,5 @@
   "versionPicker.loading": "正在加载…",
   "versionPicker.nothing": "没有匹配项",
   "externalDialog.urlFolder": "URL 已指定文件夹 {{path}}，挂载的就是它。要选择其他文件夹，请从 URL 中去掉它。",
-  "externalsView.nested": "在 {{parent}} 中声明：要更改此外部引用，请将其作为仓库打开。"
+  "externalsView.nested": "在 {{parent}} 中声明：“全部同步”会更新它；要更改它，请将 {{parent}} 作为仓库打开。"
 }

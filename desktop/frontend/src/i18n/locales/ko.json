@@ -1822,5 +1822,5 @@
   "versionPicker.loading": "불러오는 중…",
   "versionPicker.nothing": "일치하는 항목 없음",
   "externalDialog.urlFolder": "URL이 이미 {{path}} 폴더를 지정하고 있으며 그 폴더가 마운트됩니다. 다른 폴더를 고르려면 URL에서 제거하세요.",
-  "externalsView.nested": "{{parent}} 안에서 선언됨: 이 외부 항목을 바꾸려면 그것을 저장소로 여세요."
+  "externalsView.nested": "{{parent}} 안에서 선언됨: 모두 동기화로 업데이트됩니다. 바꾸려면 {{parent}}을(를) 저장소로 여세요."
 }

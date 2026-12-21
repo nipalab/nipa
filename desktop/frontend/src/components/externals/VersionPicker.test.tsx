@@ -98,7 +98,7 @@ describe("VersionPicker", () => {
 
   it("picks a commit of the default or another branch, or a typed id", async () => {
     api.remoteCommits.mockImplementation(async (_s: string, _o: string, _p: string, branch: string, start: string) =>
-      branch === "main" ? (start ? { commits: [commit("c0", "first")], next: "" } : { commits: [commit("c5", "fix the build\n\nbody")], next: "c4" }) : { commits: [commit("d1", "dev work")], next: "" },
+      branch === "main" ? (start ? { commits: [commit("c0", "first")], next: "" } : { commits: [commit("c5", "fix the build\n\nbody")], next: "c4" }) : { commits: [{ ...commit("d1", "dev work"), hash: "b".repeat(64) }], next: "" },
     );
     renderWithProviders(<Harness />);
     await userEvent.click(screen.getByRole("radio", { name: "Commit" }));
@@ -120,6 +120,17 @@ describe("VersionPicker", () => {
     expect(last).toEqual({ kind: "commit", branch: "dev" });
     await waitFor(() => expect(api.remoteCommits).toHaveBeenLastCalledWith("https://nipa.test", "studio", "lib", "dev", ""));
     expect(await within(list).findByRole("option", { name: /dev work/ })).toBeInTheDocument();
+
+    // A pasted hex hash is pinned as typed but browsed at its branch.
+    await userEvent.type(screen.getByRole("textbox", { name: "Search Commits" }), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    await userEvent.click(within(list).getByRole("option", { name: /^Use commit/ }));
+    expect(last).toEqual({ kind: "commit", branch: "dev", commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", at: "dev" });
+    // The hash of a listed commit picks that commit.
+    await userEvent.clear(screen.getByRole("textbox", { name: "Search Commits" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Search Commits" }), "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    expect(within(list).queryByRole("option", { name: /^Use commit/ })).not.toBeInTheDocument();
+    await userEvent.click(within(list).getByRole("option", { name: /dev work/ }));
+    expect(last).toEqual({ kind: "commit", branch: "dev", commit: "d1", at: "d1" });
   });
 
   it("types every version when the project is unknown", async () => {
@@ -131,6 +142,9 @@ describe("VersionPicker", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Commit" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Commit id or hash" }), "c7");
     expect(last).toEqual({ kind: "commit", commit: "c7", at: "c7" });
+    await userEvent.clear(screen.getByRole("textbox", { name: "Commit id or hash" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Commit id or hash" }), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    expect(last).toEqual({ kind: "commit", commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", at: "" });
     expect(api.remoteBranches).not.toHaveBeenCalled();
   });
 });

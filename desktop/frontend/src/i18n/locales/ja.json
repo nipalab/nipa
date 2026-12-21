@@ -1822,5 +1822,5 @@
   "versionPicker.loading": "読み込み中…",
   "versionPicker.nothing": "一致するものはありません",
   "externalDialog.urlFolder": "URL がすでにフォルダー {{path}} を指定しており、それがマウントされます。別のフォルダーを選ぶには URL から取り除いてください。",
-  "externalsView.nested": "{{parent}} の中で宣言されています。この外部参照を変更するには、それをリポジトリとして開いてください。"
+  "externalsView.nested": "{{parent}} の中で宣言されています。「すべて同期」で更新されます。変更するには {{parent}} をリポジトリとして開いてください。"
 }

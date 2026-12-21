@@ -68,6 +68,14 @@ export type Version = { kind: VersionKind; branch?: string; float?: boolean; tag
 
 export const defaultVersion: Version = { kind: "default" };
 
+// isHexHash: a hex commit hash (commit= takes one besides a base36 id).
+export const isHexHash = (ref: string): boolean => /^[0-9a-f]{64}$/i.test(ref);
+
+// browseAt is the revision to browse a commit's folders at. The server's
+// tree listing takes a branch or a base36 commit id, not a hex hash, so a
+// hash falls back (to the branch it is on, else the default branch).
+export const browseAt = (commit: string, fallback = ""): string => (isHexHash(commit) ? fallback : commit);
+
 // currentVersion keeps an entry's pin exactly as written.
 export const currentVersion = (e: External): Version => ({
   kind: "current",
@@ -75,7 +83,7 @@ export const currentVersion = (e: External): Version => ({
   float: e.float,
   tag: e.tag,
   commit: e.commit,
-  at: e.commit || e.checkedOut || e.branch || "",
+  at: (e.commit && browseAt(e.commit, e.checkedOut || e.branch)) || e.checkedOut || e.branch || "",
 });
 
 // pinFields maps a version onto the AddExternal/EditExternal pin fields.
