@@ -21,6 +21,11 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "configurationDefaults": {
+      "files.exclude": {
+        "**/.nipa": true
+      }
+    },
     "configuration": {
       "title": "Nipa",
       "properties": {

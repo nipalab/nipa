@@ -299,6 +299,11 @@ describe("phase 2 commands", () => {
     expect(manifest.activationEvents).toContain("workspaceContains:**/.nipa/config");
   });
 
+  it("hides the .nipa metadata folder from the Explorer by default", () => {
+    const defaults = manifest.contributes as { configurationDefaults?: { "files.exclude"?: Record<string, boolean> } };
+    expect(defaults.configurationDefaults?.["files.exclude"]?.["**/.nipa"]).toBe(true);
+  });
+
   it("toggles blame through the setting", async () => {
     const api = await start();
     const editor = fakeEditor(path.join(roots[0], "a.txt"), { lines: 1 });

@@ -19,6 +19,8 @@ plugins.
 - Change markers in the editor gutter and "Open Changes" diffs against the
   last synced version.
 - Status letters and lock state on files in the Explorer and in the panel.
+  The `.nipa` metadata folder is hidden from the Explorer by default through
+  `files.exclude` (override `files.exclude` in your settings to show it).
 - The current branch, or the detached tag, and a pending merge, revert or
   shelf in the status bar. Click the branch to switch to another branch or
   check out a tag. Incoming commits show on the status-bar Update button, and

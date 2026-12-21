@@ -36,7 +36,10 @@ Only stable VS Code APIs are used:
 
 - **Discovery:** each workspace folder is searched upward through 32 parents
   for `.nipa/config`, and `**/.nipa/config` finds nested clones. A file
-  belongs to the deepest clone that contains it.
+  belongs to the deepest clone that contains it. The extension contributes a
+  `files.exclude` default for `**/.nipa` so the metadata folder is hidden in
+  the Explorer like `.git`; user or workspace `files.exclude` settings can
+  override it.
 - **Watching:** `WatchRepo` is sent on open and again after a reconnect or an
   `is not watched` answer. The extension never calls `UnwatchRepo`: unwatching
   is not reference-counted, so it would also stop the desktop app's watch.
