@@ -63,6 +63,20 @@ export function ExternalDialog({ mode, parentUrl, external, busy, onSubmit, onCa
   const [choosing, setChoosing] = useState(mode === "add");
   const [more, setMore] = useState(!!(external && (external.sourceRoot || external.sparse.length || external.optional)));
   const target = useMemo(() => (url.trim() ? resolveExternalUrl(url, parentUrl) : null), [url, parentUrl]);
+  // Another project (picked or typed) starts with nothing chosen for the
+  // previous one: its version, folder and sparse set name that project.
+  const project = target ? `${target.host}/${target.org}/${target.project}` : url.trim();
+  const shownProject = useRef(project);
+  useEffect(() => {
+    if (project === shownProject.current) return;
+    shownProject.current = project;
+    setVersion(defaultVersion);
+    setRoot("");
+    setSparse(null);
+    setSparseText("");
+  }, [project]);
+  // A URL that names a folder mounts that folder: no root= goes with it.
+  const mountRoot = target?.path ? "" : root;
   // Escape closes the dialog wherever the focus is (a list keeps its own
   // Escape: the Select stops it).
   useEffect(() => {
@@ -72,13 +86,7 @@ export function ExternalDialog({ mode, parentUrl, external, busy, onSubmit, onCa
   }, [onCancel]);
 
   const pickProject = (p: RemoteProject) => {
-    const next = externalUrl(parent, { server: parent?.server ?? "", org: p.org, project: p.project });
-    if (next !== url) {
-      setVersion(defaultVersion);
-      setRoot("");
-      setSparse(null);
-    }
-    setUrl(next);
+    setUrl(externalUrl(parent, { server: parent?.server ?? "", org: p.org, project: p.project }));
     if (!path.trim()) setPath(suggestPath(p.project));
     setChoosing(false);
   };
@@ -88,8 +96,7 @@ export function ExternalDialog({ mode, parentUrl, external, busy, onSubmit, onCa
     e.preventDefault();
     if (!ready) return;
     if (mode === "version" && external) return onSubmit(withVersion(external, version));
-    // A URL that names a folder mounts that folder: root= cannot go with it.
-    onSubmit(toInput({ path, url, version, root: target?.path ? "" : root, sparse, optional }));
+    onSubmit(toInput({ path, url, version, root: mountRoot, sparse, optional }));
   };
   const title = mode === "add" ? t("externalDialog.addTitle") : mode === "edit" ? translate("externalDialog.editTitle", { path }) : translate("externalDialog.versionTitle", { path });
   const submitLabel = mode === "add" ? t("externalDialog.add") : mode === "edit" ? t("externalDialog.save") : t("externalDialog.changeVersion");
@@ -159,7 +166,7 @@ export function ExternalDialog({ mode, parentUrl, external, busy, onSubmit, onCa
                   </Section>
                   <Section label={t("externalDialog.sparse")}>
                     {target ? (
-                      <SparsePicker load={sparseLoader(target, rev, root)} cacheKey={remoteKey(target, "sparse-at", rev, root)} value={sparse} onChange={setSparse} />
+                      <SparsePicker load={sparseLoader(target, rev, mountRoot)} cacheKey={remoteKey(target, "sparse-at", rev, mountRoot)} value={sparse} onChange={setSparse} />
                     ) : (
                       <input
                         value={sparseText}

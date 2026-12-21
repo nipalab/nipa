@@ -532,7 +532,9 @@ Sonar never compile it.
     (`root=`, a folder tree at the chosen version), the folders to check
     out (`sparse=`, relative to that folder) and Optional. A URL that
     names a folder (`../engine/src`) mounts that folder, so the folder
-    choice is replaced by a note and no `root=` is written. Without a
+    choice is replaced by a note and no `root=` is written. Choosing
+    another project (picked or typed) clears the version, folder and
+    sparse choices made for the previous one. Without a
     project to browse (a URL that does not resolve) the version, root and
     sparse are typed. It runs the daemon `AddExternal` as an operation
     ("Adding external…"; toast "<path> added. Push to share the new

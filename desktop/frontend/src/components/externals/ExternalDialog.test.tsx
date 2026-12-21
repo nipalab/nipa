@@ -98,6 +98,22 @@ describe("ExternalDialog add", () => {
     expect(api.listProjects).not.toHaveBeenCalled();
   });
 
+  it("forgets the previous project's version and folders when another URL is typed", async () => {
+    open("edit", { ...lib, branch: "main", sourceRoot: "src", sparse: ["core"] });
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByRole("radio", { name: "src" })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
+    await within(dialog).findByRole("option", { name: /Shared lib/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Other URL…" }));
+    const url = within(dialog).getByRole("textbox", { name: "URL" });
+    await userEvent.clear(url);
+    await userEvent.type(url, "/tools/engine");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use this URL" }));
+    expect(within(dialog).getByRole("radio", { name: "Default branch" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save and sync" }));
+    expect(onSubmit).toHaveBeenCalledWith({ path: "vendor/lib", url: "/tools/engine" });
+  });
+
   it("mounts the folder a URL names instead of offering a root", async () => {
     open("add");
     const dialog = screen.getByRole("dialog");
