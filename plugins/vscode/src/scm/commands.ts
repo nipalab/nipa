@@ -62,7 +62,7 @@ export function registerCommands(host: CommandHost): vscode.Disposable[] {
   };
 
   return [
-    vscode.commands.registerCommand("nipa.refresh", repoCommand((repo) => repo.refresh())),
+    vscode.commands.registerCommand("nipa.refresh", repoCommand((repo) => repo.refreshNow())),
     vscode.commands.registerCommand("nipa.push", repoCommand((repo) => repo.push())),
     vscode.commands.registerCommand("nipa.update", repoCommand((repo) => repo.update())),
     vscode.commands.registerCommand("nipa.switch", repoCommand((repo) => pickAndSwitch(repo))),

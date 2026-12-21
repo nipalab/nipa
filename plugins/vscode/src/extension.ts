@@ -37,7 +37,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Activa
 
   const rediscover = async () => {
     const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
-    const configs = (await vscode.workspace.findFiles("**/.nipa/config", "**/node_modules/**", 50)).map((u) => u.fsPath);
+    // null skips files.exclude (which hides **/.nipa in the Explorer), so
+    // nested clones are still found; filter node_modules ourselves.
+    const configs = (await vscode.workspace.findFiles("**/.nipa/config", null, 50))
+      .filter((u) => !/(^|[\\/])node_modules([\\/]|$)/.test(u.fsPath))
+      .map((u) => u.fsPath);
     try {
       await model.discover(folders, configs);
       await vscode.commands.executeCommand("setContext", "nipa.hasRepositories", model.repositories.length > 0);

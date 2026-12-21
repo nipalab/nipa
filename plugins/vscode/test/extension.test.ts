@@ -89,6 +89,22 @@ describe("activate", () => {
     await vi.waitFor(() => expect(api.model.repositories).toHaveLength(2));
   });
 
+  it("discovers nested clones even when .nipa is hidden and skips node_modules", async () => {
+    const api = await start();
+    expect(fake.findFilesArgs).toEqual({ include: "**/.nipa/config", exclude: null, max: 50 });
+    const second = await makeClone("two");
+    const nested = await makeClone("nested");
+    roots.push(second, nested);
+    fake.foundFiles = [
+      Uri.file(path.join(second, "node_modules", "pkg", ".nipa", "config")),
+      Uri.file(path.join(nested, ".nipa", "config")),
+    ];
+    fake.folderListeners[0]();
+    await vi.waitFor(() =>
+      expect(api.model.repositories.map((r) => r.root).sort()).toEqual([roots[0], nested].sort()),
+    );
+  });
+
   it("offers retry and settings when the daemon cannot start", async () => {
     connectMock.mockRejectedValueOnce(new Error("nipa CLI not found"));
     fake.answers.push("Settings");
@@ -297,6 +313,11 @@ describe("phase 2 commands", () => {
 
   it("activates for clones nested at any depth", () => {
     expect(manifest.activationEvents).toContain("workspaceContains:**/.nipa/config");
+  });
+
+  it("hides the .nipa metadata folder from the Explorer by default", () => {
+    const defaults = manifest.contributes as { configurationDefaults?: { "files.exclude"?: Record<string, boolean> } };
+    expect(defaults.configurationDefaults?.["files.exclude"]?.["**/.nipa"]).toBe(true);
   });
 
   it("toggles blame through the setting", async () => {

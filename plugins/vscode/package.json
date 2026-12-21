@@ -21,6 +21,11 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "configurationDefaults": {
+      "files.exclude": {
+        "**/.nipa": true
+      }
+    },
     "configuration": {
       "title": "Nipa",
       "properties": {
@@ -51,7 +56,7 @@
     "commands": [
       {
         "command": "nipa.refresh",
-        "title": "Refresh",
+        "title": "Refresh Status",
         "category": "Nipa",
         "icon": "$(refresh)"
       },
@@ -274,13 +279,8 @@
           "when": "scmProvider == nipa"
         },
         {
-          "command": "nipa.update",
-          "group": "navigation@2",
-          "when": "scmProvider == nipa"
-        },
-        {
           "command": "nipa.refresh",
-          "group": "navigation@3",
+          "group": "navigation@2",
           "when": "scmProvider == nipa"
         },
         {

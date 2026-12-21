@@ -422,6 +422,15 @@ describe("NipaRepository", () => {
     daemon = await startFakeDaemon();
   });
 
+  it("refreshes status, snapshots and locks on demand", async () => {
+    const repo = await openRepo();
+    const locksBefore = daemon.calls.filter((c) => c.method === "LockStatus").length;
+    current = status({ modified: ["fresh.txt"] });
+    await repo.refreshNow();
+    expect(repo.state?.unstaged.map((c) => c.path)).toEqual(["fresh.txt"]);
+    expect(daemon.calls.filter((c) => c.method === "LockStatus").length).toBeGreaterThan(locksBefore);
+  });
+
   it("logs status failures and stops after dispose", async () => {
     const repo = await openRepo();
     daemon.on("Status", () => ({ status: 500, json: { code: "Internal", message: "db locked" } }));

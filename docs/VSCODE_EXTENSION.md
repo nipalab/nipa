@@ -36,16 +36,24 @@ Only stable VS Code APIs are used:
 
 - **Discovery:** each workspace folder is searched upward through 32 parents
   for `.nipa/config`, and `**/.nipa/config` finds nested clones. A file
-  belongs to the deepest clone that contains it.
+  belongs to the deepest clone that contains it. The extension contributes a
+  `files.exclude` default for `**/.nipa` so the metadata folder is hidden in
+  the Explorer like `.git`; user or workspace `files.exclude` settings can
+  override it. Discovery calls `workspace.findFiles("**/.nipa/config", null,
+  50)` (`null` bypasses `files.exclude`) and filters `node_modules` paths
+  itself so nested clones are still found with the default in place.
 - **Watching:** `WatchRepo` is sent on open and again after a reconnect or an
   `is not watched` answer. The extension never calls `UnwatchRepo`: unwatching
   is not reference-counted, so it would also stop the desktop app's watch.
 - **Status:** status refreshes on `WatchChanges` notices (debounced 300 ms).
   An empty notice means an operation ran, which also re-reads open snapshot
-  documents. Status `warnings` (for example a malformed `.nipaexternals`)
-  show as a status-bar warning item with every warning in its tooltip and
-  the output channel; a re-rooted clone (`status.root`) adds `root <folder>/`
-  to the branch tooltip.
+  documents. `nipa.refresh` (**Refresh Status** in the Source Control title)
+  re-reads status, conflicts, snapshot documents and lock states on demand.
+  The Update button is only in the status bar (with the incoming commit
+  count), not in the Source Control title. Status `warnings` (for example a
+  malformed `.nipaexternals`) show as a status-bar warning item with every
+  warning in its tooltip and the output channel; a re-rooted clone
+  (`status.root`) adds `root <folder>/` to the branch tooltip.
 - **Groups:** staged paths are `added` or `modified`, depending on `added`;
   `deleted` paths are staged deletions. Unstaged changes are `modified`,
   `missing` (shown as deleted) and `untracked`. Conflicts are marked resolved
