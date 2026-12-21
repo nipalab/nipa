@@ -74,6 +74,10 @@ const api = vi.hoisted(() => ({
   syncExternals: vi.fn(),
   pinExternals: vi.fn(),
   addExternal: vi.fn(),
+  editExternal: vi.fn(),
+  listProjects: vi.fn(),
+  remoteBranches: vi.fn(),
+  remoteTags: vi.fn(),
   bumpExternals: vi.fn(),
   removeExternal: vi.fn(),
   externalsStatus: vi.fn(),
@@ -677,13 +681,34 @@ describe("push and update", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: .nipaexternals: line 1: bad"));
   });
 
-  it("syncs, pins and opens externals from the Changes view", async () => {
+  it("updates with optional externals or without any from the Update menu", async () => {
+    api.update.mockResolvedValue({ branch: "main" });
+    view();
+    await fileList();
+    await userEvent.click(screen.getByRole("button", { name: "More update options" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /Update with optional externals/ }));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith("/work/game", "all"));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main", "success"));
+    await userEvent.click(screen.getByRole("button", { name: "More update options" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More update options" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /Update without externals/ }));
+    await waitFor(() => expect(api.update).toHaveBeenLastCalledWith("/work/game", "none"));
+  });
+
+  it("syncs, pins and opens externals from the Externals tab", async () => {
     const ext = { path: "vendor/lib", url: "u", pin: "commit c1", commit: "c1", checkedOut: "c2", sparse: [], state: "moved" };
     api.externals.mockResolvedValue({ externals: [ext], warnings: [] });
+    api.changes.mockResolvedValue(changeSet({ externals: [ext] }));
     const call = deferred<object>();
     api.syncExternals.mockReturnValueOnce(call.promise).mockResolvedValueOnce({ externals: { results: [{ path: "vendor/lib", error: "no permission" }], warnings: [], failed: 1, error: "" } });
     api.addRepo.mockResolvedValue({ root: "/work/game/vendor/lib", name: "lib", url: "", branch: "main", sparse: null });
     view();
+    // The Changes tab only points at the externals that need a look.
+    const notice = await screen.findByText("1 external needs attention");
+    await userEvent.click(within(notice.parentElement!).getByRole("button", { name: /View externals/ }));
+    expect(screen.getByRole("tab", { name: /Externals/ })).toHaveAttribute("aria-selected", "true");
     const region = await screen.findByRole("region", { name: "Externals" });
     await userEvent.click(within(region).getByRole("button", { name: /Sync all/ }));
     expect(api.syncExternals).toHaveBeenCalledWith("/work/game", [], false);
@@ -702,33 +727,61 @@ describe("push and update", () => {
     await waitFor(() => expect(onOpenRepo).toHaveBeenCalledWith(expect.objectContaining({ root: "/work/game/vendor/lib" })));
   });
 
-  it("adds, bumps and force-syncs externals from the Changes view", async () => {
-    const ext = { path: "vendor/lib", url: "u", pin: "commit c1", commit: "c1", branch: "main", checkedOut: "c2", sparse: [], state: "modified" };
+  it("adds, edits, changes the version of, bumps and force-syncs externals from the Externals tab", async () => {
+    const ext = { path: "vendor/lib", url: "../lib", pin: "commit c1", commit: "c1", branch: "main", checkedOut: "c2", sparse: [], state: "modified" };
     api.externals.mockResolvedValue({ externals: [ext], warnings: [] });
+    api.listProjects.mockResolvedValue([{ org: "studio", orgName: "Studio", orgRole: "member", project: "art", name: "Art", description: "" }]);
+    api.remoteBranches.mockResolvedValue([{ name: "main", isDefault: true, protected: false }]);
+    api.remoteTags.mockResolvedValue({ tags: [{ name: "v2", commitId: "c7", message: "", createdAt: "", createdBy: "" }], next: "" });
     const adding = deferred<object>();
     api.addExternal.mockReturnValueOnce(adding.promise).mockRejectedValueOnce(new Error("path is already declared"));
+    api.editExternal
+      .mockResolvedValueOnce({ externals: { results: [{ path: "vendor/lib", action: "switched" }], warnings: [], failed: 0 } })
+      .mockResolvedValueOnce({ externals: { results: [{ path: "vendor/lib", action: "switched" }], warnings: [], failed: 0 } });
     api.bumpExternals
       .mockResolvedValueOnce({ externals: { results: [{ path: "vendor/lib", action: "switched" }], warnings: [], failed: 0 } })
       .mockResolvedValueOnce({ externals: { results: [], warnings: [], failed: 0 } })
       .mockResolvedValueOnce({ externals: { results: [{ path: "vendor/lib", error: "local changes" }], warnings: [], failed: 1, error: "1 external not synced: vendor/lib: local changes" } });
     api.syncExternals.mockResolvedValue({ externals: { results: [{ path: "vendor/lib", action: "switched" }], warnings: [], failed: 0 } });
     view();
+    await userEvent.click(await screen.findByRole("tab", { name: /Externals/ }));
     const region = await screen.findByRole("region", { name: "Externals" });
 
-    const add = async (path: string) => {
+    const add = async () => {
       await userEvent.click(within(region).getByRole("button", { name: /^Add/ }));
       const dialog = screen.getByRole("dialog", { name: "Add external" });
-      await userEvent.type(within(dialog).getByRole("textbox", { name: "Path in this repository" }), path);
-      await userEvent.type(within(dialog).getByRole("textbox", { name: "URL" }), "../art");
+      await userEvent.click(await within(dialog).findByRole("option", { name: /Art/ }));
       await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
     };
-    await add("art");
-    expect(api.addExternal).toHaveBeenCalledWith("/work/game", { path: "art", url: "../art" });
+    await add();
+    expect(api.listProjects).toHaveBeenCalledWith("https://nipa.test");
+    expect(api.addExternal).toHaveBeenCalledWith("/work/game", { path: "vendor/art", url: "../art" });
     expect(screen.getByText("Adding external…")).toBeInTheDocument();
-    adding.resolve({ externals: { results: [{ path: "art", action: "cloned" }], warnings: [], failed: 0 } });
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("art added. Push to share the new .nipaexternals.", "success"));
-    await add("art");
+    adding.resolve({ externals: { results: [{ path: "vendor/art", action: "cloned" }], warnings: [], failed: 0 } });
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("vendor/art added. Push to share the new .nipaexternals.", "success"));
+    await add();
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Adding the external failed: path is already declared"));
+
+    // Change version: a tag of the external's project, everything else kept.
+    await userEvent.click(within(region).getByRole("button", { name: "Change the version of vendor/lib" }));
+    let dialog = screen.getByRole("dialog", { name: "Change version of vendor/lib" });
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Tag" }));
+    await userEvent.click(await within(dialog).findByRole("option", { name: /v2/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change version" }));
+    expect(api.remoteTags).toHaveBeenCalledWith("https://nipa.test", "studio", "lib", "");
+    expect(api.editExternal).toHaveBeenCalledWith("/work/game", { path: "vendor/lib", url: "../lib", tag: "v2" });
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("vendor/lib changed. Push to share the new .nipaexternals.", "success"));
+
+    // Edit keeps the pin unless the version is changed.
+    await userEvent.click(within(region).getByRole("button", { name: "Edit vendor/lib" }));
+    dialog = screen.getByRole("dialog", { name: "Edit external vendor/lib" });
+    api.remoteTree.mockResolvedValue({ dirs: [], files: 1, fileBytes: 1 });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Folders and options" }));
+    expect(api.remoteTree).toHaveBeenCalledWith("https://nipa.test", "studio", "lib", "c1", "");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Optional/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save and sync" }));
+    expect(api.editExternal).toHaveBeenLastCalledWith("/work/game", { path: "vendor/lib", url: "../lib", commit: "c1", branch: "main", optional: true });
+    await waitFor(() => expect(api.editExternal).toHaveBeenCalledTimes(2));
 
     await userEvent.click(within(region).getByRole("button", { name: /Bump all/ }));
     expect(api.bumpExternals).toHaveBeenCalledWith("/work/game", []);
@@ -1147,7 +1200,7 @@ describe("palette actions and shortcuts", () => {
   it("runs update, refresh and push-message intents", async () => {
     api.update.mockResolvedValue({ branch: "main" });
     const { rerender } = renderWithProviders(withIntent({ tab: "", action: "update", seq: 1 }));
-    await waitFor(() => expect(api.update).toHaveBeenCalledWith("/work/game"));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith("/work/game", ""));
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main", "success"));
     rerender(withIntent({ tab: "", action: "update", seq: 1 }));
     expect(api.update).toHaveBeenCalledTimes(1);
@@ -1255,7 +1308,7 @@ describe("palette actions and shortcuts", () => {
     fireEvent.keyDown(document.body, { key: "1", metaKey: true });
     expect(screen.getByRole("tab", { name: /Files/ })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(document.body, { key: "9", ctrlKey: true });
-    expect(screen.getByRole("tab", { name: /Files/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /Details/ })).toHaveAttribute("aria-selected", "true");
 
     fireEvent.keyDown(document.body, { key: "M", ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(screen.getByLabelText("Push message")).toHaveFocus());
@@ -1266,7 +1319,7 @@ describe("palette actions and shortcuts", () => {
     await waitFor(() => expect(api.changes.mock.calls.length).toBeGreaterThan(before));
 
     fireEvent.keyDown(document.body, { key: "U", ctrlKey: true, shiftKey: true });
-    await waitFor(() => expect(api.update).toHaveBeenCalledWith("/work/game"));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith("/work/game", ""));
   });
 
   it("moves through and stages files with J, K and Space", async () => {
@@ -1433,7 +1486,7 @@ describe("shelves", () => {
     expect(within(dialog).getByText("art/hero.png")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Shelve and continue" }));
     expect(api.shelve).toHaveBeenCalledWith("/work/game", { name: "Before updating", paths: ["art/hero.png"] });
-    await waitFor(() => expect(api.update).toHaveBeenCalledWith("/work/game"));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith("/work/game", ""));
   });
 
   it("can switch anyway or cancel", async () => {

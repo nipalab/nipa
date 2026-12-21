@@ -108,6 +108,7 @@ export type {
     RemoteDir,
     RemoteListing,
     RemoteProject,
+    RemoteTagsPage,
     Repo,
     RepoActivity,
     RepoChanged,

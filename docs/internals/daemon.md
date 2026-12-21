@@ -106,7 +106,10 @@ org/project context from `.nipa/config` (`ProxyCommitLog` fills a missing or
 non-positive `limit` with `defaultProxyCommitLogLimit` = 100, so a caller
 never gets the whole history in one go; desktop, Unity and Godot pass their
 own page size); server-scoped `AccountStatus`/`Login`/`LoginSSH`/`ListProjects`/
-`RemoteBranches`/`RemoteTree` run on a fresh connection per call
+`RemoteBranches`/`RemoteTree`/`RemoteTags`/`RemoteCommits` run on a fresh
+connection per call (`withRemote`; `RemoteTree` sets `has_externals` from
+the listing, the tag/commit calls refuse a request without a project
+context)
 (`Options.Accounts`, wired in `cmd/nipa/serve.go`; the daemon never prompts),
 `ProxyTagList`/`ProxyTagCreate`/`ProxyTagDelete` forward the tag RPCs,
 `ProxyResolveIssues`/`ProxySearchIssues` forward the issue tracker reads
@@ -189,14 +192,16 @@ and `docs/EXTERNALS.md` 4.8.1): `Options.Externals` (`ExternalsRunner`, the
 shared `cmd/nipa/externals.go` factory: one fresh client and non-prompting
 `Auth` per external server and run) is one per daemon, not per root.
 `ListExternals` runs `List` under the shared slot; `SyncExternals`/
-`AddExternal`/`BumpExternals` go through `runOp` (exclusive, phase
+`AddExternal`/`EditExternal`/`BumpExternals` go through `runOp` (exclusive, phase
 `externals`) and `runExternals`, which plugs the `progressAdapter` in as
 download progress, `progressAdapter.external` as `Report` (announces the
 `externals` phase on the first result, then an `OpEvent.external` per
 external, dropped like progress when the buffer is full) and collects
 `Warn`; `buildOutcome` turns an `*usecase.ExternalsSyncError` into
 `ExternalsOutcome.error` + per-result `error`/`failed`, any other error
-fails the call (`wholeFailure` marks an `add` that declared nothing).
+fails the call (`wholeFailure` marks an `add` or `edit` that declared
+nothing; `EditExternal` keeps the request's mode default, unlike
+`AddExternal`'s `all`).
 `RemoveExternal`/`PinExternals` are unary under the exclusive slot.
 `Update`/`Switch`/`Clone` validate `externals` (`usecase.ParseExternalsMode`)
 before the parent op and run `externalsStep` after it (never failing it;
@@ -205,6 +210,7 @@ branch/tag/commit (`UpdateRunner.SwitchCommit`). `Status` adds
 `statusExternals` (one `os.Stat` of `.nipaexternals`, then a cheap `List`,
 not-ok entries, list warnings merged without duplicates, a list error is a
 warning). The mutating externals calls (`SyncExternals`, `AddExternal`,
+`EditExternal`,
 `BumpExternals`, `RemoveExternal`, `externalsStep`) hold the parent's slot
 and then `holdNested`: the exclusive slots of the watched roots below it,
 taken in `registry.list()` root order (an ancestor sorts first, so holders

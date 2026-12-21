@@ -91,6 +91,8 @@ const (
 	NipaDaemon_ListProjects_FullMethodName                   = "/nipadaemon.NipaDaemon/ListProjects"
 	NipaDaemon_RemoteBranches_FullMethodName                 = "/nipadaemon.NipaDaemon/RemoteBranches"
 	NipaDaemon_RemoteTree_FullMethodName                     = "/nipadaemon.NipaDaemon/RemoteTree"
+	NipaDaemon_RemoteTags_FullMethodName                     = "/nipadaemon.NipaDaemon/RemoteTags"
+	NipaDaemon_RemoteCommits_FullMethodName                  = "/nipadaemon.NipaDaemon/RemoteCommits"
 	NipaDaemon_Clone_FullMethodName                          = "/nipadaemon.NipaDaemon/Clone"
 	NipaDaemon_SetSparse_FullMethodName                      = "/nipadaemon.NipaDaemon/SetSparse"
 	NipaDaemon_ListFiles_FullMethodName                      = "/nipadaemon.NipaDaemon/ListFiles"
@@ -109,6 +111,7 @@ const (
 	NipaDaemon_ListExternals_FullMethodName                  = "/nipadaemon.NipaDaemon/ListExternals"
 	NipaDaemon_SyncExternals_FullMethodName                  = "/nipadaemon.NipaDaemon/SyncExternals"
 	NipaDaemon_AddExternal_FullMethodName                    = "/nipadaemon.NipaDaemon/AddExternal"
+	NipaDaemon_EditExternal_FullMethodName                   = "/nipadaemon.NipaDaemon/EditExternal"
 	NipaDaemon_RemoveExternal_FullMethodName                 = "/nipadaemon.NipaDaemon/RemoveExternal"
 	NipaDaemon_PinExternals_FullMethodName                   = "/nipadaemon.NipaDaemon/PinExternals"
 	NipaDaemon_BumpExternals_FullMethodName                  = "/nipadaemon.NipaDaemon/BumpExternals"
@@ -190,6 +193,8 @@ type NipaDaemonClient interface {
 	ListProjects(ctx context.Context, in *ListProjectsRequest, opts ...grpc.CallOption) (*ListProjectsResponse, error)
 	RemoteBranches(ctx context.Context, in *RemoteBranchesRequest, opts ...grpc.CallOption) (*RemoteBranchesResponse, error)
 	RemoteTree(ctx context.Context, in *RemoteTreeRequest, opts ...grpc.CallOption) (*RemoteTreeResponse, error)
+	RemoteTags(ctx context.Context, in *RemoteTagsRequest, opts ...grpc.CallOption) (*RemoteTagsResponse, error)
+	RemoteCommits(ctx context.Context, in *RemoteCommitsRequest, opts ...grpc.CallOption) (*RemoteCommitsResponse, error)
 	Clone(ctx context.Context, in *CloneRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
 	SetSparse(ctx context.Context, in *SetSparseRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
 	ListFiles(ctx context.Context, in *ListFilesRequest, opts ...grpc.CallOption) (*ListFilesResponse, error)
@@ -208,6 +213,7 @@ type NipaDaemonClient interface {
 	ListExternals(ctx context.Context, in *ListExternalsRequest, opts ...grpc.CallOption) (*ListExternalsResponse, error)
 	SyncExternals(ctx context.Context, in *SyncExternalsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
 	AddExternal(ctx context.Context, in *AddExternalRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
+	EditExternal(ctx context.Context, in *EditExternalRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
 	RemoveExternal(ctx context.Context, in *RemoveExternalRequest, opts ...grpc.CallOption) (*RemoveExternalResponse, error)
 	PinExternals(ctx context.Context, in *PinExternalsRequest, opts ...grpc.CallOption) (*ExternalsOutcome, error)
 	BumpExternals(ctx context.Context, in *BumpExternalsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
@@ -1040,6 +1046,26 @@ func (c *nipaDaemonClient) RemoteTree(ctx context.Context, in *RemoteTreeRequest
 	return out, nil
 }
 
+func (c *nipaDaemonClient) RemoteTags(ctx context.Context, in *RemoteTagsRequest, opts ...grpc.CallOption) (*RemoteTagsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoteTagsResponse)
+	err := c.cc.Invoke(ctx, NipaDaemon_RemoteTags_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nipaDaemonClient) RemoteCommits(ctx context.Context, in *RemoteCommitsRequest, opts ...grpc.CallOption) (*RemoteCommitsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoteCommitsResponse)
+	err := c.cc.Invoke(ctx, NipaDaemon_RemoteCommits_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *nipaDaemonClient) Clone(ctx context.Context, in *CloneRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &NipaDaemon_ServiceDesc.Streams[11], NipaDaemon_Clone_FullMethodName, cOpts...)
@@ -1292,6 +1318,25 @@ func (c *nipaDaemonClient) AddExternal(ctx context.Context, in *AddExternalReque
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NipaDaemon_AddExternalClient = grpc.ServerStreamingClient[OpEvent]
 
+func (c *nipaDaemonClient) EditExternal(ctx context.Context, in *EditExternalRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NipaDaemon_ServiceDesc.Streams[19], NipaDaemon_EditExternal_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[EditExternalRequest, OpEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NipaDaemon_EditExternalClient = grpc.ServerStreamingClient[OpEvent]
+
 func (c *nipaDaemonClient) RemoveExternal(ctx context.Context, in *RemoveExternalRequest, opts ...grpc.CallOption) (*RemoveExternalResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RemoveExternalResponse)
@@ -1314,7 +1359,7 @@ func (c *nipaDaemonClient) PinExternals(ctx context.Context, in *PinExternalsReq
 
 func (c *nipaDaemonClient) BumpExternals(ctx context.Context, in *BumpExternalsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &NipaDaemon_ServiceDesc.Streams[19], NipaDaemon_BumpExternals_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &NipaDaemon_ServiceDesc.Streams[20], NipaDaemon_BumpExternals_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1407,6 +1452,8 @@ type NipaDaemonServer interface {
 	ListProjects(context.Context, *ListProjectsRequest) (*ListProjectsResponse, error)
 	RemoteBranches(context.Context, *RemoteBranchesRequest) (*RemoteBranchesResponse, error)
 	RemoteTree(context.Context, *RemoteTreeRequest) (*RemoteTreeResponse, error)
+	RemoteTags(context.Context, *RemoteTagsRequest) (*RemoteTagsResponse, error)
+	RemoteCommits(context.Context, *RemoteCommitsRequest) (*RemoteCommitsResponse, error)
 	Clone(*CloneRequest, grpc.ServerStreamingServer[OpEvent]) error
 	SetSparse(*SetSparseRequest, grpc.ServerStreamingServer[OpEvent]) error
 	ListFiles(context.Context, *ListFilesRequest) (*ListFilesResponse, error)
@@ -1425,6 +1472,7 @@ type NipaDaemonServer interface {
 	ListExternals(context.Context, *ListExternalsRequest) (*ListExternalsResponse, error)
 	SyncExternals(*SyncExternalsRequest, grpc.ServerStreamingServer[OpEvent]) error
 	AddExternal(*AddExternalRequest, grpc.ServerStreamingServer[OpEvent]) error
+	EditExternal(*EditExternalRequest, grpc.ServerStreamingServer[OpEvent]) error
 	RemoveExternal(context.Context, *RemoveExternalRequest) (*RemoveExternalResponse, error)
 	PinExternals(context.Context, *PinExternalsRequest) (*ExternalsOutcome, error)
 	BumpExternals(*BumpExternalsRequest, grpc.ServerStreamingServer[OpEvent]) error
@@ -1654,6 +1702,12 @@ func (UnimplementedNipaDaemonServer) RemoteBranches(context.Context, *RemoteBran
 func (UnimplementedNipaDaemonServer) RemoteTree(context.Context, *RemoteTreeRequest) (*RemoteTreeResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RemoteTree not implemented")
 }
+func (UnimplementedNipaDaemonServer) RemoteTags(context.Context, *RemoteTagsRequest) (*RemoteTagsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RemoteTags not implemented")
+}
+func (UnimplementedNipaDaemonServer) RemoteCommits(context.Context, *RemoteCommitsRequest) (*RemoteCommitsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RemoteCommits not implemented")
+}
 func (UnimplementedNipaDaemonServer) Clone(*CloneRequest, grpc.ServerStreamingServer[OpEvent]) error {
 	return status.Errorf(codes.Unimplemented, "method Clone not implemented")
 }
@@ -1707,6 +1761,9 @@ func (UnimplementedNipaDaemonServer) SyncExternals(*SyncExternalsRequest, grpc.S
 }
 func (UnimplementedNipaDaemonServer) AddExternal(*AddExternalRequest, grpc.ServerStreamingServer[OpEvent]) error {
 	return status.Errorf(codes.Unimplemented, "method AddExternal not implemented")
+}
+func (UnimplementedNipaDaemonServer) EditExternal(*EditExternalRequest, grpc.ServerStreamingServer[OpEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method EditExternal not implemented")
 }
 func (UnimplementedNipaDaemonServer) RemoveExternal(context.Context, *RemoveExternalRequest) (*RemoveExternalResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RemoveExternal not implemented")
@@ -2957,6 +3014,42 @@ func _NipaDaemon_RemoteTree_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NipaDaemon_RemoteTags_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoteTagsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NipaDaemonServer).RemoteTags(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NipaDaemon_RemoteTags_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NipaDaemonServer).RemoteTags(ctx, req.(*RemoteTagsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NipaDaemon_RemoteCommits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoteCommitsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NipaDaemonServer).RemoteCommits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NipaDaemon_RemoteCommits_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NipaDaemonServer).RemoteCommits(ctx, req.(*RemoteCommitsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _NipaDaemon_Clone_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(CloneRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -3224,6 +3317,17 @@ func _NipaDaemon_AddExternal_Handler(srv interface{}, stream grpc.ServerStream) 
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type NipaDaemon_AddExternalServer = grpc.ServerStreamingServer[OpEvent]
+
+func _NipaDaemon_EditExternal_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(EditExternalRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NipaDaemonServer).EditExternal(m, &grpc.GenericServerStream[EditExternalRequest, OpEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NipaDaemon_EditExternalServer = grpc.ServerStreamingServer[OpEvent]
 
 func _NipaDaemon_RemoveExternal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RemoveExternalRequest)
@@ -3524,6 +3628,14 @@ var NipaDaemon_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _NipaDaemon_RemoteTree_Handler,
 		},
 		{
+			MethodName: "RemoteTags",
+			Handler:    _NipaDaemon_RemoteTags_Handler,
+		},
+		{
+			MethodName: "RemoteCommits",
+			Handler:    _NipaDaemon_RemoteCommits_Handler,
+		},
+		{
 			MethodName: "ListFiles",
 			Handler:    _NipaDaemon_ListFiles_Handler,
 		},
@@ -3666,6 +3778,11 @@ var NipaDaemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "AddExternal",
 			Handler:       _NipaDaemon_AddExternal_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "EditExternal",
+			Handler:       _NipaDaemon_EditExternal_Handler,
 			ServerStreams: true,
 		},
 		{

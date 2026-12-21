@@ -8,6 +8,9 @@ const service = vi.hoisted(() => ({
   AbortShelfApply: vi.fn(),
   DropShelf: vi.fn(),
   ShelfFiles: vi.fn(),
+  RemoteTags: vi.fn(),
+  RemoteCommits: vi.fn(),
+  EditExternal: vi.fn(),
   SyncPlan: vi.fn(),
   Repos: vi.fn(),
   PickRepo: vi.fn(),
@@ -220,6 +223,9 @@ describe("desktop api", () => {
     expect(service.AddExternal).toHaveBeenCalledWith("/a", { path: "lib", url: "../lib", tag: "v1", sparse: [] });
     desktop.addExternal("/a", { path: "lib", url: "../lib", sparse: ["x"] });
     expect(service.AddExternal).toHaveBeenLastCalledWith("/a", { path: "lib", url: "../lib", sparse: ["x"] });
+    service.EditExternal.mockReturnValue(call);
+    expect(desktop.editExternal("/a", { path: "lib", url: "/o/lib", commit: "c1" })).toBe(call);
+    expect(service.EditExternal).toHaveBeenCalledWith("/a", { path: "lib", url: "/o/lib", commit: "c1", sparse: [] });
 
     service.BumpExternals.mockReturnValue(call);
     expect(desktop.bumpExternals("/a")).toBe(call);
@@ -239,6 +245,9 @@ describe("desktop api", () => {
     expect(await desktop.fileDiff("/a", "x")).toBeNull();
     expect(await desktop.push("/a", "msg")).toEqual({ commitId: "c1" });
     expect(await desktop.update("/a")).toEqual({ branch: "main" });
+    expect(service.Update).toHaveBeenLastCalledWith("/a", "");
+    await desktop.update("/a", "none");
+    expect(service.Update).toHaveBeenLastCalledWith("/a", "none");
     expect(service.Push).toHaveBeenCalledWith("/a", "msg");
   });
 
@@ -368,14 +377,25 @@ describe("desktop api", () => {
     expect(await desktop.listProjects("h")).toEqual([]);
     expect(await desktop.remoteBranches("h", "o", "p")).toEqual([]);
     service.RemoteTree.mockResolvedValueOnce(null).mockResolvedValueOnce({ dirs: [{ name: "a", path: "a" }], files: 1, fileBytes: 2 });
-    expect(await desktop.remoteTree("h", "o", "p", "", "")).toEqual({ dirs: [], files: 0, fileBytes: 0 });
-    expect(await desktop.remoteTree("h", "o", "p", "main", "a")).toEqual({ dirs: [{ name: "a", path: "a" }], files: 1, fileBytes: 2 });
+    expect(await desktop.remoteTree("h", "o", "p", "", "")).toEqual({ dirs: [], files: 0, fileBytes: 0, hasExternals: false });
+    expect(await desktop.remoteTree("h", "o", "p", "main", "a")).toEqual({ dirs: [{ name: "a", path: "a" }], files: 1, fileBytes: 2, hasExternals: false });
     expect(service.RemoteTree).toHaveBeenLastCalledWith("h", "o", "p", "main", "a");
     service.ChooseFolder.mockResolvedValue("/x");
     expect(await desktop.chooseFolder("t")).toBe("/x");
     const req = { server: "h", org: "o", project: "p", branch: "", sparse: [], target: "/t" };
     service.Clone.mockResolvedValue({ root: "/t" });
     expect(await desktop.clone(req)).toEqual({ root: "/t" });
+    expect(service.Clone).toHaveBeenLastCalledWith({ ...req, externals: "" });
+    await desktop.clone({ ...req, externals: "all" });
+    expect(service.Clone).toHaveBeenLastCalledWith({ ...req, externals: "all" });
+    service.RemoteTags.mockResolvedValueOnce(null).mockResolvedValueOnce({ tags: [{ name: "v1" }], next: "c" });
+    expect(await desktop.remoteTags("h", "o", "p")).toEqual({ tags: [], next: "" });
+    expect(await desktop.remoteTags("h", "o", "p", "x")).toEqual({ tags: [{ name: "v1" }], next: "c" });
+    expect(service.RemoteTags).toHaveBeenLastCalledWith("h", "o", "p", "x");
+    service.RemoteCommits.mockResolvedValueOnce(null).mockResolvedValueOnce({ commits: [{ id: "c1", parents: null }], next: "c0" });
+    expect(await desktop.remoteCommits("h", "o", "p", "main")).toEqual({ commits: [], next: "" });
+    expect(await desktop.remoteCommits("h", "o", "p", "main", "c9")).toEqual({ commits: [{ id: "c1", parents: [] }], next: "c0" });
+    expect(service.RemoteCommits).toHaveBeenLastCalledWith("h", "o", "p", "main", "c9");
     service.SetSparse.mockResolvedValue({ branch: "main" });
     expect(await desktop.setSparse("/t", ["a"])).toEqual({ branch: "main" });
     expect(service.SetSparse).toHaveBeenCalledWith("/t", ["a"]);

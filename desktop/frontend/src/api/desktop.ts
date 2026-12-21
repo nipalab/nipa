@@ -187,7 +187,11 @@ export type HistoryPage = { commits: Commit[]; next: string };
 export type { Issue, IssueBranch, IssueKey };
 export type IssueSearch = Omit<RawIssueSearch, "issues"> & { issues: Issue[] };
 export type { Account, CloneRequest, RemoteBranch, RemoteDir, RemoteProject };
-export type RemoteListing = Omit<RawRemoteListing, "dirs"> & { dirs: RemoteDir[] };
+export type RemoteListing = Omit<RawRemoteListing, "dirs" | "hasExternals"> & { dirs: RemoteDir[]; hasExternals?: boolean };
+export type RemoteTagsPage = { tags: Tag[]; next: string };
+// ExternalsMode is the externals step of clone and update: "" (default: the
+// non-optional ones), all (optional ones too) or none.
+export type ExternalsMode = "" | "all" | "none";
 export type LockStatus = Omit<RawLockStatus, "locks" | "files"> & { locks: FileLock[]; files: FileLockState[] };
 export type LockResult = { locked: string[]; failed: LockFailure[] };
 export type { BrokenReference, BudgetViolation };
@@ -386,13 +390,24 @@ export const desktop = {
   remoteBranches: async (server: string, org: string, project: string): Promise<RemoteBranch[]> => (await Service.RemoteBranches(server, org, project)) ?? [],
   remoteTree: async (server: string, org: string, project: string, branch: string, path: string): Promise<RemoteListing> => {
     const l = await Service.RemoteTree(server, org, project, branch, path);
-    return { files: l?.files ?? 0, fileBytes: l?.fileBytes ?? 0, dirs: l?.dirs ?? [] };
+    return { files: l?.files ?? 0, fileBytes: l?.fileBytes ?? 0, dirs: l?.dirs ?? [], hasExternals: l?.hasExternals ?? false };
+  },
+  // remoteTags pages through a project's tags on any signed-in server (an
+  // external's project); after is the previous page's next.
+  remoteTags: async (server: string, org: string, project: string, after = ""): Promise<RemoteTagsPage> => {
+    const p = await Service.RemoteTags(server, org, project, after);
+    return { next: p?.next ?? "", tags: p?.tags ?? [] };
+  },
+  // remoteCommits pages through a branch's commits on any signed-in server.
+  remoteCommits: async (server: string, org: string, project: string, branch: string, start = ""): Promise<HistoryPage> => {
+    const page = await Service.RemoteCommits(server, org, project, branch, start);
+    return { next: page?.next ?? "", commits: (page?.commits ?? []).map((c) => ({ ...c, parents: c.parents ?? [] })) };
   },
   chooseFolder: (title: string): Promise<string> => Service.ChooseFolder(title),
-  clone: (req: CloneRequest): Cancellable<Repo | null> => Service.Clone(req),
+  clone: (req: Omit<CloneRequest, "externals"> & { externals?: ExternalsMode }): Cancellable<Repo | null> => Service.Clone({ ...req, externals: req.externals ?? "" }),
   setSparse: (root: string, paths: string[]): Cancellable<OpOutcome> => Service.SetSparse(root, paths),
   push: (root: string, message: string): Cancellable<OpOutcome> => Service.Push(root, message),
-  update: (root: string): Cancellable<OpOutcome> => Service.Update(root),
+  update: (root: string, externals: ExternalsMode = ""): Cancellable<OpOutcome> => Service.Update(root, externals),
   history: async (root: string, q: Partial<HistoryQuery>): Promise<HistoryPage> => {
     const page = await Service.History(root, { branch: "", path: "", start: "", limit: 0, ...q });
     return { next: page?.next ?? "", commits: (page?.commits ?? []).map((c) => ({ ...c, parents: c.parents ?? [] })) };
@@ -479,6 +494,7 @@ export const desktop = {
   },
   syncExternals: (root: string, paths: string[] = [], force = false): Cancellable<OpOutcome> => Service.SyncExternals(root, paths, force),
   addExternal: (root: string, input: NewExternal): Cancellable<OpOutcome> => Service.AddExternal(root, { ...input, sparse: input.sparse ?? [] }),
+  editExternal: (root: string, input: NewExternal): Cancellable<OpOutcome> => Service.EditExternal(root, { ...input, sparse: input.sparse ?? [] }),
   bumpExternals: (root: string, paths: string[] = [], force = false): Cancellable<OpOutcome> => Service.BumpExternals(root, paths, force),
   removeExternal: (root: string, path: string, keepFiles: boolean): Promise<ExternalResult> => Service.RemoveExternal(root, path, keepFiles),
   pinExternals: async (root: string, paths: string[]): Promise<ExternalsOutcome> => externalsOutcome(await Service.PinExternals(root, paths)),

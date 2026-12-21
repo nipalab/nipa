@@ -57,6 +57,11 @@ describe("demo service", () => {
     expect(status.externals!.find((e) => e.path === "ThirdParty/Physics")!.files!.modified).toEqual(["Source/Solver.cpp"]);
     expect(status.externals!.find((e) => e.path !== "ThirdParty/Physics")!.files!.modified).toEqual([]);
     expect((await s.AddExternal(ROOT, { path: "Art", url: "../art", sparse: [] })).externals!.results![0].path).toBe("Art");
+    expect((await s.EditExternal(ROOT, { path: "Art", url: "../art", commit: "c5", sparse: [] })).externals!.results).toEqual([{ path: "Art", action: "switched", commit: "c5" }]);
+    expect((await s.EditExternal(ROOT, { path: "Art", url: "../art", tag: "v1", sparse: [] })).externals!.results![0].commit).toBe("c11");
+    expect((await s.RemoteTags("h", "acme", "launcher", ""))!.tags).toHaveLength(d.tags.length);
+    expect((await s.RemoteCommits("h", "acme", "launcher", "", ""))!.commits![0].id).toBe(d.commits[0].id);
+    expect((await s.RemoteTree("h", "acme", "launcher", "", ""))!.hasExternals).toBe(true);
     expect((await s.BumpExternals(ROOT, [], false)).externals!.results).toEqual([{ path: "Packages/com.studio.shared", action: "up to date", commit: "4fz1k9q2xa" }]);
     expect((await s.BumpExternals(ROOT, ["ThirdParty/Physics"], false)).externals!.results).toEqual([]);
     expect(await s.RemoveExternal(ROOT, "Art", true)).toEqual({ path: "Art", action: "kept" });

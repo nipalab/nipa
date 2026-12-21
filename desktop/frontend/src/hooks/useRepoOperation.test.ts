@@ -109,6 +109,7 @@ describe("describeProgress", () => {
     expect(describeProgress({ op: "update", cancelling: false, progress: progress({ phase: "external", external: { path: "lib", action: "switched" } }) }).label).toBe("Externals: lib done");
     expect(describeProgress({ op: "update", cancelling: false, progress: progress({ phase: "external" }) }).label).toBe("Updating…");
     expect(describeProgress({ op: "addExternal", cancelling: false, progress: progress({ phase: "externals" }) }).label).toBe("Adding external…");
+    expect(describeProgress({ op: "editExternal", cancelling: false, progress: progress({ phase: "externals" }) }).label).toBe("Changing external…");
     expect(describeProgress({ op: "bumpExternals", cancelling: false }).label).toBe("Bumping externals…");
   });
 });

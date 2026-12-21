@@ -23,6 +23,7 @@ type stubExternals struct {
 	listFn   func(root string, opts usecase.ExternalsListOptions) ([]clientDomain.ExternalInfo, []string, error)
 	syncFn   func(root string, opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error)
 	addFn    func(root string, req usecase.ExternalAddRequest, opts usecase.ExternalsSyncOptions) (externals.Entry, []usecase.ExternalResult, error)
+	editFn   func(root string, req usecase.ExternalAddRequest, opts usecase.ExternalsSyncOptions) (externals.Entry, []usecase.ExternalResult, error)
 	removeFn func(root, path string, keep bool) (usecase.ExternalResult, error)
 	pinFn    func(root string, paths []string) ([]usecase.ExternalResult, error)
 	bumpFn   func(root string, paths []string, opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error)
@@ -48,6 +49,10 @@ func (s *stubExternals) Sync(_ context.Context, root string, opts usecase.Extern
 
 func (s *stubExternals) Add(_ context.Context, root string, req usecase.ExternalAddRequest, opts usecase.ExternalsSyncOptions) (externals.Entry, []usecase.ExternalResult, error) {
 	return s.addFn(root, req, opts)
+}
+
+func (s *stubExternals) Edit(_ context.Context, root string, req usecase.ExternalAddRequest, opts usecase.ExternalsSyncOptions) (externals.Entry, []usecase.ExternalResult, error) {
+	return s.editFn(root, req, opts)
 }
 
 func (s *stubExternals) Remove(_ context.Context, root, path string, keep bool) (usecase.ExternalResult, error) {
@@ -286,6 +291,50 @@ func TestServer_AddExternalDeclaredButNotSynced(t *testing.T) {
 	outcome := terminalEvent(t, stream.events()).GetResult().GetExternals()
 	require.EqualValues(t, 1, outcome.GetFailed())
 	require.Contains(t, outcome.GetError(), "lib: no permission")
+}
+
+func TestServer_EditExternal(t *testing.T) {
+	var got usecase.ExternalAddRequest
+	x := &stubExternals{editFn: func(_ string, req usecase.ExternalAddRequest, opts usecase.ExternalsSyncOptions) (externals.Entry, []usecase.ExternalResult, error) {
+		got = req
+		switch req.Path {
+		case "bad":
+			return externals.Entry{}, nil, clientDomain.NewUserError("bad is not an external")
+		case "denied":
+			failed := usecase.ExternalResult{Path: req.Path, Action: usecase.ExternalFailed, Err: errors.New("no permission")}
+			return externals.Entry{Path: req.Path}, []usecase.ExternalResult{failed}, &usecase.ExternalsSyncError{Failed: []usecase.ExternalResult{failed}}
+		}
+		r := usecase.ExternalResult{Path: req.Path, Action: usecase.ExternalSwitched, Commit: "c7"}
+		opts.Report(r)
+		return externals.Entry{Path: req.Path}, []usecase.ExternalResult{r}, nil
+	}}
+	srv, root := watchedExternalsServer(t, x)
+
+	stream := &opTestStream{ctx: context.Background()}
+	require.NoError(t, srv.EditExternal(&daemonpb.EditExternalRequest{
+		Root: root, Path: "lib", Url: "/o/lib", Branch: "dev", Commit: "c7", SourceRoot: "src", Sparse: []string{"a"}, Optional: true,
+	}, stream))
+	require.Equal(t, usecase.ExternalAddRequest{Path: "lib", URL: "/o/lib", Branch: "dev", Commit: "c7", Root: "src", Sparse: []string{"a"}, Optional: true}, got)
+	require.Len(t, externalEvents(stream.events()), 1)
+	outcome := terminalEvent(t, stream.events()).GetResult().GetExternals()
+	require.Equal(t, "switched", outcome.GetResults()[0].GetAction())
+
+	stream = &opTestStream{ctx: context.Background()}
+	require.NoError(t, srv.EditExternal(&daemonpb.EditExternalRequest{Root: root, Path: "denied", Url: "../x", Tag: "v1", Float: true}, stream))
+	require.True(t, got.Float)
+	outcome = terminalEvent(t, stream.events()).GetResult().GetExternals()
+	require.EqualValues(t, 1, outcome.GetFailed())
+
+	stream = &opTestStream{ctx: context.Background()}
+	require.NoError(t, srv.EditExternal(&daemonpb.EditExternalRequest{Root: root, Path: "bad", Url: "../x"}, stream))
+	require.Equal(t, "bad is not an external", failureOf(t, stream.events()).GetMessage())
+
+	plain := newExternalsServer(t, RepoOps{Update: &stubUpdateRunner{}}, nil, Accounts{})
+	_, err := plain.repos.watch(root)
+	require.NoError(t, err)
+	stream = &opTestStream{ctx: context.Background()}
+	require.NoError(t, plain.EditExternal(&daemonpb.EditExternalRequest{Root: root, Path: "lib"}, stream))
+	require.Contains(t, failureOf(t, stream.events()).GetMessage(), "not configured")
 }
 
 func TestServer_BumpExternals(t *testing.T) {

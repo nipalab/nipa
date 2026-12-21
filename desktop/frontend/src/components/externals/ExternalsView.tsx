@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, ChevronDown, ChevronRight, CircleArrowUp, Files, FolderOpen, Loader2, Pin, Plus, RefreshCw, Trash2, Zap } from "lucide-react";
+import { Boxes, CircleArrowUp, Files, FolderOpen, History, Loader2, Pencil, Pin, Plus, RefreshCw, Trash2, Zap } from "lucide-react";
 import { desktop, type External, type ExternalFiles, type ExternalResult, type NewExternal, type Repo } from "@/api/desktop";
-import { AddExternalDialog } from "@/components/changes/AddExternalDialog";
+import { ExternalDialog, type DialogMode } from "@/components/externals/ExternalDialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import type { Notify } from "@/hooks/useLocks";
+import { needsAttention } from "@/lib/externals";
 import { shortId } from "@/lib/history";
 import { useSimple } from "@/lib/mode";
-import { cn, errorMessage, readSetting, writeSetting } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
-
-const OPEN_KEY = "nipa.externals.open";
 
 export const externalsKey = (root: string) => ["externals", root];
 export const externalsStatusKey = (root: string) => ["externals-status", root];
@@ -89,29 +88,34 @@ export const externalRoot = (root: string, path: string): string => {
   return `${root.slice(0, end)}/${path}`;
 };
 
-type ExternalsPanelProps = {
+type ExternalsViewProps = {
   root: string;
+  // parentUrl is the clone's URL; relative external URLs resolve against it.
+  parentUrl: string;
   busy: boolean;
   notify: Notify;
   // refresh changes whenever the clone's status was re-read.
   refresh?: number;
   onSync?: (paths: string[], force?: boolean) => void;
   onAdd?: (input: NewExternal) => void;
+  // onEdit rewrites an external in place (Edit and Change version).
+  onEdit?: (input: NewExternal) => void;
   onBump?: (paths: string[]) => void;
   onOpenRepo?: (repo: Repo) => void;
 };
 
-// ExternalsPanel lists the nested working copies declared in .nipaexternals
-// (docs/EXTERNALS.md 4.8): path, pin and state, with Add, Sync (and Force
-// sync), Bump, Pin current, Files, Open as repository and Remove. Without
-// externals it shows only the Add header (advanced mode with onAdd), else
-// nothing.
-export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onBump, onOpenRepo }: ExternalsPanelProps) {
+type Editing = { mode: DialogMode; external?: External };
+
+// ExternalsView is the Externals tab: the nested working copies declared in
+// .nipaexternals (docs/EXTERNALS.md 4.8) with path, pin and state, and Add,
+// Edit, Change version, Sync, Pin current, Files and Open as repository;
+// Force sync, Bump and Remove in advanced mode only. Without externals it
+// explains them and offers Add.
+export function ExternalsView({ root, parentUrl, busy, notify, refresh, onSync, onAdd, onEdit, onBump, onOpenRepo }: ExternalsViewProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const simple = useSimple();
-  const [open, setOpenState] = useState(() => readSetting(OPEN_KEY) !== "closed");
-  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [keepFiles, setKeepFiles] = useState(false);
   const [forcing, setForcing] = useState<string | null>(null);
@@ -171,16 +175,19 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
   });
 
   const externals = list.data?.externals ?? [];
-  const canAdd = !!onAdd && !simple;
+  const advanced = !simple;
   const dialogs = (
     <>
-      {adding && onAdd && (
-        <AddExternalDialog
+      {editing && (
+        <ExternalDialog
+          mode={editing.mode}
+          parentUrl={parentUrl}
+          external={editing.external}
           busy={busy}
-          onCancel={() => setAdding(false)}
-          onAdd={(input) => {
-            setAdding(false);
-            onAdd(input);
+          onCancel={() => setEditing(null)}
+          onSubmit={(input) => {
+            setEditing(null);
+            (editing.mode === "add" ? onAdd : onEdit)?.(input);
           }}
         />
       )}
@@ -215,33 +222,55 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
       )}
     </>
   );
-  const addButton = canAdd && (
-    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAdding(true)} title={t("externalsPanel.addTitle")}>
+  const working = busy || pin.isPending || openRepo.isPending || remove.isPending;
+  const addButton = onAdd && (
+    <Button size="sm" variant="ghost" disabled={working} onClick={() => setEditing({ mode: "add" })} title={t("externalsPanel.addTitle")}>
       <Plus />
       {t("externalsPanel.add")}
     </Button>
   );
-  if (externals.length === 0) {
-    if (!canAdd || !list.isSuccess) return null;
+  if (list.isPending) {
     return (
-      <section aria-label={t("externalsPanel.externals")} className="flex shrink-0 items-center gap-2 border-t border-border bg-sidebar pr-2">
-        <span className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          <Boxes className="size-3.5" />
-          {t("externalsPanel.externals")}
-        </span>
-        {addButton}
+      <p className="flex items-center gap-2 p-5 text-[12px] text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" />
+        {t("externalsView.loading")}
+      </p>
+    );
+  }
+  if (list.isError) {
+    return (
+      <div role="alert" className="m-5 space-y-2 text-[12px]">
+        <p className="text-danger">{translate("externalsView.listFailed", { error: errorMessage(list.error) })}</p>
+        <Button size="sm" onClick={() => void list.refetch()}>
+          <RefreshCw />
+          {t("externalsView.retry")}
+        </Button>
+      </div>
+    );
+  }
+  const warnings = list.data.warnings;
+  if (externals.length === 0) {
+    return (
+      <section aria-label={t("externalsPanel.externals")} className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+        <Boxes className="size-8 text-muted-foreground" />
+        <h2 className="text-sm font-semibold">{t("externalsView.emptyTitle")}</h2>
+        <p className="max-w-md text-[12px] text-muted-foreground">{t("externalsView.emptyText")}</p>
+        {warnings.map((w) => (
+          <p key={w} className="text-[11px] text-warning">
+            {w}
+          </p>
+        ))}
+        {onAdd && (
+          <Button size="sm" variant="primary" disabled={working} onClick={() => setEditing({ mode: "add" })}>
+            <Plus />
+            {t("externalsView.addFirst")}
+          </Button>
+        )}
         {dialogs}
       </section>
     );
   }
-  const warnings = list.data?.warnings ?? [];
-  const attention = externals.filter((e) => e.state !== "ok" && e.state !== "optional" && e.state !== "outside sparse").length;
-  const setOpen = (next: boolean) => {
-    writeSetting(OPEN_KEY, next ? "open" : "closed");
-    setOpenState(next);
-  };
-  const Chevron = open ? ChevronDown : ChevronRight;
-  const working = busy || pin.isPending || openRepo.isPending || remove.isPending;
+  const attention = externals.filter(needsAttention).length;
   const bumpable = externals.some(canBump);
   const toggleFiles = (path: string) => {
     if (shown.includes(path)) return setShown(shown.filter((p) => p !== path));
@@ -250,18 +279,17 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
     setShown([...shown, path]);
   };
   return (
-    <section aria-label={t("externalsPanel.externals")} className="flex max-h-[45%] shrink-0 flex-col border-t border-border">
-      <div className="flex shrink-0 items-center gap-2 bg-sidebar pr-2">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          <Chevron className="size-3.5" />
+    <section aria-label={t("externalsPanel.externals")} className="flex h-full flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-1.5">
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           <Boxes className="size-3.5" />
           <span>
             {t("externalsPanel.externals")} <span className="font-normal">({externals.length})</span>
           </span>
           {attention > 0 && <span className="rounded-full bg-warning/20 px-1.5 text-[10px] font-normal normal-case tracking-normal text-warning">{t("externalsPanel.needAttention", { count: attention })}</span>}
-        </button>
+        </span>
         {addButton}
-        {onBump && !simple && bumpable && (
+        {onBump && advanced && bumpable && (
           <Button size="sm" variant="ghost" disabled={working} onClick={() => onBump([])} title={t("externalsPanel.bumpAllTitle")}>
             <CircleArrowUp />
             {t("externalsPanel.bumpAll")}
@@ -275,40 +303,40 @@ export function ExternalsPanel({ root, busy, notify, refresh, onSync, onAdd, onB
         )}
       </div>
       {dialogs}
-      {open && (
-        <ul className="min-h-0 flex-1 overflow-y-auto">
-          {warnings.map((w) => (
-            <li key={w} className="px-3 py-1 text-[11px] text-warning">
-              {w}
-            </li>
-          ))}
-          {externals.map((e) => (
-            <ExternalRow
-              key={e.path}
-              external={e}
-              busy={working}
-              onSync={onSync ? () => onSync([e.path]) : undefined}
-              onForce={onSync && !simple ? () => setForcing(e.path) : undefined}
-              onBump={onBump && !simple ? () => onBump([e.path]) : undefined}
-              onPin={() => pin.mutate(e.path)}
-              onOpen={() => openRepo.mutate(e.path)}
-              onRemove={
-                canAdd
-                  ? () => {
-                      setKeepFiles(false);
-                      setRemoving(e.path);
-                    }
-                  : undefined
-              }
-              filesShown={openShown.includes(e.path)}
-              onToggleFiles={() => toggleFiles(e.path)}
-              files={files.data?.externals.find((x) => x.path === e.path)?.files}
-              filesLoading={files.isFetching && !files.data}
-              filesError={files.isError ? errorMessage(files.error) : undefined}
-            />
-          ))}
-        </ul>
-      )}
+      <ul className="min-h-0 flex-1 overflow-y-auto">
+        {warnings.map((w) => (
+          <li key={w} className="px-4 py-1 text-[11px] text-warning">
+            {w}
+          </li>
+        ))}
+        {externals.map((e) => (
+          <ExternalRow
+            key={e.path}
+            external={e}
+            busy={working}
+            onSync={onSync ? () => onSync([e.path]) : undefined}
+            onForce={onSync && advanced ? () => setForcing(e.path) : undefined}
+            onBump={onBump && advanced ? () => onBump([e.path]) : undefined}
+            onEdit={onEdit ? () => setEditing({ mode: "edit", external: e }) : undefined}
+            onVersion={onEdit ? () => setEditing({ mode: "version", external: e }) : undefined}
+            onPin={() => pin.mutate(e.path)}
+            onOpen={() => openRepo.mutate(e.path)}
+            onRemove={
+              onAdd && advanced
+                ? () => {
+                    setKeepFiles(false);
+                    setRemoving(e.path);
+                  }
+                : undefined
+            }
+            filesShown={openShown.includes(e.path)}
+            onToggleFiles={() => toggleFiles(e.path)}
+            files={files.data?.externals.find((x) => x.path === e.path)?.files}
+            filesLoading={files.isFetching && !files.data}
+            filesError={files.isError ? errorMessage(files.error) : undefined}
+          />
+        ))}
+      </ul>
     </section>
   );
 }
@@ -319,6 +347,8 @@ type ExternalRowProps = {
   onSync?: () => void;
   onForce?: () => void;
   onBump?: () => void;
+  onEdit?: () => void;
+  onVersion?: () => void;
   onPin: () => void;
   onOpen: () => void;
   onRemove?: () => void;
@@ -329,12 +359,12 @@ type ExternalRowProps = {
   filesError?: string;
 };
 
-function ExternalRow({ external: e, busy, onSync, onForce, onBump, onPin, onOpen, onRemove, filesShown, onToggleFiles, files, filesLoading, filesError }: ExternalRowProps) {
+function ExternalRow({ external: e, busy, onSync, onForce, onBump, onEdit, onVersion, onPin, onOpen, onRemove, filesShown, onToggleFiles, files, filesLoading, filesError }: ExternalRowProps) {
   const { t } = useTranslation();
   const at = e.checkedOut ? translate("externalsPanel.at", { commit: shortId(e.checkedOut) }) : t("externalsPanel.notCheckedOut");
   return (
     <li className="border-b border-border text-[12px] last:border-b-0">
-      <div className="flex items-center gap-1.5 px-3 py-1.5">
+      <div className="flex items-center gap-1.5 px-4 py-2">
         <span className="min-w-0 flex-1" title={e.url}>
           <span className="block truncate font-medium">{e.path}</span>
           <span className="block truncate text-[11px] text-muted-foreground">
@@ -345,6 +375,17 @@ function ExternalRow({ external: e, busy, onSync, onForce, onBump, onPin, onOpen
         <span className={cn("shrink-0 rounded-full px-1.5 text-[10px]", stateTone(e.state))} title={e.detail || undefined}>
           {stateLabel(e.state)}
         </span>
+        {onVersion && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={onVersion} aria-label={translate("externalsView.versionPath", { path: e.path })} title={t("externalsView.versionTitle")}>
+            <History />
+            {t("externalsView.version")}
+          </Button>
+        )}
+        {onEdit && (
+          <Button size="icon" variant="ghost" disabled={busy} onClick={onEdit} aria-label={translate("externalsView.editPath", { path: e.path })} title={t("externalsView.edit")}>
+            <Pencil />
+          </Button>
+        )}
         {onSync && (
           <Button size="icon" variant="ghost" disabled={busy} onClick={onSync} aria-label={translate("externalsPanel.syncPath", { path: e.path })} title={t("externalsPanel.sync")}>
             <RefreshCw />
@@ -420,7 +461,7 @@ function ExternalFileList({ path, files, loading, error }: { path: string; files
       );
   }
   return (
-    <div role="group" aria-label={translate("externalsPanel.filesOf", { path })} className="max-h-40 overflow-y-auto bg-background/40 px-3 pb-2 pl-6 text-[11px]">
+    <div role="group" aria-label={translate("externalsPanel.filesOf", { path })} className="max-h-60 overflow-y-auto bg-background/40 px-4 pb-2 pl-7 text-[11px]">
       {body}
     </div>
   );

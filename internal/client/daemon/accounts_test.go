@@ -30,6 +30,20 @@ type remoteService struct {
 	err       error
 	dirReq    *pb.ListDirectoryRequest
 	branchReq *pb.GetListBranchRequest
+	tags      []*pb.Tag
+	tagReq    *pb.ListTagsRequest
+	commits   []*pb.CommitLogEntry
+	logReq    *pb.GetCommitLogRequest
+}
+
+func (r *remoteService) ListTags(_ context.Context, req *pb.ListTagsRequest, _ ...grpc.CallOption) (*pb.ListTagsResponse, error) {
+	r.tagReq = req
+	return &pb.ListTagsResponse{Tags: r.tags}, r.err
+}
+
+func (r *remoteService) GetCommitLog(_ context.Context, req *pb.GetCommitLogRequest, _ ...grpc.CallOption) (*pb.GetCommitLogResponse, error) {
+	r.logReq = req
+	return &pb.GetCommitLogResponse{Branch: req.GetBranch(), Commits: r.commits}, r.err
 }
 
 func (r *remoteService) ListMyProjects(context.Context, *pb.ListMyProjectsRequest, ...grpc.CallOption) (*pb.ListMyProjectsResponse, error) {
@@ -207,6 +221,50 @@ func TestServer_RemoteBrowsing(t *testing.T) {
 	_, err = srv.RemoteTree(ctx, &daemonpb.RemoteTreeRequest{Server: "h", Branch: "x"})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }
+
+func TestServer_RemoteVersions(t *testing.T) {
+	ctx := context.Background()
+	svc := &remoteService{
+		tags:    []*pb.Tag{{Name: "v2", CommitId: "c2"}},
+		commits: []*pb.CommitLogEntry{{CommitId: "c9", Message: "fix"}},
+		entries: []*pb.DirectoryEntry{{Name: "src", IsDir: true}, {Name: ".nipaexternals", SizeBytes: 40}},
+	}
+	var dialed []string
+	accounts, _ := remoteAccounts(svc, &dialed)
+	srv := accountServer(t, accounts, RepoOps{})
+	project := &pb.ProjectContext{Org: "studio", Project: "engine"}
+
+	tags, err := srv.RemoteTags(ctx, &daemonpb.RemoteTagsRequest{Server: "https://other.test", Request: &pb.ListTagsRequest{Context: project, Limit: 50, LastId: ptrTo("t1")}})
+	require.NoError(t, err)
+	require.Equal(t, "v2", tags.GetResponse().GetTags()[0].GetName())
+	require.Equal(t, "engine", svc.tagReq.GetContext().GetProject())
+	require.Equal(t, "t1", svc.tagReq.GetLastId())
+	require.Equal(t, []string{"https://other.test"}, dialed)
+
+	commits, err := srv.RemoteCommits(ctx, &daemonpb.RemoteCommitsRequest{Server: "h", Request: &pb.GetCommitLogRequest{Context: project, Branch: "dev", Limit: 51}})
+	require.NoError(t, err)
+	require.Equal(t, "c9", commits.GetResponse().GetCommits()[0].GetCommitId())
+	require.Equal(t, "dev", svc.logReq.GetBranch())
+	require.EqualValues(t, 51, svc.logReq.GetLimit())
+
+	tree, err := srv.RemoteTree(ctx, &daemonpb.RemoteTreeRequest{Server: "h", Org: "studio", Project: "engine", Branch: "c9"})
+	require.NoError(t, err)
+	require.True(t, tree.GetHasExternals())
+	require.Equal(t, "c9", svc.dirReq.GetRevision())
+
+	_, err = srv.RemoteTags(ctx, &daemonpb.RemoteTagsRequest{Server: "h"})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = srv.RemoteCommits(ctx, &daemonpb.RemoteCommitsRequest{Server: "h", Request: &pb.GetCommitLogRequest{}})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+
+	svc.err = status.Error(codes.PermissionDenied, "no read access")
+	_, err = srv.RemoteTags(ctx, &daemonpb.RemoteTagsRequest{Server: "h", Request: &pb.ListTagsRequest{Context: project}})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	_, err = srv.RemoteCommits(ctx, &daemonpb.RemoteCommitsRequest{Server: "h", Request: &pb.GetCommitLogRequest{Context: project}})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+}
+
+func ptrTo[T any](v T) *T { return &v }
 
 func TestServer_RemoteConnectionFailures(t *testing.T) {
 	ctx := context.Background()

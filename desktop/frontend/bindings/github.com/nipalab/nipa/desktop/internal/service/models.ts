@@ -195,6 +195,12 @@ export interface CloneRequest {
     "branch": string;
     "sparse": string[] | null;
     "target": string;
+
+    /**
+     * Externals is the externals step after the clone: "" or default (the
+     * non-optional ones), all (optional ones too) or none.
+     */
+    "externals": string;
 }
 
 export interface CodeRange {
@@ -336,6 +342,12 @@ export interface Draft {
 export interface External {
     "path": string;
     "url": string;
+
+    /**
+     * Resolved is the canonical clone URL (origin/org/project[/path]) the
+     * URL names, relative forms resolved against the clone's own URL.
+     */
+    "resolved"?: string;
 
     /**
      * Pin is the display form: "commit x", "tag v1", "branch main (floating)";
@@ -1284,6 +1296,12 @@ export interface RemoteListing {
     "dirs": RemoteDir[] | null;
     "files": number;
     "fileBytes": number;
+
+    /**
+     * HasExternals: the folder holds a .nipaexternals file (at the root, the
+     * project declares externals).
+     */
+    "hasExternals": boolean;
 }
 
 export interface RemoteProject {
@@ -1293,6 +1311,15 @@ export interface RemoteProject {
     "project": string;
     "name": string;
     "description": string;
+}
+
+/**
+ * RemoteTagsPage is one page of a project's release tags on a server, newest
+ * first. Next is the opaque cursor of the following page, empty on the last.
+ */
+export interface RemoteTagsPage {
+    "tags": Tag[] | null;
+    "next": string;
 }
 
 export interface Repo {

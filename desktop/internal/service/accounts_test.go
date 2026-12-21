@@ -3,14 +3,17 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
 	"github.com/nipalab/nipa/internal/grpc/pb"
@@ -29,6 +32,20 @@ type accountDaemon struct {
 	treeReq  *daemonpb.RemoteTreeRequest
 	cloneOps []*daemonpb.OpEvent
 	cloneErr error
+	tags     []*pb.Tag
+	tagsReq  *daemonpb.RemoteTagsRequest
+	commits  []*pb.CommitLogEntry
+	logReq   *daemonpb.RemoteCommitsRequest
+}
+
+func (d *accountDaemon) RemoteTags(_ context.Context, req *daemonpb.RemoteTagsRequest, _ ...grpc.CallOption) (*daemonpb.RemoteTagsResponse, error) {
+	d.tagsReq = req
+	return &daemonpb.RemoteTagsResponse{Response: &pb.ListTagsResponse{Tags: d.tags}}, d.err
+}
+
+func (d *accountDaemon) RemoteCommits(_ context.Context, req *daemonpb.RemoteCommitsRequest, _ ...grpc.CallOption) (*daemonpb.RemoteCommitsResponse, error) {
+	d.logReq = req
+	return &daemonpb.RemoteCommitsResponse{Response: &pb.GetCommitLogResponse{Commits: d.commits}}, d.err
 }
 
 func (d *accountDaemon) AccountStatus(_ context.Context, req *daemonpb.AccountStatusRequest, _ ...grpc.CallOption) (*daemonpb.AccountStatusResponse, error) {
@@ -58,7 +75,7 @@ func (d *accountDaemon) RemoteBranches(context.Context, *daemonpb.RemoteBranches
 
 func (d *accountDaemon) RemoteTree(_ context.Context, req *daemonpb.RemoteTreeRequest, _ ...grpc.CallOption) (*daemonpb.RemoteTreeResponse, error) {
 	d.treeReq = req
-	return &daemonpb.RemoteTreeResponse{Dirs: []*daemonpb.RemoteTreeDir{{Name: "art", Path: "art"}}, Files: 2, FileBytes: 30}, d.err
+	return &daemonpb.RemoteTreeResponse{Dirs: []*daemonpb.RemoteTreeDir{{Name: "art", Path: "art"}}, Files: 2, FileBytes: 30, HasExternals: true}, d.err
 }
 
 func (d *accountDaemon) Clone(_ context.Context, req *daemonpb.CloneRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
@@ -110,7 +127,7 @@ func TestService_Accounts(t *testing.T) {
 	assert.Equal(t, []RemoteBranch{{Name: "main", IsDefault: true, Protected: true}, {Name: "feature"}}, branches)
 	tree, err := svc.RemoteTree(ctx, "studio.test", "studio", "game", "feature", "art")
 	require.NoError(t, err)
-	assert.Equal(t, &RemoteListing{Dirs: []RemoteDir{{Name: "art", Path: "art"}}, Files: 2, FileBytes: 30}, tree)
+	assert.Equal(t, &RemoteListing{Dirs: []RemoteDir{{Name: "art", Path: "art"}}, Files: 2, FileBytes: 30, HasExternals: true}, tree)
 	assert.Equal(t, "feature", d.treeReq.GetBranch())
 
 	d.err = status.Error(codes.Unauthenticated, "unable to get access token")
@@ -174,8 +191,9 @@ func TestService_Clone(t *testing.T) {
 		{Event: &daemonpb.OpEvent_Progress{Progress: &daemonpb.OpProgress{Phase: "download", ObjectsDone: 1, ObjectsTotal: 2}}},
 		syncResult("main"),
 	}
-	repo, err := svc.Clone(ctx, CloneRequest{Server: "studio.test", Org: "studio", Project: "game", Branch: "main", Sparse: []string{"art"}, Target: target + "/"})
+	repo, err := svc.Clone(ctx, CloneRequest{Server: "studio.test", Org: "studio", Project: "game", Branch: "main", Sparse: []string{"art"}, Target: target + "/", Externals: "none"})
 	require.NoError(t, err)
+	assert.Equal(t, "none", d.clone.GetExternals())
 	assert.Equal(t, target, repo.Root)
 	assert.Equal(t, "http://studio.test/studio/game", d.clone.GetUrl())
 	assert.Equal(t, []string{"art"}, d.clone.GetSparse())
@@ -222,4 +240,58 @@ func TestService_SetSparseAndFolders(t *testing.T) {
 	dir, err := svc.ChooseFolder(ctx, "x")
 	require.NoError(t, err)
 	assert.Equal(t, "/picked/x", dir)
+}
+
+func TestService_RemoteVersions(t *testing.T) {
+	svc, d, _ := newAccounts(t)
+	at := time.Date(2026, 12, 1, 10, 0, 0, 123456789, time.UTC)
+	for i := range remoteVersionPage + 1 {
+		d.tags = append(d.tags, &pb.Tag{Id: fmt.Sprintf("t%d", i), Name: fmt.Sprintf("v%d", i), CommitId: "c", CreatedAt: timestamppb.New(at)})
+		d.commits = append(d.commits, &pb.CommitLogEntry{CommitId: fmt.Sprintf("c%d", i), Message: "m", AuthorName: "Ann"})
+	}
+	tags, err := svc.RemoteTags(ctx, "https://other.test", "studio", "engine", "")
+	require.NoError(t, err)
+	require.Len(t, tags.Tags, remoteVersionPage)
+	assert.Equal(t, "v0", tags.Tags[0].Name)
+	assert.Equal(t, fmt.Sprintf("%d:t%d", at.UnixNano(), remoteVersionPage-1), tags.Next)
+	assert.Equal(t, "https://other.test", d.tagsReq.GetServer())
+	assert.Equal(t, "engine", d.tagsReq.GetRequest().GetContext().GetProject())
+	assert.EqualValues(t, remoteVersionPage+1, d.tagsReq.GetRequest().GetLimit())
+	assert.Nil(t, d.tagsReq.GetRequest().LastId)
+
+	d.tags = d.tags[:2]
+	tags, err = svc.RemoteTags(ctx, "h", "studio", "engine", tagCursor(at, "t49"))
+	require.NoError(t, err)
+	assert.Empty(t, tags.Next)
+	assert.Equal(t, "t49", d.tagsReq.GetRequest().GetLastId())
+	assert.True(t, d.tagsReq.GetRequest().GetLastCreatedAt().AsTime().Equal(at), "the cursor keeps nanoseconds")
+	for _, bad := range []string{"x", "1:", "nan:t1"} {
+		_, err = svc.RemoteTags(ctx, "h", "o", "p", bad)
+		assert.Error(t, err, bad)
+	}
+
+	page, err := svc.RemoteCommits(ctx, "h", "studio", "engine", "dev", "")
+	require.NoError(t, err)
+	require.Len(t, page.Commits, remoteVersionPage)
+	assert.Equal(t, fmt.Sprintf("c%d", remoteVersionPage), page.Next)
+	assert.Equal(t, "Ann", page.Commits[0].Author)
+	assert.Equal(t, "dev", d.logReq.GetRequest().GetBranch())
+	assert.Nil(t, d.logReq.GetRequest().StartCommitId)
+	d.commits = d.commits[:1]
+	page, err = svc.RemoteCommits(ctx, "h", "studio", "engine", "", "c50")
+	require.NoError(t, err)
+	assert.Empty(t, page.Next)
+	assert.Equal(t, "c50", d.logReq.GetRequest().GetStartCommitId())
+
+	d.err = status.Error(codes.PermissionDenied, "no read access")
+	_, err = svc.RemoteTags(ctx, "h", "o", "p", "")
+	assert.EqualError(t, err, "no read access")
+	_, err = svc.RemoteCommits(ctx, "h", "o", "p", "", "")
+	assert.EqualError(t, err, "no read access")
+
+	down := New(func(context.Context) (Session, error) { return nil, errors.New("no daemon") }, &memStore{}, nil)
+	_, err = down.RemoteTags(ctx, "h", "o", "p", "")
+	assert.Error(t, err)
+	_, err = down.RemoteCommits(ctx, "h", "o", "p", "", "")
+	assert.Error(t, err)
 }

@@ -455,3 +455,73 @@ func TestExternalsEdit_ReRootedRefused(t *testing.T) {
 	_, err = fx.x.Pin(context.Background(), fx.root, nil)
 	require.ErrorContains(t, err, "re-rooted")
 }
+
+func TestExternalsEdit(t *testing.T) {
+	fx := newExtFixture(t, "# shared\nengine ../engine commit=1 branch=main future=x # pinned\nopt ../opt commit=4 optional\nlast ../last commit=2\n")
+	fx.ops.tags["v2"] = "22"
+	fx.ops.heads["engine"] = "50"
+	fx.mustSync(ExternalsSyncOptions{})
+	ctx := context.Background()
+
+	// A tag: the commit it names is recorded, unknown options are kept, the
+	// other lines stay as they were and the copy is switched.
+	e, results, err := fx.x.Edit(ctx, fx.root, ExternalAddRequest{Path: "engine", URL: "../engine", Tag: "v2"}, ExternalsSyncOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "22", e.Commit)
+	require.Equal(t, "v2", e.Tag)
+	require.Equal(t, "# shared\nengine ../engine commit=22 tag=v2 future=x\nopt ../opt commit=4 optional\nlast ../last commit=2\n", fx.file())
+	require.Equal(t, []string{externals.FileName}, fx.staged())
+	require.Equal(t, map[string]string{"engine": ExternalSwitched}, actions(results))
+	require.Equal(t, "22", fx.nested("engine").commitID())
+
+	// A branch head (pinned), a commit with its branch, and a floating branch.
+	e, _, err = fx.x.Edit(ctx, fx.root, ExternalAddRequest{Path: "engine", URL: "../engine", Branch: "dev"}, ExternalsSyncOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "50", e.Commit)
+	require.Equal(t, "dev", e.Branch)
+	e, _, err = fx.x.Edit(ctx, fx.root, ExternalAddRequest{Path: "engine/", URL: "../engine", Branch: "dev", Commit: "7", Root: "src", Sparse: []string{"a"}}, ExternalsSyncOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "engine", e.Path)
+	require.Contains(t, fx.file(), "engine ../engine commit=7 branch=dev root=src sparse=a future=x\n")
+	require.Equal(t, "src", fx.nested("engine").cfg.Root, "a changed root replaces the clean copy")
+	e, _, err = fx.x.Edit(ctx, fx.root, ExternalAddRequest{Path: "engine", URL: "../engine", Branch: "dev", Float: true, Sparse: []string{}}, ExternalsSyncOptions{})
+	require.NoError(t, err)
+	require.True(t, e.Float)
+	require.Empty(t, e.Commit)
+	require.Nil(t, e.Sparse)
+
+	// An unchanged pin is written back as it was, tag and commit included.
+	e, _, err = fx.x.Edit(ctx, fx.root, ExternalAddRequest{Path: "last", URL: "../last", Commit: "2", Tag: "v0", Branch: "main"}, ExternalsSyncOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "2", e.Commit)
+	require.Contains(t, fx.file(), "last ../last commit=2 tag=v0 branch=main\n")
+	require.NotContains(t, fx.ops.calls, "tag last", "a given commit is not resolved again")
+
+	// An optional entry that was not checked out stays so.
+	_, results, err = fx.x.Edit(ctx, fx.root, ExternalAddRequest{Path: "opt", URL: "../opt", Commit: "5", Optional: true}, ExternalsSyncOptions{})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"opt": ExternalSkippedOpt}, actions(results))
+	require.Nil(t, fx.nested("opt"))
+
+	for _, tc := range []struct {
+		req  ExternalAddRequest
+		want string
+	}{
+		{ExternalAddRequest{Path: "engine", URL: "../engine", Tag: "v1", Float: true, Branch: "main"}, "--float follows a branch head"},
+		{ExternalAddRequest{Path: "nope", URL: "../nope"}, "not an external"},
+		{ExternalAddRequest{Path: "last", URL: ""}, ""},
+		{ExternalAddRequest{Path: "last", URL: "../last", Root: "../up"}, ""},
+		{ExternalAddRequest{Path: "last", URL: "../last", Tag: "missing"}, "tag missing not found"},
+	} {
+		_, _, err := fx.x.Edit(ctx, fx.root, tc.req, ExternalsSyncOptions{})
+		require.Error(t, err, tc.req.Path)
+		require.ErrorContains(t, err, tc.want)
+	}
+	require.Contains(t, fx.file(), "last ../last commit=2 tag=v0 branch=main\n", "a refused edit leaves the line")
+
+	fx.setConfig(func(cfg *clientDomain.Config) {
+		cfg.Head = &clientDomain.HeadRef{Kind: clientDomain.HeadKindTag, Name: "v1"}
+	})
+	_, _, err = fx.x.Edit(ctx, fx.root, ExternalAddRequest{Path: "last", URL: "../last", Commit: "3"}, ExternalsSyncOptions{})
+	require.ErrorContains(t, err, "HEAD is detached")
+}

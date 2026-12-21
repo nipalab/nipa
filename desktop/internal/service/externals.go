@@ -13,6 +13,9 @@ import (
 type External struct {
 	Path string `json:"path"`
 	URL  string `json:"url"`
+	// Resolved is the canonical clone URL (origin/org/project[/path]) the
+	// URL names, relative forms resolved against the clone's own URL.
+	Resolved string `json:"resolved,omitempty"`
 	// Pin is the display form: "commit x", "tag v1", "branch main (floating)";
 	// empty when the entry has none.
 	Pin        string   `json:"pin"`
@@ -136,6 +139,19 @@ func (s *Service) AddExternal(ctx context.Context, root string, in ExternalInput
 	})
 }
 
+// EditExternal rewrites the external mounted at in.Path in place (URL,
+// version, root, sparse set, optional; the version resolved like
+// AddExternal), stages .nipaexternals and syncs that external. The outcome's
+// Externals carries the result.
+func (s *Service) EditExternal(ctx context.Context, root string, in ExternalInput) (OpOutcome, error) {
+	return s.runOp(ctx, root, "editExternal", func(c daemonpb.NipaDaemonClient) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
+		return c.EditExternal(ctx, &daemonpb.EditExternalRequest{
+			Root: root, Path: in.Path, Url: in.URL, Branch: in.Branch, Tag: in.Tag, Commit: in.Commit,
+			Float: in.Float, SourceRoot: in.Root, Sparse: in.Sparse, Optional: in.Optional,
+		})
+	})
+}
+
 // BumpExternals moves the pinned entries with a branch= (paths, every such
 // entry when empty) to their branch head, syncs them and stages the file.
 // force overwrites local changes inside the nested copies.
@@ -186,6 +202,7 @@ func toExternals(list []*daemonpb.ExternalInfo) []External {
 		out = append(out, External{
 			Path:       e.GetPath(),
 			URL:        e.GetUrl(),
+			Resolved:   e.GetResolved(),
 			Pin:        e.GetPin(),
 			Commit:     e.GetCommit(),
 			Tag:        e.GetTag(),

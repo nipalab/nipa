@@ -990,7 +990,7 @@ message RemoteTreeRequest {
     string server = 1;
     string org = 2;
     string project = 3;
-    string branch = 4; // empty: the default branch
+    string branch = 4; // branch name or commit id (base36); empty: the default branch
     string path = 5; // directory to list; empty is the root
 }
 
@@ -1003,6 +1003,29 @@ message RemoteTreeResponse {
     repeated RemoteTreeDir dirs = 1;
     int64 files = 2; // files directly in the directory
     int64 file_bytes = 3;
+    bool has_externals = 4; // the directory holds a .nipaexternals file (meaningful at the root)
+}
+
+// RemoteTagsRequest lists a project's release tags on a server, newest
+// first; request.context names the project (org, project).
+message RemoteTagsRequest {
+    string server = 1;
+    greet.ListTagsRequest request = 2;
+}
+
+message RemoteTagsResponse {
+    greet.ListTagsResponse response = 1;
+}
+
+// RemoteCommitsRequest lists a branch's commits on a server, newest first
+// (GetCommitLog); request.context names the project.
+message RemoteCommitsRequest {
+    string server = 1;
+    greet.GetCommitLogRequest request = 2;
+}
+
+message RemoteCommitsResponse {
+    greet.GetCommitLogResponse response = 1;
 }
 
 message CloneRequest {
@@ -1361,6 +1384,21 @@ message AddExternalRequest {
     bool optional = 10;
 }
 
+// EditExternalRequest rewrites the entry mounted at path in place: every
+// field is the entry's new value, resolved like AddExternalRequest.
+message EditExternalRequest {
+    string root = 1;
+    string path = 2;
+    string url = 3;
+    string branch = 4;
+    string tag = 5;
+    string commit = 6;
+    bool float = 7;
+    string source_root = 8; // root= (a project folder to mount)
+    repeated string sparse = 9;
+    bool optional = 10;
+}
+
 message RemoveExternalRequest {
     string root = 1;
     string path = 2;
@@ -1459,6 +1497,8 @@ service NipaDaemon {
     rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
     rpc RemoteBranches(RemoteBranchesRequest) returns (RemoteBranchesResponse);
     rpc RemoteTree(RemoteTreeRequest) returns (RemoteTreeResponse);
+    rpc RemoteTags(RemoteTagsRequest) returns (RemoteTagsResponse);
+    rpc RemoteCommits(RemoteCommitsRequest) returns (RemoteCommitsResponse);
     rpc Clone(CloneRequest) returns (stream OpEvent);
     rpc SetSparse(SetSparseRequest) returns (stream OpEvent);
     rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
@@ -1477,6 +1517,7 @@ service NipaDaemon {
     rpc ListExternals(ListExternalsRequest) returns (ListExternalsResponse);
     rpc SyncExternals(SyncExternalsRequest) returns (stream OpEvent);
     rpc AddExternal(AddExternalRequest) returns (stream OpEvent);
+    rpc EditExternal(EditExternalRequest) returns (stream OpEvent);
     rpc RemoveExternal(RemoveExternalRequest) returns (RemoveExternalResponse);
     rpc PinExternals(PinExternalsRequest) returns (ExternalsOutcome);
     rpc BumpExternals(BumpExternalsRequest) returns (stream OpEvent);

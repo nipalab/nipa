@@ -142,8 +142,11 @@ export function createService(scenario: string): typeof Real {
               ],
               files: 12,
               fileBytes: 48_000,
+              hasExternals: true,
             },
       ),
+    RemoteTags: () => ok({ tags: clone(d.tags), next: "" }),
+    RemoteCommits: () => ok({ commits: clone(d.commits), next: "" }),
     ChooseFolder: () => ok("/home/alex/studio"),
     ChooseProgram: () => ok("/usr/bin/gimp"),
     SetSparse: () => ok(done),
@@ -166,6 +169,7 @@ export function createService(scenario: string): typeof Real {
         warnings: [],
       }),
     AddExternal: (_root, input) => ok({ externals: { results: [{ path: input.path, action: "cloned", commit: "7qq1x0aa2b" }], warnings: [], failed: 0 } }),
+    EditExternal: (_root, input) => ok({ externals: { results: [{ path: input.path, action: "switched", commit: input.commit || "c11" }], warnings: [], failed: 0 } }),
     BumpExternals: (_root, paths) => {
       const picked = d.externals.filter((e) => e.branch && e.commit && (!paths?.length || paths.includes(e.path)));
       return ok({ externals: { results: picked.map((e) => ({ path: e.path, action: "up to date", commit: e.commit })), warnings: [], failed: 0 } });

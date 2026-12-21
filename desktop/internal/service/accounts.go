@@ -43,6 +43,9 @@ type RemoteListing struct {
 	Dirs      []RemoteDir `json:"dirs"`
 	Files     int64       `json:"files"`
 	FileBytes int64       `json:"fileBytes"`
+	// HasExternals: the folder holds a .nipaexternals file (at the root, the
+	// project declares externals).
+	HasExternals bool `json:"hasExternals"`
 }
 
 // CloneRequest describes a checkout: Target is the new folder, Sparse the
@@ -54,6 +57,9 @@ type CloneRequest struct {
 	Branch  string   `json:"branch"`
 	Sparse  []string `json:"sparse"`
 	Target  string   `json:"target"`
+	// Externals is the externals step after the clone: "" or default (the
+	// non-optional ones), all (optional ones too) or none.
+	Externals string `json:"externals"`
 }
 
 func (s *Service) daemon(ctx context.Context) (daemonpb.NipaDaemonClient, error) {
@@ -166,7 +172,8 @@ func (s *Service) RemoteBranches(ctx context.Context, server, org, project strin
 	return out, nil
 }
 
-// RemoteTree lists the folders of one directory on the server.
+// RemoteTree lists the folders of one directory on the server at a branch or
+// commit id (empty: the default branch).
 func (s *Service) RemoteTree(ctx context.Context, server, org, project, branch, path string) (*RemoteListing, error) {
 	client, err := s.daemon(ctx)
 	if err != nil {
@@ -176,7 +183,7 @@ func (s *Service) RemoteTree(ctx context.Context, server, org, project, branch, 
 	if err != nil {
 		return nil, s.daemonCall(err)
 	}
-	out := &RemoteListing{Dirs: make([]RemoteDir, 0, len(res.GetDirs())), Files: res.GetFiles(), FileBytes: res.GetFileBytes()}
+	out := &RemoteListing{Dirs: make([]RemoteDir, 0, len(res.GetDirs())), Files: res.GetFiles(), FileBytes: res.GetFileBytes(), HasExternals: res.GetHasExternals()}
 	for _, d := range res.GetDirs() {
 		out.Dirs = append(out.Dirs, RemoteDir{Name: d.GetName(), Path: d.GetPath()})
 	}
@@ -213,7 +220,7 @@ func (s *Service) Clone(ctx context.Context, req CloneRequest) (*Repo, error) {
 	}
 	url := base + "/" + req.Org + "/" + req.Project
 	_, err = s.streamOp(ctx, client, target, "clone", func(c daemonpb.NipaDaemonClient) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
-		return c.Clone(ctx, &daemonpb.CloneRequest{Url: url, Branch: req.Branch, Sparse: req.Sparse, Target: target})
+		return c.Clone(ctx, &daemonpb.CloneRequest{Url: url, Branch: req.Branch, Sparse: req.Sparse, Target: target, Externals: req.Externals})
 	})
 	if err != nil {
 		return nil, err

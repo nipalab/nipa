@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDiff as FileDiffIcon, GitCommitHorizontal, Loader2, Tag, X } from "lucide-react";
-import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type NewExternal, type Repo, type Shelf, type ShelveInput } from "@/api/desktop";
+import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type Shelf, type ShelveInput } from "@/api/desktop";
 import { CommitBox, type LockIssue } from "@/components/changes/CommitBox";
 import { DiffViewer } from "@/components/changes/DiffViewer";
 import { FileList, type IgnoreRequest, type Selection } from "@/components/changes/FileList";
@@ -11,7 +11,8 @@ import { ReferrerNote, useStageGuard } from "@/components/changes/DeleteSafety";
 import { GitignoreOffer } from "@/components/changes/GitignoreOffer";
 import { ShelveDialog } from "@/components/changes/ShelveDialog";
 import { ShelvesPanel, type ShelfPick } from "@/components/changes/ShelvesPanel";
-import { ExternalsPanel, externalsKey } from "@/components/changes/ExternalsPanel";
+import { ExternalsNotice } from "@/components/externals/ExternalsNotice";
+import { externalsKey } from "@/components/externals/ExternalsView";
 import { Button } from "@/components/ui/button";
 import { InsightPanel } from "@/components/files/AssetInsight";
 import { ConfirmDialog } from "@/components/ui/confirm";
@@ -50,10 +51,8 @@ type ChangesViewProps = {
   notify: Notify;
   onOpenFile?: (path: string) => void;
   focusMessage?: number;
-  onSyncExternals?: (paths: string[], force?: boolean) => void;
-  onAddExternal?: (input: NewExternal) => void;
-  onBumpExternals?: (paths: string[]) => void;
-  onOpenRepo?: (repo: Repo) => void;
+  // onShowExternals opens the Externals tab (from the attention notice).
+  onShowExternals?: () => void;
 };
 
 const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((k) => typeof k === "string");
@@ -75,7 +74,7 @@ function stillListed(c: ChangeSet, sel: Selection | null): Selection | null {
   return other.some((f) => f.path === sel.path) ? { path: sel.path, staged: !sel.staged } : null;
 }
 
-export function ChangesView({ root, op, message, onMessage, onPush, onShelve, onApplyShelf, onCancelOp, onError, notify, onOpenFile, focusMessage, onSyncExternals, onAddExternal, onBumpExternals, onOpenRepo }: ChangesViewProps) {
+export function ChangesView({ root, op, message, onMessage, onPush, onShelve, onApplyShelf, onCancelOp, onError, notify, onOpenFile, focusMessage, onShowExternals }: ChangesViewProps) {
   const { t } = useTranslation();
   const maintenance = useMaintenance();
   const simple = useSimple();
@@ -274,7 +273,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
             onToggleFolder={toggleFolder}
           />
         )}
-        <ExternalsPanel root={root} busy={busy} notify={notify} refresh={changes.dataUpdatedAt} onSync={onSyncExternals} onAdd={onAddExternal} onBump={onBumpExternals} onOpenRepo={onOpenRepo} />
+        <ExternalsNotice externals={c.externals} onShow={onShowExternals} />
         {onApplyShelf && <ShelvesPanel root={root} busy={busy} picked={shelfPick} onPick={setShelfPick} onApply={onApplyShelf} onError={onError} />}
         <CommitBox
           stagedCount={c.staged.length}

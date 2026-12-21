@@ -629,7 +629,8 @@ export const diskUsage = (root: string): DiskUsage => {
 export const externals: External[] = [
   {
     path: "Packages/com.studio.shared",
-    url: "https://nipa.studio.dev/studio/shared-tools",
+    url: "../launcher",
+    resolved: `https://${SERVER}/acme/launcher`,
     pin: "commit 4fz1k9q2xa",
     commit: "4fz1k9q2xa",
     branch: "main",
@@ -641,6 +642,7 @@ export const externals: External[] = [
   {
     path: "ThirdParty/Physics",
     url: "https://nipa.studio.dev/vendor/physics",
+    resolved: "https://nipa.studio.dev/vendor/physics",
     pin: "tag v2.3",
     tag: "v2.3",
     sparse: [],

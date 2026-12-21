@@ -129,17 +129,8 @@ func (x *Externals) prepareAdd(ctx context.Context, l *editLevel, req ExternalAd
 		return e, clientDomain.NewUserError(fmt.Sprintf("%s is already an external", e.Path)).
 			WithHint("change its pin with pin or bump, or remove it first", "nipa externals remove "+e.Path)
 	}
-	// Validate the shape (path, URL, options) with a placeholder pin before
-	// any network call; the real pin replaces it.
-	probe := e
-	if !probe.Pinned() && !probe.Float && probe.Tag == "" {
-		probe.Commit = "1"
-	}
-	if probe.Float && probe.Branch == "" {
-		probe.Branch = "main"
-	}
-	if err := probe.Validate(); err != nil {
-		return e, externalsParseError(err)
+	if err := validateShape(e); err != nil {
+		return e, err
 	}
 	normalized, err := domain.NormalizePathPrefix(e.Path)
 	if err != nil {
@@ -161,6 +152,30 @@ func (x *Externals) prepareAdd(ctx context.Context, l *editLevel, req ExternalAd
 	if err := checkParentTracks(l.lr, e.Path); err != nil {
 		return e, err
 	}
+	return x.resolveAndSet(ctx, l, e, progress)
+}
+
+// validateShape validates an entry's path, URL and options with a
+// placeholder pin, before any network call; the real pin replaces it.
+func validateShape(e externals.Entry) error {
+	probe := e
+	if !probe.Pinned() && !probe.Float && probe.Tag == "" {
+		probe.Commit = "1"
+	}
+	if probe.Float && probe.Branch == "" {
+		probe.Branch = "main"
+	}
+	if err := probe.Validate(); err != nil {
+		return externalsParseError(err)
+	}
+	return nil
+}
+
+// resolveAndSet resolves e's pin (a given commit is kept; a tag records the
+// commit it names; otherwise the head of the branch, or of the default
+// branch, which a floating entry follows instead of pinning) and sets the
+// entry in the file (not written yet).
+func (x *Externals) resolveAndSet(ctx context.Context, l *editLevel, e externals.Entry, progress DownloadProgress) (externals.Entry, error) {
 	res, err := e.Resolve(l.cfg.Url)
 	if err != nil {
 		return e, clientDomain.NewUserError(err.Error())
@@ -192,8 +207,59 @@ func (x *Externals) prepareAdd(ctx context.Context, l *editLevel, req ExternalAd
 	if err := l.file.Set(e); err != nil {
 		return e, externalsParseError(err)
 	}
-	added, _ := l.file.Lookup(e.Path)
-	return added, nil
+	set, _ := l.file.Lookup(e.Path)
+	return set, nil
+}
+
+// Edit rewrites the external mounted at req.Path in place: its URL, version
+// (resolved like Add; a commit given with a tag keeps both, so an unchanged
+// pin is written back as it was), root, sparse set and optional flag all come
+// from req,
+// options this version does not understand are kept. It stages
+// .nipaexternals, then syncs that external in the default mode, so an
+// optional entry that was not checked out stays so, and a copy whose URL or
+// root changed is replaced when clean (docs/EXTERNALS.md 4.5.1).
+func (x *Externals) Edit(ctx context.Context, root string, req ExternalAddRequest, opts ExternalsSyncOptions) (externals.Entry, []ExternalResult, error) {
+	// Unlike add, a tag may stay next to its commit (an unchanged pin
+	// written back as it was).
+	if req.Float && (req.Commit != "" || req.Tag != "") {
+		return externals.Entry{}, nil, clientDomain.NewUserError("--float follows a branch head; it cannot be combined with --commit or --tag")
+	}
+	l, err := x.openEdit(root)
+	if err != nil {
+		return externals.Entry{}, nil, err
+	}
+	e, err := x.prepareEdit(ctx, l, req, opts.Progress)
+	if err == nil {
+		err = l.save(ctx)
+	}
+	l.close()
+	if err != nil {
+		return externals.Entry{}, nil, err
+	}
+	opts.Mode = ExternalsDefault
+	opts.Paths = []string{e.Path}
+	results, err := x.Sync(ctx, root, opts)
+	return e, results, err
+}
+
+func (x *Externals) prepareEdit(ctx context.Context, l *editLevel, req ExternalAddRequest, progress DownloadProgress) (externals.Entry, error) {
+	old, ok := l.file.Lookup(filepath.ToSlash(req.Path))
+	if !ok {
+		return externals.Entry{}, clientDomain.NewUserError(fmt.Sprintf("%s is not an external of this working copy", req.Path)).
+			WithHint("list them", "nipa externals")
+	}
+	if len(req.Sparse) == 0 {
+		req.Sparse = nil
+	}
+	e := externals.Entry{
+		Path: old.Path, URL: req.URL, Branch: req.Branch, Tag: req.Tag, Commit: req.Commit,
+		Float: req.Float, Root: req.Root, Sparse: req.Sparse, Optional: req.Optional, Unknown: old.Unknown,
+	}
+	if err := validateShape(e); err != nil {
+		return e, err
+	}
+	return x.resolveAndSet(ctx, l, e, progress)
 }
 
 // checkAddBoundary refuses a mount path inside an existing boundary (a

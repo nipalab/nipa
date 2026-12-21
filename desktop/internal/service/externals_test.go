@@ -20,6 +20,8 @@ type externalsDaemon struct {
 	pin     *daemonpb.ExternalsOutcome
 	pinReq  *daemonpb.PinExternalsRequest
 	addReq  *daemonpb.AddExternalRequest
+	editReq *daemonpb.EditExternalRequest
+	updReq  *daemonpb.UpdateRequest
 	bumpReq *daemonpb.BumpExternalsRequest
 	rmReq   *daemonpb.RemoveExternalRequest
 	rm      *daemonpb.RemoveExternalResponse
@@ -28,6 +30,16 @@ type externalsDaemon struct {
 
 func (d *externalsDaemon) AddExternal(_ context.Context, req *daemonpb.AddExternalRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
 	d.addReq = req
+	return d.opStream()
+}
+
+func (d *externalsDaemon) EditExternal(_ context.Context, req *daemonpb.EditExternalRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
+	d.editReq = req
+	return d.opStream()
+}
+
+func (d *externalsDaemon) Update(_ context.Context, req *daemonpb.UpdateRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
+	d.updReq = req
 	return d.opStream()
 }
 
@@ -76,7 +88,7 @@ func libInfo() *daemonpb.ExternalInfo {
 
 func libExternal() External {
 	return External{
-		Path: "vendor/lib", URL: "https://nipa.test/org/lib", Pin: "commit c1", Commit: "c1", Tag: "v1", Branch: "main",
+		Path: "vendor/lib", URL: "https://nipa.test/org/lib", Resolved: "https://nipa.test/org/lib", Pin: "commit c1", Commit: "c1", Tag: "v1", Branch: "main",
 		Float: true, SourceRoot: "src", Sparse: []string{"a"}, Optional: true, CheckedOut: "c0", Head: "commit c0",
 		State: "moved", Detail: "at c0",
 	}
@@ -155,7 +167,7 @@ func TestService_UpdateCarriesExternalsOutcome(t *testing.T) {
 		Branch: "main", CommitId: "c2",
 		Externals: &daemonpb.ExternalsOutcome{Failed: 1, Error: "1 external not synced: lib: no permission", Results: []*daemonpb.ExternalResult{{Path: "lib", Error: "no permission"}}},
 	}}}}})
-	out, err := svc.Update(ctx, "/work/game")
+	out, err := svc.Update(ctx, "/work/game", "all")
 	require.NoError(t, err)
 	require.Equal(t, OpOutcome{Branch: "main", CommitID: "c2", Externals: &ExternalsOutcome{
 		Results:  []ExternalResult{{Path: "lib", Error: "no permission"}},
@@ -163,6 +175,7 @@ func TestService_UpdateCarriesExternalsOutcome(t *testing.T) {
 		Failed:   1,
 		Error:    "1 external not synced: lib: no permission",
 	}}, out)
+	require.Equal(t, "all", d.updReq.GetExternals())
 }
 
 func TestService_PinExternals(t *testing.T) {
@@ -251,6 +264,34 @@ func TestService_AddExternal(t *testing.T) {
 	require.EqualError(t, err, "path is already declared")
 	require.Equal(t, "v1", d.addReq.GetTag())
 	require.Equal(t, "c1", d.addReq.GetCommit())
+}
+
+func TestService_EditExternal(t *testing.T) {
+	svc, d, rec := newExternalsService(t)
+	d.op = opEvents(
+		&daemonpb.OpEvent{Event: &daemonpb.OpEvent_Started{Started: &daemonpb.OpStarted{Phase: "externals"}}}, &daemonpb.OpEvent{Event: &daemonpb.OpEvent_Result{Result: &daemonpb.OpResult{Outcome: &daemonpb.OpResult_Externals{Externals: &daemonpb.ExternalsOutcome{
+			Results: []*daemonpb.ExternalResult{{Path: "vendor/lib", Action: "switched", Commit: "c4"}},
+		}}}}})
+	out, err := svc.EditExternal(ctx, "/work/game", ExternalInput{
+		Path: "vendor/lib", URL: "/org/lib", Branch: "dev", Commit: "c4", Root: "src", Sparse: []string{"a"}, Optional: true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "c4", out.Externals.Results[0].Commit)
+	require.Equal(t, "/work/game", d.editReq.GetRoot())
+	require.Equal(t, "vendor/lib", d.editReq.GetPath())
+	require.Equal(t, "/org/lib", d.editReq.GetUrl())
+	require.Equal(t, "dev", d.editReq.GetBranch())
+	require.Equal(t, "c4", d.editReq.GetCommit())
+	require.Equal(t, "src", d.editReq.GetSourceRoot())
+	require.Equal(t, []string{"a"}, d.editReq.GetSparse())
+	require.True(t, d.editReq.GetOptional())
+	require.Equal(t, []any{OpProgress{Root: "/work/game", Op: "editExternal", Phase: "externals"}}, rec.snapshot())
+
+	d.op = opEvents(&daemonpb.OpEvent{Event: &daemonpb.OpEvent_Failure{Failure: &daemonpb.OpFailure{Code: 400, Message: "lib is not an external"}}})
+	_, err = svc.EditExternal(ctx, "/work/game", ExternalInput{Path: "lib", URL: "../lib", Tag: "v1", Float: true})
+	require.EqualError(t, err, "lib is not an external")
+	require.Equal(t, "v1", d.editReq.GetTag())
+	require.True(t, d.editReq.GetFloat())
 }
 
 func TestService_BumpExternals(t *testing.T) {

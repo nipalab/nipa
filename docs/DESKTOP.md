@@ -493,43 +493,75 @@ Sonar never compile it.
   is resolved), Skip and Abort. Each other branch offers "Merge into
   <branch>" (confirmation, then the daemon `Merge`); a merge without
   conflicts is pushed right away.
-- Externals (`docs/EXTERNALS.md` 4.8): when the clone declares externals
-  in `.nipaexternals`, the Changes file list gets a collapsible "Externals"
-  section (hidden otherwise) listing each nested copy's path, pin
-  ("commit x", "tag v1", "branch main (floating)"), checked-out commit and
-  state badge (`ok`, `missing`, `moved`, `modified`, `not pinned`,
-  `optional`, `out of date`, `outside sparse`, `no access`, `error`; the
-  detail as tooltip and second line), the daemon's `.nipaexternals`
-  warnings and an "N need attention" count. "Sync all" and the per-row
-  Sync run the daemon `SyncExternals` as a regular operation (header
-  progress with "Externals: <path> done", cancellable); the result is a
-  toast ("N externals synced" or the failure summary such as "1 external
-  not synced: lib: no permission"). Pin current (rows whose checked-out
-  commit is not the pin) writes it as the entry's pin and stages
-  `.nipaexternals` (daemon `PinExternals`). Open as repository (checked-out
-  rows, not `missing`/`optional`/`outside sparse`/`no access`) adds the
-  nested copy as its own clone and selects it. Update and Switch run the
-  externals step by default; when some externals failed, the success toast
-  becomes an error toast with the summary. The list refreshes after
-  operations, on `repo:changed` and on every status poll.
-  Editing (advanced mode only; simple mode keeps the list read-only):
-  - Add (header; also shown as a bare "Externals" header with Add when the
-    clone has none yet) opens a form like `nipa externals add`: path, URL,
-    version (default branch head, a branch head pinned, follow a branch
-    `--float`, a tag, a commit), project folder to mount (`root=`), sparse
-    folders (comma-separated) and Optional. It runs the daemon
-    `AddExternal` as an operation ("Adding external…"; toast "<path>
-    added. Push to share the new .nipaexternals.").
-  - Bump all (header, when some entry is pinned with a `branch=`) and the
-    per-row Bump run the daemon `BumpExternals` (no force) as an operation
-    ("N externals bumped. Push to share the new pins.").
-  - Force sync (per row, on a checked-out copy in state `modified`,
-    `moved`, `out of date` or `error`) asks for confirmation, then runs
-    `SyncExternals{force}` (local changes inside the copy are overwritten).
-  - Remove (per row) confirms with a "Keep the nested copy's files on
-    disk" checkbox (off by default = the CLI's `remove`: the nested copy is
-    deleted only when clean; on = `--keep-files`), then calls the daemon
-    `RemoveExternal`; the toast says whether the files were kept and why.
+- Externals (`docs/EXTERNALS.md` 4.8): an Externals tab (after History,
+  shown in every mode) lists each nested copy declared in `.nipaexternals`:
+  path, pin ("commit x", "tag v1", "branch main (floating)"), checked-out
+  commit and state badge (`ok`, `missing`, `moved`, `modified`, `not
+  pinned`, `optional`, `out of date`, `outside sparse`, `no access`,
+  `error`; the detail as tooltip and second line), the daemon's
+  `.nipaexternals` warnings and an "N need attention" count. With no
+  externals it explains what one is and offers "Add an external". The
+  Changes tab keeps only a one-line notice ("N externals need attention",
+  from the status's not-ok externals) with "View externals", which opens
+  the tab. "Sync all" and the per-row Sync run the daemon `SyncExternals`
+  as a regular operation (header progress with "Externals: <path> done",
+  cancellable); the result is a toast ("N externals synced" or the failure
+  summary such as "1 external not synced: lib: no permission"). Pin current
+  (rows whose checked-out commit is not the pin) writes it as the entry's
+  pin and stages `.nipaexternals` (daemon `PinExternals`). Open as
+  repository (checked-out rows, not `missing`/`optional`/`outside
+  sparse`/`no access`) adds the nested copy as its own clone and selects
+  it. Update and Switch run the externals step by default; when some
+  externals failed, the success toast becomes an error toast with the
+  summary. The list refreshes after operations, on `repo:changed` and on
+  every status poll.
+  - Update has a menu next to it (the chevron): "Update with optional
+    externals" (mode `all`) and "Update without externals" (mode `none`);
+    the button itself is the default mode. Switch has no such choice.
+  - Clone: when the chosen branch's root listing has a `.nipaexternals`
+    (daemon `RemoteTree.has_externals`, no file read), the options step
+    shows an Externals choice: Default (skip optional ones), Include
+    optional ones, Skip all; it is the clone's `externals` mode.
+  - Add (header and empty state, every mode) opens a dialog with pickers:
+    the project (the account's projects on the clone's server, grouped by
+    organization and searchable, the clone's own project left out; the
+    URL is written relative, `../project` in the same organization or
+    `/org/project` otherwise; "Other URL…" takes any URL, another
+    server's included), the path (suggested `vendor/<project>`), the
+    version and, under "Folders and options", the project folder to mount
+    (`root=`, a folder tree at the chosen version), the folders to check
+    out (`sparse=`, relative to that folder) and Optional. Without a
+    project to browse (a URL that does not resolve) the version, root and
+    sparse are typed. It runs the daemon `AddExternal` as an operation
+    ("Adding external…"; toast "<path> added. Push to share the new
+    .nipaexternals.").
+  - The version picker: Default branch (its head pinned), Branch (a
+    branch's head pinned, or "Follow this branch" = `float`), Tag or
+    Commit. Branches come from `RemoteBranches`; tags (`RemoteTags`) and a
+    branch's commits (`RemoteCommits`) 50 at a time with "Load more", the
+    search filtering what is loaded; a typed commit id is offered as "Use
+    commit <id>". When a list fails the field becomes a text input.
+  - Edit (per row, every mode) opens the same dialog on the entry (path
+    fixed, "Keep current" version preselected, options open when the entry
+    uses them); Change version (per row, every mode) shows only the version
+    picker and keeps everything else. Both run the daemon `EditExternal`
+    as an operation ("Changing external…"): the line is rewritten in place
+    (unknown options kept), `.nipaexternals` staged and the external synced
+    in the default mode (an optional one not checked out stays out); toast
+    "<path> changed. Push to share the new .nipaexternals.".
+  - Advanced mode only: Bump all (header, when some entry is pinned with a
+    `branch=`) and the per-row Bump run the daemon `BumpExternals` (no
+    force) as an operation ("N externals bumped. Push to share the new
+    pins.").
+  - Advanced mode only: Force sync (per row, on a checked-out copy in state
+    `modified`, `moved`, `out of date` or `error`) asks for confirmation,
+    then runs `SyncExternals{force}` (local changes inside the copy are
+    overwritten).
+  - Advanced mode only: Remove (per row) confirms with a "Keep the nested
+    copy's files on disk" checkbox (off by default = the CLI's `remove`:
+    the nested copy is deleted only when clean; on = `--keep-files`), then
+    calls the daemon `RemoveExternal`; the toast says whether the files
+    were kept and why.
   - Show changed files (per checked-out row, every mode) expands the nested
     copy's file status under the row (conflicts, staged, modified, deleted,
     missing, untracked with a one-letter code). It is read on demand with
