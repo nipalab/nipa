@@ -98,6 +98,21 @@ describe("ExternalDialog add", () => {
     expect(api.listProjects).not.toHaveBeenCalled();
   });
 
+  it("mounts the folder a URL names instead of offering a root", async () => {
+    open("add");
+    const dialog = screen.getByRole("dialog");
+    await within(dialog).findByRole("option", { name: /Shared lib/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Other URL…" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "URL" }), "../lib/src");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use this URL" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Path in this repository" }), "lib");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Folders and options" }));
+    expect(within(dialog).getByText(/The URL already names the folder src/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("radiogroup", { name: "Folders" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(onSubmit).toHaveBeenCalledWith({ path: "lib", url: "../lib/src" });
+  });
+
   it("reports a project list that failed and cancels", async () => {
     api.listProjects.mockRejectedValue(new Error("offline"));
     open("add");

@@ -106,13 +106,31 @@ export function versionReady(v: Version): boolean {
 // toInput builds the AddExternal/EditExternal input from an external's
 // parts. sparse null means everything.
 export function toInput(f: { path: string; url: string; version: Version; root: string; sparse: string[] | null; optional: boolean }): NewExternal {
-  const out: NewExternal = { path: f.path.trim().replace(/\/+$/, ""), url: f.url.trim(), ...pinFields(f.version) };
-  const root = f.root.trim().replace(/^\/+|\/+$/g, "");
+  const out: NewExternal = { path: trimSlashes(f.path, false), url: f.url.trim(), ...pinFields(f.version) };
+  const root = trimSlashes(f.root, true);
   if (root) out.root = root;
   if (f.sparse?.length) out.sparse = f.sparse;
   if (f.optional) out.optional = true;
   return out;
 }
+
+// trimSlashes trims spaces and trailing slashes (leading ones too when
+// leading is set), without a backtracking regular expression.
+export function trimSlashes(text: string, leading: boolean): string {
+  const s = text.trim();
+  let start = 0;
+  let end = s.length;
+  while (leading && start < end && s[start] === "/") start++;
+  while (end > start && s[end - 1] === "/") end--;
+  return s.slice(start, end);
+}
+
+// declaredIn is the external whose own .nipaexternals declares e (the
+// deepest other external e sits inside), "" for one declared by this
+// working copy. Edits go to this working copy's file only, so a nested
+// entry is changed by opening its declaring external as a repository.
+export const declaredIn = (e: Pick<External, "path">, all: Pick<External, "path">[]): string =>
+  all.reduce((best, o) => (o.path !== e.path && e.path.startsWith(`${o.path}/`) && o.path.length > best.length ? o.path : best), "");
 
 // withVersion is an existing external with another version, everything else
 // kept (Change version).

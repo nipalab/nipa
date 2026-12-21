@@ -261,6 +261,25 @@ describe("ExternalsView editing", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Could not remove vendor/lib: HEAD is detached"));
   });
 
+  it("offers no edits on an external declared inside another one", async () => {
+    const outer = ext({ path: "vendor/lib", commit: "c1", branch: "main", checkedOut: "c2", state: "moved" });
+    const inner = ext({ path: "vendor/lib/sub", commit: "c1", branch: "main", checkedOut: "c2", state: "moved" });
+    api.externals.mockResolvedValue({ externals: [outer, inner], warnings: [] });
+    panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await within(region).findByText("vendor/lib/sub");
+    expect(within(region).getByText("Declared inside vendor/lib: open it as a repository to change this external.")).toBeInTheDocument();
+    for (const name of ["Edit", "Change the version of", "Remove", "Pin"]) {
+      expect(within(region).queryAllByRole("button", { name: new RegExp(`^${name}.*vendor/lib/sub`) })).toHaveLength(0);
+    }
+    expect(within(region).queryByRole("button", { name: /^Bump vendor\/lib\/sub/ })).not.toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Edit vendor/lib" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Pin vendor/lib to its checked-out commit" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: /^Remove vendor\/lib$/ })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: /^Bump vendor\/lib to/ })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Sync vendor/lib/sub" })).toBeInTheDocument();
+  });
+
   it("hides Remove, Add, Edit and Change version without the edit handlers", async () => {
     panel();
     const region = await screen.findByRole("region", { name: "Externals" });

@@ -1820,5 +1820,7 @@
   "versionPicker.searchIn": "搜索{{list}}",
   "versionPicker.loadMore": "加载更多",
   "versionPicker.loading": "正在加载…",
-  "versionPicker.nothing": "没有匹配项"
+  "versionPicker.nothing": "没有匹配项",
+  "externalDialog.urlFolder": "URL 已指定文件夹 {{path}}，挂载的就是它。要选择其他文件夹，请从 URL 中去掉它。",
+  "externalsView.nested": "在 {{parent}} 中声明：要更改此外部引用，请将其作为仓库打开。"
 }

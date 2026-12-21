@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Link2, Loader2, Search } from "lucide-react";
 import { desktop, type External, type NewExternal, type RemoteProject } from "@/api/desktop";
@@ -88,7 +88,8 @@ export function ExternalDialog({ mode, parentUrl, external, busy, onSubmit, onCa
     e.preventDefault();
     if (!ready) return;
     if (mode === "version" && external) return onSubmit(withVersion(external, version));
-    onSubmit(toInput({ path, url, version, root, sparse, optional }));
+    // A URL that names a folder mounts that folder: root= cannot go with it.
+    onSubmit(toInput({ path, url, version, root: target?.path ? "" : root, sparse, optional }));
   };
   const title = mode === "add" ? t("externalDialog.addTitle") : mode === "edit" ? translate("externalDialog.editTitle", { path }) : translate("externalDialog.versionTitle", { path });
   const submitLabel = mode === "add" ? t("externalDialog.add") : mode === "edit" ? t("externalDialog.save") : t("externalDialog.changeVersion");
@@ -140,7 +141,9 @@ export function ExternalDialog({ mode, parentUrl, external, busy, onSubmit, onCa
               {more && (
                 <div className="mt-2 space-y-4">
                   <Section label={t("externalDialog.root")}>
-                    {target ? (
+                    {target?.path ? (
+                      <p className="text-[11px] text-muted-foreground">{translate("externalDialog.urlFolder", { path: target.path })}</p>
+                    ) : target ? (
                       <FolderPicker
                         load={(p) => desktop.remoteTree(target.server, target.org, target.project, rev, p)}
                         cacheKey={remoteKey(target, "tree-at", rev)}
@@ -219,6 +222,9 @@ function ProjectPicker({ parent, url, onUrl, onPick, onDone }: ProjectPickerProp
   const { t } = useTranslation();
   const [typing, setTyping] = useState(!parent);
   const [query, setQuery] = useState("");
+  // The first field takes the focus when the picker (or its URL field) shows.
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => first.current?.focus(), [typing]);
   const projects = useQuery({
     queryKey: ["remote", parent?.server ?? "", "projects"],
     queryFn: () => desktop.listProjects(parent!.server),
@@ -240,7 +246,7 @@ function ProjectPicker({ parent, url, onUrl, onPick, onDone }: ProjectPickerProp
   if (typing) {
     return (
       <div className="space-y-1.5">
-        <input autoFocus value={url} onChange={(e) => onUrl(e.target.value)} aria-label={t("addExternal.url")} placeholder={t("addExternal.urlPlaceholder")} className={inputClass} />
+        <input ref={first} value={url} onChange={(e) => onUrl(e.target.value)} aria-label={t("addExternal.url")} placeholder={t("addExternal.urlPlaceholder")} className={inputClass} />
         <div className="flex gap-2">
           {parent && (
             <Button size="sm" variant="ghost" onClick={() => setTyping(false)}>
@@ -260,7 +266,7 @@ function ProjectPicker({ parent, url, onUrl, onPick, onDone }: ProjectPickerProp
     <div className="space-y-1.5">
       <label className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1">
         <Search className="size-3.5 text-muted-foreground" />
-        <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("externalDialog.filterProjects")} aria-label={t("externalDialog.filterProjects")} className="flex-1 bg-transparent outline-none" />
+        <input ref={first} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("externalDialog.filterProjects")} aria-label={t("externalDialog.filterProjects")} className="flex-1 bg-transparent outline-none" />
       </label>
       <div role="listbox" aria-label={t("externalDialog.projects")} className="max-h-56 overflow-y-auto rounded-md border border-border bg-background p-1">
         {projects.isPending && (

@@ -6,7 +6,7 @@ import { ExternalDialog, type DialogMode } from "@/components/externals/External
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import type { Notify } from "@/hooks/useLocks";
-import { needsAttention } from "@/lib/externals";
+import { declaredIn, needsAttention } from "@/lib/externals";
 import { shortId } from "@/lib/history";
 import { useSimple } from "@/lib/mode";
 import { cn, errorMessage } from "@/lib/utils";
@@ -271,7 +271,9 @@ export function ExternalsView({ root, parentUrl, busy, notify, refresh, onSync, 
     );
   }
   const attention = externals.filter(needsAttention).length;
-  const bumpable = externals.some(canBump);
+  // Only entries of this working copy's .nipaexternals can be edited here.
+  const own = (e: External) => !declaredIn(e, externals);
+  const bumpable = externals.some((e) => own(e) && canBump(e));
   const toggleFiles = (path: string) => {
     if (shown.includes(path)) return setShown(shown.filter((p) => p !== path));
     // Opening a row reads the files afresh (the status is never polled).
@@ -316,13 +318,14 @@ export function ExternalsView({ root, parentUrl, busy, notify, refresh, onSync, 
             busy={working}
             onSync={onSync ? () => onSync([e.path]) : undefined}
             onForce={onSync && advanced ? () => setForcing(e.path) : undefined}
-            onBump={onBump && advanced ? () => onBump([e.path]) : undefined}
-            onEdit={onEdit ? () => setEditing({ mode: "edit", external: e }) : undefined}
-            onVersion={onEdit ? () => setEditing({ mode: "version", external: e }) : undefined}
-            onPin={() => pin.mutate(e.path)}
+            declaredIn={declaredIn(e, externals)}
+            onBump={onBump && advanced && own(e) ? () => onBump([e.path]) : undefined}
+            onEdit={onEdit && own(e) ? () => setEditing({ mode: "edit", external: e }) : undefined}
+            onVersion={onEdit && own(e) ? () => setEditing({ mode: "version", external: e }) : undefined}
+            onPin={own(e) ? () => pin.mutate(e.path) : undefined}
             onOpen={() => openRepo.mutate(e.path)}
             onRemove={
-              onAdd && advanced
+              onAdd && advanced && own(e)
                 ? () => {
                     setKeepFiles(false);
                     setRemoving(e.path);
@@ -349,7 +352,10 @@ type ExternalRowProps = {
   onBump?: () => void;
   onEdit?: () => void;
   onVersion?: () => void;
-  onPin: () => void;
+  onPin?: () => void;
+  // declaredIn names the external that declares this one ("" for this
+  // working copy's own entries).
+  declaredIn: string;
   onOpen: () => void;
   onRemove?: () => void;
   filesShown: boolean;
@@ -359,7 +365,7 @@ type ExternalRowProps = {
   filesError?: string;
 };
 
-function ExternalRow({ external: e, busy, onSync, onForce, onBump, onEdit, onVersion, onPin, onOpen, onRemove, filesShown, onToggleFiles, files, filesLoading, filesError }: ExternalRowProps) {
+function ExternalRow({ external: e, declaredIn: parent, busy, onSync, onForce, onBump, onEdit, onVersion, onPin, onOpen, onRemove, filesShown, onToggleFiles, files, filesLoading, filesError }: ExternalRowProps) {
   const { t } = useTranslation();
   const at = e.checkedOut ? translate("externalsPanel.at", { commit: shortId(e.checkedOut) }) : t("externalsPanel.notCheckedOut");
   return (
@@ -371,6 +377,7 @@ function ExternalRow({ external: e, busy, onSync, onForce, onBump, onEdit, onVer
             {e.pin || t("externalsPanel.noPin")} · {at}
           </span>
           {e.detail && e.state !== "ok" && <span className="block truncate text-[11px] text-muted-foreground" title={e.detail}>{e.detail}</span>}
+          {parent && <span className="block truncate text-[11px] text-muted-foreground">{translate("externalsView.nested", { parent })}</span>}
         </span>
         <span className={cn("shrink-0 rounded-full px-1.5 text-[10px]", stateTone(e.state))} title={e.detail || undefined}>
           {stateLabel(e.state)}
@@ -401,7 +408,7 @@ function ExternalRow({ external: e, busy, onSync, onForce, onBump, onEdit, onVer
             <CircleArrowUp />
           </Button>
         )}
-        {canPin(e) && (
+        {onPin && canPin(e) && (
           <Button size="icon" variant="ghost" disabled={busy} onClick={onPin} aria-label={translate("externalsPanel.pinPath", { path: e.path })} title={t("externalsPanel.pinCurrent")}>
             <Pin />
           </Button>

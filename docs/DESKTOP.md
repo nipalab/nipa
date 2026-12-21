@@ -530,7 +530,9 @@ Sonar never compile it.
     server's included), the path (suggested `vendor/<project>`), the
     version and, under "Folders and options", the project folder to mount
     (`root=`, a folder tree at the chosen version), the folders to check
-    out (`sparse=`, relative to that folder) and Optional. Without a
+    out (`sparse=`, relative to that folder) and Optional. A URL that
+    names a folder (`../engine/src`) mounts that folder, so the folder
+    choice is replaced by a note and no `root=` is written. Without a
     project to browse (a URL that does not resolve) the version, root and
     sparse are typed. It runs the daemon `AddExternal` as an operation
     ("Adding external…"; toast "<path> added. Push to share the new
@@ -549,6 +551,11 @@ Sonar never compile it.
     (unknown options kept), `.nipaexternals` staged and the external synced
     in the default mode (an optional one not checked out stays out); toast
     "<path> changed. Push to share the new .nipaexternals.".
+  - An external declared inside another one (a row `vendor/a/sub` under
+    `vendor/a`) is listed with "Declared inside vendor/a" and offers
+    Sync, Files and Open only: Edit, Change version, Pin, Bump and Remove
+    change this working copy's `.nipaexternals`, so it is changed by
+    opening its declaring external as a repository.
   - Advanced mode only: Bump all (header, when some entry is pinned with a
     `branch=`) and the per-row Bump run the daemon `BumpExternals` (no
     force) as an operation ("N externals bumped. Push to share the new

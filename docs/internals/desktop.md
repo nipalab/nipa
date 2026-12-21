@@ -318,6 +318,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   helpers are `lib/externals.ts` (`resolveExternalUrl` mirrors
   `externals.Resolve`, `externalUrl` writes `../p`/`/org/p` on the parent's
   host, `pinFields`/`toInput`/`withVersion` build `ExternalInput`).
+  `declaredIn(e, all)` (the deepest other external a row's path sits in)
+  keeps Edit/Change version/Pin/Bump/Remove to this working copy's own
+  entries; with a URL folder (`target.path`) the dialog shows no root
+  picker and writes no `root=` (`externals.Parse` refuses the pair).
   Add/Edit/Change version show in every mode; Remove, Bump, Bump all and
   Force sync are advanced only (`useSimple`). The Update button's chevron
   menu reuses `files/FileMenu.tsx`; CloneDialog reads the branch root

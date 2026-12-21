@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { External } from "@/api/desktop";
 import {
   currentVersion,
+  declaredIn,
   externalUrl,
   joinFolder,
   needsAttention,
@@ -12,6 +13,7 @@ import {
   splitList,
   suggestPath,
   toInput,
+  trimSlashes,
   underRoot,
   versionReady,
   withVersion,
@@ -107,6 +109,21 @@ describe("helpers", () => {
     expect(underRoot("src", "src")).toBe("");
     expect(underRoot("", "a")).toBe("a");
     expect(underRoot("src", "other")).toBe("other");
+  });
+
+  it("trims slashes without a regular expression", () => {
+    expect(trimSlashes(" /a/b// ", false)).toBe("/a/b");
+    expect(trimSlashes(" //a/b// ", true)).toBe("a/b");
+    expect(trimSlashes("///", true)).toBe("");
+    expect(trimSlashes(`${"/".repeat(5000)}x`, false)).toBe(`${"/".repeat(5000)}x`);
+  });
+
+  it("names the external that declares a nested one", () => {
+    const all = [{ path: "vendor/a" }, { path: "vendor/a/sub" }, { path: "vendor/a/sub/deep" }, { path: "vendor/ab" }];
+    expect(declaredIn(all[0], all)).toBe("");
+    expect(declaredIn(all[1], all)).toBe("vendor/a");
+    expect(declaredIn(all[2], all)).toBe("vendor/a/sub");
+    expect(declaredIn(all[3], all)).toBe("");
   });
 
   it("flags the states worth a look and splits lists", () => {
