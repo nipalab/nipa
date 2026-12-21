@@ -50,10 +50,12 @@ func (s *Service) Push(ctx context.Context, root, message string) (OpOutcome, er
 	})
 }
 
-// Update gets the latest version of the branch into the working copy.
-func (s *Service) Update(ctx context.Context, root string) (OpOutcome, error) {
+// Update gets the latest version of the branch into the working copy, then
+// syncs the externals: externals is "" or default (the non-optional ones and
+// those already checked out), all (optional ones too) or none.
+func (s *Service) Update(ctx context.Context, root, externals string) (OpOutcome, error) {
 	return s.runOp(ctx, root, "update", func(c daemonpb.NipaDaemonClient) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
-		return c.Update(ctx, &daemonpb.UpdateRequest{Root: root})
+		return c.Update(ctx, &daemonpb.UpdateRequest{Root: root, Externals: externals})
 	})
 }
 

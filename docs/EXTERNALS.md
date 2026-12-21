@@ -540,7 +540,24 @@ reached twice through different chains is allowed (two copies), and
   field), `force` passed on to the nested copies as `nipa update --force`
   does, the outcome in the result's `externals` (the `ExternalsOutcome`
   shape); a failed external never fails the tool.
-- Desktop: the Externals group in the Changes view (see `DESKTOP.md`).
+- Edit (desktop/daemon only, no CLI subcommand): the usecase
+  `Externals.Edit(root, ExternalAddRequest, opts)` rewrites an existing
+  entry's line in place (`externals.File.Set`; the path is the key, unknown
+  options kept), resolving the version like `add` (a tag to its commit, a
+  branch to its head unless `float`; a tag together with its commit is kept
+  as written, so "keep the current version" round-trips; `float` with a
+  commit or tag is refused), stages `.nipaexternals` and syncs that one
+  external in the default mode (a copy whose URL or `root=` changed is
+  replaced when clean; an optional one not checked out stays out). Daemon
+  RPC `EditExternal` (an operation with `external` events, like
+  `AddExternal`). A refused edit leaves the file untouched.
+- Browsing for the desktop pickers (server-addressed like `RemoteBranches`,
+  no clone needed): `RemoteTags` (`ListTags`, paged by the server's
+  cursor) and `RemoteCommits` (`GetCommitLog` of a branch, paged by start
+  commit); `RemoteTree` takes a branch or a commit id and reports
+  `has_externals` when the listed folder holds a `.nipaexternals` file.
+- Desktop: the Externals tab with project/version/folder pickers, Edit and
+  Change version (see `DESKTOP.md`).
 
 ### 4.9 Server awareness (phase 2)
 

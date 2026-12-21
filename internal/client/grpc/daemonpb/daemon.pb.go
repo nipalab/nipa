@@ -9903,7 +9903,7 @@ type RemoteTreeRequest struct {
 	Server        string                 `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
 	Org           string                 `protobuf:"bytes,2,opt,name=org,proto3" json:"org,omitempty"`
 	Project       string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
-	Branch        string                 `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"` // empty: the default branch
+	Branch        string                 `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"` // branch name or commit id (base36); empty: the default branch
 	Path          string                 `protobuf:"bytes,5,opt,name=path,proto3" json:"path,omitempty"`     // directory to list; empty is the root
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10031,6 +10031,7 @@ type RemoteTreeResponse struct {
 	Dirs          []*RemoteTreeDir       `protobuf:"bytes,1,rep,name=dirs,proto3" json:"dirs,omitempty"`
 	Files         int64                  `protobuf:"varint,2,opt,name=files,proto3" json:"files,omitempty"` // files directly in the directory
 	FileBytes     int64                  `protobuf:"varint,3,opt,name=file_bytes,json=fileBytes,proto3" json:"file_bytes,omitempty"`
+	HasExternals  bool                   `protobuf:"varint,4,opt,name=has_externals,json=hasExternals,proto3" json:"has_externals,omitempty"` // the directory holds a .nipaexternals file (meaningful at the root)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10086,6 +10087,209 @@ func (x *RemoteTreeResponse) GetFileBytes() int64 {
 	return 0
 }
 
+func (x *RemoteTreeResponse) GetHasExternals() bool {
+	if x != nil {
+		return x.HasExternals
+	}
+	return false
+}
+
+// RemoteTagsRequest lists a project's release tags on a server, newest
+// first; request.context names the project (org, project).
+type RemoteTagsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Server        string                 `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
+	Request       *pb.ListTagsRequest    `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoteTagsRequest) Reset() {
+	*x = RemoteTagsRequest{}
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[168]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoteTagsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoteTagsRequest) ProtoMessage() {}
+
+func (x *RemoteTagsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[168]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoteTagsRequest.ProtoReflect.Descriptor instead.
+func (*RemoteTagsRequest) Descriptor() ([]byte, []int) {
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{168}
+}
+
+func (x *RemoteTagsRequest) GetServer() string {
+	if x != nil {
+		return x.Server
+	}
+	return ""
+}
+
+func (x *RemoteTagsRequest) GetRequest() *pb.ListTagsRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+type RemoteTagsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Response      *pb.ListTagsResponse   `protobuf:"bytes,1,opt,name=response,proto3" json:"response,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoteTagsResponse) Reset() {
+	*x = RemoteTagsResponse{}
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[169]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoteTagsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoteTagsResponse) ProtoMessage() {}
+
+func (x *RemoteTagsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[169]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoteTagsResponse.ProtoReflect.Descriptor instead.
+func (*RemoteTagsResponse) Descriptor() ([]byte, []int) {
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{169}
+}
+
+func (x *RemoteTagsResponse) GetResponse() *pb.ListTagsResponse {
+	if x != nil {
+		return x.Response
+	}
+	return nil
+}
+
+// RemoteCommitsRequest lists a branch's commits on a server, newest first
+// (GetCommitLog); request.context names the project.
+type RemoteCommitsRequest struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Server        string                  `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
+	Request       *pb.GetCommitLogRequest `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoteCommitsRequest) Reset() {
+	*x = RemoteCommitsRequest{}
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[170]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoteCommitsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoteCommitsRequest) ProtoMessage() {}
+
+func (x *RemoteCommitsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[170]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoteCommitsRequest.ProtoReflect.Descriptor instead.
+func (*RemoteCommitsRequest) Descriptor() ([]byte, []int) {
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{170}
+}
+
+func (x *RemoteCommitsRequest) GetServer() string {
+	if x != nil {
+		return x.Server
+	}
+	return ""
+}
+
+func (x *RemoteCommitsRequest) GetRequest() *pb.GetCommitLogRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+type RemoteCommitsResponse struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Response      *pb.GetCommitLogResponse `protobuf:"bytes,1,opt,name=response,proto3" json:"response,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoteCommitsResponse) Reset() {
+	*x = RemoteCommitsResponse{}
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[171]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoteCommitsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoteCommitsResponse) ProtoMessage() {}
+
+func (x *RemoteCommitsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[171]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoteCommitsResponse.ProtoReflect.Descriptor instead.
+func (*RemoteCommitsResponse) Descriptor() ([]byte, []int) {
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{171}
+}
+
+func (x *RemoteCommitsResponse) GetResponse() *pb.GetCommitLogResponse {
+	if x != nil {
+		return x.Response
+	}
+	return nil
+}
+
 type CloneRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`             // repository URL: <server>/<org>/<project>
@@ -10099,7 +10303,7 @@ type CloneRequest struct {
 
 func (x *CloneRequest) Reset() {
 	*x = CloneRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[168]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10111,7 +10315,7 @@ func (x *CloneRequest) String() string {
 func (*CloneRequest) ProtoMessage() {}
 
 func (x *CloneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[168]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10124,7 +10328,7 @@ func (x *CloneRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloneRequest.ProtoReflect.Descriptor instead.
 func (*CloneRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{168}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *CloneRequest) GetUrl() string {
@@ -10172,7 +10376,7 @@ type SetSparseRequest struct {
 
 func (x *SetSparseRequest) Reset() {
 	*x = SetSparseRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[169]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10184,7 +10388,7 @@ func (x *SetSparseRequest) String() string {
 func (*SetSparseRequest) ProtoMessage() {}
 
 func (x *SetSparseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[169]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10197,7 +10401,7 @@ func (x *SetSparseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSparseRequest.ProtoReflect.Descriptor instead.
 func (*SetSparseRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{169}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *SetSparseRequest) GetRoot() string {
@@ -10223,7 +10427,7 @@ type DiskUsageRequest struct {
 
 func (x *DiskUsageRequest) Reset() {
 	*x = DiskUsageRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[170]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10235,7 +10439,7 @@ func (x *DiskUsageRequest) String() string {
 func (*DiskUsageRequest) ProtoMessage() {}
 
 func (x *DiskUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[170]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10248,7 +10452,7 @@ func (x *DiskUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskUsageRequest.ProtoReflect.Descriptor instead.
 func (*DiskUsageRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{170}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *DiskUsageRequest) GetRoot() string {
@@ -10272,7 +10476,7 @@ type DiskUsageResponse struct {
 
 func (x *DiskUsageResponse) Reset() {
 	*x = DiskUsageResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[171]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10284,7 +10488,7 @@ func (x *DiskUsageResponse) String() string {
 func (*DiskUsageResponse) ProtoMessage() {}
 
 func (x *DiskUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[171]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10297,7 +10501,7 @@ func (x *DiskUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskUsageResponse.ProtoReflect.Descriptor instead.
 func (*DiskUsageResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{171}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *DiskUsageResponse) GetWorkingFiles() int64 {
@@ -10351,7 +10555,7 @@ type GCRequest struct {
 
 func (x *GCRequest) Reset() {
 	*x = GCRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[172]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10363,7 +10567,7 @@ func (x *GCRequest) String() string {
 func (*GCRequest) ProtoMessage() {}
 
 func (x *GCRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[172]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10376,7 +10580,7 @@ func (x *GCRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GCRequest.ProtoReflect.Descriptor instead.
 func (*GCRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{172}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *GCRequest) GetRoot() string {
@@ -10398,7 +10602,7 @@ type GCResponse struct {
 
 func (x *GCResponse) Reset() {
 	*x = GCResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[173]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10410,7 +10614,7 @@ func (x *GCResponse) String() string {
 func (*GCResponse) ProtoMessage() {}
 
 func (x *GCResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[173]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10423,7 +10627,7 @@ func (x *GCResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GCResponse.ProtoReflect.Descriptor instead.
 func (*GCResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{173}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *GCResponse) GetObjects() int64 {
@@ -10465,7 +10669,7 @@ type ListFilesRequest struct {
 
 func (x *ListFilesRequest) Reset() {
 	*x = ListFilesRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[174]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10477,7 +10681,7 @@ func (x *ListFilesRequest) String() string {
 func (*ListFilesRequest) ProtoMessage() {}
 
 func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[174]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10490,7 +10694,7 @@ func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListFilesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{174}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *ListFilesRequest) GetRoot() string {
@@ -10534,7 +10738,7 @@ type FileEntry struct {
 
 func (x *FileEntry) Reset() {
 	*x = FileEntry{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[175]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10546,7 +10750,7 @@ func (x *FileEntry) String() string {
 func (*FileEntry) ProtoMessage() {}
 
 func (x *FileEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[175]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10559,7 +10763,7 @@ func (x *FileEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileEntry.ProtoReflect.Descriptor instead.
 func (*FileEntry) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{175}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *FileEntry) GetName() string {
@@ -10656,7 +10860,7 @@ type ListFilesResponse struct {
 
 func (x *ListFilesResponse) Reset() {
 	*x = ListFilesResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[176]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10668,7 +10872,7 @@ func (x *ListFilesResponse) String() string {
 func (*ListFilesResponse) ProtoMessage() {}
 
 func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[176]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10681,7 +10885,7 @@ func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListFilesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{176}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *ListFilesResponse) GetDir() string {
@@ -10709,7 +10913,7 @@ type SearchFilesRequest struct {
 
 func (x *SearchFilesRequest) Reset() {
 	*x = SearchFilesRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[177]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10721,7 +10925,7 @@ func (x *SearchFilesRequest) String() string {
 func (*SearchFilesRequest) ProtoMessage() {}
 
 func (x *SearchFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[177]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10734,7 +10938,7 @@ func (x *SearchFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchFilesRequest.ProtoReflect.Descriptor instead.
 func (*SearchFilesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{177}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *SearchFilesRequest) GetRoot() string {
@@ -10771,7 +10975,7 @@ type SearchFileHit struct {
 
 func (x *SearchFileHit) Reset() {
 	*x = SearchFileHit{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[178]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10783,7 +10987,7 @@ func (x *SearchFileHit) String() string {
 func (*SearchFileHit) ProtoMessage() {}
 
 func (x *SearchFileHit) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[178]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10796,7 +11000,7 @@ func (x *SearchFileHit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchFileHit.ProtoReflect.Descriptor instead.
 func (*SearchFileHit) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{178}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *SearchFileHit) GetPath() string {
@@ -10844,7 +11048,7 @@ type SearchFilesResponse struct {
 
 func (x *SearchFilesResponse) Reset() {
 	*x = SearchFilesResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[179]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10856,7 +11060,7 @@ func (x *SearchFilesResponse) String() string {
 func (*SearchFilesResponse) ProtoMessage() {}
 
 func (x *SearchFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[179]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10869,7 +11073,7 @@ func (x *SearchFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchFilesResponse.ProtoReflect.Descriptor instead.
 func (*SearchFilesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{179}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *SearchFilesResponse) GetHits() []*SearchFileHit {
@@ -10897,7 +11101,7 @@ type RestoreRevisionRequest struct {
 
 func (x *RestoreRevisionRequest) Reset() {
 	*x = RestoreRevisionRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[180]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10909,7 +11113,7 @@ func (x *RestoreRevisionRequest) String() string {
 func (*RestoreRevisionRequest) ProtoMessage() {}
 
 func (x *RestoreRevisionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[180]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10922,7 +11126,7 @@ func (x *RestoreRevisionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreRevisionRequest.ProtoReflect.Descriptor instead.
 func (*RestoreRevisionRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{180}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *RestoreRevisionRequest) GetRoot() string {
@@ -10962,7 +11166,7 @@ type ShelfEntry struct {
 
 func (x *ShelfEntry) Reset() {
 	*x = ShelfEntry{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[181]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10974,7 +11178,7 @@ func (x *ShelfEntry) String() string {
 func (*ShelfEntry) ProtoMessage() {}
 
 func (x *ShelfEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[181]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10987,7 +11191,7 @@ func (x *ShelfEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelfEntry.ProtoReflect.Descriptor instead.
 func (*ShelfEntry) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{181}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *ShelfEntry) GetPath() string {
@@ -11062,7 +11266,7 @@ type Shelf struct {
 
 func (x *Shelf) Reset() {
 	*x = Shelf{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[182]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11074,7 +11278,7 @@ func (x *Shelf) String() string {
 func (*Shelf) ProtoMessage() {}
 
 func (x *Shelf) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[182]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11087,7 +11291,7 @@ func (x *Shelf) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Shelf.ProtoReflect.Descriptor instead.
 func (*Shelf) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{182}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *Shelf) GetId() string {
@@ -11158,7 +11362,7 @@ type ShelveCreateRequest struct {
 
 func (x *ShelveCreateRequest) Reset() {
 	*x = ShelveCreateRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[183]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11170,7 +11374,7 @@ func (x *ShelveCreateRequest) String() string {
 func (*ShelveCreateRequest) ProtoMessage() {}
 
 func (x *ShelveCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[183]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11183,7 +11387,7 @@ func (x *ShelveCreateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelveCreateRequest.ProtoReflect.Descriptor instead.
 func (*ShelveCreateRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{183}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *ShelveCreateRequest) GetRoot() string {
@@ -11226,7 +11430,7 @@ type ShelveApplyRequest struct {
 
 func (x *ShelveApplyRequest) Reset() {
 	*x = ShelveApplyRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[184]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11238,7 +11442,7 @@ func (x *ShelveApplyRequest) String() string {
 func (*ShelveApplyRequest) ProtoMessage() {}
 
 func (x *ShelveApplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[184]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11251,7 +11455,7 @@ func (x *ShelveApplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelveApplyRequest.ProtoReflect.Descriptor instead.
 func (*ShelveApplyRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{184}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *ShelveApplyRequest) GetRoot() string {
@@ -11291,7 +11495,7 @@ type ShelveListRequest struct {
 
 func (x *ShelveListRequest) Reset() {
 	*x = ShelveListRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[185]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11303,7 +11507,7 @@ func (x *ShelveListRequest) String() string {
 func (*ShelveListRequest) ProtoMessage() {}
 
 func (x *ShelveListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[185]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11316,7 +11520,7 @@ func (x *ShelveListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelveListRequest.ProtoReflect.Descriptor instead.
 func (*ShelveListRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{185}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *ShelveListRequest) GetRoot() string {
@@ -11336,7 +11540,7 @@ type ShelveListResponse struct {
 
 func (x *ShelveListResponse) Reset() {
 	*x = ShelveListResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[186]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11348,7 +11552,7 @@ func (x *ShelveListResponse) String() string {
 func (*ShelveListResponse) ProtoMessage() {}
 
 func (x *ShelveListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[186]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11361,7 +11565,7 @@ func (x *ShelveListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelveListResponse.ProtoReflect.Descriptor instead.
 func (*ShelveListResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{186}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *ShelveListResponse) GetShelves() []*Shelf {
@@ -11388,7 +11592,7 @@ type ShelveDropRequest struct {
 
 func (x *ShelveDropRequest) Reset() {
 	*x = ShelveDropRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[187]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11400,7 +11604,7 @@ func (x *ShelveDropRequest) String() string {
 func (*ShelveDropRequest) ProtoMessage() {}
 
 func (x *ShelveDropRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[187]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11413,7 +11617,7 @@ func (x *ShelveDropRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelveDropRequest.ProtoReflect.Descriptor instead.
 func (*ShelveDropRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{187}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *ShelveDropRequest) GetRoot() string {
@@ -11438,7 +11642,7 @@ type ShelveDropResponse struct {
 
 func (x *ShelveDropResponse) Reset() {
 	*x = ShelveDropResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[188]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11450,7 +11654,7 @@ func (x *ShelveDropResponse) String() string {
 func (*ShelveDropResponse) ProtoMessage() {}
 
 func (x *ShelveDropResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[188]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11463,7 +11667,7 @@ func (x *ShelveDropResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelveDropResponse.ProtoReflect.Descriptor instead.
 func (*ShelveDropResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{188}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{192}
 }
 
 type ShelveFilesRequest struct {
@@ -11476,7 +11680,7 @@ type ShelveFilesRequest struct {
 
 func (x *ShelveFilesRequest) Reset() {
 	*x = ShelveFilesRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[189]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11488,7 +11692,7 @@ func (x *ShelveFilesRequest) String() string {
 func (*ShelveFilesRequest) ProtoMessage() {}
 
 func (x *ShelveFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[189]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11501,7 +11705,7 @@ func (x *ShelveFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelveFilesRequest.ProtoReflect.Descriptor instead.
 func (*ShelveFilesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{189}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *ShelveFilesRequest) GetRoot() string {
@@ -11531,7 +11735,7 @@ type ShelveFilesResponse struct {
 
 func (x *ShelveFilesResponse) Reset() {
 	*x = ShelveFilesResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[190]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11543,7 +11747,7 @@ func (x *ShelveFilesResponse) String() string {
 func (*ShelveFilesResponse) ProtoMessage() {}
 
 func (x *ShelveFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[190]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11556,7 +11760,7 @@ func (x *ShelveFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShelveFilesResponse.ProtoReflect.Descriptor instead.
 func (*ShelveFilesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{190}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *ShelveFilesResponse) GetShelf() *Shelf {
@@ -11584,7 +11788,7 @@ type SyncPlanRequest struct {
 
 func (x *SyncPlanRequest) Reset() {
 	*x = SyncPlanRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[191]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11596,7 +11800,7 @@ func (x *SyncPlanRequest) String() string {
 func (*SyncPlanRequest) ProtoMessage() {}
 
 func (x *SyncPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[191]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11609,7 +11813,7 @@ func (x *SyncPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncPlanRequest.ProtoReflect.Descriptor instead.
 func (*SyncPlanRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{191}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *SyncPlanRequest) GetRoot() string {
@@ -11644,7 +11848,7 @@ type SyncPlanResponse struct {
 
 func (x *SyncPlanResponse) Reset() {
 	*x = SyncPlanResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[192]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11656,7 +11860,7 @@ func (x *SyncPlanResponse) String() string {
 func (*SyncPlanResponse) ProtoMessage() {}
 
 func (x *SyncPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[192]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11669,7 +11873,7 @@ func (x *SyncPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncPlanResponse.ProtoReflect.Descriptor instead.
 func (*SyncPlanResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{192}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *SyncPlanResponse) GetOverwritten() []string {
@@ -11689,7 +11893,7 @@ type AssetRefsRequest struct {
 
 func (x *AssetRefsRequest) Reset() {
 	*x = AssetRefsRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[193]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11701,7 +11905,7 @@ func (x *AssetRefsRequest) String() string {
 func (*AssetRefsRequest) ProtoMessage() {}
 
 func (x *AssetRefsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[193]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11714,7 +11918,7 @@ func (x *AssetRefsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetRefsRequest.ProtoReflect.Descriptor instead.
 func (*AssetRefsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{193}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *AssetRefsRequest) GetRoot() string {
@@ -11742,7 +11946,7 @@ type AssetRef struct {
 
 func (x *AssetRef) Reset() {
 	*x = AssetRef{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[194]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11754,7 +11958,7 @@ func (x *AssetRef) String() string {
 func (*AssetRef) ProtoMessage() {}
 
 func (x *AssetRef) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[194]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11767,7 +11971,7 @@ func (x *AssetRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetRef.ProtoReflect.Descriptor instead.
 func (*AssetRef) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{194}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *AssetRef) GetPath() string {
@@ -11807,7 +12011,7 @@ type AssetRefsResponse struct {
 
 func (x *AssetRefsResponse) Reset() {
 	*x = AssetRefsResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[195]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11819,7 +12023,7 @@ func (x *AssetRefsResponse) String() string {
 func (*AssetRefsResponse) ProtoMessage() {}
 
 func (x *AssetRefsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[195]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11832,7 +12036,7 @@ func (x *AssetRefsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetRefsResponse.ProtoReflect.Descriptor instead.
 func (*AssetRefsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{195}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *AssetRefsResponse) GetPath() string {
@@ -11901,7 +12105,7 @@ type ProvenanceRequest struct {
 
 func (x *ProvenanceRequest) Reset() {
 	*x = ProvenanceRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[196]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11913,7 +12117,7 @@ func (x *ProvenanceRequest) String() string {
 func (*ProvenanceRequest) ProtoMessage() {}
 
 func (x *ProvenanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[196]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11926,7 +12130,7 @@ func (x *ProvenanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvenanceRequest.ProtoReflect.Descriptor instead.
 func (*ProvenanceRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{196}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *ProvenanceRequest) GetRoot() string {
@@ -11966,7 +12170,7 @@ type ProvenanceEntry struct {
 
 func (x *ProvenanceEntry) Reset() {
 	*x = ProvenanceEntry{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[197]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11978,7 +12182,7 @@ func (x *ProvenanceEntry) String() string {
 func (*ProvenanceEntry) ProtoMessage() {}
 
 func (x *ProvenanceEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[197]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11991,7 +12195,7 @@ func (x *ProvenanceEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvenanceEntry.ProtoReflect.Descriptor instead.
 func (*ProvenanceEntry) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{197}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *ProvenanceEntry) GetPath() string {
@@ -12109,7 +12313,7 @@ type ProvenanceResponse struct {
 
 func (x *ProvenanceResponse) Reset() {
 	*x = ProvenanceResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[198]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12121,7 +12325,7 @@ func (x *ProvenanceResponse) String() string {
 func (*ProvenanceResponse) ProtoMessage() {}
 
 func (x *ProvenanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[198]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12134,7 +12338,7 @@ func (x *ProvenanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProvenanceResponse.ProtoReflect.Descriptor instead.
 func (*ProvenanceResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{198}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *ProvenanceResponse) GetEnabled() bool {
@@ -12168,7 +12372,7 @@ type SetProvenanceRequest struct {
 
 func (x *SetProvenanceRequest) Reset() {
 	*x = SetProvenanceRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[199]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12180,7 +12384,7 @@ func (x *SetProvenanceRequest) String() string {
 func (*SetProvenanceRequest) ProtoMessage() {}
 
 func (x *SetProvenanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[199]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12193,7 +12397,7 @@ func (x *SetProvenanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetProvenanceRequest.ProtoReflect.Descriptor instead.
 func (*SetProvenanceRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{199}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *SetProvenanceRequest) GetRoot() string {
@@ -12269,7 +12473,7 @@ type SetProvenanceResponse struct {
 
 func (x *SetProvenanceResponse) Reset() {
 	*x = SetProvenanceResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[200]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12281,7 +12485,7 @@ func (x *SetProvenanceResponse) String() string {
 func (*SetProvenanceResponse) ProtoMessage() {}
 
 func (x *SetProvenanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[200]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12294,7 +12498,7 @@ func (x *SetProvenanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetProvenanceResponse.ProtoReflect.Descriptor instead.
 func (*SetProvenanceResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{200}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *SetProvenanceResponse) GetEntry() *ProvenanceEntry {
@@ -12324,7 +12528,7 @@ type BlameRequest struct {
 
 func (x *BlameRequest) Reset() {
 	*x = BlameRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[201]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12336,7 +12540,7 @@ func (x *BlameRequest) String() string {
 func (*BlameRequest) ProtoMessage() {}
 
 func (x *BlameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[201]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12349,7 +12553,7 @@ func (x *BlameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlameRequest.ProtoReflect.Descriptor instead.
 func (*BlameRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{201}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *BlameRequest) GetRoot() string {
@@ -12384,7 +12588,7 @@ type BlameLine struct {
 
 func (x *BlameLine) Reset() {
 	*x = BlameLine{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[202]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12396,7 +12600,7 @@ func (x *BlameLine) String() string {
 func (*BlameLine) ProtoMessage() {}
 
 func (x *BlameLine) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[202]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12409,7 +12613,7 @@ func (x *BlameLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlameLine.ProtoReflect.Descriptor instead.
 func (*BlameLine) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{202}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *BlameLine) GetText() string {
@@ -12448,7 +12652,7 @@ type BlameCommit struct {
 
 func (x *BlameCommit) Reset() {
 	*x = BlameCommit{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[203]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12460,7 +12664,7 @@ func (x *BlameCommit) String() string {
 func (*BlameCommit) ProtoMessage() {}
 
 func (x *BlameCommit) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[203]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12473,7 +12677,7 @@ func (x *BlameCommit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlameCommit.ProtoReflect.Descriptor instead.
 func (*BlameCommit) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{203}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *BlameCommit) GetId() string {
@@ -12538,7 +12742,7 @@ type BlameResult struct {
 
 func (x *BlameResult) Reset() {
 	*x = BlameResult{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[204]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12550,7 +12754,7 @@ func (x *BlameResult) String() string {
 func (*BlameResult) ProtoMessage() {}
 
 func (x *BlameResult) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[204]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12563,7 +12767,7 @@ func (x *BlameResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlameResult.ProtoReflect.Descriptor instead.
 func (*BlameResult) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{204}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *BlameResult) GetPath() string {
@@ -12611,7 +12815,7 @@ type BlameProgress struct {
 
 func (x *BlameProgress) Reset() {
 	*x = BlameProgress{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[205]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12623,7 +12827,7 @@ func (x *BlameProgress) String() string {
 func (*BlameProgress) ProtoMessage() {}
 
 func (x *BlameProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[205]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12636,7 +12840,7 @@ func (x *BlameProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlameProgress.ProtoReflect.Descriptor instead.
 func (*BlameProgress) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{205}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *BlameProgress) GetDone() int32 {
@@ -12668,7 +12872,7 @@ type BlameEvent struct {
 
 func (x *BlameEvent) Reset() {
 	*x = BlameEvent{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[206]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12680,7 +12884,7 @@ func (x *BlameEvent) String() string {
 func (*BlameEvent) ProtoMessage() {}
 
 func (x *BlameEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[206]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12693,7 +12897,7 @@ func (x *BlameEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlameEvent.ProtoReflect.Descriptor instead.
 func (*BlameEvent) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{206}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *BlameEvent) GetEvent() isBlameEvent_Event {
@@ -12778,7 +12982,7 @@ type ExternalInfo struct {
 
 func (x *ExternalInfo) Reset() {
 	*x = ExternalInfo{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[207]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12790,7 +12994,7 @@ func (x *ExternalInfo) String() string {
 func (*ExternalInfo) ProtoMessage() {}
 
 func (x *ExternalInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[207]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12803,7 +13007,7 @@ func (x *ExternalInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExternalInfo.ProtoReflect.Descriptor instead.
 func (*ExternalInfo) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{207}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *ExternalInfo) GetPath() string {
@@ -12932,7 +13136,7 @@ type ExternalFileStatus struct {
 
 func (x *ExternalFileStatus) Reset() {
 	*x = ExternalFileStatus{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[208]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12944,7 +13148,7 @@ func (x *ExternalFileStatus) String() string {
 func (*ExternalFileStatus) ProtoMessage() {}
 
 func (x *ExternalFileStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[208]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12957,7 +13161,7 @@ func (x *ExternalFileStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExternalFileStatus.ProtoReflect.Descriptor instead.
 func (*ExternalFileStatus) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{208}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *ExternalFileStatus) GetStaged() []string {
@@ -13012,7 +13216,7 @@ type ListExternalsRequest struct {
 
 func (x *ListExternalsRequest) Reset() {
 	*x = ListExternalsRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[209]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13024,7 +13228,7 @@ func (x *ListExternalsRequest) String() string {
 func (*ListExternalsRequest) ProtoMessage() {}
 
 func (x *ListExternalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[209]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13037,7 +13241,7 @@ func (x *ListExternalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListExternalsRequest.ProtoReflect.Descriptor instead.
 func (*ListExternalsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{209}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *ListExternalsRequest) GetRoot() string {
@@ -13064,7 +13268,7 @@ type ListExternalsResponse struct {
 
 func (x *ListExternalsResponse) Reset() {
 	*x = ListExternalsResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[210]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13076,7 +13280,7 @@ func (x *ListExternalsResponse) String() string {
 func (*ListExternalsResponse) ProtoMessage() {}
 
 func (x *ListExternalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[210]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13089,7 +13293,7 @@ func (x *ListExternalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListExternalsResponse.ProtoReflect.Descriptor instead.
 func (*ListExternalsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{210}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *ListExternalsResponse) GetExternals() []*ExternalInfo {
@@ -13121,7 +13325,7 @@ type ExternalResult struct {
 
 func (x *ExternalResult) Reset() {
 	*x = ExternalResult{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[211]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13133,7 +13337,7 @@ func (x *ExternalResult) String() string {
 func (*ExternalResult) ProtoMessage() {}
 
 func (x *ExternalResult) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[211]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13146,7 +13350,7 @@ func (x *ExternalResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExternalResult.ProtoReflect.Descriptor instead.
 func (*ExternalResult) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{211}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *ExternalResult) GetPath() string {
@@ -13205,7 +13409,7 @@ type ExternalsOutcome struct {
 
 func (x *ExternalsOutcome) Reset() {
 	*x = ExternalsOutcome{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[212]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13217,7 +13421,7 @@ func (x *ExternalsOutcome) String() string {
 func (*ExternalsOutcome) ProtoMessage() {}
 
 func (x *ExternalsOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[212]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13230,7 +13434,7 @@ func (x *ExternalsOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExternalsOutcome.ProtoReflect.Descriptor instead.
 func (*ExternalsOutcome) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{212}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *ExternalsOutcome) GetResults() []*ExternalResult {
@@ -13273,7 +13477,7 @@ type SyncExternalsRequest struct {
 
 func (x *SyncExternalsRequest) Reset() {
 	*x = SyncExternalsRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[213]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13285,7 +13489,7 @@ func (x *SyncExternalsRequest) String() string {
 func (*SyncExternalsRequest) ProtoMessage() {}
 
 func (x *SyncExternalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[213]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13298,7 +13502,7 @@ func (x *SyncExternalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncExternalsRequest.ProtoReflect.Descriptor instead.
 func (*SyncExternalsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{213}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *SyncExternalsRequest) GetRoot() string {
@@ -13347,7 +13551,7 @@ type AddExternalRequest struct {
 
 func (x *AddExternalRequest) Reset() {
 	*x = AddExternalRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[214]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13359,7 +13563,7 @@ func (x *AddExternalRequest) String() string {
 func (*AddExternalRequest) ProtoMessage() {}
 
 func (x *AddExternalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[214]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13372,7 +13576,7 @@ func (x *AddExternalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddExternalRequest.ProtoReflect.Descriptor instead.
 func (*AddExternalRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{214}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *AddExternalRequest) GetRoot() string {
@@ -13445,6 +13649,124 @@ func (x *AddExternalRequest) GetOptional() bool {
 	return false
 }
 
+// EditExternalRequest rewrites the entry mounted at path in place: every
+// field is the entry's new value, resolved like AddExternalRequest.
+type EditExternalRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Root          string                 `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	Branch        string                 `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
+	Tag           string                 `protobuf:"bytes,5,opt,name=tag,proto3" json:"tag,omitempty"`
+	Commit        string                 `protobuf:"bytes,6,opt,name=commit,proto3" json:"commit,omitempty"`
+	Float         bool                   `protobuf:"varint,7,opt,name=float,proto3" json:"float,omitempty"`
+	SourceRoot    string                 `protobuf:"bytes,8,opt,name=source_root,json=sourceRoot,proto3" json:"source_root,omitempty"` // root= (a project folder to mount)
+	Sparse        []string               `protobuf:"bytes,9,rep,name=sparse,proto3" json:"sparse,omitempty"`
+	Optional      bool                   `protobuf:"varint,10,opt,name=optional,proto3" json:"optional,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EditExternalRequest) Reset() {
+	*x = EditExternalRequest{}
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[219]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EditExternalRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EditExternalRequest) ProtoMessage() {}
+
+func (x *EditExternalRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[219]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EditExternalRequest.ProtoReflect.Descriptor instead.
+func (*EditExternalRequest) Descriptor() ([]byte, []int) {
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{219}
+}
+
+func (x *EditExternalRequest) GetRoot() string {
+	if x != nil {
+		return x.Root
+	}
+	return ""
+}
+
+func (x *EditExternalRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *EditExternalRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *EditExternalRequest) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *EditExternalRequest) GetTag() string {
+	if x != nil {
+		return x.Tag
+	}
+	return ""
+}
+
+func (x *EditExternalRequest) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *EditExternalRequest) GetFloat() bool {
+	if x != nil {
+		return x.Float
+	}
+	return false
+}
+
+func (x *EditExternalRequest) GetSourceRoot() string {
+	if x != nil {
+		return x.SourceRoot
+	}
+	return ""
+}
+
+func (x *EditExternalRequest) GetSparse() []string {
+	if x != nil {
+		return x.Sparse
+	}
+	return nil
+}
+
+func (x *EditExternalRequest) GetOptional() bool {
+	if x != nil {
+		return x.Optional
+	}
+	return false
+}
+
 type RemoveExternalRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Root          string                 `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
@@ -13456,7 +13778,7 @@ type RemoveExternalRequest struct {
 
 func (x *RemoveExternalRequest) Reset() {
 	*x = RemoveExternalRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[215]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13468,7 +13790,7 @@ func (x *RemoveExternalRequest) String() string {
 func (*RemoveExternalRequest) ProtoMessage() {}
 
 func (x *RemoveExternalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[215]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13481,7 +13803,7 @@ func (x *RemoveExternalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveExternalRequest.ProtoReflect.Descriptor instead.
 func (*RemoveExternalRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{215}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *RemoveExternalRequest) GetRoot() string {
@@ -13514,7 +13836,7 @@ type RemoveExternalResponse struct {
 
 func (x *RemoveExternalResponse) Reset() {
 	*x = RemoveExternalResponse{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[216]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13526,7 +13848,7 @@ func (x *RemoveExternalResponse) String() string {
 func (*RemoveExternalResponse) ProtoMessage() {}
 
 func (x *RemoveExternalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[216]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13539,7 +13861,7 @@ func (x *RemoveExternalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveExternalResponse.ProtoReflect.Descriptor instead.
 func (*RemoveExternalResponse) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{216}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *RemoveExternalResponse) GetResult() *ExternalResult {
@@ -13559,7 +13881,7 @@ type PinExternalsRequest struct {
 
 func (x *PinExternalsRequest) Reset() {
 	*x = PinExternalsRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[217]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13571,7 +13893,7 @@ func (x *PinExternalsRequest) String() string {
 func (*PinExternalsRequest) ProtoMessage() {}
 
 func (x *PinExternalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[217]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13584,7 +13906,7 @@ func (x *PinExternalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinExternalsRequest.ProtoReflect.Descriptor instead.
 func (*PinExternalsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{217}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *PinExternalsRequest) GetRoot() string {
@@ -13612,7 +13934,7 @@ type BumpExternalsRequest struct {
 
 func (x *BumpExternalsRequest) Reset() {
 	*x = BumpExternalsRequest{}
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[218]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13624,7 +13946,7 @@ func (x *BumpExternalsRequest) String() string {
 func (*BumpExternalsRequest) ProtoMessage() {}
 
 func (x *BumpExternalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[218]
+	mi := &file_internal_client_grpc_proto_daemon_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13637,7 +13959,7 @@ func (x *BumpExternalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BumpExternalsRequest.ProtoReflect.Descriptor instead.
 func (*BumpExternalsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{218}
+	return file_internal_client_grpc_proto_daemon_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *BumpExternalsRequest) GetRoot() string {
@@ -14327,12 +14649,23 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\x04path\x18\x05 \x01(\tR\x04path\"7\n" +
 	"\rRemoteTreeDir\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"x\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\x9d\x01\n" +
 	"\x12RemoteTreeResponse\x12-\n" +
 	"\x04dirs\x18\x01 \x03(\v2\x19.nipadaemon.RemoteTreeDirR\x04dirs\x12\x14\n" +
 	"\x05files\x18\x02 \x01(\x03R\x05files\x12\x1d\n" +
 	"\n" +
-	"file_bytes\x18\x03 \x01(\x03R\tfileBytes\"\x86\x01\n" +
+	"file_bytes\x18\x03 \x01(\x03R\tfileBytes\x12#\n" +
+	"\rhas_externals\x18\x04 \x01(\bR\fhasExternals\"]\n" +
+	"\x11RemoteTagsRequest\x12\x16\n" +
+	"\x06server\x18\x01 \x01(\tR\x06server\x120\n" +
+	"\arequest\x18\x02 \x01(\v2\x16.greet.ListTagsRequestR\arequest\"I\n" +
+	"\x12RemoteTagsResponse\x123\n" +
+	"\bresponse\x18\x01 \x01(\v2\x17.greet.ListTagsResponseR\bresponse\"d\n" +
+	"\x14RemoteCommitsRequest\x12\x16\n" +
+	"\x06server\x18\x01 \x01(\tR\x06server\x124\n" +
+	"\arequest\x18\x02 \x01(\v2\x1a.greet.GetCommitLogRequestR\arequest\"P\n" +
+	"\x15RemoteCommitsResponse\x127\n" +
+	"\bresponse\x18\x01 \x01(\v2\x1b.greet.GetCommitLogResponseR\bresponse\"\x86\x01\n" +
 	"\fCloneRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x16\n" +
@@ -14612,6 +14945,19 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"sourceRoot\x12\x16\n" +
 	"\x06sparse\x18\t \x03(\tR\x06sparse\x12\x1a\n" +
 	"\boptional\x18\n" +
+	" \x01(\bR\boptional\"\xfc\x01\n" +
+	"\x13EditExternalRequest\x12\x12\n" +
+	"\x04root\x18\x01 \x01(\tR\x04root\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x12\x16\n" +
+	"\x06branch\x18\x04 \x01(\tR\x06branch\x12\x10\n" +
+	"\x03tag\x18\x05 \x01(\tR\x03tag\x12\x16\n" +
+	"\x06commit\x18\x06 \x01(\tR\x06commit\x12\x14\n" +
+	"\x05float\x18\a \x01(\bR\x05float\x12\x1f\n" +
+	"\vsource_root\x18\b \x01(\tR\n" +
+	"sourceRoot\x12\x16\n" +
+	"\x06sparse\x18\t \x03(\tR\x06sparse\x12\x1a\n" +
+	"\boptional\x18\n" +
 	" \x01(\bR\boptional\"^\n" +
 	"\x15RemoveExternalRequest\x12\x12\n" +
 	"\x04root\x18\x01 \x01(\tR\x04root\x12\x12\n" +
@@ -14626,7 +14972,7 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\x14BumpExternalsRequest\x12\x12\n" +
 	"\x04root\x18\x01 \x01(\tR\x04root\x12\x14\n" +
 	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x14\n" +
-	"\x05force\x18\x03 \x01(\bR\x05force2\xe0?\n" +
+	"\x05force\x18\x03 \x01(\bR\x05force2\xcbA\n" +
 	"\n" +
 	"NipaDaemon\x129\n" +
 	"\x04Ping\x12\x17.nipadaemon.PingRequest\x1a\x18.nipadaemon.PingResponse\x12E\n" +
@@ -14703,7 +15049,10 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\fListProjects\x12\x1f.nipadaemon.ListProjectsRequest\x1a .nipadaemon.ListProjectsResponse\x12W\n" +
 	"\x0eRemoteBranches\x12!.nipadaemon.RemoteBranchesRequest\x1a\".nipadaemon.RemoteBranchesResponse\x12K\n" +
 	"\n" +
-	"RemoteTree\x12\x1d.nipadaemon.RemoteTreeRequest\x1a\x1e.nipadaemon.RemoteTreeResponse\x128\n" +
+	"RemoteTree\x12\x1d.nipadaemon.RemoteTreeRequest\x1a\x1e.nipadaemon.RemoteTreeResponse\x12K\n" +
+	"\n" +
+	"RemoteTags\x12\x1d.nipadaemon.RemoteTagsRequest\x1a\x1e.nipadaemon.RemoteTagsResponse\x12T\n" +
+	"\rRemoteCommits\x12 .nipadaemon.RemoteCommitsRequest\x1a!.nipadaemon.RemoteCommitsResponse\x128\n" +
 	"\x05Clone\x12\x18.nipadaemon.CloneRequest\x1a\x13.nipadaemon.OpEvent0\x01\x12@\n" +
 	"\tSetSparse\x12\x1c.nipadaemon.SetSparseRequest\x1a\x13.nipadaemon.OpEvent0\x01\x12H\n" +
 	"\tListFiles\x12\x1c.nipadaemon.ListFilesRequest\x1a\x1d.nipadaemon.ListFilesResponse\x12L\n" +
@@ -14724,7 +15073,8 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\bSyncPlan\x12\x1b.nipadaemon.SyncPlanRequest\x1a\x1c.nipadaemon.SyncPlanResponse\x12T\n" +
 	"\rListExternals\x12 .nipadaemon.ListExternalsRequest\x1a!.nipadaemon.ListExternalsResponse\x12H\n" +
 	"\rSyncExternals\x12 .nipadaemon.SyncExternalsRequest\x1a\x13.nipadaemon.OpEvent0\x01\x12D\n" +
-	"\vAddExternal\x12\x1e.nipadaemon.AddExternalRequest\x1a\x13.nipadaemon.OpEvent0\x01\x12W\n" +
+	"\vAddExternal\x12\x1e.nipadaemon.AddExternalRequest\x1a\x13.nipadaemon.OpEvent0\x01\x12F\n" +
+	"\fEditExternal\x12\x1f.nipadaemon.EditExternalRequest\x1a\x13.nipadaemon.OpEvent0\x01\x12W\n" +
 	"\x0eRemoveExternal\x12!.nipadaemon.RemoveExternalRequest\x1a\".nipadaemon.RemoveExternalResponse\x12M\n" +
 	"\fPinExternals\x12\x1f.nipadaemon.PinExternalsRequest\x1a\x1c.nipadaemon.ExternalsOutcome\x12H\n" +
 	"\rBumpExternals\x12 .nipadaemon.BumpExternalsRequest\x1a\x13.nipadaemon.OpEvent0\x01B\fZ\n" +
@@ -14742,7 +15092,7 @@ func file_internal_client_grpc_proto_daemon_proto_rawDescGZIP() []byte {
 	return file_internal_client_grpc_proto_daemon_proto_rawDescData
 }
 
-var file_internal_client_grpc_proto_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 219)
+var file_internal_client_grpc_proto_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 224)
 var file_internal_client_grpc_proto_daemon_proto_goTypes = []any{
 	(*PingRequest)(nil),                            // 0: nipadaemon.PingRequest
 	(*PingResponse)(nil),                           // 1: nipadaemon.PingResponse
@@ -14912,144 +15262,149 @@ var file_internal_client_grpc_proto_daemon_proto_goTypes = []any{
 	(*RemoteTreeRequest)(nil),                      // 165: nipadaemon.RemoteTreeRequest
 	(*RemoteTreeDir)(nil),                          // 166: nipadaemon.RemoteTreeDir
 	(*RemoteTreeResponse)(nil),                     // 167: nipadaemon.RemoteTreeResponse
-	(*CloneRequest)(nil),                           // 168: nipadaemon.CloneRequest
-	(*SetSparseRequest)(nil),                       // 169: nipadaemon.SetSparseRequest
-	(*DiskUsageRequest)(nil),                       // 170: nipadaemon.DiskUsageRequest
-	(*DiskUsageResponse)(nil),                      // 171: nipadaemon.DiskUsageResponse
-	(*GCRequest)(nil),                              // 172: nipadaemon.GCRequest
-	(*GCResponse)(nil),                             // 173: nipadaemon.GCResponse
-	(*ListFilesRequest)(nil),                       // 174: nipadaemon.ListFilesRequest
-	(*FileEntry)(nil),                              // 175: nipadaemon.FileEntry
-	(*ListFilesResponse)(nil),                      // 176: nipadaemon.ListFilesResponse
-	(*SearchFilesRequest)(nil),                     // 177: nipadaemon.SearchFilesRequest
-	(*SearchFileHit)(nil),                          // 178: nipadaemon.SearchFileHit
-	(*SearchFilesResponse)(nil),                    // 179: nipadaemon.SearchFilesResponse
-	(*RestoreRevisionRequest)(nil),                 // 180: nipadaemon.RestoreRevisionRequest
-	(*ShelfEntry)(nil),                             // 181: nipadaemon.ShelfEntry
-	(*Shelf)(nil),                                  // 182: nipadaemon.Shelf
-	(*ShelveCreateRequest)(nil),                    // 183: nipadaemon.ShelveCreateRequest
-	(*ShelveApplyRequest)(nil),                     // 184: nipadaemon.ShelveApplyRequest
-	(*ShelveListRequest)(nil),                      // 185: nipadaemon.ShelveListRequest
-	(*ShelveListResponse)(nil),                     // 186: nipadaemon.ShelveListResponse
-	(*ShelveDropRequest)(nil),                      // 187: nipadaemon.ShelveDropRequest
-	(*ShelveDropResponse)(nil),                     // 188: nipadaemon.ShelveDropResponse
-	(*ShelveFilesRequest)(nil),                     // 189: nipadaemon.ShelveFilesRequest
-	(*ShelveFilesResponse)(nil),                    // 190: nipadaemon.ShelveFilesResponse
-	(*SyncPlanRequest)(nil),                        // 191: nipadaemon.SyncPlanRequest
-	(*SyncPlanResponse)(nil),                       // 192: nipadaemon.SyncPlanResponse
-	(*AssetRefsRequest)(nil),                       // 193: nipadaemon.AssetRefsRequest
-	(*AssetRef)(nil),                               // 194: nipadaemon.AssetRef
-	(*AssetRefsResponse)(nil),                      // 195: nipadaemon.AssetRefsResponse
-	(*ProvenanceRequest)(nil),                      // 196: nipadaemon.ProvenanceRequest
-	(*ProvenanceEntry)(nil),                        // 197: nipadaemon.ProvenanceEntry
-	(*ProvenanceResponse)(nil),                     // 198: nipadaemon.ProvenanceResponse
-	(*SetProvenanceRequest)(nil),                   // 199: nipadaemon.SetProvenanceRequest
-	(*SetProvenanceResponse)(nil),                  // 200: nipadaemon.SetProvenanceResponse
-	(*BlameRequest)(nil),                           // 201: nipadaemon.BlameRequest
-	(*BlameLine)(nil),                              // 202: nipadaemon.BlameLine
-	(*BlameCommit)(nil),                            // 203: nipadaemon.BlameCommit
-	(*BlameResult)(nil),                            // 204: nipadaemon.BlameResult
-	(*BlameProgress)(nil),                          // 205: nipadaemon.BlameProgress
-	(*BlameEvent)(nil),                             // 206: nipadaemon.BlameEvent
-	(*ExternalInfo)(nil),                           // 207: nipadaemon.ExternalInfo
-	(*ExternalFileStatus)(nil),                     // 208: nipadaemon.ExternalFileStatus
-	(*ListExternalsRequest)(nil),                   // 209: nipadaemon.ListExternalsRequest
-	(*ListExternalsResponse)(nil),                  // 210: nipadaemon.ListExternalsResponse
-	(*ExternalResult)(nil),                         // 211: nipadaemon.ExternalResult
-	(*ExternalsOutcome)(nil),                       // 212: nipadaemon.ExternalsOutcome
-	(*SyncExternalsRequest)(nil),                   // 213: nipadaemon.SyncExternalsRequest
-	(*AddExternalRequest)(nil),                     // 214: nipadaemon.AddExternalRequest
-	(*RemoveExternalRequest)(nil),                  // 215: nipadaemon.RemoveExternalRequest
-	(*RemoveExternalResponse)(nil),                 // 216: nipadaemon.RemoveExternalResponse
-	(*PinExternalsRequest)(nil),                    // 217: nipadaemon.PinExternalsRequest
-	(*BumpExternalsRequest)(nil),                   // 218: nipadaemon.BumpExternalsRequest
-	(*pb.DiffHunkDetail)(nil),                      // 219: greet.DiffHunkDetail
-	(*pb.MaintenanceWindow)(nil),                   // 220: greet.MaintenanceWindow
-	(*pb.GetListBranchRequest)(nil),                // 221: greet.GetListBranchRequest
-	(*pb.GetListBranchResponse)(nil),               // 222: greet.GetListBranchResponse
-	(*pb.CreateBranchRequest)(nil),                 // 223: greet.CreateBranchRequest
-	(*pb.CreateBranchResponse)(nil),                // 224: greet.CreateBranchResponse
-	(*pb.DeleteBranchRequest)(nil),                 // 225: greet.DeleteBranchRequest
-	(*pb.DeleteBranchResponse)(nil),                // 226: greet.DeleteBranchResponse
-	(*pb.GetTreeManifestRequest)(nil),              // 227: greet.GetTreeManifestRequest
-	(*pb.GetTreeManifestResponse)(nil),             // 228: greet.GetTreeManifestResponse
-	(*pb.GetCommitLogRequest)(nil),                 // 229: greet.GetCommitLogRequest
-	(*pb.GetCommitLogResponse)(nil),                // 230: greet.GetCommitLogResponse
-	(*pb.GetCommitRequest)(nil),                    // 231: greet.GetCommitRequest
-	(*pb.GetCommitResponse)(nil),                   // 232: greet.GetCommitResponse
-	(*pb.WalkCommitsRequest)(nil),                  // 233: greet.WalkCommitsRequest
-	(*pb.WalkCommitsResponse)(nil),                 // 234: greet.WalkCommitsResponse
-	(*pb.GetMergeBaseRequest)(nil),                 // 235: greet.GetMergeBaseRequest
-	(*pb.GetMergeBaseResponse)(nil),                // 236: greet.GetMergeBaseResponse
-	(*pb.ListMergeRequestsRequest)(nil),            // 237: greet.ListMergeRequestsRequest
-	(*pb.ListMergeRequestsResponse)(nil),           // 238: greet.ListMergeRequestsResponse
-	(*pb.CreateMergeRequestRequest)(nil),           // 239: greet.CreateMergeRequestRequest
-	(*pb.CreateMergeRequestResponse)(nil),          // 240: greet.CreateMergeRequestResponse
-	(*pb.MergeMergeRequestRequest)(nil),            // 241: greet.MergeMergeRequestRequest
-	(*pb.MergeMergeRequestResponse)(nil),           // 242: greet.MergeMergeRequestResponse
-	(*pb.CloseMergeRequestRequest)(nil),            // 243: greet.CloseMergeRequestRequest
-	(*pb.CloseMergeRequestResponse)(nil),           // 244: greet.CloseMergeRequestResponse
-	(*pb.ListMergeRequestReviewsRequest)(nil),      // 245: greet.ListMergeRequestReviewsRequest
-	(*pb.ListMergeRequestReviewsResponse)(nil),     // 246: greet.ListMergeRequestReviewsResponse
-	(*pb.GetMergeRequestReviewStateRequest)(nil),   // 247: greet.GetMergeRequestReviewStateRequest
-	(*pb.GetMergeRequestReviewStateResponse)(nil),  // 248: greet.GetMergeRequestReviewStateResponse
-	(*pb.ListMergeRequestThreadsRequest)(nil),      // 249: greet.ListMergeRequestThreadsRequest
-	(*pb.ListMergeRequestThreadsResponse)(nil),     // 250: greet.ListMergeRequestThreadsResponse
-	(*pb.GetMergeRequestRequest)(nil),              // 251: greet.GetMergeRequestRequest
-	(*pb.GetMergeRequestResponse)(nil),             // 252: greet.GetMergeRequestResponse
-	(*pb.CheckMergeRequestRequest)(nil),            // 253: greet.CheckMergeRequestRequest
-	(*pb.CheckMergeRequestResponse)(nil),           // 254: greet.CheckMergeRequestResponse
-	(*pb.ReopenMergeRequestRequest)(nil),           // 255: greet.ReopenMergeRequestRequest
-	(*pb.ReopenMergeRequestResponse)(nil),          // 256: greet.ReopenMergeRequestResponse
-	(*pb.SubmitMergeRequestReviewRequest)(nil),     // 257: greet.SubmitMergeRequestReviewRequest
-	(*pb.SubmitMergeRequestReviewResponse)(nil),    // 258: greet.SubmitMergeRequestReviewResponse
-	(*pb.UpdateMergeRequestRequest)(nil),           // 259: greet.UpdateMergeRequestRequest
-	(*pb.UpdateMergeRequestResponse)(nil),          // 260: greet.UpdateMergeRequestResponse
-	(*pb.ListMergeRequestCommitsRequest)(nil),      // 261: greet.ListMergeRequestCommitsRequest
-	(*pb.ListMergeRequestCommitsResponse)(nil),     // 262: greet.ListMergeRequestCommitsResponse
-	(*pb.ListMergeRequestChecksRequest)(nil),       // 263: greet.ListMergeRequestChecksRequest
-	(*pb.ListMergeRequestChecksResponse)(nil),      // 264: greet.ListMergeRequestChecksResponse
-	(*pb.ListMergeRequestTimelineRequest)(nil),     // 265: greet.ListMergeRequestTimelineRequest
-	(*pb.ListMergeRequestTimelineResponse)(nil),    // 266: greet.ListMergeRequestTimelineResponse
-	(*pb.AddMergeRequestCommentRequest)(nil),       // 267: greet.AddMergeRequestCommentRequest
-	(*pb.AddMergeRequestCommentResponse)(nil),      // 268: greet.AddMergeRequestCommentResponse
-	(*pb.ReplyMergeRequestThreadRequest)(nil),      // 269: greet.ReplyMergeRequestThreadRequest
-	(*pb.ReplyMergeRequestThreadResponse)(nil),     // 270: greet.ReplyMergeRequestThreadResponse
-	(*pb.ResolveMergeRequestThreadRequest)(nil),    // 271: greet.ResolveMergeRequestThreadRequest
-	(*pb.ResolveMergeRequestThreadResponse)(nil),   // 272: greet.ResolveMergeRequestThreadResponse
-	(*pb.SetMergeRequestAssigneesRequest)(nil),     // 273: greet.SetMergeRequestAssigneesRequest
-	(*pb.SetMergeRequestAssigneesResponse)(nil),    // 274: greet.SetMergeRequestAssigneesResponse
-	(*pb.RequestMergeRequestReviewRequest)(nil),    // 275: greet.RequestMergeRequestReviewRequest
-	(*pb.RequestMergeRequestReviewResponse)(nil),   // 276: greet.RequestMergeRequestReviewResponse
-	(*pb.LockFileRequest)(nil),                     // 277: greet.LockFileRequest
-	(*pb.LockFileResponse)(nil),                    // 278: greet.LockFileResponse
-	(*pb.UnlockFileRequest)(nil),                   // 279: greet.UnlockFileRequest
-	(*pb.UnlockFileResponse)(nil),                  // 280: greet.UnlockFileResponse
-	(*pb.RequestFileLockReleaseRequest)(nil),       // 281: greet.RequestFileLockReleaseRequest
-	(*pb.RequestFileLockReleaseResponse)(nil),      // 282: greet.RequestFileLockReleaseResponse
-	(*pb.ListFileLocksRequest)(nil),                // 283: greet.ListFileLocksRequest
-	(*pb.ListFileLocksResponse)(nil),               // 284: greet.ListFileLocksResponse
-	(*pb.ListTagsRequest)(nil),                     // 285: greet.ListTagsRequest
-	(*pb.ListTagsResponse)(nil),                    // 286: greet.ListTagsResponse
-	(*pb.ListProjectMembersRequest)(nil),           // 287: greet.ListProjectMembersRequest
-	(*pb.ListProjectMembersResponse)(nil),          // 288: greet.ListProjectMembersResponse
-	(*pb.ResolveIssuesRequest)(nil),                // 289: greet.ResolveIssuesRequest
-	(*pb.ResolveIssuesResponse)(nil),               // 290: greet.ResolveIssuesResponse
-	(*pb.SearchIssuesRequest)(nil),                 // 291: greet.SearchIssuesRequest
-	(*pb.SearchIssuesResponse)(nil),                // 292: greet.SearchIssuesResponse
-	(*pb.CreateTagRequest)(nil),                    // 293: greet.CreateTagRequest
-	(*pb.CreateTagResponse)(nil),                   // 294: greet.CreateTagResponse
-	(*pb.DeleteTagRequest)(nil),                    // 295: greet.DeleteTagRequest
-	(*pb.DeleteTagResponse)(nil),                   // 296: greet.DeleteTagResponse
-	(*pb.FileLockDetail)(nil),                      // 297: greet.FileLockDetail
-	(*pb.ProjectSummary)(nil),                      // 298: greet.ProjectSummary
-	(*pb.Branch)(nil),                              // 299: greet.Branch
+	(*RemoteTagsRequest)(nil),                      // 168: nipadaemon.RemoteTagsRequest
+	(*RemoteTagsResponse)(nil),                     // 169: nipadaemon.RemoteTagsResponse
+	(*RemoteCommitsRequest)(nil),                   // 170: nipadaemon.RemoteCommitsRequest
+	(*RemoteCommitsResponse)(nil),                  // 171: nipadaemon.RemoteCommitsResponse
+	(*CloneRequest)(nil),                           // 172: nipadaemon.CloneRequest
+	(*SetSparseRequest)(nil),                       // 173: nipadaemon.SetSparseRequest
+	(*DiskUsageRequest)(nil),                       // 174: nipadaemon.DiskUsageRequest
+	(*DiskUsageResponse)(nil),                      // 175: nipadaemon.DiskUsageResponse
+	(*GCRequest)(nil),                              // 176: nipadaemon.GCRequest
+	(*GCResponse)(nil),                             // 177: nipadaemon.GCResponse
+	(*ListFilesRequest)(nil),                       // 178: nipadaemon.ListFilesRequest
+	(*FileEntry)(nil),                              // 179: nipadaemon.FileEntry
+	(*ListFilesResponse)(nil),                      // 180: nipadaemon.ListFilesResponse
+	(*SearchFilesRequest)(nil),                     // 181: nipadaemon.SearchFilesRequest
+	(*SearchFileHit)(nil),                          // 182: nipadaemon.SearchFileHit
+	(*SearchFilesResponse)(nil),                    // 183: nipadaemon.SearchFilesResponse
+	(*RestoreRevisionRequest)(nil),                 // 184: nipadaemon.RestoreRevisionRequest
+	(*ShelfEntry)(nil),                             // 185: nipadaemon.ShelfEntry
+	(*Shelf)(nil),                                  // 186: nipadaemon.Shelf
+	(*ShelveCreateRequest)(nil),                    // 187: nipadaemon.ShelveCreateRequest
+	(*ShelveApplyRequest)(nil),                     // 188: nipadaemon.ShelveApplyRequest
+	(*ShelveListRequest)(nil),                      // 189: nipadaemon.ShelveListRequest
+	(*ShelveListResponse)(nil),                     // 190: nipadaemon.ShelveListResponse
+	(*ShelveDropRequest)(nil),                      // 191: nipadaemon.ShelveDropRequest
+	(*ShelveDropResponse)(nil),                     // 192: nipadaemon.ShelveDropResponse
+	(*ShelveFilesRequest)(nil),                     // 193: nipadaemon.ShelveFilesRequest
+	(*ShelveFilesResponse)(nil),                    // 194: nipadaemon.ShelveFilesResponse
+	(*SyncPlanRequest)(nil),                        // 195: nipadaemon.SyncPlanRequest
+	(*SyncPlanResponse)(nil),                       // 196: nipadaemon.SyncPlanResponse
+	(*AssetRefsRequest)(nil),                       // 197: nipadaemon.AssetRefsRequest
+	(*AssetRef)(nil),                               // 198: nipadaemon.AssetRef
+	(*AssetRefsResponse)(nil),                      // 199: nipadaemon.AssetRefsResponse
+	(*ProvenanceRequest)(nil),                      // 200: nipadaemon.ProvenanceRequest
+	(*ProvenanceEntry)(nil),                        // 201: nipadaemon.ProvenanceEntry
+	(*ProvenanceResponse)(nil),                     // 202: nipadaemon.ProvenanceResponse
+	(*SetProvenanceRequest)(nil),                   // 203: nipadaemon.SetProvenanceRequest
+	(*SetProvenanceResponse)(nil),                  // 204: nipadaemon.SetProvenanceResponse
+	(*BlameRequest)(nil),                           // 205: nipadaemon.BlameRequest
+	(*BlameLine)(nil),                              // 206: nipadaemon.BlameLine
+	(*BlameCommit)(nil),                            // 207: nipadaemon.BlameCommit
+	(*BlameResult)(nil),                            // 208: nipadaemon.BlameResult
+	(*BlameProgress)(nil),                          // 209: nipadaemon.BlameProgress
+	(*BlameEvent)(nil),                             // 210: nipadaemon.BlameEvent
+	(*ExternalInfo)(nil),                           // 211: nipadaemon.ExternalInfo
+	(*ExternalFileStatus)(nil),                     // 212: nipadaemon.ExternalFileStatus
+	(*ListExternalsRequest)(nil),                   // 213: nipadaemon.ListExternalsRequest
+	(*ListExternalsResponse)(nil),                  // 214: nipadaemon.ListExternalsResponse
+	(*ExternalResult)(nil),                         // 215: nipadaemon.ExternalResult
+	(*ExternalsOutcome)(nil),                       // 216: nipadaemon.ExternalsOutcome
+	(*SyncExternalsRequest)(nil),                   // 217: nipadaemon.SyncExternalsRequest
+	(*AddExternalRequest)(nil),                     // 218: nipadaemon.AddExternalRequest
+	(*EditExternalRequest)(nil),                    // 219: nipadaemon.EditExternalRequest
+	(*RemoveExternalRequest)(nil),                  // 220: nipadaemon.RemoveExternalRequest
+	(*RemoveExternalResponse)(nil),                 // 221: nipadaemon.RemoveExternalResponse
+	(*PinExternalsRequest)(nil),                    // 222: nipadaemon.PinExternalsRequest
+	(*BumpExternalsRequest)(nil),                   // 223: nipadaemon.BumpExternalsRequest
+	(*pb.DiffHunkDetail)(nil),                      // 224: greet.DiffHunkDetail
+	(*pb.MaintenanceWindow)(nil),                   // 225: greet.MaintenanceWindow
+	(*pb.GetListBranchRequest)(nil),                // 226: greet.GetListBranchRequest
+	(*pb.GetListBranchResponse)(nil),               // 227: greet.GetListBranchResponse
+	(*pb.CreateBranchRequest)(nil),                 // 228: greet.CreateBranchRequest
+	(*pb.CreateBranchResponse)(nil),                // 229: greet.CreateBranchResponse
+	(*pb.DeleteBranchRequest)(nil),                 // 230: greet.DeleteBranchRequest
+	(*pb.DeleteBranchResponse)(nil),                // 231: greet.DeleteBranchResponse
+	(*pb.GetTreeManifestRequest)(nil),              // 232: greet.GetTreeManifestRequest
+	(*pb.GetTreeManifestResponse)(nil),             // 233: greet.GetTreeManifestResponse
+	(*pb.GetCommitLogRequest)(nil),                 // 234: greet.GetCommitLogRequest
+	(*pb.GetCommitLogResponse)(nil),                // 235: greet.GetCommitLogResponse
+	(*pb.GetCommitRequest)(nil),                    // 236: greet.GetCommitRequest
+	(*pb.GetCommitResponse)(nil),                   // 237: greet.GetCommitResponse
+	(*pb.WalkCommitsRequest)(nil),                  // 238: greet.WalkCommitsRequest
+	(*pb.WalkCommitsResponse)(nil),                 // 239: greet.WalkCommitsResponse
+	(*pb.GetMergeBaseRequest)(nil),                 // 240: greet.GetMergeBaseRequest
+	(*pb.GetMergeBaseResponse)(nil),                // 241: greet.GetMergeBaseResponse
+	(*pb.ListMergeRequestsRequest)(nil),            // 242: greet.ListMergeRequestsRequest
+	(*pb.ListMergeRequestsResponse)(nil),           // 243: greet.ListMergeRequestsResponse
+	(*pb.CreateMergeRequestRequest)(nil),           // 244: greet.CreateMergeRequestRequest
+	(*pb.CreateMergeRequestResponse)(nil),          // 245: greet.CreateMergeRequestResponse
+	(*pb.MergeMergeRequestRequest)(nil),            // 246: greet.MergeMergeRequestRequest
+	(*pb.MergeMergeRequestResponse)(nil),           // 247: greet.MergeMergeRequestResponse
+	(*pb.CloseMergeRequestRequest)(nil),            // 248: greet.CloseMergeRequestRequest
+	(*pb.CloseMergeRequestResponse)(nil),           // 249: greet.CloseMergeRequestResponse
+	(*pb.ListMergeRequestReviewsRequest)(nil),      // 250: greet.ListMergeRequestReviewsRequest
+	(*pb.ListMergeRequestReviewsResponse)(nil),     // 251: greet.ListMergeRequestReviewsResponse
+	(*pb.GetMergeRequestReviewStateRequest)(nil),   // 252: greet.GetMergeRequestReviewStateRequest
+	(*pb.GetMergeRequestReviewStateResponse)(nil),  // 253: greet.GetMergeRequestReviewStateResponse
+	(*pb.ListMergeRequestThreadsRequest)(nil),      // 254: greet.ListMergeRequestThreadsRequest
+	(*pb.ListMergeRequestThreadsResponse)(nil),     // 255: greet.ListMergeRequestThreadsResponse
+	(*pb.GetMergeRequestRequest)(nil),              // 256: greet.GetMergeRequestRequest
+	(*pb.GetMergeRequestResponse)(nil),             // 257: greet.GetMergeRequestResponse
+	(*pb.CheckMergeRequestRequest)(nil),            // 258: greet.CheckMergeRequestRequest
+	(*pb.CheckMergeRequestResponse)(nil),           // 259: greet.CheckMergeRequestResponse
+	(*pb.ReopenMergeRequestRequest)(nil),           // 260: greet.ReopenMergeRequestRequest
+	(*pb.ReopenMergeRequestResponse)(nil),          // 261: greet.ReopenMergeRequestResponse
+	(*pb.SubmitMergeRequestReviewRequest)(nil),     // 262: greet.SubmitMergeRequestReviewRequest
+	(*pb.SubmitMergeRequestReviewResponse)(nil),    // 263: greet.SubmitMergeRequestReviewResponse
+	(*pb.UpdateMergeRequestRequest)(nil),           // 264: greet.UpdateMergeRequestRequest
+	(*pb.UpdateMergeRequestResponse)(nil),          // 265: greet.UpdateMergeRequestResponse
+	(*pb.ListMergeRequestCommitsRequest)(nil),      // 266: greet.ListMergeRequestCommitsRequest
+	(*pb.ListMergeRequestCommitsResponse)(nil),     // 267: greet.ListMergeRequestCommitsResponse
+	(*pb.ListMergeRequestChecksRequest)(nil),       // 268: greet.ListMergeRequestChecksRequest
+	(*pb.ListMergeRequestChecksResponse)(nil),      // 269: greet.ListMergeRequestChecksResponse
+	(*pb.ListMergeRequestTimelineRequest)(nil),     // 270: greet.ListMergeRequestTimelineRequest
+	(*pb.ListMergeRequestTimelineResponse)(nil),    // 271: greet.ListMergeRequestTimelineResponse
+	(*pb.AddMergeRequestCommentRequest)(nil),       // 272: greet.AddMergeRequestCommentRequest
+	(*pb.AddMergeRequestCommentResponse)(nil),      // 273: greet.AddMergeRequestCommentResponse
+	(*pb.ReplyMergeRequestThreadRequest)(nil),      // 274: greet.ReplyMergeRequestThreadRequest
+	(*pb.ReplyMergeRequestThreadResponse)(nil),     // 275: greet.ReplyMergeRequestThreadResponse
+	(*pb.ResolveMergeRequestThreadRequest)(nil),    // 276: greet.ResolveMergeRequestThreadRequest
+	(*pb.ResolveMergeRequestThreadResponse)(nil),   // 277: greet.ResolveMergeRequestThreadResponse
+	(*pb.SetMergeRequestAssigneesRequest)(nil),     // 278: greet.SetMergeRequestAssigneesRequest
+	(*pb.SetMergeRequestAssigneesResponse)(nil),    // 279: greet.SetMergeRequestAssigneesResponse
+	(*pb.RequestMergeRequestReviewRequest)(nil),    // 280: greet.RequestMergeRequestReviewRequest
+	(*pb.RequestMergeRequestReviewResponse)(nil),   // 281: greet.RequestMergeRequestReviewResponse
+	(*pb.LockFileRequest)(nil),                     // 282: greet.LockFileRequest
+	(*pb.LockFileResponse)(nil),                    // 283: greet.LockFileResponse
+	(*pb.UnlockFileRequest)(nil),                   // 284: greet.UnlockFileRequest
+	(*pb.UnlockFileResponse)(nil),                  // 285: greet.UnlockFileResponse
+	(*pb.RequestFileLockReleaseRequest)(nil),       // 286: greet.RequestFileLockReleaseRequest
+	(*pb.RequestFileLockReleaseResponse)(nil),      // 287: greet.RequestFileLockReleaseResponse
+	(*pb.ListFileLocksRequest)(nil),                // 288: greet.ListFileLocksRequest
+	(*pb.ListFileLocksResponse)(nil),               // 289: greet.ListFileLocksResponse
+	(*pb.ListTagsRequest)(nil),                     // 290: greet.ListTagsRequest
+	(*pb.ListTagsResponse)(nil),                    // 291: greet.ListTagsResponse
+	(*pb.ListProjectMembersRequest)(nil),           // 292: greet.ListProjectMembersRequest
+	(*pb.ListProjectMembersResponse)(nil),          // 293: greet.ListProjectMembersResponse
+	(*pb.ResolveIssuesRequest)(nil),                // 294: greet.ResolveIssuesRequest
+	(*pb.ResolveIssuesResponse)(nil),               // 295: greet.ResolveIssuesResponse
+	(*pb.SearchIssuesRequest)(nil),                 // 296: greet.SearchIssuesRequest
+	(*pb.SearchIssuesResponse)(nil),                // 297: greet.SearchIssuesResponse
+	(*pb.CreateTagRequest)(nil),                    // 298: greet.CreateTagRequest
+	(*pb.CreateTagResponse)(nil),                   // 299: greet.CreateTagResponse
+	(*pb.DeleteTagRequest)(nil),                    // 300: greet.DeleteTagRequest
+	(*pb.DeleteTagResponse)(nil),                   // 301: greet.DeleteTagResponse
+	(*pb.FileLockDetail)(nil),                      // 302: greet.FileLockDetail
+	(*pb.ProjectSummary)(nil),                      // 303: greet.ProjectSummary
+	(*pb.Branch)(nil),                              // 304: greet.Branch
 }
 var file_internal_client_grpc_proto_daemon_proto_depIdxs = []int32{
 	6,   // 0: nipadaemon.WatchRepoResponse.repo:type_name -> nipadaemon.RepoInfo
 	6,   // 1: nipadaemon.ListReposResponse.repos:type_name -> nipadaemon.RepoInfo
 	15,  // 2: nipadaemon.StatusResponse.head:type_name -> nipadaemon.StatusHead
-	207, // 3: nipadaemon.StatusResponse.externals:type_name -> nipadaemon.ExternalInfo
+	211, // 3: nipadaemon.StatusResponse.externals:type_name -> nipadaemon.ExternalInfo
 	18,  // 4: nipadaemon.IgnorePathsRequest.targets:type_name -> nipadaemon.IgnoreTarget
 	27,  // 5: nipadaemon.ConflictsResponse.base:type_name -> nipadaemon.ConflictRevision
 	27,  // 6: nipadaemon.ConflictsResponse.ours:type_name -> nipadaemon.ConflictRevision
@@ -15059,7 +15414,7 @@ var file_internal_client_grpc_proto_daemon_proto_depIdxs = []int32{
 	58,  // 10: nipadaemon.DiffEvent.failure:type_name -> nipadaemon.OpFailure
 	36,  // 11: nipadaemon.DiffFile.old:type_name -> nipadaemon.DiffFileSide
 	36,  // 12: nipadaemon.DiffFile.new:type_name -> nipadaemon.DiffFileSide
-	219, // 13: nipadaemon.DiffFile.hunks:type_name -> greet.DiffHunkDetail
+	224, // 13: nipadaemon.DiffFile.hunks:type_name -> greet.DiffHunkDetail
 	37,  // 14: nipadaemon.DiffFileEvent.file:type_name -> nipadaemon.DiffFile
 	58,  // 15: nipadaemon.DiffFileEvent.failure:type_name -> nipadaemon.OpFailure
 	39,  // 16: nipadaemon.ReadBlobRequest.blob:type_name -> nipadaemon.BlobRef
@@ -15072,14 +15427,14 @@ var file_internal_client_grpc_proto_daemon_proto_depIdxs = []int32{
 	46,  // 23: nipadaemon.PreviewEvent.data:type_name -> nipadaemon.PreviewData
 	47,  // 24: nipadaemon.PreviewEvent.diff:type_name -> nipadaemon.ImageDiffStats
 	58,  // 25: nipadaemon.PreviewEvent.failure:type_name -> nipadaemon.OpFailure
-	220, // 26: nipadaemon.TeamEvent.maintenance:type_name -> greet.MaintenanceWindow
-	220, // 27: nipadaemon.MaintenanceState.server:type_name -> greet.MaintenanceWindow
-	220, // 28: nipadaemon.MaintenanceState.org:type_name -> greet.MaintenanceWindow
-	220, // 29: nipadaemon.MaintenanceState.project:type_name -> greet.MaintenanceWindow
+	225, // 26: nipadaemon.TeamEvent.maintenance:type_name -> greet.MaintenanceWindow
+	225, // 27: nipadaemon.MaintenanceState.server:type_name -> greet.MaintenanceWindow
+	225, // 28: nipadaemon.MaintenanceState.org:type_name -> greet.MaintenanceWindow
+	225, // 29: nipadaemon.MaintenanceState.project:type_name -> greet.MaintenanceWindow
 	52,  // 30: nipadaemon.RepoActivity.events:type_name -> nipadaemon.TeamEvent
 	53,  // 31: nipadaemon.RepoActivity.maintenance:type_name -> nipadaemon.MaintenanceState
-	220, // 32: nipadaemon.OpFailure.maintenance:type_name -> greet.MaintenanceWindow
-	212, // 33: nipadaemon.SyncResult.externals:type_name -> nipadaemon.ExternalsOutcome
+	225, // 32: nipadaemon.OpFailure.maintenance:type_name -> greet.MaintenanceWindow
+	216, // 33: nipadaemon.SyncResult.externals:type_name -> nipadaemon.ExternalsOutcome
 	59,  // 34: nipadaemon.OpResult.sync:type_name -> nipadaemon.SyncResult
 	60,  // 35: nipadaemon.OpResult.push:type_name -> nipadaemon.PushResult
 	61,  // 36: nipadaemon.OpResult.merge:type_name -> nipadaemon.MergeResult
@@ -15087,312 +15442,322 @@ var file_internal_client_grpc_proto_daemon_proto_depIdxs = []int32{
 	66,  // 38: nipadaemon.OpResult.restore:type_name -> nipadaemon.RestoreRevisionResult
 	64,  // 39: nipadaemon.OpResult.shelve:type_name -> nipadaemon.ShelveResult
 	65,  // 40: nipadaemon.OpResult.shelve_apply:type_name -> nipadaemon.ShelveApplyResult
-	212, // 41: nipadaemon.OpResult.externals:type_name -> nipadaemon.ExternalsOutcome
-	182, // 42: nipadaemon.ShelveResult.shelf:type_name -> nipadaemon.Shelf
+	216, // 41: nipadaemon.OpResult.externals:type_name -> nipadaemon.ExternalsOutcome
+	186, // 42: nipadaemon.ShelveResult.shelf:type_name -> nipadaemon.Shelf
 	55,  // 43: nipadaemon.OpEvent.queued:type_name -> nipadaemon.OpQueued
 	56,  // 44: nipadaemon.OpEvent.started:type_name -> nipadaemon.OpStarted
 	57,  // 45: nipadaemon.OpEvent.progress:type_name -> nipadaemon.OpProgress
 	63,  // 46: nipadaemon.OpEvent.result:type_name -> nipadaemon.OpResult
 	58,  // 47: nipadaemon.OpEvent.failure:type_name -> nipadaemon.OpFailure
-	211, // 48: nipadaemon.OpEvent.external:type_name -> nipadaemon.ExternalResult
-	221, // 49: nipadaemon.ProxyBranchListRequest.request:type_name -> greet.GetListBranchRequest
-	222, // 50: nipadaemon.ProxyBranchListResponse.response:type_name -> greet.GetListBranchResponse
-	223, // 51: nipadaemon.ProxyBranchCreateRequest.request:type_name -> greet.CreateBranchRequest
-	224, // 52: nipadaemon.ProxyBranchCreateResponse.response:type_name -> greet.CreateBranchResponse
-	225, // 53: nipadaemon.ProxyBranchDeleteRequest.request:type_name -> greet.DeleteBranchRequest
-	226, // 54: nipadaemon.ProxyBranchDeleteResponse.response:type_name -> greet.DeleteBranchResponse
-	227, // 55: nipadaemon.ProxyTreeManifestRequest.request:type_name -> greet.GetTreeManifestRequest
-	228, // 56: nipadaemon.ProxyTreeManifestResponse.response:type_name -> greet.GetTreeManifestResponse
-	229, // 57: nipadaemon.ProxyCommitLogRequest.request:type_name -> greet.GetCommitLogRequest
-	230, // 58: nipadaemon.ProxyCommitLogResponse.response:type_name -> greet.GetCommitLogResponse
-	231, // 59: nipadaemon.ProxyCommitGetRequest.request:type_name -> greet.GetCommitRequest
-	232, // 60: nipadaemon.ProxyCommitGetResponse.response:type_name -> greet.GetCommitResponse
-	233, // 61: nipadaemon.ProxyCommitWalkRequest.request:type_name -> greet.WalkCommitsRequest
-	234, // 62: nipadaemon.ProxyCommitWalkResponse.response:type_name -> greet.WalkCommitsResponse
-	235, // 63: nipadaemon.ProxyMergeBaseRequest.request:type_name -> greet.GetMergeBaseRequest
-	236, // 64: nipadaemon.ProxyMergeBaseResponse.response:type_name -> greet.GetMergeBaseResponse
-	237, // 65: nipadaemon.ProxyMergeRequestListRequest.request:type_name -> greet.ListMergeRequestsRequest
-	238, // 66: nipadaemon.ProxyMergeRequestListResponse.response:type_name -> greet.ListMergeRequestsResponse
-	239, // 67: nipadaemon.ProxyMergeRequestCreateRequest.request:type_name -> greet.CreateMergeRequestRequest
-	240, // 68: nipadaemon.ProxyMergeRequestCreateResponse.response:type_name -> greet.CreateMergeRequestResponse
-	241, // 69: nipadaemon.ProxyMergeRequestMergeRequest.request:type_name -> greet.MergeMergeRequestRequest
-	242, // 70: nipadaemon.ProxyMergeRequestMergeResponse.response:type_name -> greet.MergeMergeRequestResponse
-	243, // 71: nipadaemon.ProxyMergeRequestCloseRequest.request:type_name -> greet.CloseMergeRequestRequest
-	244, // 72: nipadaemon.ProxyMergeRequestCloseResponse.response:type_name -> greet.CloseMergeRequestResponse
-	245, // 73: nipadaemon.ProxyMergeRequestReviewsRequest.request:type_name -> greet.ListMergeRequestReviewsRequest
-	246, // 74: nipadaemon.ProxyMergeRequestReviewsResponse.response:type_name -> greet.ListMergeRequestReviewsResponse
-	247, // 75: nipadaemon.ProxyMergeRequestReviewStateRequest.request:type_name -> greet.GetMergeRequestReviewStateRequest
-	248, // 76: nipadaemon.ProxyMergeRequestReviewStateResponse.response:type_name -> greet.GetMergeRequestReviewStateResponse
-	249, // 77: nipadaemon.ProxyMergeRequestThreadsRequest.request:type_name -> greet.ListMergeRequestThreadsRequest
-	250, // 78: nipadaemon.ProxyMergeRequestThreadsResponse.response:type_name -> greet.ListMergeRequestThreadsResponse
-	251, // 79: nipadaemon.ProxyMergeRequestGetRequest.request:type_name -> greet.GetMergeRequestRequest
-	252, // 80: nipadaemon.ProxyMergeRequestGetResponse.response:type_name -> greet.GetMergeRequestResponse
-	253, // 81: nipadaemon.ProxyMergeRequestCheckRequest.request:type_name -> greet.CheckMergeRequestRequest
-	254, // 82: nipadaemon.ProxyMergeRequestCheckResponse.response:type_name -> greet.CheckMergeRequestResponse
-	255, // 83: nipadaemon.ProxyMergeRequestReopenRequest.request:type_name -> greet.ReopenMergeRequestRequest
-	256, // 84: nipadaemon.ProxyMergeRequestReopenResponse.response:type_name -> greet.ReopenMergeRequestResponse
-	257, // 85: nipadaemon.ProxyMergeRequestSubmitReviewRequest.request:type_name -> greet.SubmitMergeRequestReviewRequest
-	258, // 86: nipadaemon.ProxyMergeRequestSubmitReviewResponse.response:type_name -> greet.SubmitMergeRequestReviewResponse
-	259, // 87: nipadaemon.ProxyMergeRequestUpdateRequest.request:type_name -> greet.UpdateMergeRequestRequest
-	260, // 88: nipadaemon.ProxyMergeRequestUpdateResponse.response:type_name -> greet.UpdateMergeRequestResponse
-	261, // 89: nipadaemon.ProxyMergeRequestCommitsRequest.request:type_name -> greet.ListMergeRequestCommitsRequest
-	262, // 90: nipadaemon.ProxyMergeRequestCommitsResponse.response:type_name -> greet.ListMergeRequestCommitsResponse
-	263, // 91: nipadaemon.ProxyMergeRequestChecksRequest.request:type_name -> greet.ListMergeRequestChecksRequest
-	264, // 92: nipadaemon.ProxyMergeRequestChecksResponse.response:type_name -> greet.ListMergeRequestChecksResponse
-	265, // 93: nipadaemon.ProxyMergeRequestTimelineRequest.request:type_name -> greet.ListMergeRequestTimelineRequest
-	266, // 94: nipadaemon.ProxyMergeRequestTimelineResponse.response:type_name -> greet.ListMergeRequestTimelineResponse
-	267, // 95: nipadaemon.ProxyMergeRequestAddCommentRequest.request:type_name -> greet.AddMergeRequestCommentRequest
-	268, // 96: nipadaemon.ProxyMergeRequestAddCommentResponse.response:type_name -> greet.AddMergeRequestCommentResponse
-	269, // 97: nipadaemon.ProxyMergeRequestReplyRequest.request:type_name -> greet.ReplyMergeRequestThreadRequest
-	270, // 98: nipadaemon.ProxyMergeRequestReplyResponse.response:type_name -> greet.ReplyMergeRequestThreadResponse
-	271, // 99: nipadaemon.ProxyMergeRequestResolveRequest.request:type_name -> greet.ResolveMergeRequestThreadRequest
-	272, // 100: nipadaemon.ProxyMergeRequestResolveResponse.response:type_name -> greet.ResolveMergeRequestThreadResponse
-	273, // 101: nipadaemon.ProxyMergeRequestAssignRequest.request:type_name -> greet.SetMergeRequestAssigneesRequest
-	274, // 102: nipadaemon.ProxyMergeRequestAssignResponse.response:type_name -> greet.SetMergeRequestAssigneesResponse
-	275, // 103: nipadaemon.ProxyMergeRequestRequestReviewRequest.request:type_name -> greet.RequestMergeRequestReviewRequest
-	276, // 104: nipadaemon.ProxyMergeRequestRequestReviewResponse.response:type_name -> greet.RequestMergeRequestReviewResponse
-	277, // 105: nipadaemon.ProxyLockFileRequest.request:type_name -> greet.LockFileRequest
-	278, // 106: nipadaemon.ProxyLockFileResponse.response:type_name -> greet.LockFileResponse
-	279, // 107: nipadaemon.ProxyUnlockFileRequest.request:type_name -> greet.UnlockFileRequest
-	280, // 108: nipadaemon.ProxyUnlockFileResponse.response:type_name -> greet.UnlockFileResponse
-	281, // 109: nipadaemon.ProxyLockRequestReleaseRequest.request:type_name -> greet.RequestFileLockReleaseRequest
-	282, // 110: nipadaemon.ProxyLockRequestReleaseResponse.response:type_name -> greet.RequestFileLockReleaseResponse
-	283, // 111: nipadaemon.ProxyListFileLocksRequest.request:type_name -> greet.ListFileLocksRequest
-	284, // 112: nipadaemon.ProxyListFileLocksResponse.response:type_name -> greet.ListFileLocksResponse
-	285, // 113: nipadaemon.ProxyTagListRequest.request:type_name -> greet.ListTagsRequest
-	286, // 114: nipadaemon.ProxyTagListResponse.response:type_name -> greet.ListTagsResponse
-	287, // 115: nipadaemon.ProxyProjectMembersRequest.request:type_name -> greet.ListProjectMembersRequest
-	288, // 116: nipadaemon.ProxyProjectMembersResponse.response:type_name -> greet.ListProjectMembersResponse
-	289, // 117: nipadaemon.ProxyResolveIssuesRequest.request:type_name -> greet.ResolveIssuesRequest
-	290, // 118: nipadaemon.ProxyResolveIssuesResponse.response:type_name -> greet.ResolveIssuesResponse
-	291, // 119: nipadaemon.ProxySearchIssuesRequest.request:type_name -> greet.SearchIssuesRequest
-	292, // 120: nipadaemon.ProxySearchIssuesResponse.response:type_name -> greet.SearchIssuesResponse
-	293, // 121: nipadaemon.ProxyTagCreateRequest.request:type_name -> greet.CreateTagRequest
-	294, // 122: nipadaemon.ProxyTagCreateResponse.response:type_name -> greet.CreateTagResponse
-	295, // 123: nipadaemon.ProxyTagDeleteRequest.request:type_name -> greet.DeleteTagRequest
-	296, // 124: nipadaemon.ProxyTagDeleteResponse.response:type_name -> greet.DeleteTagResponse
+	215, // 48: nipadaemon.OpEvent.external:type_name -> nipadaemon.ExternalResult
+	226, // 49: nipadaemon.ProxyBranchListRequest.request:type_name -> greet.GetListBranchRequest
+	227, // 50: nipadaemon.ProxyBranchListResponse.response:type_name -> greet.GetListBranchResponse
+	228, // 51: nipadaemon.ProxyBranchCreateRequest.request:type_name -> greet.CreateBranchRequest
+	229, // 52: nipadaemon.ProxyBranchCreateResponse.response:type_name -> greet.CreateBranchResponse
+	230, // 53: nipadaemon.ProxyBranchDeleteRequest.request:type_name -> greet.DeleteBranchRequest
+	231, // 54: nipadaemon.ProxyBranchDeleteResponse.response:type_name -> greet.DeleteBranchResponse
+	232, // 55: nipadaemon.ProxyTreeManifestRequest.request:type_name -> greet.GetTreeManifestRequest
+	233, // 56: nipadaemon.ProxyTreeManifestResponse.response:type_name -> greet.GetTreeManifestResponse
+	234, // 57: nipadaemon.ProxyCommitLogRequest.request:type_name -> greet.GetCommitLogRequest
+	235, // 58: nipadaemon.ProxyCommitLogResponse.response:type_name -> greet.GetCommitLogResponse
+	236, // 59: nipadaemon.ProxyCommitGetRequest.request:type_name -> greet.GetCommitRequest
+	237, // 60: nipadaemon.ProxyCommitGetResponse.response:type_name -> greet.GetCommitResponse
+	238, // 61: nipadaemon.ProxyCommitWalkRequest.request:type_name -> greet.WalkCommitsRequest
+	239, // 62: nipadaemon.ProxyCommitWalkResponse.response:type_name -> greet.WalkCommitsResponse
+	240, // 63: nipadaemon.ProxyMergeBaseRequest.request:type_name -> greet.GetMergeBaseRequest
+	241, // 64: nipadaemon.ProxyMergeBaseResponse.response:type_name -> greet.GetMergeBaseResponse
+	242, // 65: nipadaemon.ProxyMergeRequestListRequest.request:type_name -> greet.ListMergeRequestsRequest
+	243, // 66: nipadaemon.ProxyMergeRequestListResponse.response:type_name -> greet.ListMergeRequestsResponse
+	244, // 67: nipadaemon.ProxyMergeRequestCreateRequest.request:type_name -> greet.CreateMergeRequestRequest
+	245, // 68: nipadaemon.ProxyMergeRequestCreateResponse.response:type_name -> greet.CreateMergeRequestResponse
+	246, // 69: nipadaemon.ProxyMergeRequestMergeRequest.request:type_name -> greet.MergeMergeRequestRequest
+	247, // 70: nipadaemon.ProxyMergeRequestMergeResponse.response:type_name -> greet.MergeMergeRequestResponse
+	248, // 71: nipadaemon.ProxyMergeRequestCloseRequest.request:type_name -> greet.CloseMergeRequestRequest
+	249, // 72: nipadaemon.ProxyMergeRequestCloseResponse.response:type_name -> greet.CloseMergeRequestResponse
+	250, // 73: nipadaemon.ProxyMergeRequestReviewsRequest.request:type_name -> greet.ListMergeRequestReviewsRequest
+	251, // 74: nipadaemon.ProxyMergeRequestReviewsResponse.response:type_name -> greet.ListMergeRequestReviewsResponse
+	252, // 75: nipadaemon.ProxyMergeRequestReviewStateRequest.request:type_name -> greet.GetMergeRequestReviewStateRequest
+	253, // 76: nipadaemon.ProxyMergeRequestReviewStateResponse.response:type_name -> greet.GetMergeRequestReviewStateResponse
+	254, // 77: nipadaemon.ProxyMergeRequestThreadsRequest.request:type_name -> greet.ListMergeRequestThreadsRequest
+	255, // 78: nipadaemon.ProxyMergeRequestThreadsResponse.response:type_name -> greet.ListMergeRequestThreadsResponse
+	256, // 79: nipadaemon.ProxyMergeRequestGetRequest.request:type_name -> greet.GetMergeRequestRequest
+	257, // 80: nipadaemon.ProxyMergeRequestGetResponse.response:type_name -> greet.GetMergeRequestResponse
+	258, // 81: nipadaemon.ProxyMergeRequestCheckRequest.request:type_name -> greet.CheckMergeRequestRequest
+	259, // 82: nipadaemon.ProxyMergeRequestCheckResponse.response:type_name -> greet.CheckMergeRequestResponse
+	260, // 83: nipadaemon.ProxyMergeRequestReopenRequest.request:type_name -> greet.ReopenMergeRequestRequest
+	261, // 84: nipadaemon.ProxyMergeRequestReopenResponse.response:type_name -> greet.ReopenMergeRequestResponse
+	262, // 85: nipadaemon.ProxyMergeRequestSubmitReviewRequest.request:type_name -> greet.SubmitMergeRequestReviewRequest
+	263, // 86: nipadaemon.ProxyMergeRequestSubmitReviewResponse.response:type_name -> greet.SubmitMergeRequestReviewResponse
+	264, // 87: nipadaemon.ProxyMergeRequestUpdateRequest.request:type_name -> greet.UpdateMergeRequestRequest
+	265, // 88: nipadaemon.ProxyMergeRequestUpdateResponse.response:type_name -> greet.UpdateMergeRequestResponse
+	266, // 89: nipadaemon.ProxyMergeRequestCommitsRequest.request:type_name -> greet.ListMergeRequestCommitsRequest
+	267, // 90: nipadaemon.ProxyMergeRequestCommitsResponse.response:type_name -> greet.ListMergeRequestCommitsResponse
+	268, // 91: nipadaemon.ProxyMergeRequestChecksRequest.request:type_name -> greet.ListMergeRequestChecksRequest
+	269, // 92: nipadaemon.ProxyMergeRequestChecksResponse.response:type_name -> greet.ListMergeRequestChecksResponse
+	270, // 93: nipadaemon.ProxyMergeRequestTimelineRequest.request:type_name -> greet.ListMergeRequestTimelineRequest
+	271, // 94: nipadaemon.ProxyMergeRequestTimelineResponse.response:type_name -> greet.ListMergeRequestTimelineResponse
+	272, // 95: nipadaemon.ProxyMergeRequestAddCommentRequest.request:type_name -> greet.AddMergeRequestCommentRequest
+	273, // 96: nipadaemon.ProxyMergeRequestAddCommentResponse.response:type_name -> greet.AddMergeRequestCommentResponse
+	274, // 97: nipadaemon.ProxyMergeRequestReplyRequest.request:type_name -> greet.ReplyMergeRequestThreadRequest
+	275, // 98: nipadaemon.ProxyMergeRequestReplyResponse.response:type_name -> greet.ReplyMergeRequestThreadResponse
+	276, // 99: nipadaemon.ProxyMergeRequestResolveRequest.request:type_name -> greet.ResolveMergeRequestThreadRequest
+	277, // 100: nipadaemon.ProxyMergeRequestResolveResponse.response:type_name -> greet.ResolveMergeRequestThreadResponse
+	278, // 101: nipadaemon.ProxyMergeRequestAssignRequest.request:type_name -> greet.SetMergeRequestAssigneesRequest
+	279, // 102: nipadaemon.ProxyMergeRequestAssignResponse.response:type_name -> greet.SetMergeRequestAssigneesResponse
+	280, // 103: nipadaemon.ProxyMergeRequestRequestReviewRequest.request:type_name -> greet.RequestMergeRequestReviewRequest
+	281, // 104: nipadaemon.ProxyMergeRequestRequestReviewResponse.response:type_name -> greet.RequestMergeRequestReviewResponse
+	282, // 105: nipadaemon.ProxyLockFileRequest.request:type_name -> greet.LockFileRequest
+	283, // 106: nipadaemon.ProxyLockFileResponse.response:type_name -> greet.LockFileResponse
+	284, // 107: nipadaemon.ProxyUnlockFileRequest.request:type_name -> greet.UnlockFileRequest
+	285, // 108: nipadaemon.ProxyUnlockFileResponse.response:type_name -> greet.UnlockFileResponse
+	286, // 109: nipadaemon.ProxyLockRequestReleaseRequest.request:type_name -> greet.RequestFileLockReleaseRequest
+	287, // 110: nipadaemon.ProxyLockRequestReleaseResponse.response:type_name -> greet.RequestFileLockReleaseResponse
+	288, // 111: nipadaemon.ProxyListFileLocksRequest.request:type_name -> greet.ListFileLocksRequest
+	289, // 112: nipadaemon.ProxyListFileLocksResponse.response:type_name -> greet.ListFileLocksResponse
+	290, // 113: nipadaemon.ProxyTagListRequest.request:type_name -> greet.ListTagsRequest
+	291, // 114: nipadaemon.ProxyTagListResponse.response:type_name -> greet.ListTagsResponse
+	292, // 115: nipadaemon.ProxyProjectMembersRequest.request:type_name -> greet.ListProjectMembersRequest
+	293, // 116: nipadaemon.ProxyProjectMembersResponse.response:type_name -> greet.ListProjectMembersResponse
+	294, // 117: nipadaemon.ProxyResolveIssuesRequest.request:type_name -> greet.ResolveIssuesRequest
+	295, // 118: nipadaemon.ProxyResolveIssuesResponse.response:type_name -> greet.ResolveIssuesResponse
+	296, // 119: nipadaemon.ProxySearchIssuesRequest.request:type_name -> greet.SearchIssuesRequest
+	297, // 120: nipadaemon.ProxySearchIssuesResponse.response:type_name -> greet.SearchIssuesResponse
+	298, // 121: nipadaemon.ProxyTagCreateRequest.request:type_name -> greet.CreateTagRequest
+	299, // 122: nipadaemon.ProxyTagCreateResponse.response:type_name -> greet.CreateTagResponse
+	300, // 123: nipadaemon.ProxyTagDeleteRequest.request:type_name -> greet.DeleteTagRequest
+	301, // 124: nipadaemon.ProxyTagDeleteResponse.response:type_name -> greet.DeleteTagResponse
 	145, // 125: nipadaemon.MetaWarningsResponse.warnings:type_name -> nipadaemon.MetaWarning
 	150, // 126: nipadaemon.AssetImpact.broken:type_name -> nipadaemon.BrokenReference
 	148, // 127: nipadaemon.PushPlanResponse.changes:type_name -> nipadaemon.PushPlanChange
 	149, // 128: nipadaemon.PushPlanResponse.asset_violations:type_name -> nipadaemon.AssetViolation
 	151, // 129: nipadaemon.PushPlanResponse.asset_impact:type_name -> nipadaemon.AssetImpact
-	297, // 130: nipadaemon.LockStatusResponse.locks:type_name -> greet.FileLockDetail
+	302, // 130: nipadaemon.LockStatusResponse.locks:type_name -> greet.FileLockDetail
 	157, // 131: nipadaemon.LockStatusResponse.files:type_name -> nipadaemon.FileLockState
-	298, // 132: nipadaemon.ListProjectsResponse.projects:type_name -> greet.ProjectSummary
-	299, // 133: nipadaemon.RemoteBranchesResponse.branches:type_name -> greet.Branch
+	303, // 132: nipadaemon.ListProjectsResponse.projects:type_name -> greet.ProjectSummary
+	304, // 133: nipadaemon.RemoteBranchesResponse.branches:type_name -> greet.Branch
 	166, // 134: nipadaemon.RemoteTreeResponse.dirs:type_name -> nipadaemon.RemoteTreeDir
-	175, // 135: nipadaemon.ListFilesResponse.entries:type_name -> nipadaemon.FileEntry
-	178, // 136: nipadaemon.SearchFilesResponse.hits:type_name -> nipadaemon.SearchFileHit
-	181, // 137: nipadaemon.Shelf.entries:type_name -> nipadaemon.ShelfEntry
-	182, // 138: nipadaemon.ShelveListResponse.shelves:type_name -> nipadaemon.Shelf
-	182, // 139: nipadaemon.ShelveFilesResponse.shelf:type_name -> nipadaemon.Shelf
-	37,  // 140: nipadaemon.ShelveFilesResponse.files:type_name -> nipadaemon.DiffFile
-	194, // 141: nipadaemon.AssetRefsResponse.uses:type_name -> nipadaemon.AssetRef
-	194, // 142: nipadaemon.AssetRefsResponse.unknown:type_name -> nipadaemon.AssetRef
-	197, // 143: nipadaemon.ProvenanceResponse.entries:type_name -> nipadaemon.ProvenanceEntry
-	197, // 144: nipadaemon.SetProvenanceResponse.entry:type_name -> nipadaemon.ProvenanceEntry
-	202, // 145: nipadaemon.BlameResult.lines:type_name -> nipadaemon.BlameLine
-	203, // 146: nipadaemon.BlameResult.commits:type_name -> nipadaemon.BlameCommit
-	205, // 147: nipadaemon.BlameEvent.progress:type_name -> nipadaemon.BlameProgress
-	204, // 148: nipadaemon.BlameEvent.result:type_name -> nipadaemon.BlameResult
-	58,  // 149: nipadaemon.BlameEvent.failure:type_name -> nipadaemon.OpFailure
-	208, // 150: nipadaemon.ExternalInfo.status:type_name -> nipadaemon.ExternalFileStatus
-	207, // 151: nipadaemon.ListExternalsResponse.externals:type_name -> nipadaemon.ExternalInfo
-	211, // 152: nipadaemon.ExternalsOutcome.results:type_name -> nipadaemon.ExternalResult
-	211, // 153: nipadaemon.RemoveExternalResponse.result:type_name -> nipadaemon.ExternalResult
-	0,   // 154: nipadaemon.NipaDaemon.Ping:input_type -> nipadaemon.PingRequest
-	2,   // 155: nipadaemon.NipaDaemon.Shutdown:input_type -> nipadaemon.ShutdownRequest
-	4,   // 156: nipadaemon.NipaDaemon.Login:input_type -> nipadaemon.LoginRequest
-	7,   // 157: nipadaemon.NipaDaemon.WatchRepo:input_type -> nipadaemon.WatchRepoRequest
-	9,   // 158: nipadaemon.NipaDaemon.UnwatchRepo:input_type -> nipadaemon.UnwatchRepoRequest
-	11,  // 159: nipadaemon.NipaDaemon.ListRepos:input_type -> nipadaemon.ListReposRequest
-	13,  // 160: nipadaemon.NipaDaemon.Status:input_type -> nipadaemon.StatusRequest
-	16,  // 161: nipadaemon.NipaDaemon.Stage:input_type -> nipadaemon.StageRequest
-	17,  // 162: nipadaemon.NipaDaemon.Restore:input_type -> nipadaemon.RestoreRequest
-	19,  // 163: nipadaemon.NipaDaemon.IgnorePaths:input_type -> nipadaemon.IgnorePathsRequest
-	21,  // 164: nipadaemon.NipaDaemon.Update:input_type -> nipadaemon.UpdateRequest
-	22,  // 165: nipadaemon.NipaDaemon.Switch:input_type -> nipadaemon.SwitchRequest
-	23,  // 166: nipadaemon.NipaDaemon.Push:input_type -> nipadaemon.PushRequest
-	24,  // 167: nipadaemon.NipaDaemon.Merge:input_type -> nipadaemon.MergeOpRequest
-	25,  // 168: nipadaemon.NipaDaemon.Revert:input_type -> nipadaemon.RevertOpRequest
-	26,  // 169: nipadaemon.NipaDaemon.Conflicts:input_type -> nipadaemon.ConflictsRequest
-	30,  // 170: nipadaemon.NipaDaemon.ResolveConflict:input_type -> nipadaemon.ResolveConflictRequest
-	31,  // 171: nipadaemon.NipaDaemon.MergeGodotResource:input_type -> nipadaemon.MergeGodotResourceRequest
-	34,  // 172: nipadaemon.NipaDaemon.Diff:input_type -> nipadaemon.DiffRequest
-	34,  // 173: nipadaemon.NipaDaemon.DiffFiles:input_type -> nipadaemon.DiffRequest
-	40,  // 174: nipadaemon.NipaDaemon.ReadBlob:input_type -> nipadaemon.ReadBlobRequest
-	43,  // 175: nipadaemon.NipaDaemon.Preview:input_type -> nipadaemon.PreviewRequest
-	49,  // 176: nipadaemon.NipaDaemon.WatchChanges:input_type -> nipadaemon.WatchChangesRequest
-	51,  // 177: nipadaemon.NipaDaemon.WatchEvents:input_type -> nipadaemon.WatchEventsRequest
-	68,  // 178: nipadaemon.NipaDaemon.ProxyBranchList:input_type -> nipadaemon.ProxyBranchListRequest
-	70,  // 179: nipadaemon.NipaDaemon.ProxyBranchCreate:input_type -> nipadaemon.ProxyBranchCreateRequest
-	72,  // 180: nipadaemon.NipaDaemon.ProxyBranchDelete:input_type -> nipadaemon.ProxyBranchDeleteRequest
-	132, // 181: nipadaemon.NipaDaemon.ProxyTagList:input_type -> nipadaemon.ProxyTagListRequest
-	134, // 182: nipadaemon.NipaDaemon.ProxyProjectMembers:input_type -> nipadaemon.ProxyProjectMembersRequest
-	136, // 183: nipadaemon.NipaDaemon.ProxyResolveIssues:input_type -> nipadaemon.ProxyResolveIssuesRequest
-	138, // 184: nipadaemon.NipaDaemon.ProxySearchIssues:input_type -> nipadaemon.ProxySearchIssuesRequest
-	140, // 185: nipadaemon.NipaDaemon.ProxyTagCreate:input_type -> nipadaemon.ProxyTagCreateRequest
-	142, // 186: nipadaemon.NipaDaemon.ProxyTagDelete:input_type -> nipadaemon.ProxyTagDeleteRequest
-	74,  // 187: nipadaemon.NipaDaemon.ProxyTreeManifest:input_type -> nipadaemon.ProxyTreeManifestRequest
-	76,  // 188: nipadaemon.NipaDaemon.ProxyCommitLog:input_type -> nipadaemon.ProxyCommitLogRequest
-	78,  // 189: nipadaemon.NipaDaemon.ProxyCommitGet:input_type -> nipadaemon.ProxyCommitGetRequest
-	80,  // 190: nipadaemon.NipaDaemon.ProxyCommitWalk:input_type -> nipadaemon.ProxyCommitWalkRequest
-	82,  // 191: nipadaemon.NipaDaemon.ProxyMergeBase:input_type -> nipadaemon.ProxyMergeBaseRequest
-	84,  // 192: nipadaemon.NipaDaemon.ProxyMergeRequestList:input_type -> nipadaemon.ProxyMergeRequestListRequest
-	86,  // 193: nipadaemon.NipaDaemon.ProxyMergeRequestCreate:input_type -> nipadaemon.ProxyMergeRequestCreateRequest
-	88,  // 194: nipadaemon.NipaDaemon.ProxyMergeRequestMerge:input_type -> nipadaemon.ProxyMergeRequestMergeRequest
-	90,  // 195: nipadaemon.NipaDaemon.ProxyMergeRequestClose:input_type -> nipadaemon.ProxyMergeRequestCloseRequest
-	92,  // 196: nipadaemon.NipaDaemon.ProxyMergeRequestReviews:input_type -> nipadaemon.ProxyMergeRequestReviewsRequest
-	94,  // 197: nipadaemon.NipaDaemon.ProxyMergeRequestReviewState:input_type -> nipadaemon.ProxyMergeRequestReviewStateRequest
-	96,  // 198: nipadaemon.NipaDaemon.ProxyMergeRequestThreads:input_type -> nipadaemon.ProxyMergeRequestThreadsRequest
-	98,  // 199: nipadaemon.NipaDaemon.ProxyMergeRequestGet:input_type -> nipadaemon.ProxyMergeRequestGetRequest
-	100, // 200: nipadaemon.NipaDaemon.ProxyMergeRequestCheck:input_type -> nipadaemon.ProxyMergeRequestCheckRequest
-	102, // 201: nipadaemon.NipaDaemon.ProxyMergeRequestReopen:input_type -> nipadaemon.ProxyMergeRequestReopenRequest
-	104, // 202: nipadaemon.NipaDaemon.ProxyMergeRequestSubmitReview:input_type -> nipadaemon.ProxyMergeRequestSubmitReviewRequest
-	106, // 203: nipadaemon.NipaDaemon.ProxyMergeRequestUpdate:input_type -> nipadaemon.ProxyMergeRequestUpdateRequest
-	108, // 204: nipadaemon.NipaDaemon.ProxyMergeRequestCommits:input_type -> nipadaemon.ProxyMergeRequestCommitsRequest
-	110, // 205: nipadaemon.NipaDaemon.ProxyMergeRequestChecks:input_type -> nipadaemon.ProxyMergeRequestChecksRequest
-	112, // 206: nipadaemon.NipaDaemon.ProxyMergeRequestTimeline:input_type -> nipadaemon.ProxyMergeRequestTimelineRequest
-	114, // 207: nipadaemon.NipaDaemon.ProxyMergeRequestAddComment:input_type -> nipadaemon.ProxyMergeRequestAddCommentRequest
-	116, // 208: nipadaemon.NipaDaemon.ProxyMergeRequestReply:input_type -> nipadaemon.ProxyMergeRequestReplyRequest
-	118, // 209: nipadaemon.NipaDaemon.ProxyMergeRequestResolve:input_type -> nipadaemon.ProxyMergeRequestResolveRequest
-	120, // 210: nipadaemon.NipaDaemon.ProxyMergeRequestAssign:input_type -> nipadaemon.ProxyMergeRequestAssignRequest
-	122, // 211: nipadaemon.NipaDaemon.ProxyMergeRequestRequestReview:input_type -> nipadaemon.ProxyMergeRequestRequestReviewRequest
-	124, // 212: nipadaemon.NipaDaemon.ProxyLockFile:input_type -> nipadaemon.ProxyLockFileRequest
-	126, // 213: nipadaemon.NipaDaemon.ProxyUnlockFile:input_type -> nipadaemon.ProxyUnlockFileRequest
-	128, // 214: nipadaemon.NipaDaemon.ProxyLockRequestRelease:input_type -> nipadaemon.ProxyLockRequestReleaseRequest
-	130, // 215: nipadaemon.NipaDaemon.ProxyListFileLocks:input_type -> nipadaemon.ProxyListFileLocksRequest
-	155, // 216: nipadaemon.NipaDaemon.LockStatus:input_type -> nipadaemon.LockStatusRequest
-	144, // 217: nipadaemon.NipaDaemon.MetaWarnings:input_type -> nipadaemon.MetaWarningsRequest
-	147, // 218: nipadaemon.NipaDaemon.PushPlan:input_type -> nipadaemon.PushPlanRequest
-	153, // 219: nipadaemon.NipaDaemon.Generate:input_type -> nipadaemon.GenerateRequest
-	170, // 220: nipadaemon.NipaDaemon.DiskUsage:input_type -> nipadaemon.DiskUsageRequest
-	172, // 221: nipadaemon.NipaDaemon.GC:input_type -> nipadaemon.GCRequest
-	158, // 222: nipadaemon.NipaDaemon.AccountStatus:input_type -> nipadaemon.AccountStatusRequest
-	160, // 223: nipadaemon.NipaDaemon.LoginSSH:input_type -> nipadaemon.LoginSSHRequest
-	161, // 224: nipadaemon.NipaDaemon.ListProjects:input_type -> nipadaemon.ListProjectsRequest
-	163, // 225: nipadaemon.NipaDaemon.RemoteBranches:input_type -> nipadaemon.RemoteBranchesRequest
-	165, // 226: nipadaemon.NipaDaemon.RemoteTree:input_type -> nipadaemon.RemoteTreeRequest
-	168, // 227: nipadaemon.NipaDaemon.Clone:input_type -> nipadaemon.CloneRequest
-	169, // 228: nipadaemon.NipaDaemon.SetSparse:input_type -> nipadaemon.SetSparseRequest
-	174, // 229: nipadaemon.NipaDaemon.ListFiles:input_type -> nipadaemon.ListFilesRequest
-	180, // 230: nipadaemon.NipaDaemon.RestoreRevision:input_type -> nipadaemon.RestoreRevisionRequest
-	177, // 231: nipadaemon.NipaDaemon.SearchFiles:input_type -> nipadaemon.SearchFilesRequest
-	193, // 232: nipadaemon.NipaDaemon.AssetRefs:input_type -> nipadaemon.AssetRefsRequest
-	196, // 233: nipadaemon.NipaDaemon.Provenance:input_type -> nipadaemon.ProvenanceRequest
-	199, // 234: nipadaemon.NipaDaemon.SetProvenance:input_type -> nipadaemon.SetProvenanceRequest
-	201, // 235: nipadaemon.NipaDaemon.Blame:input_type -> nipadaemon.BlameRequest
-	183, // 236: nipadaemon.NipaDaemon.ShelveCreate:input_type -> nipadaemon.ShelveCreateRequest
-	184, // 237: nipadaemon.NipaDaemon.ShelveApply:input_type -> nipadaemon.ShelveApplyRequest
-	185, // 238: nipadaemon.NipaDaemon.ShelveList:input_type -> nipadaemon.ShelveListRequest
-	187, // 239: nipadaemon.NipaDaemon.ShelveDrop:input_type -> nipadaemon.ShelveDropRequest
-	189, // 240: nipadaemon.NipaDaemon.ShelveFiles:input_type -> nipadaemon.ShelveFilesRequest
-	191, // 241: nipadaemon.NipaDaemon.SyncPlan:input_type -> nipadaemon.SyncPlanRequest
-	209, // 242: nipadaemon.NipaDaemon.ListExternals:input_type -> nipadaemon.ListExternalsRequest
-	213, // 243: nipadaemon.NipaDaemon.SyncExternals:input_type -> nipadaemon.SyncExternalsRequest
-	214, // 244: nipadaemon.NipaDaemon.AddExternal:input_type -> nipadaemon.AddExternalRequest
-	215, // 245: nipadaemon.NipaDaemon.RemoveExternal:input_type -> nipadaemon.RemoveExternalRequest
-	217, // 246: nipadaemon.NipaDaemon.PinExternals:input_type -> nipadaemon.PinExternalsRequest
-	218, // 247: nipadaemon.NipaDaemon.BumpExternals:input_type -> nipadaemon.BumpExternalsRequest
-	1,   // 248: nipadaemon.NipaDaemon.Ping:output_type -> nipadaemon.PingResponse
-	3,   // 249: nipadaemon.NipaDaemon.Shutdown:output_type -> nipadaemon.ShutdownResponse
-	5,   // 250: nipadaemon.NipaDaemon.Login:output_type -> nipadaemon.LoginResponse
-	8,   // 251: nipadaemon.NipaDaemon.WatchRepo:output_type -> nipadaemon.WatchRepoResponse
-	10,  // 252: nipadaemon.NipaDaemon.UnwatchRepo:output_type -> nipadaemon.UnwatchRepoResponse
-	12,  // 253: nipadaemon.NipaDaemon.ListRepos:output_type -> nipadaemon.ListReposResponse
-	14,  // 254: nipadaemon.NipaDaemon.Status:output_type -> nipadaemon.StatusResponse
-	14,  // 255: nipadaemon.NipaDaemon.Stage:output_type -> nipadaemon.StatusResponse
-	14,  // 256: nipadaemon.NipaDaemon.Restore:output_type -> nipadaemon.StatusResponse
-	20,  // 257: nipadaemon.NipaDaemon.IgnorePaths:output_type -> nipadaemon.IgnorePathsResponse
-	67,  // 258: nipadaemon.NipaDaemon.Update:output_type -> nipadaemon.OpEvent
-	67,  // 259: nipadaemon.NipaDaemon.Switch:output_type -> nipadaemon.OpEvent
-	67,  // 260: nipadaemon.NipaDaemon.Push:output_type -> nipadaemon.OpEvent
-	67,  // 261: nipadaemon.NipaDaemon.Merge:output_type -> nipadaemon.OpEvent
-	67,  // 262: nipadaemon.NipaDaemon.Revert:output_type -> nipadaemon.OpEvent
-	29,  // 263: nipadaemon.NipaDaemon.Conflicts:output_type -> nipadaemon.ConflictsResponse
-	14,  // 264: nipadaemon.NipaDaemon.ResolveConflict:output_type -> nipadaemon.StatusResponse
-	33,  // 265: nipadaemon.NipaDaemon.MergeGodotResource:output_type -> nipadaemon.MergeGodotResourceResponse
-	35,  // 266: nipadaemon.NipaDaemon.Diff:output_type -> nipadaemon.DiffEvent
-	38,  // 267: nipadaemon.NipaDaemon.DiffFiles:output_type -> nipadaemon.DiffFileEvent
-	42,  // 268: nipadaemon.NipaDaemon.ReadBlob:output_type -> nipadaemon.BlobEvent
-	48,  // 269: nipadaemon.NipaDaemon.Preview:output_type -> nipadaemon.PreviewEvent
-	50,  // 270: nipadaemon.NipaDaemon.WatchChanges:output_type -> nipadaemon.RepoChange
-	54,  // 271: nipadaemon.NipaDaemon.WatchEvents:output_type -> nipadaemon.RepoActivity
-	69,  // 272: nipadaemon.NipaDaemon.ProxyBranchList:output_type -> nipadaemon.ProxyBranchListResponse
-	71,  // 273: nipadaemon.NipaDaemon.ProxyBranchCreate:output_type -> nipadaemon.ProxyBranchCreateResponse
-	73,  // 274: nipadaemon.NipaDaemon.ProxyBranchDelete:output_type -> nipadaemon.ProxyBranchDeleteResponse
-	133, // 275: nipadaemon.NipaDaemon.ProxyTagList:output_type -> nipadaemon.ProxyTagListResponse
-	135, // 276: nipadaemon.NipaDaemon.ProxyProjectMembers:output_type -> nipadaemon.ProxyProjectMembersResponse
-	137, // 277: nipadaemon.NipaDaemon.ProxyResolveIssues:output_type -> nipadaemon.ProxyResolveIssuesResponse
-	139, // 278: nipadaemon.NipaDaemon.ProxySearchIssues:output_type -> nipadaemon.ProxySearchIssuesResponse
-	141, // 279: nipadaemon.NipaDaemon.ProxyTagCreate:output_type -> nipadaemon.ProxyTagCreateResponse
-	143, // 280: nipadaemon.NipaDaemon.ProxyTagDelete:output_type -> nipadaemon.ProxyTagDeleteResponse
-	75,  // 281: nipadaemon.NipaDaemon.ProxyTreeManifest:output_type -> nipadaemon.ProxyTreeManifestResponse
-	77,  // 282: nipadaemon.NipaDaemon.ProxyCommitLog:output_type -> nipadaemon.ProxyCommitLogResponse
-	79,  // 283: nipadaemon.NipaDaemon.ProxyCommitGet:output_type -> nipadaemon.ProxyCommitGetResponse
-	81,  // 284: nipadaemon.NipaDaemon.ProxyCommitWalk:output_type -> nipadaemon.ProxyCommitWalkResponse
-	83,  // 285: nipadaemon.NipaDaemon.ProxyMergeBase:output_type -> nipadaemon.ProxyMergeBaseResponse
-	85,  // 286: nipadaemon.NipaDaemon.ProxyMergeRequestList:output_type -> nipadaemon.ProxyMergeRequestListResponse
-	87,  // 287: nipadaemon.NipaDaemon.ProxyMergeRequestCreate:output_type -> nipadaemon.ProxyMergeRequestCreateResponse
-	89,  // 288: nipadaemon.NipaDaemon.ProxyMergeRequestMerge:output_type -> nipadaemon.ProxyMergeRequestMergeResponse
-	91,  // 289: nipadaemon.NipaDaemon.ProxyMergeRequestClose:output_type -> nipadaemon.ProxyMergeRequestCloseResponse
-	93,  // 290: nipadaemon.NipaDaemon.ProxyMergeRequestReviews:output_type -> nipadaemon.ProxyMergeRequestReviewsResponse
-	95,  // 291: nipadaemon.NipaDaemon.ProxyMergeRequestReviewState:output_type -> nipadaemon.ProxyMergeRequestReviewStateResponse
-	97,  // 292: nipadaemon.NipaDaemon.ProxyMergeRequestThreads:output_type -> nipadaemon.ProxyMergeRequestThreadsResponse
-	99,  // 293: nipadaemon.NipaDaemon.ProxyMergeRequestGet:output_type -> nipadaemon.ProxyMergeRequestGetResponse
-	101, // 294: nipadaemon.NipaDaemon.ProxyMergeRequestCheck:output_type -> nipadaemon.ProxyMergeRequestCheckResponse
-	103, // 295: nipadaemon.NipaDaemon.ProxyMergeRequestReopen:output_type -> nipadaemon.ProxyMergeRequestReopenResponse
-	105, // 296: nipadaemon.NipaDaemon.ProxyMergeRequestSubmitReview:output_type -> nipadaemon.ProxyMergeRequestSubmitReviewResponse
-	107, // 297: nipadaemon.NipaDaemon.ProxyMergeRequestUpdate:output_type -> nipadaemon.ProxyMergeRequestUpdateResponse
-	109, // 298: nipadaemon.NipaDaemon.ProxyMergeRequestCommits:output_type -> nipadaemon.ProxyMergeRequestCommitsResponse
-	111, // 299: nipadaemon.NipaDaemon.ProxyMergeRequestChecks:output_type -> nipadaemon.ProxyMergeRequestChecksResponse
-	113, // 300: nipadaemon.NipaDaemon.ProxyMergeRequestTimeline:output_type -> nipadaemon.ProxyMergeRequestTimelineResponse
-	115, // 301: nipadaemon.NipaDaemon.ProxyMergeRequestAddComment:output_type -> nipadaemon.ProxyMergeRequestAddCommentResponse
-	117, // 302: nipadaemon.NipaDaemon.ProxyMergeRequestReply:output_type -> nipadaemon.ProxyMergeRequestReplyResponse
-	119, // 303: nipadaemon.NipaDaemon.ProxyMergeRequestResolve:output_type -> nipadaemon.ProxyMergeRequestResolveResponse
-	121, // 304: nipadaemon.NipaDaemon.ProxyMergeRequestAssign:output_type -> nipadaemon.ProxyMergeRequestAssignResponse
-	123, // 305: nipadaemon.NipaDaemon.ProxyMergeRequestRequestReview:output_type -> nipadaemon.ProxyMergeRequestRequestReviewResponse
-	125, // 306: nipadaemon.NipaDaemon.ProxyLockFile:output_type -> nipadaemon.ProxyLockFileResponse
-	127, // 307: nipadaemon.NipaDaemon.ProxyUnlockFile:output_type -> nipadaemon.ProxyUnlockFileResponse
-	129, // 308: nipadaemon.NipaDaemon.ProxyLockRequestRelease:output_type -> nipadaemon.ProxyLockRequestReleaseResponse
-	131, // 309: nipadaemon.NipaDaemon.ProxyListFileLocks:output_type -> nipadaemon.ProxyListFileLocksResponse
-	156, // 310: nipadaemon.NipaDaemon.LockStatus:output_type -> nipadaemon.LockStatusResponse
-	146, // 311: nipadaemon.NipaDaemon.MetaWarnings:output_type -> nipadaemon.MetaWarningsResponse
-	152, // 312: nipadaemon.NipaDaemon.PushPlan:output_type -> nipadaemon.PushPlanResponse
-	154, // 313: nipadaemon.NipaDaemon.Generate:output_type -> nipadaemon.GenerateResponse
-	171, // 314: nipadaemon.NipaDaemon.DiskUsage:output_type -> nipadaemon.DiskUsageResponse
-	173, // 315: nipadaemon.NipaDaemon.GC:output_type -> nipadaemon.GCResponse
-	159, // 316: nipadaemon.NipaDaemon.AccountStatus:output_type -> nipadaemon.AccountStatusResponse
-	5,   // 317: nipadaemon.NipaDaemon.LoginSSH:output_type -> nipadaemon.LoginResponse
-	162, // 318: nipadaemon.NipaDaemon.ListProjects:output_type -> nipadaemon.ListProjectsResponse
-	164, // 319: nipadaemon.NipaDaemon.RemoteBranches:output_type -> nipadaemon.RemoteBranchesResponse
-	167, // 320: nipadaemon.NipaDaemon.RemoteTree:output_type -> nipadaemon.RemoteTreeResponse
-	67,  // 321: nipadaemon.NipaDaemon.Clone:output_type -> nipadaemon.OpEvent
-	67,  // 322: nipadaemon.NipaDaemon.SetSparse:output_type -> nipadaemon.OpEvent
-	176, // 323: nipadaemon.NipaDaemon.ListFiles:output_type -> nipadaemon.ListFilesResponse
-	67,  // 324: nipadaemon.NipaDaemon.RestoreRevision:output_type -> nipadaemon.OpEvent
-	179, // 325: nipadaemon.NipaDaemon.SearchFiles:output_type -> nipadaemon.SearchFilesResponse
-	195, // 326: nipadaemon.NipaDaemon.AssetRefs:output_type -> nipadaemon.AssetRefsResponse
-	198, // 327: nipadaemon.NipaDaemon.Provenance:output_type -> nipadaemon.ProvenanceResponse
-	200, // 328: nipadaemon.NipaDaemon.SetProvenance:output_type -> nipadaemon.SetProvenanceResponse
-	206, // 329: nipadaemon.NipaDaemon.Blame:output_type -> nipadaemon.BlameEvent
-	67,  // 330: nipadaemon.NipaDaemon.ShelveCreate:output_type -> nipadaemon.OpEvent
-	67,  // 331: nipadaemon.NipaDaemon.ShelveApply:output_type -> nipadaemon.OpEvent
-	186, // 332: nipadaemon.NipaDaemon.ShelveList:output_type -> nipadaemon.ShelveListResponse
-	188, // 333: nipadaemon.NipaDaemon.ShelveDrop:output_type -> nipadaemon.ShelveDropResponse
-	190, // 334: nipadaemon.NipaDaemon.ShelveFiles:output_type -> nipadaemon.ShelveFilesResponse
-	192, // 335: nipadaemon.NipaDaemon.SyncPlan:output_type -> nipadaemon.SyncPlanResponse
-	210, // 336: nipadaemon.NipaDaemon.ListExternals:output_type -> nipadaemon.ListExternalsResponse
-	67,  // 337: nipadaemon.NipaDaemon.SyncExternals:output_type -> nipadaemon.OpEvent
-	67,  // 338: nipadaemon.NipaDaemon.AddExternal:output_type -> nipadaemon.OpEvent
-	216, // 339: nipadaemon.NipaDaemon.RemoveExternal:output_type -> nipadaemon.RemoveExternalResponse
-	212, // 340: nipadaemon.NipaDaemon.PinExternals:output_type -> nipadaemon.ExternalsOutcome
-	67,  // 341: nipadaemon.NipaDaemon.BumpExternals:output_type -> nipadaemon.OpEvent
-	248, // [248:342] is the sub-list for method output_type
-	154, // [154:248] is the sub-list for method input_type
-	154, // [154:154] is the sub-list for extension type_name
-	154, // [154:154] is the sub-list for extension extendee
-	0,   // [0:154] is the sub-list for field type_name
+	290, // 135: nipadaemon.RemoteTagsRequest.request:type_name -> greet.ListTagsRequest
+	291, // 136: nipadaemon.RemoteTagsResponse.response:type_name -> greet.ListTagsResponse
+	234, // 137: nipadaemon.RemoteCommitsRequest.request:type_name -> greet.GetCommitLogRequest
+	235, // 138: nipadaemon.RemoteCommitsResponse.response:type_name -> greet.GetCommitLogResponse
+	179, // 139: nipadaemon.ListFilesResponse.entries:type_name -> nipadaemon.FileEntry
+	182, // 140: nipadaemon.SearchFilesResponse.hits:type_name -> nipadaemon.SearchFileHit
+	185, // 141: nipadaemon.Shelf.entries:type_name -> nipadaemon.ShelfEntry
+	186, // 142: nipadaemon.ShelveListResponse.shelves:type_name -> nipadaemon.Shelf
+	186, // 143: nipadaemon.ShelveFilesResponse.shelf:type_name -> nipadaemon.Shelf
+	37,  // 144: nipadaemon.ShelveFilesResponse.files:type_name -> nipadaemon.DiffFile
+	198, // 145: nipadaemon.AssetRefsResponse.uses:type_name -> nipadaemon.AssetRef
+	198, // 146: nipadaemon.AssetRefsResponse.unknown:type_name -> nipadaemon.AssetRef
+	201, // 147: nipadaemon.ProvenanceResponse.entries:type_name -> nipadaemon.ProvenanceEntry
+	201, // 148: nipadaemon.SetProvenanceResponse.entry:type_name -> nipadaemon.ProvenanceEntry
+	206, // 149: nipadaemon.BlameResult.lines:type_name -> nipadaemon.BlameLine
+	207, // 150: nipadaemon.BlameResult.commits:type_name -> nipadaemon.BlameCommit
+	209, // 151: nipadaemon.BlameEvent.progress:type_name -> nipadaemon.BlameProgress
+	208, // 152: nipadaemon.BlameEvent.result:type_name -> nipadaemon.BlameResult
+	58,  // 153: nipadaemon.BlameEvent.failure:type_name -> nipadaemon.OpFailure
+	212, // 154: nipadaemon.ExternalInfo.status:type_name -> nipadaemon.ExternalFileStatus
+	211, // 155: nipadaemon.ListExternalsResponse.externals:type_name -> nipadaemon.ExternalInfo
+	215, // 156: nipadaemon.ExternalsOutcome.results:type_name -> nipadaemon.ExternalResult
+	215, // 157: nipadaemon.RemoveExternalResponse.result:type_name -> nipadaemon.ExternalResult
+	0,   // 158: nipadaemon.NipaDaemon.Ping:input_type -> nipadaemon.PingRequest
+	2,   // 159: nipadaemon.NipaDaemon.Shutdown:input_type -> nipadaemon.ShutdownRequest
+	4,   // 160: nipadaemon.NipaDaemon.Login:input_type -> nipadaemon.LoginRequest
+	7,   // 161: nipadaemon.NipaDaemon.WatchRepo:input_type -> nipadaemon.WatchRepoRequest
+	9,   // 162: nipadaemon.NipaDaemon.UnwatchRepo:input_type -> nipadaemon.UnwatchRepoRequest
+	11,  // 163: nipadaemon.NipaDaemon.ListRepos:input_type -> nipadaemon.ListReposRequest
+	13,  // 164: nipadaemon.NipaDaemon.Status:input_type -> nipadaemon.StatusRequest
+	16,  // 165: nipadaemon.NipaDaemon.Stage:input_type -> nipadaemon.StageRequest
+	17,  // 166: nipadaemon.NipaDaemon.Restore:input_type -> nipadaemon.RestoreRequest
+	19,  // 167: nipadaemon.NipaDaemon.IgnorePaths:input_type -> nipadaemon.IgnorePathsRequest
+	21,  // 168: nipadaemon.NipaDaemon.Update:input_type -> nipadaemon.UpdateRequest
+	22,  // 169: nipadaemon.NipaDaemon.Switch:input_type -> nipadaemon.SwitchRequest
+	23,  // 170: nipadaemon.NipaDaemon.Push:input_type -> nipadaemon.PushRequest
+	24,  // 171: nipadaemon.NipaDaemon.Merge:input_type -> nipadaemon.MergeOpRequest
+	25,  // 172: nipadaemon.NipaDaemon.Revert:input_type -> nipadaemon.RevertOpRequest
+	26,  // 173: nipadaemon.NipaDaemon.Conflicts:input_type -> nipadaemon.ConflictsRequest
+	30,  // 174: nipadaemon.NipaDaemon.ResolveConflict:input_type -> nipadaemon.ResolveConflictRequest
+	31,  // 175: nipadaemon.NipaDaemon.MergeGodotResource:input_type -> nipadaemon.MergeGodotResourceRequest
+	34,  // 176: nipadaemon.NipaDaemon.Diff:input_type -> nipadaemon.DiffRequest
+	34,  // 177: nipadaemon.NipaDaemon.DiffFiles:input_type -> nipadaemon.DiffRequest
+	40,  // 178: nipadaemon.NipaDaemon.ReadBlob:input_type -> nipadaemon.ReadBlobRequest
+	43,  // 179: nipadaemon.NipaDaemon.Preview:input_type -> nipadaemon.PreviewRequest
+	49,  // 180: nipadaemon.NipaDaemon.WatchChanges:input_type -> nipadaemon.WatchChangesRequest
+	51,  // 181: nipadaemon.NipaDaemon.WatchEvents:input_type -> nipadaemon.WatchEventsRequest
+	68,  // 182: nipadaemon.NipaDaemon.ProxyBranchList:input_type -> nipadaemon.ProxyBranchListRequest
+	70,  // 183: nipadaemon.NipaDaemon.ProxyBranchCreate:input_type -> nipadaemon.ProxyBranchCreateRequest
+	72,  // 184: nipadaemon.NipaDaemon.ProxyBranchDelete:input_type -> nipadaemon.ProxyBranchDeleteRequest
+	132, // 185: nipadaemon.NipaDaemon.ProxyTagList:input_type -> nipadaemon.ProxyTagListRequest
+	134, // 186: nipadaemon.NipaDaemon.ProxyProjectMembers:input_type -> nipadaemon.ProxyProjectMembersRequest
+	136, // 187: nipadaemon.NipaDaemon.ProxyResolveIssues:input_type -> nipadaemon.ProxyResolveIssuesRequest
+	138, // 188: nipadaemon.NipaDaemon.ProxySearchIssues:input_type -> nipadaemon.ProxySearchIssuesRequest
+	140, // 189: nipadaemon.NipaDaemon.ProxyTagCreate:input_type -> nipadaemon.ProxyTagCreateRequest
+	142, // 190: nipadaemon.NipaDaemon.ProxyTagDelete:input_type -> nipadaemon.ProxyTagDeleteRequest
+	74,  // 191: nipadaemon.NipaDaemon.ProxyTreeManifest:input_type -> nipadaemon.ProxyTreeManifestRequest
+	76,  // 192: nipadaemon.NipaDaemon.ProxyCommitLog:input_type -> nipadaemon.ProxyCommitLogRequest
+	78,  // 193: nipadaemon.NipaDaemon.ProxyCommitGet:input_type -> nipadaemon.ProxyCommitGetRequest
+	80,  // 194: nipadaemon.NipaDaemon.ProxyCommitWalk:input_type -> nipadaemon.ProxyCommitWalkRequest
+	82,  // 195: nipadaemon.NipaDaemon.ProxyMergeBase:input_type -> nipadaemon.ProxyMergeBaseRequest
+	84,  // 196: nipadaemon.NipaDaemon.ProxyMergeRequestList:input_type -> nipadaemon.ProxyMergeRequestListRequest
+	86,  // 197: nipadaemon.NipaDaemon.ProxyMergeRequestCreate:input_type -> nipadaemon.ProxyMergeRequestCreateRequest
+	88,  // 198: nipadaemon.NipaDaemon.ProxyMergeRequestMerge:input_type -> nipadaemon.ProxyMergeRequestMergeRequest
+	90,  // 199: nipadaemon.NipaDaemon.ProxyMergeRequestClose:input_type -> nipadaemon.ProxyMergeRequestCloseRequest
+	92,  // 200: nipadaemon.NipaDaemon.ProxyMergeRequestReviews:input_type -> nipadaemon.ProxyMergeRequestReviewsRequest
+	94,  // 201: nipadaemon.NipaDaemon.ProxyMergeRequestReviewState:input_type -> nipadaemon.ProxyMergeRequestReviewStateRequest
+	96,  // 202: nipadaemon.NipaDaemon.ProxyMergeRequestThreads:input_type -> nipadaemon.ProxyMergeRequestThreadsRequest
+	98,  // 203: nipadaemon.NipaDaemon.ProxyMergeRequestGet:input_type -> nipadaemon.ProxyMergeRequestGetRequest
+	100, // 204: nipadaemon.NipaDaemon.ProxyMergeRequestCheck:input_type -> nipadaemon.ProxyMergeRequestCheckRequest
+	102, // 205: nipadaemon.NipaDaemon.ProxyMergeRequestReopen:input_type -> nipadaemon.ProxyMergeRequestReopenRequest
+	104, // 206: nipadaemon.NipaDaemon.ProxyMergeRequestSubmitReview:input_type -> nipadaemon.ProxyMergeRequestSubmitReviewRequest
+	106, // 207: nipadaemon.NipaDaemon.ProxyMergeRequestUpdate:input_type -> nipadaemon.ProxyMergeRequestUpdateRequest
+	108, // 208: nipadaemon.NipaDaemon.ProxyMergeRequestCommits:input_type -> nipadaemon.ProxyMergeRequestCommitsRequest
+	110, // 209: nipadaemon.NipaDaemon.ProxyMergeRequestChecks:input_type -> nipadaemon.ProxyMergeRequestChecksRequest
+	112, // 210: nipadaemon.NipaDaemon.ProxyMergeRequestTimeline:input_type -> nipadaemon.ProxyMergeRequestTimelineRequest
+	114, // 211: nipadaemon.NipaDaemon.ProxyMergeRequestAddComment:input_type -> nipadaemon.ProxyMergeRequestAddCommentRequest
+	116, // 212: nipadaemon.NipaDaemon.ProxyMergeRequestReply:input_type -> nipadaemon.ProxyMergeRequestReplyRequest
+	118, // 213: nipadaemon.NipaDaemon.ProxyMergeRequestResolve:input_type -> nipadaemon.ProxyMergeRequestResolveRequest
+	120, // 214: nipadaemon.NipaDaemon.ProxyMergeRequestAssign:input_type -> nipadaemon.ProxyMergeRequestAssignRequest
+	122, // 215: nipadaemon.NipaDaemon.ProxyMergeRequestRequestReview:input_type -> nipadaemon.ProxyMergeRequestRequestReviewRequest
+	124, // 216: nipadaemon.NipaDaemon.ProxyLockFile:input_type -> nipadaemon.ProxyLockFileRequest
+	126, // 217: nipadaemon.NipaDaemon.ProxyUnlockFile:input_type -> nipadaemon.ProxyUnlockFileRequest
+	128, // 218: nipadaemon.NipaDaemon.ProxyLockRequestRelease:input_type -> nipadaemon.ProxyLockRequestReleaseRequest
+	130, // 219: nipadaemon.NipaDaemon.ProxyListFileLocks:input_type -> nipadaemon.ProxyListFileLocksRequest
+	155, // 220: nipadaemon.NipaDaemon.LockStatus:input_type -> nipadaemon.LockStatusRequest
+	144, // 221: nipadaemon.NipaDaemon.MetaWarnings:input_type -> nipadaemon.MetaWarningsRequest
+	147, // 222: nipadaemon.NipaDaemon.PushPlan:input_type -> nipadaemon.PushPlanRequest
+	153, // 223: nipadaemon.NipaDaemon.Generate:input_type -> nipadaemon.GenerateRequest
+	174, // 224: nipadaemon.NipaDaemon.DiskUsage:input_type -> nipadaemon.DiskUsageRequest
+	176, // 225: nipadaemon.NipaDaemon.GC:input_type -> nipadaemon.GCRequest
+	158, // 226: nipadaemon.NipaDaemon.AccountStatus:input_type -> nipadaemon.AccountStatusRequest
+	160, // 227: nipadaemon.NipaDaemon.LoginSSH:input_type -> nipadaemon.LoginSSHRequest
+	161, // 228: nipadaemon.NipaDaemon.ListProjects:input_type -> nipadaemon.ListProjectsRequest
+	163, // 229: nipadaemon.NipaDaemon.RemoteBranches:input_type -> nipadaemon.RemoteBranchesRequest
+	165, // 230: nipadaemon.NipaDaemon.RemoteTree:input_type -> nipadaemon.RemoteTreeRequest
+	168, // 231: nipadaemon.NipaDaemon.RemoteTags:input_type -> nipadaemon.RemoteTagsRequest
+	170, // 232: nipadaemon.NipaDaemon.RemoteCommits:input_type -> nipadaemon.RemoteCommitsRequest
+	172, // 233: nipadaemon.NipaDaemon.Clone:input_type -> nipadaemon.CloneRequest
+	173, // 234: nipadaemon.NipaDaemon.SetSparse:input_type -> nipadaemon.SetSparseRequest
+	178, // 235: nipadaemon.NipaDaemon.ListFiles:input_type -> nipadaemon.ListFilesRequest
+	184, // 236: nipadaemon.NipaDaemon.RestoreRevision:input_type -> nipadaemon.RestoreRevisionRequest
+	181, // 237: nipadaemon.NipaDaemon.SearchFiles:input_type -> nipadaemon.SearchFilesRequest
+	197, // 238: nipadaemon.NipaDaemon.AssetRefs:input_type -> nipadaemon.AssetRefsRequest
+	200, // 239: nipadaemon.NipaDaemon.Provenance:input_type -> nipadaemon.ProvenanceRequest
+	203, // 240: nipadaemon.NipaDaemon.SetProvenance:input_type -> nipadaemon.SetProvenanceRequest
+	205, // 241: nipadaemon.NipaDaemon.Blame:input_type -> nipadaemon.BlameRequest
+	187, // 242: nipadaemon.NipaDaemon.ShelveCreate:input_type -> nipadaemon.ShelveCreateRequest
+	188, // 243: nipadaemon.NipaDaemon.ShelveApply:input_type -> nipadaemon.ShelveApplyRequest
+	189, // 244: nipadaemon.NipaDaemon.ShelveList:input_type -> nipadaemon.ShelveListRequest
+	191, // 245: nipadaemon.NipaDaemon.ShelveDrop:input_type -> nipadaemon.ShelveDropRequest
+	193, // 246: nipadaemon.NipaDaemon.ShelveFiles:input_type -> nipadaemon.ShelveFilesRequest
+	195, // 247: nipadaemon.NipaDaemon.SyncPlan:input_type -> nipadaemon.SyncPlanRequest
+	213, // 248: nipadaemon.NipaDaemon.ListExternals:input_type -> nipadaemon.ListExternalsRequest
+	217, // 249: nipadaemon.NipaDaemon.SyncExternals:input_type -> nipadaemon.SyncExternalsRequest
+	218, // 250: nipadaemon.NipaDaemon.AddExternal:input_type -> nipadaemon.AddExternalRequest
+	219, // 251: nipadaemon.NipaDaemon.EditExternal:input_type -> nipadaemon.EditExternalRequest
+	220, // 252: nipadaemon.NipaDaemon.RemoveExternal:input_type -> nipadaemon.RemoveExternalRequest
+	222, // 253: nipadaemon.NipaDaemon.PinExternals:input_type -> nipadaemon.PinExternalsRequest
+	223, // 254: nipadaemon.NipaDaemon.BumpExternals:input_type -> nipadaemon.BumpExternalsRequest
+	1,   // 255: nipadaemon.NipaDaemon.Ping:output_type -> nipadaemon.PingResponse
+	3,   // 256: nipadaemon.NipaDaemon.Shutdown:output_type -> nipadaemon.ShutdownResponse
+	5,   // 257: nipadaemon.NipaDaemon.Login:output_type -> nipadaemon.LoginResponse
+	8,   // 258: nipadaemon.NipaDaemon.WatchRepo:output_type -> nipadaemon.WatchRepoResponse
+	10,  // 259: nipadaemon.NipaDaemon.UnwatchRepo:output_type -> nipadaemon.UnwatchRepoResponse
+	12,  // 260: nipadaemon.NipaDaemon.ListRepos:output_type -> nipadaemon.ListReposResponse
+	14,  // 261: nipadaemon.NipaDaemon.Status:output_type -> nipadaemon.StatusResponse
+	14,  // 262: nipadaemon.NipaDaemon.Stage:output_type -> nipadaemon.StatusResponse
+	14,  // 263: nipadaemon.NipaDaemon.Restore:output_type -> nipadaemon.StatusResponse
+	20,  // 264: nipadaemon.NipaDaemon.IgnorePaths:output_type -> nipadaemon.IgnorePathsResponse
+	67,  // 265: nipadaemon.NipaDaemon.Update:output_type -> nipadaemon.OpEvent
+	67,  // 266: nipadaemon.NipaDaemon.Switch:output_type -> nipadaemon.OpEvent
+	67,  // 267: nipadaemon.NipaDaemon.Push:output_type -> nipadaemon.OpEvent
+	67,  // 268: nipadaemon.NipaDaemon.Merge:output_type -> nipadaemon.OpEvent
+	67,  // 269: nipadaemon.NipaDaemon.Revert:output_type -> nipadaemon.OpEvent
+	29,  // 270: nipadaemon.NipaDaemon.Conflicts:output_type -> nipadaemon.ConflictsResponse
+	14,  // 271: nipadaemon.NipaDaemon.ResolveConflict:output_type -> nipadaemon.StatusResponse
+	33,  // 272: nipadaemon.NipaDaemon.MergeGodotResource:output_type -> nipadaemon.MergeGodotResourceResponse
+	35,  // 273: nipadaemon.NipaDaemon.Diff:output_type -> nipadaemon.DiffEvent
+	38,  // 274: nipadaemon.NipaDaemon.DiffFiles:output_type -> nipadaemon.DiffFileEvent
+	42,  // 275: nipadaemon.NipaDaemon.ReadBlob:output_type -> nipadaemon.BlobEvent
+	48,  // 276: nipadaemon.NipaDaemon.Preview:output_type -> nipadaemon.PreviewEvent
+	50,  // 277: nipadaemon.NipaDaemon.WatchChanges:output_type -> nipadaemon.RepoChange
+	54,  // 278: nipadaemon.NipaDaemon.WatchEvents:output_type -> nipadaemon.RepoActivity
+	69,  // 279: nipadaemon.NipaDaemon.ProxyBranchList:output_type -> nipadaemon.ProxyBranchListResponse
+	71,  // 280: nipadaemon.NipaDaemon.ProxyBranchCreate:output_type -> nipadaemon.ProxyBranchCreateResponse
+	73,  // 281: nipadaemon.NipaDaemon.ProxyBranchDelete:output_type -> nipadaemon.ProxyBranchDeleteResponse
+	133, // 282: nipadaemon.NipaDaemon.ProxyTagList:output_type -> nipadaemon.ProxyTagListResponse
+	135, // 283: nipadaemon.NipaDaemon.ProxyProjectMembers:output_type -> nipadaemon.ProxyProjectMembersResponse
+	137, // 284: nipadaemon.NipaDaemon.ProxyResolveIssues:output_type -> nipadaemon.ProxyResolveIssuesResponse
+	139, // 285: nipadaemon.NipaDaemon.ProxySearchIssues:output_type -> nipadaemon.ProxySearchIssuesResponse
+	141, // 286: nipadaemon.NipaDaemon.ProxyTagCreate:output_type -> nipadaemon.ProxyTagCreateResponse
+	143, // 287: nipadaemon.NipaDaemon.ProxyTagDelete:output_type -> nipadaemon.ProxyTagDeleteResponse
+	75,  // 288: nipadaemon.NipaDaemon.ProxyTreeManifest:output_type -> nipadaemon.ProxyTreeManifestResponse
+	77,  // 289: nipadaemon.NipaDaemon.ProxyCommitLog:output_type -> nipadaemon.ProxyCommitLogResponse
+	79,  // 290: nipadaemon.NipaDaemon.ProxyCommitGet:output_type -> nipadaemon.ProxyCommitGetResponse
+	81,  // 291: nipadaemon.NipaDaemon.ProxyCommitWalk:output_type -> nipadaemon.ProxyCommitWalkResponse
+	83,  // 292: nipadaemon.NipaDaemon.ProxyMergeBase:output_type -> nipadaemon.ProxyMergeBaseResponse
+	85,  // 293: nipadaemon.NipaDaemon.ProxyMergeRequestList:output_type -> nipadaemon.ProxyMergeRequestListResponse
+	87,  // 294: nipadaemon.NipaDaemon.ProxyMergeRequestCreate:output_type -> nipadaemon.ProxyMergeRequestCreateResponse
+	89,  // 295: nipadaemon.NipaDaemon.ProxyMergeRequestMerge:output_type -> nipadaemon.ProxyMergeRequestMergeResponse
+	91,  // 296: nipadaemon.NipaDaemon.ProxyMergeRequestClose:output_type -> nipadaemon.ProxyMergeRequestCloseResponse
+	93,  // 297: nipadaemon.NipaDaemon.ProxyMergeRequestReviews:output_type -> nipadaemon.ProxyMergeRequestReviewsResponse
+	95,  // 298: nipadaemon.NipaDaemon.ProxyMergeRequestReviewState:output_type -> nipadaemon.ProxyMergeRequestReviewStateResponse
+	97,  // 299: nipadaemon.NipaDaemon.ProxyMergeRequestThreads:output_type -> nipadaemon.ProxyMergeRequestThreadsResponse
+	99,  // 300: nipadaemon.NipaDaemon.ProxyMergeRequestGet:output_type -> nipadaemon.ProxyMergeRequestGetResponse
+	101, // 301: nipadaemon.NipaDaemon.ProxyMergeRequestCheck:output_type -> nipadaemon.ProxyMergeRequestCheckResponse
+	103, // 302: nipadaemon.NipaDaemon.ProxyMergeRequestReopen:output_type -> nipadaemon.ProxyMergeRequestReopenResponse
+	105, // 303: nipadaemon.NipaDaemon.ProxyMergeRequestSubmitReview:output_type -> nipadaemon.ProxyMergeRequestSubmitReviewResponse
+	107, // 304: nipadaemon.NipaDaemon.ProxyMergeRequestUpdate:output_type -> nipadaemon.ProxyMergeRequestUpdateResponse
+	109, // 305: nipadaemon.NipaDaemon.ProxyMergeRequestCommits:output_type -> nipadaemon.ProxyMergeRequestCommitsResponse
+	111, // 306: nipadaemon.NipaDaemon.ProxyMergeRequestChecks:output_type -> nipadaemon.ProxyMergeRequestChecksResponse
+	113, // 307: nipadaemon.NipaDaemon.ProxyMergeRequestTimeline:output_type -> nipadaemon.ProxyMergeRequestTimelineResponse
+	115, // 308: nipadaemon.NipaDaemon.ProxyMergeRequestAddComment:output_type -> nipadaemon.ProxyMergeRequestAddCommentResponse
+	117, // 309: nipadaemon.NipaDaemon.ProxyMergeRequestReply:output_type -> nipadaemon.ProxyMergeRequestReplyResponse
+	119, // 310: nipadaemon.NipaDaemon.ProxyMergeRequestResolve:output_type -> nipadaemon.ProxyMergeRequestResolveResponse
+	121, // 311: nipadaemon.NipaDaemon.ProxyMergeRequestAssign:output_type -> nipadaemon.ProxyMergeRequestAssignResponse
+	123, // 312: nipadaemon.NipaDaemon.ProxyMergeRequestRequestReview:output_type -> nipadaemon.ProxyMergeRequestRequestReviewResponse
+	125, // 313: nipadaemon.NipaDaemon.ProxyLockFile:output_type -> nipadaemon.ProxyLockFileResponse
+	127, // 314: nipadaemon.NipaDaemon.ProxyUnlockFile:output_type -> nipadaemon.ProxyUnlockFileResponse
+	129, // 315: nipadaemon.NipaDaemon.ProxyLockRequestRelease:output_type -> nipadaemon.ProxyLockRequestReleaseResponse
+	131, // 316: nipadaemon.NipaDaemon.ProxyListFileLocks:output_type -> nipadaemon.ProxyListFileLocksResponse
+	156, // 317: nipadaemon.NipaDaemon.LockStatus:output_type -> nipadaemon.LockStatusResponse
+	146, // 318: nipadaemon.NipaDaemon.MetaWarnings:output_type -> nipadaemon.MetaWarningsResponse
+	152, // 319: nipadaemon.NipaDaemon.PushPlan:output_type -> nipadaemon.PushPlanResponse
+	154, // 320: nipadaemon.NipaDaemon.Generate:output_type -> nipadaemon.GenerateResponse
+	175, // 321: nipadaemon.NipaDaemon.DiskUsage:output_type -> nipadaemon.DiskUsageResponse
+	177, // 322: nipadaemon.NipaDaemon.GC:output_type -> nipadaemon.GCResponse
+	159, // 323: nipadaemon.NipaDaemon.AccountStatus:output_type -> nipadaemon.AccountStatusResponse
+	5,   // 324: nipadaemon.NipaDaemon.LoginSSH:output_type -> nipadaemon.LoginResponse
+	162, // 325: nipadaemon.NipaDaemon.ListProjects:output_type -> nipadaemon.ListProjectsResponse
+	164, // 326: nipadaemon.NipaDaemon.RemoteBranches:output_type -> nipadaemon.RemoteBranchesResponse
+	167, // 327: nipadaemon.NipaDaemon.RemoteTree:output_type -> nipadaemon.RemoteTreeResponse
+	169, // 328: nipadaemon.NipaDaemon.RemoteTags:output_type -> nipadaemon.RemoteTagsResponse
+	171, // 329: nipadaemon.NipaDaemon.RemoteCommits:output_type -> nipadaemon.RemoteCommitsResponse
+	67,  // 330: nipadaemon.NipaDaemon.Clone:output_type -> nipadaemon.OpEvent
+	67,  // 331: nipadaemon.NipaDaemon.SetSparse:output_type -> nipadaemon.OpEvent
+	180, // 332: nipadaemon.NipaDaemon.ListFiles:output_type -> nipadaemon.ListFilesResponse
+	67,  // 333: nipadaemon.NipaDaemon.RestoreRevision:output_type -> nipadaemon.OpEvent
+	183, // 334: nipadaemon.NipaDaemon.SearchFiles:output_type -> nipadaemon.SearchFilesResponse
+	199, // 335: nipadaemon.NipaDaemon.AssetRefs:output_type -> nipadaemon.AssetRefsResponse
+	202, // 336: nipadaemon.NipaDaemon.Provenance:output_type -> nipadaemon.ProvenanceResponse
+	204, // 337: nipadaemon.NipaDaemon.SetProvenance:output_type -> nipadaemon.SetProvenanceResponse
+	210, // 338: nipadaemon.NipaDaemon.Blame:output_type -> nipadaemon.BlameEvent
+	67,  // 339: nipadaemon.NipaDaemon.ShelveCreate:output_type -> nipadaemon.OpEvent
+	67,  // 340: nipadaemon.NipaDaemon.ShelveApply:output_type -> nipadaemon.OpEvent
+	190, // 341: nipadaemon.NipaDaemon.ShelveList:output_type -> nipadaemon.ShelveListResponse
+	192, // 342: nipadaemon.NipaDaemon.ShelveDrop:output_type -> nipadaemon.ShelveDropResponse
+	194, // 343: nipadaemon.NipaDaemon.ShelveFiles:output_type -> nipadaemon.ShelveFilesResponse
+	196, // 344: nipadaemon.NipaDaemon.SyncPlan:output_type -> nipadaemon.SyncPlanResponse
+	214, // 345: nipadaemon.NipaDaemon.ListExternals:output_type -> nipadaemon.ListExternalsResponse
+	67,  // 346: nipadaemon.NipaDaemon.SyncExternals:output_type -> nipadaemon.OpEvent
+	67,  // 347: nipadaemon.NipaDaemon.AddExternal:output_type -> nipadaemon.OpEvent
+	67,  // 348: nipadaemon.NipaDaemon.EditExternal:output_type -> nipadaemon.OpEvent
+	221, // 349: nipadaemon.NipaDaemon.RemoveExternal:output_type -> nipadaemon.RemoveExternalResponse
+	216, // 350: nipadaemon.NipaDaemon.PinExternals:output_type -> nipadaemon.ExternalsOutcome
+	67,  // 351: nipadaemon.NipaDaemon.BumpExternals:output_type -> nipadaemon.OpEvent
+	255, // [255:352] is the sub-list for method output_type
+	158, // [158:255] is the sub-list for method input_type
+	158, // [158:158] is the sub-list for extension type_name
+	158, // [158:158] is the sub-list for extension extendee
+	0,   // [0:158] is the sub-list for field type_name
 }
 
 func init() { file_internal_client_grpc_proto_daemon_proto_init() }
@@ -15437,9 +15802,9 @@ func file_internal_client_grpc_proto_daemon_proto_init() {
 		(*OpEvent_Failure)(nil),
 		(*OpEvent_External)(nil),
 	}
-	file_internal_client_grpc_proto_daemon_proto_msgTypes[197].OneofWrappers = []any{}
-	file_internal_client_grpc_proto_daemon_proto_msgTypes[199].OneofWrappers = []any{}
-	file_internal_client_grpc_proto_daemon_proto_msgTypes[206].OneofWrappers = []any{
+	file_internal_client_grpc_proto_daemon_proto_msgTypes[201].OneofWrappers = []any{}
+	file_internal_client_grpc_proto_daemon_proto_msgTypes[203].OneofWrappers = []any{}
+	file_internal_client_grpc_proto_daemon_proto_msgTypes[210].OneofWrappers = []any{
 		(*BlameEvent_Progress)(nil),
 		(*BlameEvent_Result)(nil),
 		(*BlameEvent_Failure)(nil),
@@ -15450,7 +15815,7 @@ func file_internal_client_grpc_proto_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_client_grpc_proto_daemon_proto_rawDesc), len(file_internal_client_grpc_proto_daemon_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   219,
+			NumMessages:   224,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -300,6 +300,16 @@ export function DropShelf(root: string, id: string): $CancellablePromise<void> {
 }
 
 /**
+ * EditExternal rewrites the external mounted at in.Path in place (URL,
+ * version, root, sparse set, optional; the version resolved like
+ * AddExternal), stages .nipaexternals and syncs that external. The outcome's
+ * Externals carries the result.
+ */
+export function EditExternal(root: string, $in: $models.ExternalInput): $CancellablePromise<$models.OpOutcome> {
+    return $Call.ByID(3283252675, root, $in);
+}
+
+/**
  * EditMergeRequest changes the title and description; empty keeps a field.
  */
 export function EditMergeRequest(root: string, $number: number, title: string, description: string): $CancellablePromise<$models.MergeRequest | null> {
@@ -699,7 +709,26 @@ export function RemoteBranches(server: string, org: string, project: string): $C
 }
 
 /**
- * RemoteTree lists the folders of one directory on the server.
+ * RemoteCommits lists a branch's commits (the default branch when empty) on
+ * any server the daemon holds a session for, newest first, one page at a
+ * time from start (the Next of the previous page; empty: the branch head).
+ */
+export function RemoteCommits(server: string, org: string, project: string, branch: string, start: string): $CancellablePromise<$models.HistoryPage | null> {
+    return $Call.ByID(3611179664, server, org, project, branch, start);
+}
+
+/**
+ * RemoteTags lists a project's release tags on any server the daemon holds a
+ * session for (an external's project), one page at a time: after is the Next
+ * of the previous page, empty for the first.
+ */
+export function RemoteTags(server: string, org: string, project: string, after: string): $CancellablePromise<$models.RemoteTagsPage | null> {
+    return $Call.ByID(3185144399, server, org, project, after);
+}
+
+/**
+ * RemoteTree lists the folders of one directory on the server at a branch or
+ * commit id (empty: the default branch).
  */
 export function RemoteTree(server: string, org: string, project: string, branch: string, path: string): $CancellablePromise<$models.RemoteListing | null> {
     return $Call.ByID(1680807034, server, org, project, branch, path);
@@ -1092,10 +1121,12 @@ export function UnwatchLock(root: string, branch: string, path: string): $Cancel
 }
 
 /**
- * Update gets the latest version of the branch into the working copy.
+ * Update gets the latest version of the branch into the working copy, then
+ * syncs the externals: externals is "" or default (the non-optional ones and
+ * those already checked out), all (optional ones too) or none.
  */
-export function Update(root: string): $CancellablePromise<$models.OpOutcome> {
-    return $Call.ByID(2237493537, root);
+export function Update(root: string, externals: string): $CancellablePromise<$models.OpOutcome> {
+    return $Call.ByID(2237493537, root, externals);
 }
 
 /**

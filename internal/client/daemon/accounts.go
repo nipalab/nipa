@@ -16,6 +16,7 @@ import (
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
 	"github.com/nipalab/nipa/internal/client/localrepo"
 	"github.com/nipalab/nipa/internal/client/usecase"
+	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/grpc/pb"
 )
 
@@ -156,6 +157,9 @@ func (s *Server) RemoteTree(ctx context.Context, req *daemonpb.RemoteTreeRequest
 			return err
 		}
 		for _, e := range list.GetEntries() {
+			if !e.GetIsDir() && e.GetName() == externals.FileName {
+				res.HasExternals = true
+			}
 			if e.GetIsDir() {
 				res.Dirs = append(res.Dirs, &daemonpb.RemoteTreeDir{Name: e.GetName(), Path: path.Join(dir, e.GetName())})
 				continue
@@ -171,6 +175,44 @@ func (s *Server) RemoteTree(ctx context.Context, req *daemonpb.RemoteTreeRequest
 	sort.Slice(res.Dirs, func(i, j int) bool {
 		return strings.ToLower(res.Dirs[i].GetName()) < strings.ToLower(res.Dirs[j].GetName())
 	})
+	return res, nil
+}
+
+// RemoteTags lists a project's release tags on a server (newest first, the
+// request's keyset paging), for choosing an external's version.
+func (s *Server) RemoteTags(ctx context.Context, req *daemonpb.RemoteTagsRequest) (*daemonpb.RemoteTagsResponse, error) {
+	res := &daemonpb.RemoteTagsResponse{}
+	err := s.withRemote(ctx, req.GetServer(), func(client pb.NipaServiceClient) error {
+		request := req.GetRequest()
+		if request.GetContext() == nil {
+			return status.Error(codes.InvalidArgument, "request.context names the project")
+		}
+		list, err := client.ListTags(ctx, request)
+		res.Response = list
+		return err
+	})
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	return res, nil
+}
+
+// RemoteCommits lists a branch's commits on a server (newest first, from
+// start_commit_id when set), for choosing an external's version.
+func (s *Server) RemoteCommits(ctx context.Context, req *daemonpb.RemoteCommitsRequest) (*daemonpb.RemoteCommitsResponse, error) {
+	res := &daemonpb.RemoteCommitsResponse{}
+	err := s.withRemote(ctx, req.GetServer(), func(client pb.NipaServiceClient) error {
+		request := req.GetRequest()
+		if request.GetContext() == nil {
+			return status.Error(codes.InvalidArgument, "request.context names the project")
+		}
+		list, err := client.GetCommitLog(ctx, request)
+		res.Response = list
+		return err
+	})
+	if err != nil {
+		return nil, toStatusError(err)
+	}
 	return res, nil
 }
 

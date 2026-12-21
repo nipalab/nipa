@@ -3,11 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { External } from "@/api/desktop";
 import { setMode } from "@/lib/mode";
-import { readSetting } from "@/lib/utils";
 import { renderWithProviders } from "@/test/render";
-import { canBump, canForce, canOpen, canPin, describeRemove, ExternalsPanel, externalRoot, fileRows, stateLabel } from "./ExternalsPanel";
+import { canBump, canForce, canOpen, canPin, describeRemove, ExternalsView, externalRoot, fileRows, stateLabel } from "./ExternalsView";
 
-const api = vi.hoisted(() => ({ externals: vi.fn(), pinExternals: vi.fn(), addRepo: vi.fn(), removeExternal: vi.fn(), externalsStatus: vi.fn() }));
+const api = vi.hoisted(() => ({ externals: vi.fn(), pinExternals: vi.fn(), addRepo: vi.fn(), removeExternal: vi.fn(), externalsStatus: vi.fn(), listProjects: vi.fn(), remoteBranches: vi.fn() }));
 vi.mock("@/api/desktop", () => ({ desktop: api }));
 
 const ext = (over: Partial<External>): External => ({ path: "lib", url: "https://nipa.test/org/lib", pin: "commit c1", sparse: [], state: "ok", ...over });
@@ -18,18 +17,21 @@ const missing = ext({ path: "tools", pin: "", state: "missing" });
 
 const onSync = vi.fn();
 const onAdd = vi.fn();
+const onEdit = vi.fn();
 const onBump = vi.fn();
 const onOpenRepo = vi.fn();
 const notify = vi.fn();
 const panel = (props: { busy?: boolean; refresh?: number; sync?: boolean; edit?: boolean } = {}) =>
   renderWithProviders(
-    <ExternalsPanel
+    <ExternalsView
       root="/work/game/"
+      parentUrl="https://nipa.test/org/game"
       busy={props.busy ?? false}
       notify={notify}
       refresh={props.refresh}
       onSync={props.sync === false ? undefined : onSync}
       onAdd={props.edit ? onAdd : undefined}
+      onEdit={props.edit ? onEdit : undefined}
       onBump={props.edit ? onBump : undefined}
       onOpenRepo={onOpenRepo}
     />,
@@ -39,21 +41,38 @@ beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
   setMode("full");
+  api.listProjects.mockResolvedValue([]);
+  api.remoteBranches.mockResolvedValue([]);
   api.externals.mockResolvedValue({ externals: [lib, moved, missing], warnings: [".nipaexternals has local changes"] });
 });
 
-describe("ExternalsPanel", () => {
-  it("renders nothing without externals or when the list fails", async () => {
-    api.externals.mockResolvedValueOnce({ externals: [], warnings: [] });
-    const { container, unmount } = panel();
-    await waitFor(() => expect(api.externals).toHaveBeenCalledWith("/work/game/"));
-    expect(container).toBeEmptyDOMElement();
+describe("ExternalsView", () => {
+  it("explains externals when there are none and offers Add in every mode", async () => {
+    api.externals.mockResolvedValue({ externals: [], warnings: ["bad line 3"] });
+    setMode("simple");
+    const { unmount } = panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    expect(within(region).getByText("No externals yet")).toBeInTheDocument();
+    expect(within(region).getByText(/checks another project/)).toBeInTheDocument();
+    expect(within(region).getByText("bad line 3")).toBeInTheDocument();
+    await userEvent.click(within(region).getByRole("button", { name: "Add an external" }));
+    expect(screen.getByRole("dialog", { name: "Add external" })).toBeInTheDocument();
     unmount();
 
-    api.externals.mockRejectedValueOnce(new Error("unimplemented"));
-    const second = panel();
-    await waitFor(() => expect(api.externals).toHaveBeenCalledTimes(2));
-    expect(second.container).toBeEmptyDOMElement();
+    // Without an add handler the explanation stays, the button goes.
+    panel();
+    const bare = await screen.findByRole("region", { name: "Externals" });
+    expect(within(bare).queryByRole("button", { name: "Add an external" })).not.toBeInTheDocument();
+  });
+
+  it("reports a list that could not be read and retries", async () => {
+    api.externals.mockRejectedValueOnce(new Error("unimplemented")).mockResolvedValue({ externals: [lib], warnings: [] });
+    panel();
+    expect(screen.getByText("Loading externals…")).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not read the externals: unimplemented");
+    await userEvent.click(within(alert).getByRole("button", { name: /Retry/ }));
+    expect(await screen.findByText("vendor/lib")).toBeInTheDocument();
   });
 
   it("lists path, pin, state and the actions each row allows", async () => {
@@ -133,60 +152,55 @@ describe("ExternalsPanel", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Could not open art/shared: not a clone"));
   });
 
-  it("collapses and remembers it, and refreshes when the status is re-read", async () => {
+  it("refreshes when the status is re-read", async () => {
     const { rerender } = panel({ refresh: 1 });
-    const region = await screen.findByRole("region", { name: "Externals" });
+    await screen.findByRole("region", { name: "Externals" });
     expect(api.externals).toHaveBeenCalledTimes(1);
-    await userEvent.click(within(region).getByRole("button", { name: /Externals/ }));
-    expect(within(region).queryByText("vendor/lib")).not.toBeInTheDocument();
-    expect(readSetting("nipa.externals.open")).toBe("closed");
-    rerender(<ExternalsPanel root="/work/game/" busy={false} notify={notify} refresh={2} onSync={onSync} />);
+    rerender(<ExternalsView root="/work/game/" parentUrl="" busy={false} notify={notify} refresh={2} onSync={onSync} />);
     await waitFor(() => expect(api.externals).toHaveBeenCalledTimes(2));
-    await userEvent.click(within(region).getByRole("button", { name: /Externals/ }));
-    expect(await within(region).findByText("vendor/lib")).toBeInTheDocument();
   });
 });
 
-describe("ExternalsPanel editing", () => {
+describe("ExternalsView editing", () => {
   const bumpable = ext({ path: "vendor/lib", commit: "c1aaaaaaaaaaaa", branch: "main", pin: "commit c1aaaaaaaa", checkedOut: "c1aaaaaaaaaaaa", state: "modified" });
 
-  it("offers Add on an empty list in full mode only", async () => {
-    api.externals.mockResolvedValue({ externals: [], warnings: [] });
-    const { unmount } = panel({ edit: true });
+  it("adds, edits and changes the version through the dialog", async () => {
+    panel({ edit: true });
     const region = await screen.findByRole("region", { name: "Externals" });
     await userEvent.click(within(region).getByRole("button", { name: /^Add/ }));
-    const dialog = screen.getByRole("dialog", { name: "Add external" });
+    let dialog = screen.getByRole("dialog", { name: "Add external" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Other URL…" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "URL" }), "/tools/engine");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use this URL" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Path in this repository" }), "vendor/engine");
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "URL" }), "../engine");
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Version" }));
-    await userEvent.click(screen.getByRole("option", { name: /Tag/ }));
-    const add = within(dialog).getByRole("button", { name: "Add" });
-    expect(add).toBeDisabled();
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Tag name" }), "v2");
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Project folder to mount (optional)" }), "src");
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Sparse folders (optional, comma-separated)" }), "a, b");
-    await userEvent.click(within(dialog).getByRole("checkbox"));
-    await userEvent.click(add);
-    expect(onAdd).toHaveBeenCalledWith({ path: "vendor/engine", url: "../engine", tag: "v2", root: "src", sparse: ["a", "b"], optional: true });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(onAdd).toHaveBeenCalledWith({ path: "vendor/engine", url: "/tools/engine" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    unmount();
 
-    setMode("simple");
-    const simple = panel({ edit: true });
-    await waitFor(() => expect(api.externals).toHaveBeenCalledTimes(2));
-    expect(simple.container).toBeEmptyDOMElement();
+    await userEvent.click(within(region).getByRole("button", { name: "Edit art/shared" }));
+    dialog = screen.getByRole("dialog", { name: "Edit external art/shared" });
+    expect(within(dialog).getByRole("textbox", { name: "Path in this repository" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save and sync" }));
+    expect(onEdit).toHaveBeenCalledWith({ path: "art/shared", url: "https://nipa.test/org/lib", commit: "c1" });
+
+    await userEvent.click(within(region).getByRole("button", { name: "Change the version of vendor/lib" }));
+    dialog = screen.getByRole("dialog", { name: "Change version of vendor/lib" });
+    expect(within(dialog).queryByRole("textbox", { name: "Path in this repository" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change version" }));
+    expect(onEdit).toHaveBeenLastCalledWith({ path: "vendor/lib", url: "https://nipa.test/org/lib" });
   });
 
-  it("cancels the add dialog with the button or Escape", async () => {
+  it("cancels the dialog with the button or Escape", async () => {
     panel({ edit: true });
     const region = await screen.findByRole("region", { name: "Externals" });
     await userEvent.click(within(region).getByRole("button", { name: /^Add/ }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await userEvent.click(within(region).getByRole("button", { name: /^Add/ }));
+    await userEvent.click(within(region).getByRole("button", { name: "Edit vendor/lib" }));
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onAdd).not.toHaveBeenCalled();
+    expect(onEdit).not.toHaveBeenCalled();
   });
 
   it("bumps all or one pinned external with a branch", async () => {
@@ -247,11 +261,36 @@ describe("ExternalsPanel editing", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Could not remove vendor/lib: HEAD is detached"));
   });
 
-  it("hides Remove and Add without the edit handlers", async () => {
+  it("offers no edits on an external declared inside another one", async () => {
+    const outer = ext({ path: "vendor/lib", commit: "c1", branch: "main", checkedOut: "c2", state: "moved" });
+    const inner = ext({ path: "vendor/lib/sub", commit: "c1", branch: "main", checkedOut: "c2", state: "moved" });
+    api.externals.mockResolvedValue({ externals: [outer, inner], warnings: [] });
+    panel({ edit: true });
+    const region = await screen.findByRole("region", { name: "Externals" });
+    await within(region).findByText("vendor/lib/sub");
+    expect(within(region).getByText("Declared inside vendor/lib: Sync all updates it; open vendor/lib as a repository to change it.")).toBeInTheDocument();
+    for (const name of ["Edit", "Change the version of", "Remove", "Pin"]) {
+      expect(within(region).queryAllByRole("button", { name: new RegExp(`^${name}.*vendor/lib/sub`) })).toHaveLength(0);
+    }
+    expect(within(region).queryByRole("button", { name: /^Bump vendor\/lib\/sub/ })).not.toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Edit vendor/lib" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Pin vendor/lib to its checked-out commit" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: /^Remove vendor\/lib$/ })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: /^Bump vendor\/lib to/ })).toBeInTheDocument();
+    // Its own sync is refused by the daemon: Sync all reaches it.
+    expect(within(region).queryByRole("button", { name: "Sync vendor/lib/sub" })).not.toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: "Force sync vendor/lib/sub" })).not.toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Sync vendor/lib" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Force sync vendor/lib" })).toBeInTheDocument();
+  });
+
+  it("hides Remove, Add, Edit and Change version without the edit handlers", async () => {
     panel();
     const region = await screen.findByRole("region", { name: "Externals" });
     expect(within(region).queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
     expect(within(region).queryByRole("button", { name: /^Add/ })).not.toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /^Change the version/ })).not.toBeInTheDocument();
   });
 
   it("shows a nested copy's changed files on demand", async () => {
@@ -293,11 +332,11 @@ describe("ExternalsPanel editing", () => {
     expect(within(files).queryByText("Reading files")).not.toBeInTheDocument();
 
     api.externals.mockResolvedValue({ externals: [lib, { ...broken, checkedOut: undefined, state: "missing" }], warnings: [] });
-    rerender(<ExternalsPanel root="/work/game/" busy={false} notify={notify} refresh={2} onSync={onSync} onOpenRepo={onOpenRepo} />);
+    rerender(<ExternalsView root="/work/game/" parentUrl="" busy={false} notify={notify} refresh={2} onSync={onSync} onOpenRepo={onOpenRepo} />);
     await waitFor(() => expect(within(region).queryByRole("group", { name: "Changed files in vendor/other" })).not.toBeInTheDocument());
   });
 
-  it("keeps bump and force sync out of simple mode", async () => {
+  it("keeps bump, force sync and remove out of simple mode, but not add, edit and version", async () => {
     const pinned = ext({ path: "vendor/lib", commit: "c1aaaaaaaaaaaa", branch: "main", pin: "commit c1aaaaaaaa", checkedOut: "c1aaaaaaaaaaaa", state: "modified" });
     api.externals.mockResolvedValue({ externals: [pinned], warnings: [] });
     setMode("simple");
@@ -307,26 +346,29 @@ describe("ExternalsPanel editing", () => {
     expect(within(region).queryByRole("button", { name: /Bump/ })).not.toBeInTheDocument();
     expect(within(region).queryByRole("button", { name: /^Force sync/ })).not.toBeInTheDocument();
     expect(within(region).queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: /^Add/ })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Edit vendor/lib" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Change the version of vendor/lib" })).toBeInTheDocument();
   });
 
   it("re-reads the files when the list changes or a row is opened, not on every poll", async () => {
     api.externalsStatus.mockResolvedValue({ externals: [lib, moved], warnings: [] });
-    const props = { root: "/work/game/", busy: false, notify, onSync, onOpenRepo };
-    const { rerender } = renderWithProviders(<ExternalsPanel {...props} refresh={1} />);
+    const props = { root: "/work/game/", parentUrl: "", busy: false, notify, onSync, onOpenRepo };
+    const { rerender } = renderWithProviders(<ExternalsView {...props} refresh={1} />);
     const region = await screen.findByRole("region", { name: "Externals" });
     await userEvent.click(within(region).getByRole("button", { name: "Show changed files in vendor/lib" }));
     await waitFor(() => expect(api.externalsStatus).toHaveBeenCalledTimes(1));
 
     // A poll with an unchanged list re-reads only the list.
-    rerender(<ExternalsPanel {...props} refresh={2} />);
+    rerender(<ExternalsView {...props} refresh={2} />);
     await waitFor(() => expect(api.externals).toHaveBeenCalledTimes(2));
-    rerender(<ExternalsPanel {...props} refresh={3} />);
+    rerender(<ExternalsView {...props} refresh={3} />);
     await waitFor(() => expect(api.externals).toHaveBeenCalledTimes(3));
     expect(api.externalsStatus).toHaveBeenCalledTimes(1);
 
     // A changed list re-reads the files too.
     api.externals.mockResolvedValue({ externals: [{ ...lib, state: "modified" }, moved, missing], warnings: [] });
-    rerender(<ExternalsPanel {...props} refresh={4} />);
+    rerender(<ExternalsView {...props} refresh={4} />);
     await waitFor(() => expect(api.externalsStatus).toHaveBeenCalledTimes(2));
 
     // Opening another row reads them afresh; closing one does not.

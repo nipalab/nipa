@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, FolderOpen, KeyRound, Loader2, Search, Server, X } from "lucide-react";
-import { desktop, type Account, type Cancellable, type OpProgress, type RemoteProject, type Repo } from "@/api/desktop";
+import { desktop, type Account, type Cancellable, type ExternalsMode, type OpProgress, type RemoteProject, type Repo } from "@/api/desktop";
 import { SparsePicker } from "@/components/clone/SparsePicker";
 import { Button } from "@/components/ui/button";
 import { describeProgress } from "@/hooks/useRepoOperation";
@@ -313,6 +313,16 @@ function OptionsStep({ server, onSignIn, project, cloning, onCloning, onCloned }
   const [branch, setBranch] = useState("");
   const chosen = branch || branches.data?.find((b) => b.isDefault)?.name || "";
   const [sparse, setSparse] = useState<string[] | null>(null);
+  const [externals, setExternals] = useState<ExternalsMode>("");
+  // The root listing (shared with the folder picker's cache) says whether the
+  // branch declares externals; nothing else of .nipaexternals is read before
+  // the clone.
+  const top = useQuery({
+    queryKey: ["remote", server, project.org, project.project, chosen, "tree", ""],
+    queryFn: () => desktop.remoteTree(server, project.org, project.project, chosen, ""),
+    enabled: !!chosen,
+    staleTime: 60_000,
+  });
   const [parent, setParent] = useState(() => readSetting(PARENT_KEY) ?? "");
   const [name, setName] = useState(project.project);
   const [progress, setProgress] = useState<OpProgress | undefined>();
@@ -336,7 +346,7 @@ function OptionsStep({ server, onSignIn, project, cloning, onCloning, onCloned }
     setProgress(undefined);
     writeSetting(PARENT_KEY, parent.trim());
     onCloning(true);
-    const pending = desktop.clone({ server, org: project.org, project: project.project, branch: chosen, sparse: sparse ?? [], target });
+    const pending = desktop.clone({ server, org: project.org, project: project.project, branch: chosen, sparse: sparse ?? [], target, externals });
     call.current = pending;
     pending.then(
       (repo) => {
@@ -407,6 +417,26 @@ function OptionsStep({ server, onSignIn, project, cloning, onCloning, onCloned }
           onChange={setSparse}
         />
       </div>
+      {top.data?.hasExternals && (
+        <div className="space-y-1 text-[12px]">
+          <span className="font-medium">{t("cloneDialog.externals")}</span>
+          <p className="text-[11px] text-muted-foreground">{t("cloneDialog.externalsHint")}</p>
+          <div className="flex flex-wrap gap-4" role="radiogroup" aria-label={t("cloneDialog.externals")}>
+            {(
+              [
+                ["", t("cloneDialog.externalsDefault")],
+                ["all", t("cloneDialog.externalsAll")],
+                ["none", t("cloneDialog.externalsNone")],
+              ] as const
+            ).map(([mode, label]) => (
+              <label key={mode} className="flex items-center gap-1.5">
+                <input type="radio" checked={externals === mode} onChange={() => setExternals(mode)} className="accent-[var(--accent)]" />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-[1fr_auto] items-end gap-2">
         <Field label={t("cloneDialog.location")}>
           <input value={parent} onChange={(e) => setParent(e.target.value)} placeholder={t("cloneDialog.homeYouProjects")} aria-label={t("cloneDialog.location")} className={inputClass} />

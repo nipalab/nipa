@@ -180,6 +180,7 @@ pb goes to `internal/client/grpc/daemonpb`. `make proto` gains a second
 | `ListExternals` | unary | `nipa externals list [--status]`: every external (recursively), path, URL, pin, checked-out commit, head, state, detail, and with `status` its file status; see "Externals" |
 | `SyncExternals` | **server-streaming** | `nipa externals sync [paths] [--force]` under the exclusive slot; one `external` event per external, result `externals` (`ExternalsOutcome`) |
 | `AddExternal` / `BumpExternals` | **server-streaming** | `nipa externals add` / `bump` (declare or move pins, stage `.nipaexternals`, check out) under the exclusive slot; result `externals` |
+| `EditExternal` | **server-streaming** | no CLI twin (desktop): rewrite an existing entry in place (URL, version, `root=`, `sparse=`, optional; unknown options kept), stage `.nipaexternals`, sync that external in the default mode; result `externals` |
 | `RemoveExternal` / `PinExternals` | unary | `nipa externals remove [--keep-files]` / `pin` under the exclusive slot; one `ExternalResult` / an `ExternalsOutcome` |
 | `Login` | unary | (host, user, password, otp?, mfa_challenge?) → `securestorage`, or `mfa_required` + challenge; **no prompts** in daemon |
 | `Shutdown` | unary | drain + exit |
@@ -218,8 +219,12 @@ is stored under the host), `LoginSSH` (registered key from ssh-agent or
 `~/.ssh`, no passphrase prompt; an optional `key_path` pins exactly that key,
 unlocked with the optional `passphrase`, with no fallback to other keys — the
 passphrase lives only in the request and is never logged), `ListProjects` (server `ListMyProjects`),
-`RemoteBranches` and `RemoteTree` (server `ListDirectory`: one directory's
-subfolders plus its file count and bytes). `Clone(url, branch, sparse,
+`RemoteBranches`, `RemoteTree` (server `ListDirectory` at a branch or a
+commit id: one directory's subfolders plus its file count and bytes, and
+`has_externals` when the folder holds a `.nipaexternals` file),
+`RemoteTags` (server `ListTags`, the request's own paging) and
+`RemoteCommits` (server `GetCommitLog`, the request's own branch, start and
+limit); the last two need the project in `request.context`. `Clone(url, branch, sparse,
 target)` streams `OpEvent`s like the long operations but outside any repo
 slot (target must be absolute and empty) and ends with a sync result read
 from the new clone; `SetSparse(root, paths)` takes the root's exclusive slot,
@@ -418,7 +423,7 @@ Notes where the implementation settled details the design left open:
   `nipa mcp`): a fresh client per external server and sync run, with the
   daemon's non-prompting auth, so an external on a host the user is not
   signed in to fails on its own. `SyncExternals`, `AddExternal`,
-  `BumpExternals` stream like the other operations (queued, started,
+  `EditExternal`, `BumpExternals` stream like the other operations (queued, started,
   `download` progress of the nested clones/switches, an `externals` phase
   that starts with the first `external` event, then the result).
   `ExternalsOutcome` lists every `ExternalResult` (path, action, commit,

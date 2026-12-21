@@ -26,6 +26,7 @@ type ExternalsRunner interface {
 	List(ctx context.Context, root string, opts usecase.ExternalsListOptions) ([]clientDomain.ExternalInfo, []string, error)
 	Sync(ctx context.Context, root string, opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error)
 	Add(ctx context.Context, root string, req usecase.ExternalAddRequest, opts usecase.ExternalsSyncOptions) (externals.Entry, []usecase.ExternalResult, error)
+	Edit(ctx context.Context, root string, req usecase.ExternalAddRequest, opts usecase.ExternalsSyncOptions) (externals.Entry, []usecase.ExternalResult, error)
 	Remove(ctx context.Context, root, path string, keepFiles bool) (usecase.ExternalResult, error)
 	Pin(ctx context.Context, root string, paths []string) ([]usecase.ExternalResult, error)
 	Bump(ctx context.Context, root string, paths []string, opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error)
@@ -119,6 +120,39 @@ func (s *Server) AddExternal(req *daemonpb.AddExternalRequest, stream daemonpb.N
 			e, results, err := x.Add(ctx, rp.root, add, opts)
 			if err != nil && e.Path == "" {
 				// Nothing was declared: the request failed as a whole.
+				return results, wholeFailure{err}
+			}
+			return results, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return externalsResultEvent(outcome), nil
+	})
+}
+
+// EditExternal rewrites a declared external in place (URL, version, root,
+// sparse set, optional), stages .nipaexternals and syncs that external.
+func (s *Server) EditExternal(req *daemonpb.EditExternalRequest, stream daemonpb.NipaDaemon_EditExternalServer) error {
+	ctx := stream.Context()
+	return s.runOp(ctx, req.GetRoot(), "externals", stream.Send, func(rp *repo, progress *progressAdapter) (*daemonpb.OpEvent, error) {
+		x, err := s.externalsRunner()
+		if err != nil {
+			return nil, err
+		}
+		release, err := s.holdNested(ctx, rp.root)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		edit := usecase.ExternalAddRequest{
+			Path: req.GetPath(), URL: req.GetUrl(), Branch: req.GetBranch(), Tag: req.GetTag(), Commit: req.GetCommit(),
+			Float: req.GetFloat(), Root: req.GetSourceRoot(), Sparse: req.GetSparse(), Optional: req.GetOptional(),
+		}
+		outcome, err := runExternals(progress, func(opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
+			e, results, err := x.Edit(ctx, rp.root, edit, opts)
+			if err != nil && e.Path == "" {
+				// Nothing was written: the request failed as a whole.
 				return results, wholeFailure{err}
 			}
 			return results, err

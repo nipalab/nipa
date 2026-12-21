@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowDownToLine, FolderTree, GitBranch, GitCommitHorizontal, GitMerge, Search, Tag, Trash2 } from "lucide-react";
-import { desktop, type ChangeSet, type ConflictSet, type NewExternal, type OpOutcome, type Repo, type RepoActivity, type ShelveInput } from "@/api/desktop";
+import { AlertTriangle, ArrowDownToLine, Boxes, ChevronDown, CircleSlash, FolderTree, GitBranch, GitCommitHorizontal, GitMerge, Search, Tag, Trash2 } from "lucide-react";
+import { desktop, type ChangeSet, type ConflictSet, type ExternalsMode, type NewExternal, type OpOutcome, type Repo, type RepoActivity, type ShelveInput } from "@/api/desktop";
 import { BranchesView } from "@/components/branches/BranchesView";
 import { ChangesView } from "@/components/changes/ChangesView";
 import { useSyncGuard, type SyncAction } from "@/components/changes/SyncGuard";
 import { SparseDialog } from "@/components/clone/SparseDialog";
 import { StorageCard } from "@/components/details/StorageCard";
 import { ConflictsView } from "@/components/conflicts/ConflictsView";
+import { ExternalsView } from "@/components/externals/ExternalsView";
+import { FileMenu } from "@/components/files/FileMenu";
 import { FilesView } from "@/components/files/FilesView";
 import { HistoryView } from "@/components/history/HistoryView";
 import { ActivityView } from "@/components/activity/ActivityView";
@@ -157,7 +159,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
         if (outcome.merge?.conflicts?.length) setTab("conflicts");
         return;
       }
-      if (op === "externals" || op === "addExternal" || op === "bumpExternals") {
+      if (op === "externals" || op === "addExternal" || op === "editExternal" || op === "bumpExternals") {
         notify(...describeExternals(outcome, op));
         return;
       }
@@ -225,6 +227,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
   };
   const syncExternals = (paths: string[], force = false) => operation.run("externals", () => desktop.syncExternals(repo.root, paths, force));
   const addExternal = (input: NewExternal) => operation.run("addExternal", () => desktop.addExternal(repo.root, input));
+  const editExternal = (input: NewExternal) => operation.run("editExternal", () => desktop.editExternal(repo.root, input));
   const bumpExternals = (paths: string[]) => operation.run("bumpExternals", () => desktop.bumpExternals(repo.root, paths));
   const revert = (mode: "continue" | "skip" | "abort") => operation.run("revert", () => desktop.revert(repo.root, { mode }));
   const merge = (source: string) => operation.run("merge", () => desktop.merge(repo.root, source));
@@ -245,12 +248,15 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
 
   const { lock } = useLockActions(repo.root, notify);
   const busyNote = () => notify(translate("repoView.waitUntilFinishes", { toLowerCase: opLabel[op!.op].toLowerCase() }));
-  const startUpdate = () => {
+  // startUpdate runs Update; externals picks its externals step (default:
+  // the non-optional ones and those already checked out).
+  const startUpdate = (externals: ExternalsMode = "") => {
     if (op) return busyNote();
     if (head) return notify(checkedOutAt(head));
     if (maintenance.sync) return notify(maintenance.sync);
-    guarded({ target: {}, verb: translate("repoView.updating"), shelfName: translate("repoView.beforeUpdating"), start: () => operation.run("update", () => desktop.update(repo.root)) });
+    guarded({ target: {}, verb: translate("repoView.updating"), shelfName: translate("repoView.beforeUpdating"), start: () => operation.run("update", () => desktop.update(repo.root, externals)) });
   };
+  const [updateMenu, setUpdateMenu] = useState<{ x: number; y: number }>();
   const writeMessage = () => {
     setTab("changes");
     setFocusMessage((n) => n + 1);
@@ -312,7 +318,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
         const t = shownTabs[index];
         if (t) setTab(t.id);
       },
-      update: startUpdate,
+      update: () => startUpdate(),
       refresh,
       focusMessage: writeMessage,
     },
@@ -366,17 +372,45 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
                   <Progress op={op} onCancel={operation.cancel} />
                 </div>
               ) : (
-                <Button
-                  size="sm"
-                  data-tour="update"
-                  onClick={startUpdate}
-                  disabled={!!op || !!detached || syncGuard.checking || !!maintenance.sync}
-                  title={maintenance.sync ?? translate("repoView.text", { incoming: incoming > 0 ? translate("repoView.newCommitsOn", { count: incoming, incoming: incomingLabel, branch: repo.branch }) : translate("repoView.getTheLatestVersionOf"), value: shortcutHint("update") })}
-                >
-                  <ArrowDownToLine />
-                  {labels(simple).update}
-                  {incoming > 0 && <span className="rounded-full bg-accent px-1.5 text-[10px] text-accent-foreground">{incomingLabel}</span>}
-                </Button>
+                <div className="no-drag flex">
+                  <Button
+                    size="sm"
+                    data-tour="update"
+                    onClick={() => startUpdate()}
+                    disabled={!!op || !!detached || syncGuard.checking || !!maintenance.sync}
+                    className="rounded-r-none"
+                    title={maintenance.sync ?? translate("repoView.text", { incoming: incoming > 0 ? translate("repoView.newCommitsOn", { count: incoming, incoming: incomingLabel, branch: repo.branch }) : translate("repoView.getTheLatestVersionOf"), value: shortcutHint("update") })}
+                  >
+                    <ArrowDownToLine />
+                    {labels(simple).update}
+                    {incoming > 0 && <span className="rounded-full bg-accent px-1.5 text-[10px] text-accent-foreground">{incomingLabel}</span>}
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="-ml-px rounded-l-none px-1.5"
+                    aria-label={t("repoView.updateOptions")}
+                    aria-haspopup="menu"
+                    title={t("repoView.updateOptions")}
+                    disabled={!!op || !!detached || syncGuard.checking || !!maintenance.sync}
+                    onClick={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setUpdateMenu({ x: r.right - 200, y: r.bottom + 4 });
+                    }}
+                  >
+                    <ChevronDown />
+                  </Button>
+                  {updateMenu && (
+                    <FileMenu
+                      x={updateMenu.x}
+                      y={updateMenu.y}
+                      onClose={() => setUpdateMenu(undefined)}
+                      actions={[
+                        { id: "all", label: t("repoView.updateWithOptional"), title: t("repoView.updateWithOptionalTitle"), Icon: Boxes, run: () => startUpdate("all") },
+                        { id: "none", label: t("repoView.updateWithoutExternals"), title: t("repoView.updateWithoutExternalsTitle"), Icon: CircleSlash, run: () => startUpdate("none") },
+                      ]}
+                    />
+                  )}
+                </div>
               ))}
             <Button variant="danger" size="sm" onClick={() => onRemove(repo.root)} disabled={removing || !!op} title={t("repoView.removeFromListFilesStay")}>
               <Trash2 />
@@ -462,9 +496,19 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
                     notify={notify}
                     onOpenFile={showFile}
                     focusMessage={focusMessage}
-                    onSyncExternals={syncExternals}
-                    onAddExternal={addExternal}
-                    onBumpExternals={bumpExternals}
+                    onShowExternals={() => setTab("externals")}
+                  />
+                ) : current === "externals" ? (
+                  <ExternalsView
+                    root={repo.root}
+                    parentUrl={repo.url}
+                    busy={!!op}
+                    notify={notify}
+                    refresh={changes.dataUpdatedAt}
+                    onSync={syncExternals}
+                    onAdd={addExternal}
+                    onEdit={editExternal}
+                    onBump={bumpExternals}
                     onOpenRepo={onOpenRepo}
                   />
                 ) : current === "history" ? (
@@ -532,6 +576,7 @@ const opLabel: Record<OpName, string> = {
   shelve: translate("repoView.shelving"),
   externals: translate("repoView.externalsSync"),
   addExternal: translate("repoView.addExternal"),
+  editExternal: translate("repoView.editExternal"),
   bumpExternals: translate("repoView.bumpExternals"),
 };
 
@@ -551,11 +596,12 @@ export function externalsFailed(ext: OpOutcome["externals"]): boolean {
   return !!ext && (ext.failed > 0 || !!ext.error);
 }
 
-export function describeExternals(outcome: OpOutcome, op: "externals" | "addExternal" | "bumpExternals" = "externals"): [string, "error" | "success"] {
+export function describeExternals(outcome: OpOutcome, op: "externals" | "addExternal" | "editExternal" | "bumpExternals" = "externals"): [string, "error" | "success"] {
   const ext = outcome.externals;
   if (ext && externalsFailed(ext)) return [externalsSummary(ext), "error"];
   const n = ext?.results?.length ?? 0;
   if (op === "addExternal") return [translate("repoView.externalAdded", { path: ext?.results?.[0]?.path ?? "" }), "success"];
+  if (op === "editExternal") return [translate("repoView.externalChanged", { path: ext?.results?.[0]?.path ?? "" }), "success"];
   if (op === "bumpExternals") return [n === 0 ? translate("repoView.noExternalsToBump") : translate("repoView.externalsBumped", { count: n }), "success"];
   if (n === 0) return [translate("repoView.noExternalsToSync"), "success"];
   return [translate("repoView.externalsSynced", { count: n }), "success"];

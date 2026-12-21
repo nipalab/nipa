@@ -288,20 +288,47 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `SyncResult.externals` (per-external failures are never an op error).
   `Changes.DetachedKind` (`tag`|`commit`, from `StatusHead.kind`) sits next
   to `Detached`; `Changes.Externals` carries the status's not-ok externals.
+  `EditExternal(root, ExternalInput)` is op `editExternal`; `External.Resolved`
+  is the resolved URL. Pickers: `service/remoteversions.go`
+  `RemoteTags(server, org, project, after)` (`RemoteTagsPage{tags, next}`,
+  50 a page, `next` an opaque `<unixnano>:<id>` cursor of the last tag) and
+  `RemoteCommits(server, org, project, branch, start)` (a `HistoryPage`, 50
+  a page); `RemoteListing.HasExternals`; `CloneRequest.Externals` and
+  `Update(root, externals)` pass the externals mode (`""`|`all`|`none`).
   Frontend: `desktop.externals`/`syncExternals` (Cancellable, returned
-  unwrapped)/`pinExternals`, `ChangeSet.detachedKind`/`externals`;
-  `changes/ExternalsPanel.tsx` (query `["externals", root]`, refetched on
-  `repo:changed`, the `refresh` prop = changes `dataUpdatedAt` and
-  `RepoView.refresh`; `canPin`/`canOpen` decide the row actions; Open as
-  repository = `AddRepo(root + "/" + path)` then `RepoView`'s
-  `onOpenRepo` = App `remember`); Sync goes through `useRepoOperation` op
-  `externals` and `describeExternals`/`externalsSummary` in `RepoView`.
-  Add/Bump are ops `addExternal`/`bumpExternals` (`describeExternals(outcome,
+  unwrapped)/`pinExternals`/`editExternal`/`remoteTags`/`remoteCommits`,
+  `ChangeSet.detachedKind`/`externals`; the Externals tab (`tabs.ts` id
+  `externals`, in `simpleTabIds`) renders `externals/ExternalsView.tsx`
+  (query `["externals", root]`, refetched on `repo:changed`, the `refresh`
+  prop = changes `dataUpdatedAt` and `RepoView.refresh`; `canPin`/`canOpen`
+  decide the row actions; Open as repository = `AddRepo(root + "/" + path)`
+  then `RepoView`'s `onOpenRepo` = App `remember`); the Changes tab shows
+  `externals/ExternalsNotice.tsx` (`needsAttention` over
+  `ChangeSet.externals`, "View externals" = `setTab("externals")`). Sync goes
+  through `useRepoOperation` op `externals` and
+  `describeExternals`/`externalsSummary` in `RepoView`. Add/Edit/Bump are ops
+  `addExternal`/`editExternal`/`bumpExternals` (`describeExternals(outcome,
   op)` picks the toast); Force sync is `onSync(paths, true)` after a
-  `ConfirmDialog`; Remove is a panel mutation (`describeRemove`); the form is
-  `changes/AddExternalDialog.tsx` (`toNewExternal`, `formReady`). Add/Remove
-  (and Bump, Bump all, Force sync) are hidden in simple mode (`useSimple`),
-  and the empty-list header with Add shows only in advanced mode. Per-row
+  `ConfirmDialog`; Remove is a panel mutation (`describeRemove`). The dialog
+  is `externals/ExternalDialog.tsx` (modes `add`|`edit`|`version`): its
+  project picker (query `["remote", server, "projects"]`), `VersionPicker.tsx`
+  (`remoteKey(project, ...)` keys: `branches`, `tags` and `commits, <branch>`
+  as `useInfiniteQuery`), `FolderPicker.tsx` (root=, single choice) and the
+  clone's `SparsePicker` (sparse=, loader relative to the root). The pure
+  helpers are `lib/externals.ts` (`resolveExternalUrl` mirrors
+  `externals.Resolve`, `externalUrl` writes `../p`/`/org/p` on the parent's
+  host, `pinFields`/`toInput`/`withVersion` build `ExternalInput`).
+  `declaredIn(e, all)` (the deepest other external a row's path sits in)
+  keeps Sync/Force sync/Edit/Change version/Pin/Bump/Remove to this
+  working copy's own
+  entries; with a URL folder (`target.path`) the dialog shows no root
+  picker and writes no `root=` (`externals.Parse` refuses the pair).
+  `browseAt` keeps a hex hash out of `Version.at` (`ListDirectory` resolves
+  only a branch or a base36 id).
+  Add/Edit/Change version show in every mode; Remove, Bump, Bump all and
+  Force sync are advanced only (`useSimple`). The Update button's chevron
+  menu reuses `files/FileMenu.tsx`; CloneDialog reads the branch root
+  listing (key shared with `SparsePicker`) for `hasExternals`. Per-row
   files use query `["externals-status", root]` (`desktop.externalsStatus`),
   enabled while an openable row is expanded (`openShown`). The `refresh`
   prop (the parent's status poll) invalidates only the list; the status is

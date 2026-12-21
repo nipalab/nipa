@@ -62,6 +62,24 @@ async function toOptions() {
 }
 
 describe("CloneDialog", () => {
+  it("offers the externals choice only when the branch declares externals", async () => {
+    api.clone.mockReturnValue(new Promise(() => {}));
+    api.chooseFolder.mockResolvedValueOnce("/home/ann/work");
+    api.remoteTree.mockImplementation(async (_s: string, _o: string, _p: string, b: string, path: string) => ({ ...trees[path], hasExternals: b === "feature" }));
+    await toOptions();
+    await waitFor(() => expect(api.remoteTree).toHaveBeenCalledWith("https://nipa.studio.test", "studio", "game", "main", ""));
+    expect(screen.queryByRole("radiogroup", { name: "Externals" })).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Branch" }), "feature");
+    const choice = await screen.findByRole("radiogroup", { name: "Externals" });
+    expect(screen.getByRole("radio", { name: "Default (skip optional ones)" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Skip all" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Include optional ones" }));
+    expect(choice).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Browse/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Clone" }));
+    expect(api.clone).toHaveBeenCalledWith(expect.objectContaining({ branch: "feature", externals: "all" }));
+  });
+
   it("browses projects and clones a sparse checkout with progress", async () => {
     let finish!: (v: unknown) => void;
     api.clone.mockReturnValue(new Promise((resolve) => (finish = resolve)));
@@ -91,7 +109,7 @@ describe("CloneDialog", () => {
     expect(screen.getByText("/home/ann/work/game-art")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Clone" }));
-    expect(api.clone).toHaveBeenCalledWith({ server: "https://nipa.studio.test", org: "studio", project: "game", branch: "feature", sparse: ["art"], target: "/home/ann/work/game-art" });
+    expect(api.clone).toHaveBeenCalledWith({ server: "https://nipa.studio.test", org: "studio", project: "game", branch: "feature", sparse: ["art"], target: "/home/ann/work/game-art", externals: "" });
     expect(localStorage.getItem("nipa.cloneParent")).toBe("/home/ann/work");
     expect(screen.getByRole("status")).toHaveTextContent("Cloning…");
     expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();

@@ -423,16 +423,16 @@ func TestService_PushStreamsProgress(t *testing.T) {
 func TestService_UpdateOutcomeAndFailures(t *testing.T) {
 	svc, d, _, _ := newOps(t)
 	d.op = opEvents(&daemonpb.OpEvent{Event: &daemonpb.OpEvent_Result{Result: &daemonpb.OpResult{Outcome: &daemonpb.OpResult_Sync{Sync: &daemonpb.SyncResult{Branch: "main", CommitId: "c2"}}}}})
-	out, err := svc.Update(ctx, "/work/game")
+	out, err := svc.Update(ctx, "/work/game", "")
 	require.NoError(t, err)
 	require.Equal(t, OpOutcome{Branch: "main", CommitID: "c2"}, out)
 
 	d.op = opEvents(&daemonpb.OpEvent{Event: &daemonpb.OpEvent_Failure{Failure: &daemonpb.OpFailure{Code: 409, Message: "push rejected"}}})
-	_, err = svc.Update(ctx, "/work/game")
+	_, err = svc.Update(ctx, "/work/game", "")
 	require.EqualError(t, err, "push rejected")
 
 	d.op = nil
-	_, err = svc.Update(ctx, "/work/game")
+	_, err = svc.Update(ctx, "/work/game", "")
 	require.EqualError(t, err, "update ended without a result")
 
 	d.opErr = status.Error(codes.Internal, "no stream")

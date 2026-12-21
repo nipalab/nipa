@@ -3,7 +3,7 @@ import { desktop, type Cancellable, type OpOutcome, type OpProgress } from "@/ap
 import { formatBytes } from "@/lib/diff";
 import { translate } from "@/i18n";
 
-export type OpName = "push" | "update" | "sparse" | "clone" | "switch" | "revert" | "merge" | "restore" | "shelve" | "externals" | "addExternal" | "bumpExternals";
+export type OpName = "push" | "update" | "sparse" | "clone" | "switch" | "revert" | "merge" | "restore" | "shelve" | "externals" | "addExternal" | "editExternal" | "bumpExternals";
 
 export type OpState = { op: OpName; progress?: OpProgress; cancelling: boolean };
 
@@ -57,7 +57,7 @@ export function useRepoOperation(root: string, handlers: Handlers) {
   return { state, run, cancel };
 }
 
-const verbs: Record<OpName, string> = { push: translate("useRepoOperation.pushing"), update: translate("useRepoOperation.updating"), sparse: translate("useRepoOperation.updatingCheckout"), clone: translate("useRepoOperation.cloning"), switch: translate("useRepoOperation.switching"), revert: translate("useRepoOperation.reverting"), merge: translate("useRepoOperation.merging"), restore: translate("useRepoOperation.gettingVersion"), shelve: translate("useRepoOperation.shelving"), externals: translate("useRepoOperation.syncingExternals"), addExternal: translate("useRepoOperation.addingExternal"), bumpExternals: translate("useRepoOperation.bumpingExternals") };
+const verbs: Record<OpName, string> = { push: translate("useRepoOperation.pushing"), update: translate("useRepoOperation.updating"), sparse: translate("useRepoOperation.updatingCheckout"), clone: translate("useRepoOperation.cloning"), switch: translate("useRepoOperation.switching"), revert: translate("useRepoOperation.reverting"), merge: translate("useRepoOperation.merging"), restore: translate("useRepoOperation.gettingVersion"), shelve: translate("useRepoOperation.shelving"), externals: translate("useRepoOperation.syncingExternals"), addExternal: translate("useRepoOperation.addingExternal"), editExternal: translate("useRepoOperation.changingExternal"), bumpExternals: translate("useRepoOperation.bumpingExternals") };
 
 export function describeProgress(state: OpState): { label: string; percent?: number } {
   const p = state.progress;
@@ -66,7 +66,7 @@ export function describeProgress(state: OpState): { label: string; percent?: num
   if (p.phase === "queued") {
     return { label: p.ahead > 0 ? translate("repoOperation.waiting", { count: p.ahead }) : translate("useRepoOperation.waitingForAnotherOperation") };
   }
-  if (p.phase === "externals") return { label: translate("useRepoOperation.text", { value: verbs[state.op === "addExternal" || state.op === "bumpExternals" ? state.op : "externals"] }) };
+  if (p.phase === "externals") return { label: translate("useRepoOperation.text", { value: verbs[state.op === "addExternal" || state.op === "editExternal" || state.op === "bumpExternals" ? state.op : "externals"] }) };
   if (p.phase === "external" && p.external) return { label: translate("useRepoOperation.externalDone", { path: p.external.path }) };
   if (p.phase === "verify" && p.objectsTotal > 0) {
     return { label: translate("repoOperation.verifying", { count: p.objectsTotal }) };
