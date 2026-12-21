@@ -163,6 +163,7 @@ export const fake = {
   folderListeners: [] as (() => void)[],
   workspaceFolders: undefined as { uri: Uri }[] | undefined,
   foundFiles: [] as Uri[],
+  findFilesArgs: undefined as { include: unknown; exclude: unknown; max?: number } | undefined,
   output: [] as string[],
   outputShown: 0,
   activeFile: undefined as string | undefined,
@@ -194,6 +195,7 @@ export const fake = {
     this.folderListeners = [];
     this.workspaceFolders = undefined;
     this.foundFiles = [];
+    this.findFilesArgs = undefined;
     this.output = [];
     this.outputShown = 0;
     this.activeFile = undefined;
@@ -331,7 +333,10 @@ export const workspace = {
     fake.folderListeners.push(listener);
     return { dispose() {} };
   },
-  findFiles: async () => fake.foundFiles,
+  findFiles: async (include: unknown, exclude?: unknown, maxResults?: number) => {
+    fake.findFilesArgs = { include, exclude, max: maxResults };
+    return fake.foundFiles;
+  },
   get workspaceFolders() {
     return fake.workspaceFolders;
   },
