@@ -65,16 +65,20 @@ export function ExternalDialog({ mode, parentUrl, external, busy, onSubmit, onCa
   const target = useMemo(() => (url.trim() ? resolveExternalUrl(url, parentUrl) : null), [url, parentUrl]);
   // Another project (picked or typed) starts with nothing chosen for the
   // previous one: its version, folder and sparse set name that project.
+  // Another folder of the same project (the URL's path) keeps the version
+  // but not the folder and sparse choices, which were relative to the old
+  // mount.
   const project = target ? `${target.host}/${target.org}/${target.project}` : url.trim();
-  const shownProject = useRef(project);
+  const mount = `${project}|${target?.path ?? ""}`;
+  const shown = useRef({ project, mount });
   useEffect(() => {
-    if (project === shownProject.current) return;
-    shownProject.current = project;
-    setVersion(defaultVersion);
+    if (mount === shown.current.mount) return;
+    if (project !== shown.current.project) setVersion(defaultVersion);
+    shown.current = { project, mount };
     setRoot("");
     setSparse(null);
     setSparseText("");
-  }, [project]);
+  }, [project, mount]);
   // A URL that names a folder mounts that folder: no root= goes with it.
   const mountRoot = target?.path ? "" : root;
   // Escape closes the dialog wherever the focus is (a list keeps its own

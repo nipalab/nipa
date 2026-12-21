@@ -117,7 +117,7 @@ describe("VersionPicker", () => {
 
     await userEvent.click(screen.getByRole("combobox", { name: "Commits of branch" }));
     await userEvent.click(screen.getByRole("option", { name: "dev" }));
-    expect(last).toEqual({ kind: "commit", branch: "dev" });
+    expect(last).toEqual({ kind: "commit", branch: "dev", at: "dev" });
     await waitFor(() => expect(api.remoteCommits).toHaveBeenLastCalledWith("https://nipa.test", "studio", "lib", "dev", ""));
     expect(await within(list).findByRole("option", { name: /dev work/ })).toBeInTheDocument();
 

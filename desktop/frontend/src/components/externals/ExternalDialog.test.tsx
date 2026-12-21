@@ -114,6 +114,37 @@ describe("ExternalDialog add", () => {
     expect(onSubmit).toHaveBeenCalledWith({ path: "vendor/lib", url: "/tools/engine" });
   });
 
+  it("keeps the version but not the folders when the URL names another folder of the project", async () => {
+    open("edit", { ...lib, sourceRoot: "src", sparse: ["core"] });
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByRole("radio", { name: "src" })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
+    await within(dialog).findByRole("option", { name: /Shared lib/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Other URL…" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "URL" }), "/assets");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use this URL" }));
+    expect(within(dialog).getByRole("radio", { name: "Keep current" })).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByText(/The URL already names the folder assets/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save and sync" }));
+    expect(onSubmit).toHaveBeenCalledWith({ path: "vendor/lib", url: "../lib/assets", commit: "c1", tag: "v1" });
+  });
+
+  it("browses the folders of the branch picked for a commit", async () => {
+    api.remoteBranches.mockResolvedValue([
+      { name: "main", isDefault: true, protected: false },
+      { name: "dev", isDefault: false, protected: false },
+    ]);
+    api.remoteCommits.mockResolvedValue({ commits: [], next: "" });
+    open("add");
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(await within(dialog).findByRole("option", { name: /Shared lib/ }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Commit" }));
+    await userEvent.click(await within(dialog).findByRole("combobox", { name: "Commits of branch" }));
+    await userEvent.click(screen.getByRole("option", { name: "dev" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Folders and options" }));
+    await waitFor(() => expect(api.remoteTree).toHaveBeenCalledWith("https://nipa.test", "studio", "lib", "dev", ""));
+  });
+
   it("mounts the folder a URL names instead of offering a root", async () => {
     open("add");
     const dialog = screen.getByRole("dialog");

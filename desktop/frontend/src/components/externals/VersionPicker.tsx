@@ -197,7 +197,7 @@ function CommitList({ target, value, onChange }: ListProps) {
   return (
     <>
       {branchOptions.length > 1 && (
-        <Select value={branch} options={branchOptions} onChange={(b) => onChange({ kind: "commit", branch: b })} label={t("versionPicker.commitsOf")} className="w-full" />
+        <Select value={branch} options={branchOptions} onChange={(b) => onChange({ kind: "commit", branch: b, at: b })} label={t("versionPicker.commitsOf")} className="w-full" />
       )}
       <Picker
         label={t("versionPicker.commits")}
