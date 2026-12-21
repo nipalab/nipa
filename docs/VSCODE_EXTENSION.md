@@ -42,10 +42,13 @@ Only stable VS Code APIs are used:
   is not reference-counted, so it would also stop the desktop app's watch.
 - **Status:** status refreshes on `WatchChanges` notices (debounced 300 ms).
   An empty notice means an operation ran, which also re-reads open snapshot
-  documents. Status `warnings` (for example a malformed `.nipaexternals`)
-  show as a status-bar warning item with every warning in its tooltip and
-  the output channel; a re-rooted clone (`status.root`) adds `root <folder>/`
-  to the branch tooltip.
+  documents. `nipa.refresh` (**Refresh Status** in the Source Control title)
+  re-reads status, conflicts, snapshot documents and lock states on demand.
+  The Update button is only in the status bar (with the incoming commit
+  count), not in the Source Control title. Status `warnings` (for example a
+  malformed `.nipaexternals`) show as a status-bar warning item with every
+  warning in its tooltip and the output channel; a re-rooted clone
+  (`status.root`) adds `root <folder>/` to the branch tooltip.
 - **Groups:** staged paths are `added` or `modified`, depending on `added`;
   `deleted` paths are staged deletions. Unstaged changes are `modified`,
   `missing` (shown as deleted) and `untracked`. Conflicts are marked resolved

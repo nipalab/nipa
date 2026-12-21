@@ -21,8 +21,10 @@ plugins.
 - Status letters and lock state on files in the Explorer and in the panel.
 - The current branch, or the detached tag, and a pending merge, revert or
   shelf in the status bar. Click the branch to switch to another branch or
-  check out a tag. Incoming commits show on the Update button, and an active
-  maintenance window shows as its own item.
+  check out a tag. Incoming commits show on the status-bar Update button, and
+  an active maintenance window shows as its own item. Status and locks update
+  automatically; **Refresh Status** in the Source Control title re-reads them
+  on demand.
 - Before an update or a switch, if it would replace local changes, the
   extension offers to shelve just those files first. If that check fails,
   it shows the error and asks before continuing.

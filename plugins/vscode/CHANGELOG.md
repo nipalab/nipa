@@ -6,6 +6,7 @@
 - Handle detached commits (`nipa switch --commit`) like detached tags: shown in the status bar, with push disabled and refused until a branch is checked out.
 - Show status warnings (for example a malformed `.nipaexternals`) in the status bar and output channel, and the project root of a re-rooted clone in the branch tooltip.
 - Warn with the failed externals when the externals step after an update or switch does not sync everything.
+- Keep one Update button (the status bar one with the incoming count); Refresh Status in the Source Control title re-reads status, conflicts, snapshot documents and lock states on demand.
 
 ## 0.2.1
 

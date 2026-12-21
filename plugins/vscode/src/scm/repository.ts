@@ -191,6 +191,12 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
     return this.refreshing;
   }
 
+  async refreshNow(): Promise<void> {
+    this.deps.snapshots.refresh(this.root);
+    await this.refresh();
+    await this.refreshLocks(false);
+  }
+
   scheduleRefresh(snapshots: boolean): void {
     if (snapshots) {
       this.deps.snapshots.refresh(this.root);
