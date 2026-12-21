@@ -153,6 +153,7 @@ pb goes to `internal/client/grpc/daemonpb`. `make proto` gains a second
 | `Status` | unary | full `WorkingCopy.Status` result (configured branch + detached `head` marker, staged/deleted/modified/untracked/missing/conflicts, and `added`: the staged paths the snapshot does not track yet); `pending` is `merge` or `revert` while one waits for continue/abort, `pending_remaining` the revert targets left (current one included); `warnings` the non-fatal status warnings (a malformed `.nipaexternals`, staged paths inside an external, a locally modified one); `externals` the externals not `ok` as `nipa status` lists them (`outside sparse` left out; local metadata only, one stat when the root has no `.nipaexternals`); `no_cache` passthrough |
 | `Stage` | unary | add/remove path lists → returns fresh status |
 | `Restore` | unary | discard unpushed changes for files/dirs → returns fresh status; staged paths refused |
+| `IgnorePaths` | unary | appends anchored ignore rules (`/path` or `/dir/`) for working-copy-relative targets like the desktop app's add-to-ignore action: the shared `.nipaignore`, or the clone-local `.nipa/ignore` when `local` is set; returns how many rules were new and the rules written; see below |
 | `Update`, `Switch` | **server-streaming** | progress events → terminal result; `Switch` takes one of `branch`, `tag` (detach at a release tag) or `commit` (detach at a base36 id or hex hash). Both then run the externals step like the CLI (`externals` = `""`/`default`, `all`, `none`); see "Externals" below |
 | `Push` | **server-streaming** | message → progress → result (commit id/tree hash) |
 | `Merge`, `Revert` | **server-streaming** | incl. continue/skip/abort variants; conflicts returned as terminal event |
@@ -399,6 +400,16 @@ Notes where the implementation settled details the design left open:
   addition outside `internal/client/daemon`; `localrepo.Init` now closes a
   previous handle and the DSN sets `busy_timeout`, since status and the
   reconciler share a handle.
+- **Ignore paths.** `IgnorePaths` runs `internal/client/ignore` over the
+  watched root under the shared slot: every target is validated with
+  `ignore.RuleFor` before anything is written (a target the ignore syntax
+  cannot match literally is a 400), then `ignore.AppendRules` writes
+  `.nipaignore` or `ignore.AppendLocalRules` writes `.nipa/ignore`. It
+  deduplicates rules already present, rewrites a linked `.nipaignore` as a
+  real file, and publishes a refresh-everything change notice when at least
+  one rule was added. The response carries the added count and the anchored
+  rules (`/Assets/hero.fbx`, `/Temp/`); unstaging a staged-added path is the
+  caller's follow-up `Stage{unstage}` call, as in the desktop app.
 - **Externals** (docs/EXTERNALS.md 4.8). `Options.Externals` is the
   `usecase.Externals` that `cmd/nipa/serve.go` builds with
   `newExternals` (`cmd/nipa/externals.go`, shared with the CLI and
