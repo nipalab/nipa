@@ -42,22 +42,38 @@ Only stable VS Code APIs are used:
   is not reference-counted, so it would also stop the desktop app's watch.
 - **Status:** status refreshes on `WatchChanges` notices (debounced 300 ms).
   An empty notice means an operation ran, which also re-reads open snapshot
-  documents.
+  documents. Status `warnings` (for example a malformed `.nipaexternals`)
+  show as a status-bar warning item with every warning in its tooltip and
+  the output channel; a re-rooted clone (`status.root`) adds `root <folder>/`
+  to the branch tooltip.
 - **Groups:** staged paths are `added` or `modified`, depending on `added`;
   `deleted` paths are staged deletions. Unstaged changes are `modified`,
   `missing` (shown as deleted) and `untracked`. Conflicts are marked resolved
   from `resolved`.
+- **Detached heads:** `StatusHead` `tag` and `commit` both show as detached
+  in the status bar (`$(tag)` / `$(git-commit)` with the tag or commit id);
+  the push input is disabled and push is refused until a branch is checked
+  out.
 - **Quick diff:** every tracked file under the clone gets a snapshot URI;
   untracked and newly added files get none. When `ReadBlob` fails, the
   snapshot document falls back to the working file, so the gutter shows no
   change rather than a whole-file addition. Binaries read as empty.
 - **Push:**
-  - It refuses while detached at a tag, and requires a message.
+  - It refuses while HEAD is detached at a tag or commit, and requires a
+    message.
   - With nothing staged, it offers to stage the tracked changes.
   - It gathers `PushPlan` warnings (asset violations, broken references,
     plan warnings) and `LockStatus` `theirs`/`needed` states of staged files.
     Any warning asks "Push Anyway".
   - Operations are never retried after a connection error.
+- **Ignore:** `nipa.addToIgnore` and `nipa.addToLocalIgnore` appear for
+  untracked and staged-added Source Control rows and for files and folders in
+  the Explorer and editor tab. Targets are resolved through the deepest clone
+  and `stat`ed for the folder flag (`.nipaignore`, `.nipa/ignore` and `.nipa/`
+  are skipped). The daemon's `IgnorePaths` RPC writes `/path` or `/dir/`;
+  staged-added paths under the targets are unstaged with `Stage{unstage}`,
+  then status and snapshot documents refresh and a notification reports how
+  many rules were added (`Added N rules to ...` or `Already in ...`).
 - **Locks:** lock states are fetched every `nipa.lockRefreshSeconds`, and
   after operations, only while there are changes. Failures (offline,
   signed out) clear them and are only logged.
@@ -115,6 +131,11 @@ Only stable VS Code APIs are used:
     exactly those paths. A failed check fails closed: a modal names the
     error and only "Continue Anyway" runs the operation (Cancel, or a
     repository disposed meanwhile, does not).
+  - `Update` while detached reports the tag or commit it updated rather than
+    the configured branch. Both operations run the daemon's externals step;
+    a failing `SyncResult.externals` (`failed` or `error`) shows a warning
+    with each failed external and logs its warnings/errors, without turning
+    the operation's success into a failure.
 - **Activity:** `WatchEvents` adds incoming commits to the Update button and
   shows the strictest active maintenance window in the status bar. A string
   `error` field on a streamed message is data, not a stream failure; only an
@@ -125,5 +146,36 @@ Only stable VS Code APIs are used:
   else https default).
 
 Not covered yet: continuing or aborting a pending merge or revert from VS
-Code (the CLI and the desktop app do it), applying or listing shelves, and
-team notifications.
+Code (the CLI and the desktop app do it), applying or listing shelves, team
+notifications, editing the ignore rule files directly, importing `.gitignore`
+and generated-folder ignore suggestions (the desktop app has them).
+
+## Release
+
+`.github/workflows/vscode-release.yml` runs on a `code-vX.Y.Z` tag (or by
+hand with `tag`):
+
+1. The tag, `plugins/vscode/package.json` and the first `CHANGELOG.md` heading
+   must name the same version (`X.Y.Z`).
+2. The extension tests run against a real `nipa serve` (`bin/nipa` built from
+   the tag and passed as `NIPA_VSCODE_DAEMON_BIN`), then `make vscode-pack`
+   builds `bin/nipa-X.Y.Z.vsix`. The workflow verifies the VSIX carries
+   `extension/dist/extension.js` at version `X.Y.Z`, writes
+   `nipa-X.Y.Z.vsix.sha256`, and uploads both.
+3. The VSIX and checksum are attached to the GitHub release of the tag,
+   created if missing with `--latest=false` so `releases/latest` stays on the
+   desktop app; suffixed tags such as `code-v0.4.0-rc.1` become
+   prereleases.
+4. When the `VSCE_PAT` secret is set (a VS Code Marketplace personal access
+   token for the `nipalab` publisher), the same VSIX is published with
+   `vsce publish --skip-duplicate`. Only stable tags are published there;
+   suffixed tags skip the Marketplace. Without the secret the job logs a
+   notice and skips the publish.
+
+Make a tag on a clean tree with `make release-vscode version=v0.3.0` (it
+refuses a dirty tree, an existing tag, or a `package.json`/`CHANGELOG.md`
+mismatch) and push it with `git push origin code-v0.3.0`. A failed run can
+be repeated with *Run workflow* and the tag. Extension versions are
+independent of the `v*` product versions: `code-v*` tags do not match the
+`v*` release, Docker or deploy triggers or `git describe --match 'v*'`, so
+they never leak into client, desktop, Docker or deploy builds.

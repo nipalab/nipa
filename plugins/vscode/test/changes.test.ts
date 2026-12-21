@@ -4,7 +4,7 @@ import * as path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { groupStatus, hasSnapshot } from "../src/scm/changes";
+import { detachedDescription, groupStatus, hasSnapshot } from "../src/scm/changes";
 import { findRepoRoot, relativeTo } from "../src/scm/discovery";
 import { status } from "./fakes/daemon";
 
@@ -39,13 +39,30 @@ describe("groupStatus", () => {
       { path: "c2.txt", kind: "conflict" },
     ]);
     expect(changes.pending).toBe("merge");
-    expect(changes.detachedTag).toBeUndefined();
+    expect(changes.detached).toBeUndefined();
+    expect(changes.warnings).toEqual([]);
   });
 
-  it("tolerates missing lists and reports a detached tag", () => {
-    const changes = groupStatus({ branch: "main", head: { kind: "tag", name: "v1" } } as never);
-    expect(changes).toMatchObject({ detachedTag: "v1", pending: undefined, pendingRemaining: 0, staged: [], unstaged: [], conflicts: [] });
-    expect(groupStatus({ branch: "main", head: { kind: "branch", name: "x" } } as never).detachedTag).toBeUndefined();
+  it("tolerates missing lists and reports detached heads, warnings and a root", () => {
+    const tag = groupStatus({ branch: "main", head: { kind: "tag", name: "v1" } } as never);
+    expect(tag).toMatchObject({ detached: { kind: "tag", name: "v1" }, warnings: [], pending: undefined, pendingRemaining: 0, staged: [], unstaged: [], conflicts: [] });
+    const commit = groupStatus({
+      branch: "main",
+      head: { kind: "commit", name: "abc123" },
+      root: "src",
+      warnings: ["malformed .nipaexternals"],
+    } as never);
+    expect(commit).toMatchObject({
+      detached: { kind: "commit", name: "abc123" },
+      root: "src",
+      warnings: ["malformed .nipaexternals"],
+    });
+    expect(groupStatus({ branch: "main", head: { kind: "branch", name: "x" }, root: "" } as never)).toMatchObject({
+      detached: undefined,
+      root: undefined,
+    });
+    expect(detachedDescription({ kind: "tag", name: "v1" })).toBe('tag "v1"');
+    expect(detachedDescription({ kind: "commit", name: "abc123" })).toBe("commit abc123");
   });
 
   it("knows which kinds have a synced version", () => {

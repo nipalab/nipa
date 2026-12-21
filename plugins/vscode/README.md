@@ -33,6 +33,9 @@ plugins.
 - Conflicts: Take Mine, Take Theirs and Compare Sides for any file. Text files
   open with VS Code's conflict markers, and Mark as Resolved works only once
   no markers remain.
+- Ignore: add untracked files or folders to the shared `.nipaignore` or the
+  local `.nipa/ignore` from the Explorer, the editor tab or the Source Control
+  view. Staged-added paths are unstaged; tracked files stay tracked.
 - Blame (Nipa: Toggle Blame): the author and age of each run of lines,
   "Not pushed" for local lines, and a hover card linking to the commit in
   the desktop app.

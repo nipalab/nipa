@@ -9,8 +9,11 @@ import type {
   Branch,
   ConflictFile,
   ConflictsResponse,
+  ExternalsOutcome,
   FileLockDetail,
   FileLockState,
+  IgnorePathsResponse,
+  IgnoreTarget,
   LockStatusResponse,
   OpEvent,
   OpResult,
@@ -22,7 +25,7 @@ import type {
   Tag,
   WatchRepoResponse,
 } from "../daemon/types";
-import { Change, ChangeKind, Changes, groupStatus, hasSnapshot, KIND_LABEL, KIND_LETTER } from "./changes";
+import { Change, ChangeKind, Changes, detachedDescription, groupStatus, hasSnapshot, KIND_LABEL, KIND_LETTER } from "./changes";
 import { relativeTo } from "./discovery";
 import { coveringLock, hasConflictMarkers, maintenanceNote } from "./helpers";
 import { blobUri, SnapshotContentProvider, snapshotUri } from "./snapshot";
@@ -96,6 +99,7 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
   private busy?: string;
   private disposed = false;
   private stopped = false;
+  private loggedWarnings = "";
   private refreshing?: Promise<void>;
   private again = false;
   private debounce?: NodeJS.Timeout;
@@ -217,6 +221,19 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
     }
   }
 
+  async ignorePaths(targets: IgnoreTarget[], local: boolean, unstage: string[] = []): Promise<void> {
+    const result = await this.call<IgnorePathsResponse>("IgnorePaths", { targets, local });
+    if (unstage.length) {
+      await this.statusCall("Stage", { root: this.root, unstage });
+    }
+    this.deps.snapshots.refresh(this.root);
+    await this.refresh();
+    const file = local ? ".nipa/ignore" : ".nipaignore";
+    void vscode.window.showInformationMessage(
+      result.added > 0 ? `Added ${plural(result.added, "rule")} to ${file}.` : `Already in ${file}.`,
+    );
+  }
+
   async discard(changes: Change[]): Promise<void> {
     const paths = changes.filter((c) => c.kind !== "untracked").map((c) => c.path);
     if (!paths.length) {
@@ -236,8 +253,8 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
   }
 
   async push(): Promise<void> {
-    if (this.state?.detachedTag) {
-      void vscode.window.showWarningMessage(`HEAD is detached at tag "${this.state.detachedTag}". Switch to a branch before pushing.`);
+    if (this.state?.detached) {
+      void vscode.window.showWarningMessage(`HEAD is detached at ${detachedDescription(this.state.detached)}. Switch to a branch before pushing.`);
       return;
     }
     const message = this.sc.inputBox.value.trim();
@@ -286,7 +303,9 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
     }
     const result = await this.runOperation("Updating", "Update", { root: this.root });
     if (result?.sync) {
-      void vscode.window.showInformationMessage(`Updated ${result.sync.branch} to ${result.sync.commit_id}.`);
+      const target = this.state?.detached ? detachedDescription(this.state.detached) : result.sync.branch;
+      void vscode.window.showInformationMessage(`Updated ${target} to ${result.sync.commit_id}.`);
+      this.notifyExternals(result.sync.externals);
     }
   }
 
@@ -298,6 +317,7 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
     const result = await this.runOperation(target.tag ? "Checking out" : "Switching", "Switch", { root: this.root, ...target });
     if (result) {
       void vscode.window.showInformationMessage(`Switched to ${label}.`);
+      this.notifyExternals(result.sync?.externals);
     }
   }
 
@@ -698,6 +718,13 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
     }
     const before = new Set(this.kinds.keys());
     const changes = groupStatus(status);
+    const warningKey = changes.warnings.join("\0");
+    if (warningKey !== this.loggedWarnings) {
+      for (const warning of changes.warnings) {
+        this.deps.log(`status warning: ${warning}`);
+      }
+      this.loggedWarnings = warningKey;
+    }
     this.state = changes;
     const kinds = new Map<string, ChangeKind>();
     for (const c of changes.staged) {
@@ -731,12 +758,15 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
     this.conflicts.resourceStates = state.conflicts.map((c) => this.resource(c, "conflicts"));
     this.sc.count = state.staged.length + state.unstaged.length + state.conflicts.length;
 
-    const head = state.detachedTag ? `$(tag) ${state.detachedTag}` : `$(git-branch) ${state.branch}`;
+    const headIcon = state.detached ? (state.detached.kind === "commit" ? "$(git-commit)" : "$(tag)") : "$(git-branch)";
+    const headName = state.detached ? state.detached.name : state.branch;
+    const headTooltip = state.detached ? `Detached at ${detachedDescription(state.detached)}` : `Branch ${state.branch}`;
+    const rootSuffix = state.root ? ` · root ${state.root}/` : "";
     const commands: vscode.Command[] = [
       {
         command: "nipa.switch",
-        title: head,
-        tooltip: `${state.detachedTag ? `Detached at tag ${state.detachedTag}` : `Branch ${state.branch}`} (click to switch)`,
+        title: `${headIcon} ${headName}`,
+        tooltip: `${headTooltip}${rootSuffix} (click to switch)`,
         arguments: [this.sc],
       },
     ];
@@ -747,6 +777,13 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
     const maintenance = maintenanceNote(this.activity);
     if (maintenance) {
       commands.push({ command: "nipa.showOutput", title: maintenance.title, tooltip: maintenance.tooltip });
+    }
+    if (state.warnings.length) {
+      commands.push({
+        command: "nipa.showOutput",
+        title: state.warnings.length === 1 ? `$(warning) ${state.warnings[0]}` : `$(warning) ${state.warnings.length} warnings`,
+        tooltip: state.warnings.join("\n"),
+      });
     }
     const incoming = this.activity?.incoming ?? 0;
     commands.push(
@@ -760,10 +797,31 @@ export class NipaRepository implements vscode.Disposable, vscode.QuickDiffProvid
           },
     );
     this.sc.statusBarCommands = commands;
-    this.sc.inputBox.enabled = !state.detachedTag;
-    this.sc.inputBox.placeholder = state.detachedTag
-      ? `Detached at tag "${state.detachedTag}": switch to a branch to push`
+    this.sc.inputBox.enabled = !state.detached;
+    this.sc.inputBox.placeholder = state.detached
+      ? `Detached at ${detachedDescription(state.detached)}: switch to a branch to push`
       : `Message (Ctrl+Enter to push on "${state.branch}")`;
+  }
+
+  private notifyExternals(outcome: ExternalsOutcome | null | undefined): void {
+    if (!outcome) {
+      return;
+    }
+    for (const warning of outcome.warnings ?? []) {
+      this.deps.log(`externals: ${warning}`);
+    }
+    const failure = externalsFailure(outcome);
+    if (!failure) {
+      return;
+    }
+    for (const line of failure.lines) {
+      this.deps.log(`externals: ${line}`);
+    }
+    if (failure.lines.length) {
+      void vscode.window.showWarningMessage(failure.summary, { detail: failure.lines.join("\n") });
+    } else {
+      void vscode.window.showWarningMessage(failure.summary);
+    }
   }
 
   private resource(change: Change, group: GroupId): ResourceState {
@@ -924,6 +982,16 @@ function capitalize(s: string): string {
 
 function isAbort(err: unknown): boolean {
   return err instanceof Error && (err.name === "AbortError" || (err as { code?: string }).code === "ABORT_ERR");
+}
+
+function externalsFailure(outcome: ExternalsOutcome): { summary: string; lines: string[] } | undefined {
+  const lines = (outcome.results ?? []).filter((result) => result.error).map((result) => `${result.path}: ${result.error}`);
+  const failed = outcome.failed || lines.length;
+  if (!outcome.error && failed === 0) {
+    return undefined;
+  }
+  const summary = outcome.error || `${failed} external${failed === 1 ? "" : "s"} failed`;
+  return { summary, lines };
 }
 
 export function progressReporter(progress: vscode.Progress<{ message?: string; increment?: number }>): (event: OpEvent) => void {

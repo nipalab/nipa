@@ -15,7 +15,12 @@ any path inside a clone to its root (up to 32 parents), validates
 (`serveRepoOps` builds one usecase set and one gRPC client per root, since the
 client transport binds one host at a time). `Status`/`Stage` are read-through
 `WorkingCopy` calls under the shared coordinator slot (`Status` reports the
-configured branch and the detached `head` marker); `Update`/`Switch`/
+configured branch and the detached `head` marker); `IgnorePaths`
+(`daemon/ignore.go`, exclusive slot) validates every target with
+`ignore.RuleFor` before writing, then appends the anchored rules with
+`ignore.AppendRules` (`.nipaignore`) or `ignore.AppendLocalRules`
+(`.nipa/ignore` when `local` is set) and publishes a refresh-everything
+change notice only when at least one rule was new; `Update`/`Switch`/
 `Push`/`Merge`/`Revert` take the exclusive slot (FIFO, queued exclusive blocks
 later shared waits) and stream `OpEvent`s (queued/started/progress/result/
 failure; cancelling the stream always terminates it with a failure event).
