@@ -15,6 +15,7 @@ import {
   Loader2,
   MessageSquare,
   Pencil,
+  RefreshCw,
   XCircle,
 } from "lucide-react";
 import { desktop, type Activity, type Check, type MergeRequest, type MergeRequestDetail as Detail } from "@/api/desktop";
@@ -107,7 +108,7 @@ export function MergeRequestDetail({ root, number, notify, onSourceDeleted }: De
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 space-y-1.5 border-b border-border px-4 py-3">
-        <TitleRow request={request} busy={mr.busy} onSave={(title, description) => mr.edit.mutateAsync({ title, description })} />
+        <TitleRow request={request} busy={mr.busy} refreshing={mr.refreshing} onRefresh={mr.reload} onSave={(title, description) => mr.edit.mutateAsync({ title, description })} />
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           <MergeRequestStatus mr={request} />
           <span className="font-mono">{request.source}</span>
@@ -184,7 +185,19 @@ export function MergeRequestDetail({ root, number, notify, onSourceDeleted }: De
   );
 }
 
-function TitleRow({ request, busy, onSave }: { request: MergeRequest; busy: boolean; onSave: (title: string, description: string) => Promise<unknown> }) {
+function TitleRow({
+  request,
+  busy,
+  refreshing,
+  onRefresh,
+  onSave,
+}: {
+  request: MergeRequest;
+  busy: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
+  onSave: (title: string, description: string) => Promise<unknown>;
+}) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(request.title);
@@ -195,6 +208,9 @@ function TitleRow({ request, busy, onSave }: { request: MergeRequest; busy: bool
         <h2 className="min-w-0 flex-1 select-text break-words text-sm font-semibold">
           {request.title} <span className="font-normal text-muted-foreground">!{request.number}</span>
         </h2>
+        <Button size="sm" variant="ghost" aria-label={t("mergeRequestDetail.refreshMergeRequest")} disabled={refreshing} onClick={onRefresh}>
+          <RefreshCw className={cn(refreshing && "animate-spin")} />
+        </Button>
         {request.status === "open" && (
           <Button
             size="sm"

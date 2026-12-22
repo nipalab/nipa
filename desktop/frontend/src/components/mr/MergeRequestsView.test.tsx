@@ -614,6 +614,18 @@ describe("MergeRequestDetail", () => {
     expect(await screen.findByText("commits offline")).toBeInTheDocument();
   });
 
+  it("refreshes the request, its activity and the list from the detail header", async () => {
+    view();
+    await screen.findByRole("heading", { name: /Hero pass/ });
+    const requests = api.mergeRequest.mock.calls.length;
+    const activities = api.mergeRequestActivity.mock.calls.length;
+    const lists = api.mergeRequests.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Refresh merge request" }));
+    await waitFor(() => expect(api.mergeRequest).toHaveBeenCalledTimes(requests + 1));
+    expect(api.mergeRequestActivity).toHaveBeenCalledTimes(activities + 1);
+    expect(api.mergeRequests).toHaveBeenCalledTimes(lists + 1);
+  });
+
   it("opens the merge request a link or notification points at", async () => {
     const { rerender } = renderWithProviders(<MergeRequestsView root="/work/game" branch="art" notify={notify} open={{ number: 11, seq: 1 }} />);
     await waitFor(() => expect(api.mergeRequest).toHaveBeenCalledWith("/work/game", 11));

@@ -20,6 +20,10 @@ export function useMergeRequest(root: string, number: number, notify: Notify, on
     void queryClient.invalidateQueries({ queryKey: ["mr", root, number] });
     void queryClient.invalidateQueries({ queryKey: ["mrs", root] });
   };
+  const reload = () => {
+    refresh();
+    void queryClient.invalidateQueries({ queryKey: ["branches", root] });
+  };
   const action = <A>(fn: (arg: A) => Promise<unknown>, failure: string, success?: (arg: A) => string) =>
     useMutation({
       mutationFn: fn,
@@ -63,5 +67,6 @@ export function useMergeRequest(root: string, number: number, notify: Notify, on
   const askReview = action((person: Person) => desktop.requestReview(root, number, person.id), translate("useMergeRequest.couldNotRequestAReview"), (person) => translate("useMergeRequest.askedToReview", { name: person.name }));
 
   const busy = !!writes || [comment, reply, resolve, review, merge, close, reopen, draft, edit, assign, askReview].some((m) => m.isPending);
-  return { detail, activity, comment, reply, resolve, review, merge, close, reopen, draft, edit, assign, askReview, busy, blocked: writes };
+  const refreshing = detail.isFetching || activity.isFetching;
+  return { detail, activity, comment, reply, resolve, review, merge, close, reopen, draft, edit, assign, askReview, reload, refreshing, busy, blocked: writes };
 }

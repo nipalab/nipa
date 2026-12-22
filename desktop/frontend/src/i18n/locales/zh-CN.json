@@ -457,6 +457,7 @@
   "mergeRequestDetail.loadingCommits": "正在加载提交…",
   "mergeRequestDetail.noCommits": "没有提交。",
   "mergeRequestDetail.commits": "提交",
+  "mergeRequestDetail.refreshMergeRequest": "刷新合并请求",
   "mergeRequestFiles.theBranchesOfThisRequest": "此请求的分支已不存在，因此无法显示其更改。",
   "mergeRequestFiles.loadingChanges": "正在加载更改…",
   "mergeRequestFiles.noFileChanges": "没有文件更改。",

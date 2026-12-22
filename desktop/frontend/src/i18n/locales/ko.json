@@ -457,6 +457,7 @@
   "mergeRequestDetail.loadingCommits": "커밋을 불러오는 중…",
   "mergeRequestDetail.noCommits": "커밋이 없습니다.",
   "mergeRequestDetail.commits": "커밋",
+  "mergeRequestDetail.refreshMergeRequest": "병합 요청 새로고침",
   "mergeRequestFiles.theBranchesOfThisRequest": "이 요청의 브랜치가 없어져 변경 사항을 표시할 수 없습니다.",
   "mergeRequestFiles.loadingChanges": "변경 사항을 불러오는 중…",
   "mergeRequestFiles.noFileChanges": "파일 변경이 없습니다.",
