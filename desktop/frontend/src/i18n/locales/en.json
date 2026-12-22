@@ -458,6 +458,7 @@
   "mergeRequestDetail.noCommits": "No commits.",
   "mergeRequestDetail.commits": "Commits",
   "mergeRequestDetail.refreshMergeRequest": "Refresh merge request",
+  "mergeRequestDetail.backToCommits": "Back to commits",
   "mergeRequestFiles.theBranchesOfThisRequest": "The branches of this request are gone, so its changes cannot be shown.",
   "mergeRequestFiles.loadingChanges": "Loading changes…",
   "mergeRequestFiles.noFileChanges": "No file changes.",

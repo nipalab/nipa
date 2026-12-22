@@ -205,7 +205,7 @@ export default function MergeRequestPage() {
       crumbs={[{ label: 'Merge requests', to: `/${org}/${project}/merges` }, { label: `#${id}` }]}
       heading={
         request && (
-          <span>
+          <span style={{ fontSize: 20 }}>
             {request.title}{' '}
             <span style={{ color: 'var(--fgColor-muted)', fontWeight: 400 }}>#{request.number}</span>
           </span>
@@ -231,10 +231,11 @@ export default function MergeRequestPage() {
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
+            gap: 8,
             flexWrap: 'wrap',
             color: 'var(--fgColor-muted)',
-            fontSize: 13,
+            fontSize: 14,
+            lineHeight: 1.6,
           }}
         >
           <StateLabel status={request.draft && request.status === 'open' ? 'draft' : stateLabelStatus(request.status)}>
@@ -418,8 +419,9 @@ const BRANCH_CHIP = {
   background: 'var(--bgColor-accent-muted)',
   padding: '2px 6px',
   borderRadius: 6,
-  fontSize: 12,
-}
+  fontSize: 13,
+  overflowWrap: 'anywhere',
+} as const
 
 function stateLabelStatus(status: string): 'pullOpened' | 'pullClosed' | 'pullMerged' | 'draft' {
   if (status === 'merged') return 'pullMerged'

@@ -42,7 +42,7 @@ export function MergeRequestCommits({
 
   return (
     <Stack direction="vertical" gap="condensed">
-      <Text style={{ color: 'var(--fgColor-muted)', fontSize: 13 }}>
+      <Text style={{ color: 'var(--fgColor-muted)', fontSize: 14 }}>
         {commits.length} commit{commits.length === 1 ? '' : 's'}
       </Text>
       <div style={{ border: '1px solid var(--borderColor-default)', borderRadius: 6, overflow: 'hidden' }}>
@@ -87,11 +87,11 @@ export function MergeRequestCommits({
                   <PrimerLink
                     as={Link}
                     to={`/${org}/${project}/commits/${commit.id}`}
-                    style={{ fontWeight: 600, color: 'var(--fgColor-default)' }}
+                    className="nipa-list-row-title"
                   >
                     {commitTitle(commit.message)}
                   </PrimerLink>
-                  <div style={{ color: 'var(--fgColor-muted)', fontSize: 12, marginTop: 2 }}>
+                  <div style={{ color: 'var(--fgColor-muted)', fontSize: 13, marginTop: 4 }}>
                     <strong>{author.name}</strong> authored on <Timestamp value={commit.created_at} mode="absolute" />
                   </div>
                 </div>

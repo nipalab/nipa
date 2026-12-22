@@ -674,7 +674,11 @@ Sonar never compile it.
   requested, approvals, required reviewers, checks), strategy (merge,
   squash, rebase, fast-forward; remembered), delete source, Mark ready/
   Mark as draft, Close with confirmation, Reopen for closed requests.
-  Commits: the request's commits. File changes: `RevisionFiles` (daemon
+  Commits: the request's commits; clicking one replaces the list with its
+  header, changed files and diff against its first parent, the same view as
+  History without Branch/Tag/Revert and without line comments. "Back to
+  commits" or the Commits tab returns to the list, and parent ids are links
+  only when that parent is in the request. File changes: `RevisionFiles` (daemon
   `DiffFiles` of the merge base against the source head, or the merge
   commit once merged) in the same viewers as History; the file list is a
   collapsible folder tree by default (List/Tree toggle above it, the choice

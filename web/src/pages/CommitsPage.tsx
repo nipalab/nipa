@@ -82,7 +82,7 @@ function CommitDetail({ org, project, id, branch }: { org: string; project: stri
         <div className="nipa-commit-meta">
           {commit && (
             <span className="nipa-commit-author">
-              <ActorAvatar actor={{ user_id: commit.author_email ?? authorOf(commit), name: authorOf(commit) }} size={20} />
+              <ActorAvatar actor={{ user_id: commit.author_email ?? authorOf(commit), name: authorOf(commit) }} size={24} />
               <strong>{authorOf(commit)}</strong> committed{' '}
               <span title={absoluteTime(commit.created_at)}>{relativeTime(commit.created_at)}</span>
               <ImportedLabel origin={commit.origin} />
@@ -103,7 +103,7 @@ function CommitDetail({ org, project, id, branch }: { org: string; project: stri
               </span>
             )}
             <span>
-              commit <Mono>{id}</Mono>
+              commit <span className="nipa-commit-id">{id}</span>
               <CopyButton value={id} label="Copy full commit ID" />
             </span>
           </span>
@@ -178,19 +178,18 @@ export default function CommitsPage() {
               </h3>
               <div className="nipa-list-box">
                 {group.commits.map((entry) => (
-                  <div key={entry.id} className="nipa-list-row" style={{ alignItems: 'center' }}>
+                  <div key={entry.id} className="nipa-list-row nipa-commit-row">
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <PrimerLink
                         as={Link}
                         to={commitUrl(org, project, entry.id, branch)}
                         className="nipa-list-row-title"
-                        style={{ fontSize: 14 }}
                         title={entry.message}
                       >
                         {commitTitle(entry.message)}
                       </PrimerLink>
                       <div className="nipa-list-row-meta nipa-commit-row-meta">
-                        <ActorAvatar actor={{ user_id: entry.author_email ?? authorOf(entry), name: authorOf(entry) }} size={16} />
+                        <ActorAvatar actor={{ user_id: entry.author_email ?? authorOf(entry), name: authorOf(entry) }} size={20} />
                         <strong>{authorOf(entry)}</strong> committed{' '}
                         <span title={absoluteTime(entry.created_at)}>{relativeTime(entry.created_at)}</span>
                         <ImportedLabel origin={entry.origin} />

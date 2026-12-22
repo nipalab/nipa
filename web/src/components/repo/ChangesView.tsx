@@ -12,9 +12,10 @@ import {
 import type { DiffFileResponse, ThreadResponse } from '../../api/models'
 import { EmptyState } from '../ui'
 import { DiffAnchor, DiffFile, FileStatusIcon, countPrefix } from './DiffView'
+import { initialViewMode } from './diffRows'
+import type { ViewMode } from './diffRows'
 import { fileTreeRows } from './fileTree'
 
-type ViewMode = 'split' | 'unified'
 type FileListMode = 'tree' | 'list'
 
 // The file list layout is remembered across pages; the tree is the default.
@@ -22,9 +23,9 @@ export const FILE_LIST_MODE_KEY = 'nipa.changesFileList'
 const noCollapsed: ReadonlySet<string> = new Set()
 // Tree indentation: base padding, one step per level, and the chevron's width
 // plus gap so a file's status icon lines up under its folder's name.
-const PAD = 10
+const PAD = 8
 const INDENT = 12
-const CHEVRON = 20
+const CHEVRON = 22
 
 function readFileListMode(): FileListMode {
   try {
@@ -41,15 +42,6 @@ function writeFileListMode(mode: FileListMode) {
     // Storage may be unavailable (private mode); the choice then lasts the page.
   }
 }
-
-const ellipsis = {
-  flex: 1,
-  minWidth: 0,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-  fontSize: 12,
-} as const
 
 function FileLink({
   file,
@@ -68,26 +60,18 @@ function FileLink({
     <a
       href={`#file-${file.path}`}
       title={file.path}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '4px 10px',
-        paddingLeft: tree ? PAD + depth * INDENT + CHEVRON : PAD,
-        color: 'inherit',
-        textDecoration: 'none',
-        borderBottom: '1px solid var(--borderColor-muted)',
-        opacity: viewed ? 0.6 : 1,
-      }}
+      className="nipa-changes-row"
+      data-viewed={viewed || undefined}
+      style={{ paddingLeft: tree ? PAD + depth * INDENT + CHEVRON : PAD }}
     >
       <FileStatusIcon status={file.status} />
-      <span style={ellipsis}>{label}</span>
+      <span className="nipa-changes-row-name">{label}</span>
       {!file.binary && (
         <>
-          <span style={{ color: 'var(--fgColor-success)', fontSize: 11 }}>
+          <span className="nipa-changes-row-count nipa-diff-additions">
             {countPrefix(file.counts_approximate)}+{file.additions}
           </span>
-          <span style={{ color: 'var(--fgColor-danger)', fontSize: 11 }}>
+          <span className="nipa-changes-row-count nipa-diff-deletions">
             {countPrefix(file.counts_approximate)}-{file.deletions}
           </span>
         </>
@@ -122,30 +106,17 @@ function FolderRow({
       aria-label={`${open ? 'Collapse' : 'Expand'} folder ${path}`}
       onClick={onToggle}
       disabled={!onToggle}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 6,
-        width: '100%',
-        padding: '4px 10px',
-        paddingLeft: PAD + depth * INDENT,
-        border: 'none',
-        borderBottom: '1px solid var(--borderColor-muted)',
-        background: 'transparent',
-        color: 'inherit',
-        cursor: onToggle ? 'pointer' : 'default',
-        textAlign: 'left',
-        font: 'inherit',
-      }}
+      className="nipa-changes-row nipa-changes-folder"
+      style={{ paddingLeft: PAD + depth * INDENT }}
     >
-      <span style={{ display: 'inline-flex', color: 'var(--fgColor-muted)' }}>
-        <Chevron size={14} />
+      <span className="nipa-changes-row-icon">
+        <Chevron size={16} />
       </span>
-      <span style={{ display: 'inline-flex', color: 'var(--fgColor-muted)' }}>
-        <Icon size={14} />
+      <span className="nipa-changes-row-icon">
+        <Icon size={16} />
       </span>
-      <span style={ellipsis}>{label}</span>
-      <span style={{ color: 'var(--fgColor-muted)', fontSize: 11 }}>{count}</span>
+      <span className="nipa-changes-row-name">{label}</span>
+      <span className="nipa-changes-row-count">{count}</span>
     </button>
   )
 }
@@ -171,7 +142,7 @@ function DiffStat({ additions, deletions, approximate }: { additions: number; de
           </>
         )}
       </span>
-      <Text style={{ color: 'var(--fgColor-muted)', fontSize: 12 }}>
+      <Text style={{ color: 'var(--fgColor-muted)', fontSize: 14 }}>
         {countPrefix(approximate)}+{additions} {countPrefix(approximate)}−{deletions}
       </Text>
     </span>
@@ -215,7 +186,7 @@ export function ChangesView({
   onDeleteThread?: (threadId: string) => void
   canAdmin?: boolean
 }) {
-  const [mode, setMode] = useState<ViewMode>('split')
+  const [mode, setMode] = useState<ViewMode>(initialViewMode)
   const [filter, setFilter] = useState('')
   const [viewed, setViewed] = useState<Set<string>>(new Set())
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -260,20 +231,8 @@ export function ChangesView({
   return (
     <div className="nipa-changes-layout">
       <aside className="nipa-changes-sidebar">
-        <div style={{ border: '1px solid var(--borderColor-default)', borderRadius: 6, overflow: 'hidden' }}>
-          <div
-            style={{
-              padding: '6px 10px',
-              background: 'var(--bgColor-muted)',
-              borderBottom: '1px solid var(--borderColor-muted)',
-              fontSize: 12,
-              fontWeight: 600,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
-          >
+        <div className="nipa-changes-panel">
+          <div className="nipa-changes-panel-header">
             <span>Files</span>
             <SegmentedControl
               aria-label="Show files as"
@@ -284,9 +243,9 @@ export function ChangesView({
               <SegmentedControl.IconButton icon={ListUnorderedIcon} aria-label="View as list" selected={listMode === 'list'} />
             </SegmentedControl>
           </div>
-          <div style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+          <div className="nipa-changes-list">
             {visible.length === 0 && (
-              <Text as="p" style={{ padding: 10, margin: 0, fontSize: 12, color: 'var(--fgColor-muted)' }}>
+              <Text as="p" style={{ padding: 8, margin: 0, fontSize: 13, color: 'var(--fgColor-muted)' }}>
                 No matching files.
               </Text>
             )}
@@ -325,21 +284,12 @@ export function ChangesView({
       </aside>
 
       <div className="nipa-changes-main">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            flexWrap: 'wrap',
-            paddingBottom: 8,
-            borderBottom: '1px solid var(--borderColor-muted)',
-          }}
-        >
+        <div className="nipa-changes-toolbar">
           <Text style={{ fontWeight: 600 }}>
             {visible.length} file{visible.length === 1 ? '' : 's'} changed
           </Text>
           <DiffStat additions={additions} deletions={deletions} approximate={approximate} />
-          <div style={{ width: 220 }}>
+          <div className="nipa-changes-filter">
             <TextInput
               block
               leadingVisual={SearchIcon}
@@ -369,7 +319,10 @@ export function ChangesView({
               canComment={canComment}
               viewed={viewed.has(file.path)}
               collapsed={collapsed.has(file.path)}
-              onToggleViewed={(next) => setViewed((current) => toggleValue(current, file.path, next))}
+              onToggleViewed={(next) => {
+                setViewed((current) => toggleValue(current, file.path, next))
+                setCollapsed((current) => toggleValue(current, file.path, next))
+              }}
               onToggleCollapsed={() =>
                 setCollapsed((current) => toggleValue(current, file.path, !current.has(file.path)))
               }

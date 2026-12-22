@@ -205,7 +205,7 @@ export function ThreadCard({
   if (conversation) {
     return (
       <div className="nipa-tl-box nipa-thread" style={{ opacity: thread.resolved ? 0.85 : 1 }}>
-        {fileThread && (
+        {fileThread && Boolean(context || thread.outdated || thread.resolved || headerAction) && (
           <div className="nipa-tl-box-header">
             <span className="nipa-tl-box-title">{context}</span>
             {thread.outdated && (

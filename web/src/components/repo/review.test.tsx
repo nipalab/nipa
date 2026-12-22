@@ -954,15 +954,72 @@ describe('ChangesView', () => {
     expect(localStorage.getItem('nipa.changesFileList')).toBe('tree')
   })
 
-  it('marks files as viewed and collapses them', async () => {
+  it('collapses and expands a file without marking it viewed', async () => {
     const { container } = await render(<ChangesView files={[file, addedFile]} />)
-    click(container.querySelector('[aria-label="Viewed docs/readme.md"]'))
-    expect((container.querySelector('[aria-label="Viewed docs/readme.md"]') as HTMLInputElement).checked).toBe(true)
-
     click(container.querySelector('[aria-label="Collapse docs/readme.md"]'))
     expect(container.textContent).not.toContain('hello docs')
+    expect((container.querySelector('[aria-label="Viewed docs/readme.md"]') as HTMLInputElement).checked).toBe(false)
     click(container.querySelector('[aria-label="Expand docs/readme.md"]'))
     expect(container.textContent).toContain('hello docs')
+  })
+
+  it('collapses a file when it is marked viewed and expands it again when unmarked', async () => {
+    const { container } = await render(<ChangesView files={[file, addedFile]} />)
+    const viewed = () => container.querySelector('[aria-label="Viewed docs/readme.md"]') as HTMLInputElement
+    click(viewed())
+    expect(viewed().checked).toBe(true)
+    expect(container.textContent).not.toContain('hello docs')
+    expect(container.textContent).toContain('two-old')
+    expect(container.querySelector('a[href="#file-docs/readme.md"]')?.getAttribute('data-viewed')).toBe('true')
+
+    // A viewed file can still be reopened without losing the mark.
+    click(container.querySelector('[aria-label="Expand docs/readme.md"]'))
+    expect(container.textContent).toContain('hello docs')
+    expect(viewed().checked).toBe(true)
+
+    click(viewed())
+    expect(viewed().checked).toBe(false)
+    expect(container.textContent).toContain('hello docs')
+  })
+
+  it('toggles Viewed from its visible label', async () => {
+    const { container } = await render(<ChangesView files={[addedFile]} />)
+    const viewed = () => container.querySelector('[aria-label="Viewed docs/readme.md"]') as HTMLInputElement
+    const label = viewed().closest('label')
+    expect(label?.textContent).toBe('Viewed')
+    click(label)
+    expect(viewed().checked).toBe(true)
+    expect(container.textContent).not.toContain('hello docs')
+    click(label)
+    expect(viewed().checked).toBe(false)
+    expect(container.textContent).toContain('hello docs')
+  })
+
+  it('hides the body of a collapsed binary file', async () => {
+    const binary: DiffFileResponse = { path: 'hero.png', status: 'modified', binary: true, additions: 0, deletions: 0 }
+    const { container } = await render(<ChangesView files={[binary]} />)
+    expect(container.textContent).toContain('Binary file, no diff shown.')
+    click(container.querySelector('[aria-label="Viewed hero.png"]'))
+    expect(container.textContent).not.toContain('Binary file, no diff shown.')
+  })
+
+  it('brings a file back into view when it is collapsed from its sticky header', async () => {
+    const { container } = await render(<ChangesView files={[file, addedFile]} />)
+    const card = (path: string, top: number) => {
+      const element = document.getElementById(`file-${path}`) as HTMLElement
+      const scrollIntoView = vi.fn()
+      element.scrollIntoView = scrollIntoView
+      element.getBoundingClientRect = () => ({ top }) as DOMRect
+      return scrollIntoView
+    }
+    const scrolledPast = card('code.txt', -400)
+    const onScreen = card('docs/readme.md', 100)
+    click(container.querySelector('[aria-label="Viewed code.txt"]'))
+    click(container.querySelector('[aria-label="Viewed docs/readme.md"]'))
+    expect(scrolledPast).toHaveBeenCalledTimes(1)
+    expect(onScreen).not.toHaveBeenCalled()
+    click(container.querySelector('[aria-label="Viewed code.txt"]'))
+    expect(scrolledPast).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -52,7 +52,15 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   branch management, merge requests (list/create; detail tabs for
   overview, commits and file changes, the file sidebar a folder tree via
   pure `components/repo/fileTree.ts` `fileTreeRows` or a flat list; the
-  commit page reuses that `ChangesView`;
+  commit page reuses that `ChangesView`; diff rendering is `DiffView.tsx` over
+  the pure `diffRows.ts` (`splitRows`/`unifiedRows`), styled by the
+  `nipa-diff-*` classes in `repo.css` with the code font set once in
+  `.nipa-code`; the file card must keep `overflow: clip`, since `hidden` stops
+  its sticky header; `useDiffHighlight.ts` holds the size caps and imports
+  `highlight.ts` on demand, so Prism stays a lazy chunk shared with
+  `CodeView`: never import `highlight.ts` statically, except for its types;
+  `repo.css` also overrides Primer's `--fontStack-monospace` on `:root` (better
+  Linux fonts), so `main.tsx` must import it after the Primer CSS;
   merge/reviews with decisions, inline
   floating threads, reviewer requests, activity timeline),
   file locks (list/lock/unlock), project/org settings (protection + ACL,

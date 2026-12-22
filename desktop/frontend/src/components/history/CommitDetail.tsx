@@ -22,16 +22,19 @@ import { translate } from "@/i18n";
 const LAYOUT_KEY = "nipa.diffLayout";
 
 export type CommitActions = {
-  onRevert: (commit: Commit) => void;
-  onTag: (commit: Commit) => void;
-  onBranch: (commit: Commit) => void;
+  // An action left out hides its button.
+  onRevert?: (commit: Commit) => void;
+  onTag?: (commit: Commit) => void;
+  onBranch?: (commit: Commit) => void;
   onSelectCommit: (id: string) => void;
+  // canSelectCommit limits which parents are links; the rest are plain text.
+  canSelectCommit?: (id: string) => boolean;
   revertBlocked?: string;
 };
 
-type CommitDetailProps = CommitActions & { root: string; commit: Commit; tags: Tag[]; focusPath: string; busy: boolean };
+type CommitDetailProps = CommitActions & { root: string; commit: Commit; tags?: Tag[]; focusPath?: string; busy?: boolean };
 
-export function CommitDetail({ root, commit, tags, focusPath, busy, revertBlocked, onRevert, onTag, onBranch, onSelectCommit }: CommitDetailProps) {
+export function CommitDetail({ root, commit, tags = [], focusPath = "", busy = false, revertBlocked, onRevert, onTag, onBranch, onSelectCommit, canSelectCommit }: CommitDetailProps) {
   const { t } = useTranslation();
   const filesSize = useResizableWidth("commit-files", { initial: 256, min: 160, max: 560 });
   const files = useQuery({
@@ -62,18 +65,24 @@ export function CommitDetail({ root, commit, tags, focusPath, busy, revertBlocke
           <h2 className="min-w-0 flex-1 select-text break-words text-sm font-semibold">{commitTitle(commit.message)}</h2>
           {!simple && (
             <>
-              <Button size="sm" onClick={() => onBranch(commit)} disabled={busy || !!writes} title={writes ?? t("commitDetail.createABranchStartingAt")}>
-                <GitBranchPlus />
-                {t("commitDetail.branch")}
-              </Button>
-              <Button size="sm" onClick={() => onTag(commit)} disabled={busy || !!writes} title={writes ?? t("commitDetail.tagThisCommitAsA")}>
-                <TagIcon />
-                {t("commitDetail.tag")}
-              </Button>
-              <Button size="sm" onClick={() => onRevert(commit)} disabled={busy || !!blocked} title={blocked ?? translate("commitDetail.undoThisCommitWithA")}>
-                <Undo2 />
-                {t("commitDetail.revert")}
-              </Button>
+              {onBranch && (
+                <Button size="sm" onClick={() => onBranch(commit)} disabled={busy || !!writes} title={writes ?? t("commitDetail.createABranchStartingAt")}>
+                  <GitBranchPlus />
+                  {t("commitDetail.branch")}
+                </Button>
+              )}
+              {onTag && (
+                <Button size="sm" onClick={() => onTag(commit)} disabled={busy || !!writes} title={writes ?? t("commitDetail.tagThisCommitAsA")}>
+                  <TagIcon />
+                  {t("commitDetail.tag")}
+                </Button>
+              )}
+              {onRevert && (
+                <Button size="sm" onClick={() => onRevert(commit)} disabled={busy || !!blocked} title={blocked ?? translate("commitDetail.undoThisCommitWithA")}>
+                  <Undo2 />
+                  {t("commitDetail.revert")}
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -88,11 +97,19 @@ export function CommitDetail({ root, commit, tags, focusPath, busy, revertBlocke
           </span>
           <ImportedBadge origin={commit.origin} copy />
           <IssueChips issues={commit.issues} root={root} />
-          {commit.parents.map((p, i) => (
-            <button key={p} type="button" className="font-mono hover:text-foreground hover:underline" onClick={() => onSelectCommit(p)} title={i === 0 ? translate("commitDetail.firstParent") : translate("commitDetail.mergedParent")}>
-              {i === 0 ? "parent" : "merged"} {shortId(p)}
-            </button>
-          ))}
+          {commit.parents.map((p, i) => {
+            const label = `${i === 0 ? "parent" : "merged"} ${shortId(p)}`;
+            const title = i === 0 ? translate("commitDetail.firstParent") : translate("commitDetail.mergedParent");
+            return !canSelectCommit || canSelectCommit(p) ? (
+              <button key={p} type="button" className="font-mono hover:text-foreground hover:underline" onClick={() => onSelectCommit(p)} title={title}>
+                {label}
+              </button>
+            ) : (
+              <span key={p} className="select-text font-mono" title={title}>
+                {label}
+              </span>
+            );
+          })}
           {tags.map((t) => (
             <Badge key={t.name} title={t.message || undefined}>
               <TagIcon />
