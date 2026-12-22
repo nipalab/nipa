@@ -264,10 +264,13 @@ func TestEndToEnd_MergeRequestRebaseAfterSourceMergedTarget(t *testing.T) {
 
 	head := branchHeadCommit(t, env.dbConn, "main")
 	chain := lineage(t, env.dbConn, head, 3)
-	require.Contains(t, chain[0].Message, "Merge branch", "the source merge commit is replayed")
-	require.Equal(t, "add s1", chain[1].Message)
-	require.Equal(t, mainHeadBefore.ID, chain[2].ID,
+	require.Equal(t, "add s1", chain[0].Message,
+		"replaying the source merge commit adds nothing already in the target, so it lands no empty commit")
+	require.Equal(t, mainHeadBefore.ID, chain[1].ID,
+		"the rebased chain starts at the previous target head")
+	require.Equal(t, "add main", chain[2].Message,
 		"the rebase must stop at the merge base history, not replay it")
+	require.NotEqual(t, chain[0].TreeID, chain[1].TreeID, "the last commit must not be empty")
 
 	after := cloneWorktree(t, env.grpcClient, env.auth, env.host, "main")
 	assertFileContent(t, after, "s1.txt", "s1\n")

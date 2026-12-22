@@ -513,6 +513,62 @@ func TestMergeForMergeRequest_RebaseAttributionError(t *testing.T) {
 	require.ErrorIs(t, err, wantErr, "attribution failure must abort the merge before it lands")
 }
 
+type recordingMergeCommitter struct {
+	calls [][]ApplyPushRequest
+}
+
+func (r *recordingMergeCommitter) ApplyPushAll(_ context.Context, reqs []ApplyPushRequest) error {
+	r.calls = append(r.calls, reqs)
+	return nil
+}
+
+func TestMergeForMergeRequest_EmptyLandingLandsNothing(t *testing.T) {
+	for _, strategy := range []string{domain.MergeStrategyMerge, domain.MergeStrategySquash, domain.MergeStrategyRebase} {
+		t.Run(strategy, func(t *testing.T) {
+			uc, perm, repo := newStrategyBranch(t)
+			committer := &recordingMergeCommitter{}
+			uc.WithMergeCommitter(committer).WithChunkUploader(stubChunkUploader{})
+			uc.chunks = &stubChunkReader{}
+
+			base := snow.ID(9)
+			targetHead := snow.ID(10)
+			sourceHead := snow.ID(11)
+			commits := map[snow.ID]*domain.Commit{
+				base:       {ID: base, ProjectID: 1, TreeID: 7},
+				targetHead: {ID: targetHead, ProjectID: 1, TreeID: 5, Parent1ID: &base},
+				sourceHead: {ID: sourceHead, ProjectID: 1, TreeID: 6, Parent1ID: &base},
+			}
+
+			perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).Return(true).AnyTimes()
+			repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(1), "main").
+				Return(&domain.Branch{ID: 2, ProjectID: 1, Name: "main", CommitID: &targetHead}, nil)
+			repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(1), "feature").
+				Return(&domain.Branch{ID: 3, ProjectID: 1, Name: "feature", CommitID: &sourceHead}, nil)
+			repo.EXPECT().GetCommit(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id snow.ID) (*domain.Commit, error) {
+				commit, ok := commits[id]
+				if !ok {
+					return nil, domain.NewErrorRecordNotFound()
+				}
+				return commit, nil
+			}).AnyTimes()
+			repo.EXPECT().GetTreeNode(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*domain.TreeNode, error) {
+				return &domain.TreeNode{ID: id}, nil
+			}).AnyTimes()
+			repo.EXPECT().ListFileMetaByTrees(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+			repo.EXPECT().ListTreeEntries(gomock.Any(), gomock.Any()).Return(entriesOf(nil, nil), nil).AnyTimes()
+			repo.EXPECT().ListFileMetaByTree(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+			repo.EXPECT().ListTreeChildrenByTrees(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+			repo.EXPECT().GetByProjectIDAndID(gomock.Any(), snow.ID(1), snow.ID(2)).
+				Return(&domain.Branch{ID: 2, ProjectID: 1, Name: "main", CommitID: &targetHead}, nil)
+
+			branch, err := uc.MergeForMergeRequest(context.Background(), snow.ID(1), "main", "feature", MergeCommitOptions{Strategy: strategy})
+			require.NoError(t, err)
+			require.Equal(t, &targetHead, branch.CommitID)
+			require.Empty(t, committer.calls, "a no-op %s landing must not create an empty commit", strategy)
+		})
+	}
+}
+
 func TestMaterialize_ContentErrors(t *testing.T) {
 	baseHash := domain.Hash{1}
 	oursHash := domain.Hash{2}

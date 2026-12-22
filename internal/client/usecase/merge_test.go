@@ -367,6 +367,20 @@ func TestMerge_Run_CleanMergeCommit(t *testing.T) {
 	require.Empty(t, local.savedMerge.Conflicts)
 }
 
+func TestMerge_Run_IdenticalChangeIsUpToDate(t *testing.T) {
+	client, local, _ := setupThreeWaySeed(t, "a\nb\nc\n", "a\nX\nc\n", "a\nX\nc\n")
+	root := t.TempDir()
+	mergeUse := newTestMerge(t, client, local, nil)
+
+	outcome, err := mergeUse.Run(context.Background(), root, "feature", MergeOptions{})
+	require.NoError(t, err)
+	require.True(t, outcome.UpToDate, "a merge whose result equals our tree is a no-op")
+	require.False(t, client.pushCalled, "no empty merge commit is pushed")
+	require.Nil(t, local.savedMerge, "no merge state is left pending")
+	require.Nil(t, local.tree, "the working copy tree is not rewritten")
+	require.Empty(t, local.stageAdd)
+}
+
 func TestMerge_Run_ConflictingMerge(t *testing.T) {
 	client, local, _ := setupThreeWaySeed(t, "a\nb\nc\n", "a\nX\nc\n", "a\nY\nc\n")
 	root := t.TempDir()

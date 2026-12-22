@@ -550,7 +550,9 @@ until `add` stages their deletion, and a removed row just leaves the tree
 (the localrepo drops its stat row). `applyThreeWay` (merge, revert, shelf
 apply) drops the decisions on such paths (`withoutBoundaryEntries`: ours is
 kept, no conflict, nothing staged) and stages a clean deletion there
-without removing the file. `Shelve.Create` leaves them out of the
+without removing the file. A clean three-way merge whose result equals the
+current branch's tree (both sides made the same change) reports up to date
+without saving merge state or pushing an empty merge commit. `Shelve.Create` leaves them out of the
 candidates (a shelf holding one could never apply: status keeps listing it
 missing), and `RevisionRestore.Run` and `Conflicts.Resolve` refuse a path
 inside a boundary (`checkTargetsOutsideBoundaries`, after the link check).
