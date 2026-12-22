@@ -229,7 +229,10 @@ server:
    `(target_head, source_head)`), `squash` one commit with the request title,
    `rebase` one commit per source first-parent commit not already contained in
    the merge base (a source that already merged the target does not replay the
-   shared history). Because it is server-side and
+   shared history, and a replay that changes nothing relative to the previous
+   landed tree is skipped instead of creating an empty commit). `merge` and
+   `squash` also land no commit when the merged tree already equals the
+   target's (both sides made the same change). Because it is server-side and
    content-addressed, the merged tree reuses untouched subtrees by hash; only
    truly-merged paths are new rows. The target head and `merge_commit_id` are
    set to the last landed commit.

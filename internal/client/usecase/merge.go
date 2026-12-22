@@ -301,6 +301,12 @@ func (m *Merge) trueMerge(ctx context.Context, root string, url *domain.NipaUrl,
 		}
 		return outcome, nil
 	}
+	if len(applied.Staged) == 0 {
+		// Both sides made the same change: the merge result is already the
+		// current branch's tree. Do not save merge state or push an empty commit.
+		outcome.UpToDate = true
+		return outcome, nil
+	}
 
 	if err := m.localRepo.SaveMergeState(state); err != nil {
 		return nil, err

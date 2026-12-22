@@ -608,8 +608,11 @@ return a 409 naming the paths and nothing lands; `behind_target` only blocks
 blocks a diverged source too), while an ancestor source is `up_to_date`; rebase
 walks the source first-parent history oldest-first, stopping at any commit the
 base already contains, so a source that merged the target does not replay the
-shared history (`rebaseCommitLimit`). Squash uses the request title and creator
-as author;
+shared history (`rebaseCommitLimit`); a replay whose tree equals the previous
+landed tree (e.g. that merge commit) lands no commit instead of an empty one.
+`merge` and `squash` likewise land nothing when the merged tree already equals
+the target's (both sides made the same change). Squash uses the request title
+and creator as author;
 rebase keeps each original commit's author and message. The target branch stays
 protection-aware (admin required) and merged-source deletion is best-effort
 (warn on failure). The SPA merge box picks the strategy plus a delete-source

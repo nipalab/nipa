@@ -151,6 +151,12 @@ func (b *Branch) MergeForMergeRequest(ctx context.Context, projectID snow.ID, ta
 			if prevChanges != nil {
 				req.PathChanges = root.changes.since(prevChanges)
 			}
+			if len(req.PathChanges) == 0 {
+				// Replaying this commit produces the same tree as its parent
+				// (e.g. a source merge commit whose merged target is already
+				// in the new base): land nothing instead of an empty commit.
+				return nil
+			}
 			prevChanges = root.changes
 			req.UserID = step.commit.UserID
 			reqs = append(reqs, req)
@@ -170,6 +176,11 @@ func (b *Branch) MergeForMergeRequest(ctx context.Context, projectID snow.ID, ta
 			message = fmt.Sprintf("Merge branch '%s' into %s", sourceBranch, targetBranch)
 		}
 		req := buildApplyRequest(b.snowNode, projectID, target.ID, target.CommitID, parent2ID, parentHashes, message, "", root)
+		if len(req.PathChanges) == 0 {
+			// The merged tree is already the target's tree (both sides made
+			// the same change): land no empty commit.
+			return nil
+		}
 		req.UserID = opts.Author
 		reqs = append(reqs, req)
 		return nil
@@ -179,6 +190,13 @@ func (b *Branch) MergeForMergeRequest(ctx context.Context, projectID snow.ID, ta
 	}
 	if state == nil {
 		// The source is already contained in the target: nothing to replay.
+		return b.branchRepo.GetByProjectIDAndID(ctx, projectID, target.ID)
+	}
+	if len(reqs) == 0 {
+		// Every replayed commit was empty against the target: nothing to land.
+		if err := b.chunkUploads.RecordStoredChunks(ctx, projectID, stored); err != nil {
+			return nil, err
+		}
 		return b.branchRepo.GetByProjectIDAndID(ctx, projectID, target.ID)
 	}
 	if err := b.ensureMergedWrites(ctx, projectID, state.target, state.current); err != nil {

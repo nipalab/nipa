@@ -398,6 +398,7 @@ var _ = Describe("nipa mr", func() {
 		for _, args := range [][]string{
 			{"mr", "merge", "1"},
 			{"mr", "merge", "1", "--strategy", "merge"},
+			{"mr", "merge", "1", "--strategy", "squash"},
 			{"mr", "merge", "1", "--strategy", "rebase"},
 		} {
 			denied := runNipaAs(dev, devDir, args...)
