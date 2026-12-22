@@ -231,7 +231,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   generic `changeTree.treeRows(files, collapsed)` in tree mode, global
   `nipa.revisionFilesView` via `lib/changesView.ts`, default tree, collapsed
   folders by full path in component state (History keys it per commit); the
-  List/Tree `changes/ViewToggle` is shared with the Changes tab) and the
+  List/Tree `changes/ViewToggle` is shared with the Changes tab; the Commits
+  tab opens a row in `CommitDetail` without `onRevert`/`onTag`/`onBranch`,
+  which hides those buttons, and with `canSelectCommit` limiting parent links
+  to the request's own commits; every tab click remounts it on the list) and the
   `CreateMergeRequest`/`EditMergeRequest`/`SetDraft`/`MergeMergeRequest`/
   `Close`/`Reopen`/`SubmitReview`/`Comment`/`Reply`/`ResolveThread` actions
   (inline line threads through `TextDiff`'s `comments` prop), Conflicts tab

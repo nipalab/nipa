@@ -458,6 +458,7 @@
   "mergeRequestDetail.noCommits": "コミットはありません。",
   "mergeRequestDetail.commits": "コミット",
   "mergeRequestDetail.refreshMergeRequest": "マージリクエストを更新",
+  "mergeRequestDetail.backToCommits": "コミット一覧に戻る",
   "mergeRequestFiles.theBranchesOfThisRequest": "このリクエストのブランチが存在しないため、変更を表示できません。",
   "mergeRequestFiles.loadingChanges": "変更を読み込み中…",
   "mergeRequestFiles.noFileChanges": "ファイルの変更はありません。",

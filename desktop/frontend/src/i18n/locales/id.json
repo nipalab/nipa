@@ -458,6 +458,7 @@
   "mergeRequestDetail.noCommits": "Tidak ada commit.",
   "mergeRequestDetail.commits": "Commit",
   "mergeRequestDetail.refreshMergeRequest": "Segarkan merge request",
+  "mergeRequestDetail.backToCommits": "Kembali ke daftar commit",
   "mergeRequestFiles.theBranchesOfThisRequest": "Branch permintaan ini sudah tidak ada, jadi perubahannya tidak dapat ditampilkan.",
   "mergeRequestFiles.loadingChanges": "Memuat perubahan…",
   "mergeRequestFiles.noFileChanges": "Tidak ada perubahan file.",

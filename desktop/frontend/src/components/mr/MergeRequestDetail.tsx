@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   CircleDot,
@@ -19,6 +20,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { desktop, type Activity, type Check, type MergeRequest, type MergeRequestDetail as Detail } from "@/api/desktop";
+import { CommitDetail } from "@/components/history/CommitDetail";
 import { MergeRequestFiles } from "@/components/mr/MergeRequestFiles";
 import { PeopleBar } from "@/components/mr/PeopleBar";
 import { CommentBox, ThreadCard } from "@/components/mr/ThreadCard";
@@ -81,6 +83,8 @@ export function MergeRequestDetail({ root, number, notify, onSourceDeleted }: De
   const mr = useMergeRequest(root, number, notify, onSourceDeleted);
   const [tab, setTab] = useState<Tab>("conversation");
   const [focusPath, setFocusPath] = useState("");
+  // Counts tab clicks: a new visit remounts the Commits tab on its list.
+  const [visit, setVisit] = useState(0);
   const needsSourceHead = !!mr.detail.data && !mr.detail.data.mergeability.sourceCommitId && !mr.detail.data.request.mergedSourceId;
   const branches = useQuery({ queryKey: ["branches", root], queryFn: () => desktop.branches(root), enabled: needsSourceHead });
 
@@ -141,6 +145,7 @@ export function MergeRequestDetail({ root, number, notify, onSourceDeleted }: De
             onClick={() => {
               setFocusPath("");
               setTab(id);
+              setVisit((v) => v + 1);
             }}
             className={cn("flex items-center gap-1.5 border-b-2 px-2 py-1.5 text-[12px]", tab === id ? "border-accent font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}
           >
@@ -165,7 +170,7 @@ export function MergeRequestDetail({ root, number, notify, onSourceDeleted }: De
             }}
           />
         ) : tab === "commits" ? (
-          <Commits root={root} number={number} />
+          <Commits key={`${root}:${number}:${visit}`} root={root} number={number} />
         ) : (
           <MergeRequestFiles
             root={root}
@@ -479,6 +484,13 @@ function MergeBox({ detail, mr }: { detail: Detail; mr: Actions }) {
 function Commits({ root, number }: { root: string; number: number }) {
   const { t } = useTranslation();
   const commits = useQuery({ queryKey: ["mr", root, number, "commits"], queryFn: () => desktop.mergeRequestCommits(root, number) });
+  const [openId, setOpenId] = useState("");
+  const back = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef("");
+  useEffect(() => {
+    if (openId) back.current?.focus();
+  }, [openId]);
+
   if (commits.isPending) {
     return (
       <Centered>
@@ -486,25 +498,64 @@ function Commits({ root, number }: { root: string; number: number }) {
       </Centered>
     );
   }
-  if (commits.isError) {
+  // A failed refetch keeps the commits already loaded, and the open one.
+  if (!commits.data) {
     return (
       <Centered>
         <AlertTriangle className="size-4 text-danger" /> {errorMessage(commits.error)}
       </Centered>
     );
   }
+  const open = commits.data.find((c) => c.id === openId);
+  // A push can drop the open commit from the request: forget it, so it does
+  // not reopen by itself if a later refetch brings it back.
+  if (openId && !open) setOpenId("");
+  if (open) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="shrink-0 border-b border-border px-2 py-1">
+          <Button
+            ref={back}
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              returnTo.current = openId;
+              setOpenId("");
+            }}
+          >
+            <ArrowLeft />
+            {t("mergeRequestDetail.backToCommits")}
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1">
+          <CommitDetail root={root} commit={open} onSelectCommit={setOpenId} canSelectCommit={(id) => commits.data.some((c) => c.id === id)} />
+        </div>
+      </div>
+    );
+  }
   if (commits.data.length === 0) return <Centered>{t("mergeRequestDetail.noCommits")}</Centered>;
   return (
     <ol className="h-full divide-y divide-border overflow-auto" aria-label={t("mergeRequestDetail.commits")}>
       {commits.data.map((c) => (
-        <li key={c.id} className="flex items-center gap-2 px-4 py-2 text-[12px]">
-          <GitCommit className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{commitTitle(c.message)}</span>
-          <span className="shrink-0 text-muted-foreground">{c.author}</span>
-          <span className="shrink-0 text-muted-foreground" title={c.date}>
-            {timeAgo(c.date)}
-          </span>
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{shortId(c.id)}</span>
+        <li key={c.id}>
+          <button
+            type="button"
+            ref={(el) => {
+              if (!el || returnTo.current !== c.id) return;
+              returnTo.current = "";
+              el.focus();
+            }}
+            onClick={() => setOpenId(c.id)}
+            className="flex w-full cursor-pointer items-center gap-2 px-4 py-2 text-left text-[12px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <GitCommit className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate">{commitTitle(c.message)}</span>
+            <span className="shrink-0 text-muted-foreground">{c.author}</span>
+            <span className="shrink-0 text-muted-foreground" title={c.date}>
+              {timeAgo(c.date)}
+            </span>
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{shortId(c.id)}</span>
+          </button>
         </li>
       ))}
     </ol>

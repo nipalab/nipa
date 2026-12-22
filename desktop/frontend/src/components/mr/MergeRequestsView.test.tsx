@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Activity, FileDiff, MergeRequest, MergeRequestDetail, Thread } from "@/api/desktop";
+import type { Activity, Commit, FileDiff, MergeRequest, MergeRequestDetail, Thread } from "@/api/desktop";
 import { renderWithProviders } from "@/test/render";
 import { MaintenanceProvider, maintenanceState } from "@/hooks/useMaintenance";
 
@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   mergeRequestActivity: vi.fn(),
   mergeRequestCommits: vi.fn(),
   revisionFiles: vi.fn(),
+  commitFiles: vi.fn(),
   lockStatus: vi.fn(),
   branches: vi.fn(),
   createMergeRequest: vi.fn(),
@@ -33,6 +34,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/api/desktop", () => ({ desktop: api }));
 
+import { MergeRequestDetail as MergeRequestPane } from "./MergeRequestDetail";
 import { MergeRequestsView } from "./MergeRequestsView";
 
 const mr = (over: Partial<MergeRequest> = {}): MergeRequest => ({
@@ -631,6 +633,148 @@ describe("MergeRequestDetail", () => {
     await waitFor(() => expect(api.mergeRequest).toHaveBeenCalledWith("/work/game", 11));
     rerender(<MergeRequestsView root="/work/game" branch="art" notify={notify} open={{ number: 12, seq: 2 }} />);
     await waitFor(() => expect(api.mergeRequest).toHaveBeenCalledWith("/work/game", 12));
+  });
+});
+
+describe("MergeRequestDetail commits", () => {
+  const commit = (over: Partial<Commit>): Commit => ({ id: "s2", hash: "h", parents: ["b1"], author: "Ana", email: "", message: "Speed tweak", origin: "", date: "2026-11-05T09:00:00Z", ...over });
+  // s3 merges s2 with x9, which is not part of the request; s2 starts from b1, the merge base.
+  const merge = commit({ id: "s3", parents: ["s2", "x9"], message: "Merge main\n\nKeeps the art branch current" });
+  const speed = commit({});
+
+  beforeEach(() => {
+    api.mergeRequestCommits.mockImplementation(async (_r: string, n: number) => (n === 11 ? [commit({ id: "a1", message: "Mix levels" })] : [merge, speed]));
+    api.commitFiles.mockResolvedValue([textFile, imageFile]);
+  });
+
+  const commitsTab = () => screen.findByRole("tab", { name: /Commits/ });
+  const rows = () => screen.findByRole("list", { name: "Commits" });
+  const row = async (name: RegExp) => within(await rows()).getByRole("button", { name });
+  const backButton = () => screen.findByRole("button", { name: "Back to commits" });
+  const openCommit = async (name: RegExp) => {
+    await userEvent.click(await commitsTab());
+    await userEvent.click(await row(name));
+    await backButton();
+  };
+  // Saving the title refreshes everything about the request.
+  const saveTitle = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Edit title and description" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+
+  it("opens a commit with its files and diff against its first parent", async () => {
+    view();
+    await openCommit(/Merge main/);
+    expect(screen.queryByRole("list", { name: "Commits" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Merge main" })).toBeInTheDocument();
+    expect(screen.getByText("Keeps the art branch current")).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Diff of src/player.go" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Changed files" })).getByTitle("art/hero.png")).toBeInTheDocument();
+    expect(api.commitFiles).toHaveBeenCalledTimes(1);
+    expect(api.commitFiles).toHaveBeenCalledWith("/work/game", "s3", "s2");
+  });
+
+  it("offers no history actions or line comments", async () => {
+    view();
+    await openCommit(/Speed tweak/);
+    await screen.findByRole("table", { name: "Diff of src/player.go" });
+    for (const name of [/^Revert/, /^Tag/, /^Branch/, /^Comment on/]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it.each(["{Enter}", " "])("opens a commit with the keyboard (%j) and returns focus to its row", async (key) => {
+    view();
+    await userEvent.click(await commitsTab());
+    (await row(/Merge main/)).focus();
+    await userEvent.tab();
+    expect(await row(/Speed tweak/)).toHaveFocus();
+    await userEvent.keyboard(key);
+    expect(await backButton()).toHaveFocus();
+    expect(api.commitFiles).toHaveBeenCalledWith("/work/game", "s2", "b1");
+    await userEvent.keyboard(key);
+    expect(await row(/Speed tweak/)).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Back to commits" })).not.toBeInTheDocument();
+  });
+
+  it("returns to the list when the Commits tab is clicked again or left", async () => {
+    view();
+    await openCommit(/Speed tweak/);
+    await userEvent.click(await commitsTab());
+    expect(await row(/Speed tweak/)).toBeInTheDocument();
+    expect(await commitsTab()).toHaveFocus();
+
+    await userEvent.click(await row(/Speed tweak/));
+    await backButton();
+    await userEvent.click(screen.getByRole("tab", { name: /Conversation/ }));
+    await userEvent.click(await commitsTab());
+    expect(await rows()).toBeInTheDocument();
+  });
+
+  it("links only the parents that belong to the request", async () => {
+    view();
+    await openCommit(/Merge main/);
+    expect(screen.getByText("merged x9").tagName).toBe("SPAN");
+    await userEvent.click(screen.getByRole("button", { name: "parent s2" }));
+    expect(await screen.findByRole("heading", { name: "Speed tweak" })).toBeInTheDocument();
+    expect(await backButton()).toHaveFocus();
+    expect(screen.getByText("parent b1").tagName).toBe("SPAN");
+    expect(api.commitFiles).toHaveBeenLastCalledWith("/work/game", "s2", "b1");
+    await userEvent.click(await backButton());
+    expect(await row(/Speed tweak/)).toHaveFocus();
+  });
+
+  it("starts on the list of another merge request", async () => {
+    view();
+    await openCommit(/Speed tweak/);
+    await userEvent.click(within(await list()).getByText("Audio mix"));
+    await userEvent.click(await commitsTab());
+    expect(await row(/Mix levels/)).toBeInTheDocument();
+    expect(screen.queryByText("Speed tweak")).not.toBeInTheDocument();
+  });
+
+  it("drops the open commit when the same pane gets another request", async () => {
+    // Both requests hold the commit, so only the reset keeps it from staying open.
+    api.mergeRequestCommits.mockResolvedValue([speed]);
+    const pane = (number: number) => <MergeRequestPane root="/work/game" number={number} notify={notify} />;
+    const { rerender } = renderWithProviders(pane(12));
+    await openCommit(/Speed tweak/);
+    rerender(pane(11));
+    expect(await row(/Speed tweak/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to commits" })).not.toBeInTheDocument();
+  });
+
+  it("reports a commit whose files cannot be loaded and still goes back", async () => {
+    api.commitFiles.mockRejectedValue(new Error("revision missing"));
+    view();
+    await openCommit(/Speed tweak/);
+    expect(await screen.findByText("revision missing")).toBeInTheDocument();
+    await userEvent.click(await backButton());
+    expect(await rows()).toBeInTheDocument();
+  });
+
+  it("falls back to the list when a push drops the open commit", async () => {
+    view();
+    await openCommit(/Speed tweak/);
+    api.mergeRequestCommits.mockResolvedValue([commit({ id: "s4", message: "Speed tweak, rebased" })]);
+    await saveTitle();
+    expect(await row(/Speed tweak, rebased/)).toBeInTheDocument();
+
+    api.mergeRequestCommits.mockResolvedValue([merge, speed]);
+    await saveTitle();
+    expect(await row(/Merge main/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to commits" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the open commit when refreshing the list fails", async () => {
+    view();
+    await openCommit(/Speed tweak/);
+    api.mergeRequestCommits.mockRejectedValue(new Error("commits offline"));
+    await saveTitle();
+    await waitFor(() => expect(api.mergeRequestCommits).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Speed tweak" })).toBeInTheDocument();
+    expect(screen.queryByText("commits offline")).not.toBeInTheDocument();
   });
 });
 
