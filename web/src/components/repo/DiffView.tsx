@@ -1,4 +1,5 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Banner, Button, Checkbox, Stack, Text, Textarea } from '@primer/react'
 import {
   ChevronDownIcon,
@@ -7,18 +8,22 @@ import {
   FileDiffIcon,
   FileMovedIcon,
   FileRemovedIcon,
+  PlusIcon,
 } from '@primer/octicons-react'
 import type { DiffFileResponse, DiffHunkResponse, DiffLineResponse, ThreadResponse } from '../../api/models'
 import { ErrorBanner, Mono } from '../ui'
 import { ThreadCard } from './ThreadCard'
+import { initialViewMode, lineNumberDigits, splitRows, unifiedRows } from './diffRows'
+import type { DiffRow, LineRow, ViewMode } from './diffRows'
+import { baseName } from './fileTree'
+import type { CodeSegment } from './highlight'
+import { useDiffHighlight } from './useDiffHighlight'
 
 export interface DiffAnchor {
   filePath: string
   oldLine?: number
   newLine?: number
 }
-
-type ViewMode = 'split' | 'unified'
 
 // countPrefix marks line counts the server estimated because the file was too
 // large to diff.
@@ -28,23 +33,7 @@ export function countPrefix(approximate: boolean | undefined): string {
 
 const APPROX_COUNTS_TITLE = 'Estimated: the file is too large to diff'
 
-interface LineRow {
-  kind: 'line'
-  left?: DiffLineResponse
-  right?: DiffLineResponse
-}
-
-interface HunkRow {
-  kind: 'hunk'
-  hunk: DiffHunkResponse
-}
-
-type Row = LineRow | HunkRow
-
-const ADD_BG = 'var(--bgColor-success-muted)'
-const REMOVE_BG = 'var(--bgColor-danger-muted)'
-const EMPTY_BG = 'var(--bgColor-neutral-muted)'
-const CONTEXT_BG = 'transparent'
+const noHunks: DiffHunkResponse[] = []
 
 // GitHub-style status icon for a changed file.
 export function FileStatusIcon({ status }: { status: string }) {
@@ -77,16 +66,36 @@ export function FileStatusIcon({ status }: { status: string }) {
   }
 }
 
-function lineBackground(line: DiffLineResponse | undefined, side: 'left' | 'right'): string {
-  if (!line) return EMPTY_BG
-  if (side === 'left') return line.kind === 'remove' ? REMOVE_BG : CONTEXT_BG
-  return line.kind === 'add' ? ADD_BG : CONTEXT_BG
+// The class that tints a cell; the +/- marker comes from the same class, so
+// copying code never picks it up.
+function kindClass(line: DiffLineResponse | undefined): string {
+  if (!line) return 'nipa-diff-empty'
+  if (line.kind === 'add') return 'nipa-diff-add'
+  if (line.kind === 'remove') return 'nipa-diff-remove'
+  return 'nipa-diff-context'
 }
 
-function sign(kind: string | undefined): string {
-  if (kind === 'add') return '+'
-  if (kind === 'remove') return '-'
-  return ' '
+function gutterStyle(hunks: DiffHunkResponse[]): CSSProperties {
+  return { '--nipa-diff-digits': lineNumberDigits(hunks) } as CSSProperties
+}
+
+function CodeText({ line, segments }: { line: DiffLineResponse; segments?: CodeSegment[] }) {
+  return (
+    <>
+      {segments
+        ? segments.map((segment, index) =>
+            segment.style ? (
+              <span key={index} style={segment.style}>
+                {segment.text}
+              </span>
+            ) : (
+              segment.text
+            ),
+          )
+        : line.text}
+      {line.no_newline && <span className="nipa-diff-no-newline"> \ No newline at end of file</span>}
+    </>
+  )
 }
 
 // ThreadCodeContext renders a few diff lines around an inline thread's anchor,
@@ -107,7 +116,6 @@ export function ThreadCodeContext({
   radius?: number
 }) {
   const file = files.find((entry) => entry.path === filePath || Boolean(filePath && entry.old_path === filePath))
-  if (!file || file.binary) return null
 
   const isAnchor = (line: DiffLineResponse) => {
     if (side === 'left' && oldLine !== undefined) return line.old_line === oldLine
@@ -115,98 +123,35 @@ export function ThreadCodeContext({
     if (oldLine !== undefined) return line.old_line === oldLine
     return false
   }
-  const hunk = (file.hunks ?? []).find((entry) => entry.lines.some(isAnchor))
+  const hunk = file && !file.binary ? file.hunks?.find((entry) => entry.lines.some(isAnchor)) : undefined
+  const hunks = useMemo(() => (hunk ? [hunk] : noHunks), [hunk])
+  const tokens = useDiffHighlight(hunks, file?.path ?? '')
   if (!hunk) return null
-  const lines = hunk.lines
-  const index = lines.findIndex(isAnchor)
-  if (index < 0) return null
 
+  const index = hunk.lines.findIndex(isAnchor)
   const start = Math.max(0, index - radius)
-  const window = lines.slice(start, Math.min(lines.length, index + radius + 1))
+  const window = hunk.lines.slice(start, index + radius + 1)
   return (
-    <div
-      style={{
-        border: '1px solid var(--borderColor-muted)',
-        borderRadius: 4,
-        overflow: 'hidden',
-        fontSize: 12,
-        lineHeight: 1.5,
-      }}
-    >
+    <div className="nipa-code nipa-diff-snippet" style={gutterStyle(hunks)}>
       {window.map((line, offset) => {
-        const anchor = start + offset === index
+        const kind = kindClass(line)
+        const segments = (line.kind === 'remove' ? tokens?.old : tokens?.new)?.get(line)
         return (
           <div
             key={`${line.old_line ?? 'x'}-${line.new_line ?? 'x'}-${offset}`}
-            style={{
-              display: 'flex',
-              background: lineBackground(line, line.kind === 'remove' ? 'left' : 'right'),
-              boxShadow: anchor ? 'inset 2px 0 0 var(--fgColor-accent)' : undefined,
-            }}
+            className="nipa-diff-snippet-line"
+            data-anchor={start + offset === index || undefined}
           >
-            <span
-              style={{
-                width: 44,
-                textAlign: 'right',
-                padding: '0 6px',
-                color: 'var(--fgColor-muted)',
-                userSelect: 'none',
-              }}
-            >
-              {line.old_line ?? ''}
+            <span className={`nipa-diff-num ${kind}`}>{line.old_line ?? ''}</span>
+            <span className={`nipa-diff-num ${kind}`}>{line.new_line ?? ''}</span>
+            <span className={`nipa-diff-code ${kind}`}>
+              <CodeText line={line} segments={segments} />
             </span>
-            <span
-              style={{
-                width: 44,
-                textAlign: 'right',
-                padding: '0 6px',
-                color: 'var(--fgColor-muted)',
-                userSelect: 'none',
-              }}
-            >
-              {line.new_line ?? ''}
-            </span>
-            <span style={{ width: 14, color: 'var(--fgColor-muted)', userSelect: 'none' }}>{sign(line.kind)}</span>
-            <span style={{ whiteSpace: 'pre', paddingRight: 8 }}>{line.text}</span>
           </div>
         )
       })}
     </div>
   )
-}
-
-// buildRows turns a hunk's line stream into split-view rows: a remove run is
-// paired one-to-one with the add run that follows it, the shorter side is
-// padded, and context lines sit on both sides of one row.
-function buildRows(hunks: DiffHunkResponse[]): Row[] {
-  const rows: Row[] = []
-  for (const hunk of hunks) {
-    rows.push({ kind: 'hunk', hunk })
-    let i = 0
-    while (i < hunk.lines.length) {
-      const line = hunk.lines[i]
-      if (line.kind === 'context') {
-        rows.push({ kind: 'line', left: line, right: line })
-        i++
-        continue
-      }
-      const removes: DiffLineResponse[] = []
-      const adds: DiffLineResponse[] = []
-      while (i < hunk.lines.length && hunk.lines[i].kind === 'remove') {
-        removes.push(hunk.lines[i])
-        i++
-      }
-      while (i < hunk.lines.length && hunk.lines[i].kind === 'add') {
-        adds.push(hunk.lines[i])
-        i++
-      }
-      const pairs = Math.max(removes.length, adds.length)
-      for (let j = 0; j < pairs; j++) {
-        rows.push({ kind: 'line', left: removes[j], right: adds[j] })
-      }
-    }
-  }
-  return rows
 }
 
 function threadOnLeft(thread: ThreadResponse, line: DiffLineResponse | undefined): boolean {
@@ -255,30 +200,14 @@ function DraftComment({
   const [body, setBody] = useState('')
   const target = `${anchor.filePath}:${anchor.newLine ?? anchor.oldLine ?? '?'}`
   return (
-    <div
-      style={{
-        border: '1px solid var(--borderColor-default)',
-        borderRadius: 6,
-        overflow: 'hidden',
-        background: 'var(--bgColor-default)',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '6px 12px',
-          background: 'var(--bgColor-muted)',
-          borderBottom: '1px solid var(--borderColor-muted)',
-        }}
-      >
-        <Text style={{ fontSize: 12, fontWeight: 600 }}>Write</Text>
-        <Text style={{ fontSize: 12, color: 'var(--fgColor-muted)' }}>
+    <div className="nipa-diff-draft">
+      <div className="nipa-diff-draft-header">
+        <strong>Write</strong>
+        <span>
           a comment on <Mono>{target}</Mono>
-        </Text>
+        </span>
       </div>
-      <div style={{ padding: 8 }}>
+      <div className="nipa-diff-draft-body">
         <Textarea
           block
           autoFocus
@@ -288,20 +217,18 @@ function DraftComment({
           onChange={(event) => setBody(event.target.value)}
         />
         <ErrorBanner error={error} title="Could not post comment" />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+        <div className="nipa-diff-draft-actions">
           <Button size="small" onClick={onCancel}>
             Cancel
           </Button>
-          <span style={{ marginLeft: 'auto' }}>
-            <Button
-              size="small"
-              variant="primary"
-              disabled={busy || !body.trim()}
-              onClick={() => onSubmit(anchor, body.trim())}
-            >
-              Comment
-            </Button>
-          </span>
+          <Button
+            size="small"
+            variant="primary"
+            disabled={busy || !body.trim()}
+            onClick={() => onSubmit(anchor, body.trim())}
+          >
+            Comment
+          </Button>
         </div>
       </div>
     </div>
@@ -310,85 +237,57 @@ function DraftComment({
 
 function CommentButton({ onClick, label }: { onClick: () => void; label: string }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title="Add a comment"
-      onClick={onClick}
-      style={{
-        border: '1px solid var(--borderColor-default)',
-        borderRadius: 4,
-        background: 'var(--bgColor-default)',
-        color: 'var(--fgColor-muted)',
-        cursor: 'pointer',
-        fontFamily: 'var(--fontStack-monospace)',
-        lineHeight: '16px',
-        padding: '0 4px',
-      }}
-    >
-      +
+    <button type="button" className="nipa-diff-comment" aria-label={label} title="Add a comment" onClick={onClick}>
+      <PlusIcon size={14} />
     </button>
   )
 }
 
-function LineCell({
+function CodeCell({
   line,
-  side,
-  canComment,
+  segments,
+  commentLabel,
   onComment,
 }: {
   line: DiffLineResponse | undefined
-  side: 'left' | 'right'
-  canComment: boolean
+  segments?: CodeSegment[]
+  commentLabel?: string
   onComment: (line: DiffLineResponse) => void
 }) {
-  const number = side === 'left' ? line?.old_line : line?.new_line
+  return (
+    <td className={`nipa-diff-code ${kindClass(line)}`}>
+      {line && commentLabel && <CommentButton label={commentLabel} onClick={() => onComment(line)} />}
+      {line && <CodeText line={line} segments={segments} />}
+    </td>
+  )
+}
+
+function NumberCell({ line, number }: { line: DiffLineResponse | undefined; number: number | undefined }) {
+  return <td className={`nipa-diff-num ${kindClass(line)}`}>{number ?? ''}</td>
+}
+
+// The folder is muted so the file name stands out. Long paths wrap, at a slash
+// when they can.
+function FilePath({ path }: { path: string }) {
+  const name = baseName(path)
   return (
     <>
-      <td
-        style={{
-          background: lineBackground(line, side),
-          padding: '0 4px',
-          textAlign: 'right',
-          color: 'var(--fgColor-muted)',
-          userSelect: 'none',
-          whiteSpace: 'nowrap',
-          width: 48,
-        }}
-      >
-        {number ?? ''}
-      </td>
-      <td
-        style={{
-          background: lineBackground(line, side),
-          padding: '0 4px',
-          width: 14,
-          userSelect: 'none',
-        }}
-      >
-        {line ? sign(line.kind) : ''}
-      </td>
-      <td
-        style={{
-          background: lineBackground(line, side),
-          padding: '0 6px',
-          whiteSpace: 'pre',
-          width: '50%',
-        }}
-      >
-        {line?.text}
-        {line?.no_newline && (
-          <span style={{ color: 'var(--fgColor-muted)', fontStyle: 'italic' }}> \ No newline at end of file</span>
-        )}
-        {canComment && line && (
-          <span style={{ float: 'right' }}>
-            <CommentButton
-              label={`Comment on ${side} line ${number}`}
-              onClick={() => onComment(line)}
-            />
-          </span>
-        )}
-      </td>
+      <span className="nipa-diff-path-dir">
+        {path
+          .slice(0, path.length - name.length)
+          .split('/')
+          .map((part, index) => (
+            <Fragment key={index}>
+              {index > 0 && (
+                <>
+                  /<wbr />
+                </>
+              )}
+              {part}
+            </Fragment>
+          ))}
+      </span>
+      {name}
     </>
   )
 }
@@ -444,64 +343,71 @@ export function DiffFile({
   const fileThreads = threads.filter((thread) => threadMatchesFile(thread, file))
   const openCount = fileThreads.filter((thread) => !thread.resolved).length
 
-  let rows = buildRows(file.hunks ?? [])
-  if (onlyOpenThreads) {
-    rows = rows.filter(
-      (row) => row.kind === 'line' && threadsOnRow(threads, file, row).some((thread) => !thread.resolved),
-    )
-  }
+  const hunks = file.hunks ?? noHunks
+  const showsLines = !collapsed && !file.binary && !file.too_large
+  const tokens = useDiffHighlight(hunks, file.path, showsLines)
+  const allRows = useMemo(() => {
+    if (!showsLines) return []
+    return mode === 'split' ? splitRows(hunks) : unifiedRows(hunks)
+  }, [showsLines, mode, hunks])
+  const rows = onlyOpenThreads
+    ? allRows.filter((row) => row.kind === 'line' && threadsOnRow(fileThreads, file, row).some((thread) => !thread.resolved))
+    : allRows
 
-  const anchorForLine = (line: DiffLineResponse, side: 'left' | 'right'): DiffAnchor => {
-    if (side === 'left' && line.kind === 'remove') {
-      return { filePath: file.path, oldLine: line.old_line }
+  // Collapsing from the sticky header would leave the reader far down the page;
+  // bring the collapsed file back to the top so the next one follows it.
+  const card = useRef<HTMLDivElement>(null)
+  const wasCollapsed = useRef(collapsed)
+  useLayoutEffect(() => {
+    if (collapsed && !wasCollapsed.current && card.current && card.current.getBoundingClientRect().top < 0) {
+      card.current.scrollIntoView({ block: 'start' })
     }
-    return { filePath: file.path, newLine: line.new_line }
-  }
+    wasCollapsed.current = collapsed
+  }, [collapsed])
+
+  const startThread = (line: DiffLineResponse) =>
+    onStartThread?.(
+      line.kind === 'remove'
+        ? { filePath: file.path, oldLine: line.old_line }
+        : { filePath: file.path, newLine: line.new_line },
+    )
 
   const header = (
-    <div
-      style={{
-        padding: '6px 12px',
-        borderBottom: collapsed ? undefined : '1px solid var(--borderColor-muted)',
-        display: 'flex',
-        gap: 8,
-        alignItems: 'center',
-        background: 'var(--bgColor-muted)',
-      }}
-    >
+    <div className="nipa-diff-header" data-collapsed={collapsed || undefined}>
       {onToggleCollapsed && (
         <button
           type="button"
+          className="nipa-diff-toggle"
           aria-label={collapsed ? `Expand ${file.path}` : `Collapse ${file.path}`}
           onClick={onToggleCollapsed}
-          style={{
-            border: 'none',
-            background: 'transparent',
-            color: 'var(--fgColor-muted)',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            padding: 0,
-          }}
         >
           {collapsed ? <ChevronRightIcon /> : <ChevronDownIcon />}
         </button>
       )}
       <FileStatusIcon status={file.status} />
-      <Mono>{file.old_path ? `${file.old_path} → ${file.path}` : file.path}</Mono>{' '}
+      <span className="nipa-diff-path">
+        {file.old_path && (
+          <>
+            <FilePath path={file.old_path} />
+            <span className="nipa-diff-path-dir"> → </span>
+          </>
+        )}
+        <FilePath path={file.path} />
+      </span>
       {!file.binary && (
-        <span title={file.counts_approximate ? APPROX_COUNTS_TITLE : undefined}>
-          <Text style={{ color: 'var(--fgColor-success)' }}>
+        <span className="nipa-diff-counts" title={file.counts_approximate ? APPROX_COUNTS_TITLE : undefined}>
+          <span className="nipa-diff-additions">
             {countPrefix(file.counts_approximate)}+{file.additions}
-          </Text>{' '}
-          <Text style={{ color: 'var(--fgColor-danger)' }}>
+          </span>{' '}
+          <span className="nipa-diff-deletions">
             {countPrefix(file.counts_approximate)}-{file.deletions}
-          </Text>
+          </span>
         </span>
       )}
       {openCount > 0 && (
-        <Text style={{ color: 'var(--fgColor-muted)', fontSize: 12 }}>
+        <span className="nipa-diff-open-threads">
           {openCount} open thread{openCount === 1 ? '' : 's'}
-        </Text>
+        </span>
       )}
       {fileThreads.length > 0 && (
         <Button size="small" variant="invisible" onClick={() => setOnlyOpenThreads((value) => !value)}>
@@ -509,67 +415,24 @@ export function DiffFile({
         </Button>
       )}
       {onToggleViewed && (
-        <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <label className="nipa-diff-viewed" data-checked={viewed || undefined}>
           <Checkbox
             checked={Boolean(viewed)}
             aria-label={`Viewed ${file.path}`}
             onChange={(event) => onToggleViewed(event.target.checked)}
           />
-          <Text style={{ fontSize: 12, color: 'var(--fgColor-muted)' }}>Viewed</Text>
-        </span>
+          Viewed
+        </label>
       )}
     </div>
   )
 
-  if (file.binary) {
-    return (
-      <div
-        id={`file-${file.path}`}
-        style={{ border: '1px solid var(--borderColor-default)', borderRadius: 6, overflow: 'hidden', scrollMarginTop: 16 }}
-      >
-        {header}
-        <Text as="p" style={{ padding: 12, color: 'var(--fgColor-muted)' }}>
-          Binary file, no diff shown.
-        </Text>
-      </div>
-    )
-  }
-
-  if (collapsed) {
-    return (
-      <div
-        id={`file-${file.path}`}
-        style={{ border: '1px solid var(--borderColor-default)', borderRadius: 6, overflow: 'hidden', scrollMarginTop: 16 }}
-      >
-        {header}
-      </div>
-    )
-  }
-
-  if (file.too_large) {
-    return (
-      <div
-        id={`file-${file.path}`}
-        style={{ border: '1px solid var(--borderColor-default)', borderRadius: 6, overflow: 'hidden', scrollMarginTop: 16 }}
-      >
-        {header}
-        <div style={{ padding: 12 }}>
-          <Banner variant="info" title="Diff too large to display">
-            This file has too many lines or changes to diff here
-            {file.counts_approximate ? ', so its line counts are estimates' : ''}. Compare it locally with{' '}
-            <Mono>nipa diff</Mono>.
-          </Banner>
-        </div>
-      </div>
-    )
-  }
-
   const threadRows = (row: LineRow) => {
-    const anchored = threadsOnRow(threads, file, row)
+    const anchored = threadsOnRow(fileThreads, file, row)
     const draft = draftAnchor && rowHasDraft(draftAnchor, file, row) ? draftAnchor : null
     if (anchored.length === 0 && !draft) return null
     return (
-      <div style={{ padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="nipa-diff-threads">
         {anchored.map((thread) => (
           <ThreadCard
             key={thread.id}
@@ -599,19 +462,50 @@ export function DiffFile({
     )
   }
 
-  const splitRow = (row: Row, index: number) => {
+  const columns = mode === 'split' ? 4 : 3
+
+  const lineCells = (row: LineRow) => {
+    if (mode === 'split') {
+      const { left, right } = row
+      return (
+        <>
+          <NumberCell line={left} number={left?.old_line} />
+          <CodeCell
+            line={left}
+            segments={left && tokens?.old.get(left)}
+            commentLabel={canComment && left?.kind === 'remove' ? `Comment on left line ${left.old_line}` : undefined}
+            onComment={startThread}
+          />
+          <NumberCell line={right} number={right?.new_line} />
+          <CodeCell
+            line={right}
+            segments={right && tokens?.new.get(right)}
+            commentLabel={canComment ? `Comment on right line ${right?.new_line}` : undefined}
+            onComment={startThread}
+          />
+        </>
+      )
+    }
+    const line = row.right ?? row.left
+    return (
+      <>
+        <NumberCell line={line} number={line?.old_line} />
+        <NumberCell line={line} number={line?.new_line} />
+        <CodeCell
+          line={line}
+          segments={line && (row.right ? tokens?.new : tokens?.old)?.get(line)}
+          commentLabel={canComment ? `Comment on line ${line?.new_line ?? line?.old_line ?? ''}` : undefined}
+          onComment={startThread}
+        />
+      </>
+    )
+  }
+
+  const tableRow = (row: DiffRow, index: number) => {
     if (row.kind === 'hunk') {
       return (
         <tr key={`hunk-${index}`}>
-          <td
-            colSpan={6}
-            style={{
-              background: 'var(--bgColor-inset)',
-              color: 'var(--fgColor-muted)',
-              padding: '2px 8px',
-              fontFamily: 'var(--fontStack-monospace)',
-            }}
-          >
+          <td colSpan={columns} className="nipa-diff-hunk">
             @@ -{row.hunk.old_start},{row.hunk.old_lines} +{row.hunk.new_start},{row.hunk.new_lines} @@
           </td>
         </tr>
@@ -620,23 +514,10 @@ export function DiffFile({
     const rowThreads = threadRows(row)
     return (
       <Fragment key={`row-${index}`}>
-        <tr>
-          <LineCell
-            line={row.left}
-            side="left"
-            canComment={canComment && row.left !== undefined && row.left.kind === 'remove'}
-            onComment={(line) => onStartThread?.(anchorForLine(line, 'left'))}
-          />
-          <LineCell
-            line={row.right}
-            side="right"
-            canComment={canComment && row.right !== undefined}
-            onComment={(line) => onStartThread?.(anchorForLine(line, 'right'))}
-          />
-        </tr>
+        <tr>{lineCells(row)}</tr>
         {rowThreads && (
           <tr>
-            <td colSpan={6} style={{ padding: 0, borderTop: '1px solid var(--borderColor-muted)' }}>
+            <td colSpan={columns} className="nipa-diff-thread-cell">
               {rowThreads}
             </td>
           </tr>
@@ -645,129 +526,40 @@ export function DiffFile({
     )
   }
 
-  const unifiedRow = (row: Row, index: number) => {
-    if (row.kind === 'hunk') {
+  const body = (): ReactNode => {
+    if (collapsed) return null
+    if (file.binary) return <p className="nipa-diff-note">Binary file, no diff shown.</p>
+    if (file.too_large) {
       return (
-        <tr key={`hunk-${index}`}>
-          <td
-            colSpan={4}
-            style={{
-              background: 'var(--bgColor-inset)',
-              color: 'var(--fgColor-muted)',
-              padding: '2px 8px',
-              fontFamily: 'var(--fontStack-monospace)',
-            }}
-          >
-            @@ -{row.hunk.old_start},{row.hunk.old_lines} +{row.hunk.new_start},{row.hunk.new_lines} @@
-          </td>
-        </tr>
+        <div className="nipa-diff-banner">
+          <Banner variant="info" title="Diff too large to display">
+            <span>
+              This file has too many lines or changes to diff here
+              {file.counts_approximate ? ', so its line counts are estimates' : ''}. Compare it locally with{' '}
+              <Mono>nipa diff</Mono>.
+            </span>
+          </Banner>
+        </div>
       )
     }
-    const rowThreads = threadRows(row)
-    const cell = (line: DiffLineResponse | undefined) => (
-      <>
-        <td
-          style={{
-            background: lineBackground(line, 'left'),
-            padding: '0 4px',
-            textAlign: 'right',
-            color: 'var(--fgColor-muted)',
-            userSelect: 'none',
-            whiteSpace: 'nowrap',
-            width: 48,
-          }}
-        >
-          {line?.old_line ?? ''}
-        </td>
-        <td
-          style={{
-            background: lineBackground(line, 'left'),
-            padding: '0 4px',
-            textAlign: 'right',
-            color: 'var(--fgColor-muted)',
-            userSelect: 'none',
-            whiteSpace: 'nowrap',
-            width: 48,
-          }}
-        >
-          {line?.new_line ?? ''}
-        </td>
-        <td
-          style={{
-            background: lineBackground(line, 'left'),
-            padding: '0 4px',
-            width: 14,
-            userSelect: 'none',
-          }}
-        >
-          {line ? sign(line.kind) : ''}
-        </td>
-        <td
-          style={{
-            background: lineBackground(line, 'left'),
-            padding: '0 6px',
-            whiteSpace: 'pre',
-          }}
-        >
-          {line?.text}
-          {line?.no_newline && (
-            <span style={{ color: 'var(--fgColor-muted)', fontStyle: 'italic' }}> \ No newline at end of file</span>
-          )}
-          {canComment && line && (
-            <span style={{ float: 'right' }}>
-              <CommentButton
-                label={`Comment on line ${line.new_line ?? line.old_line ?? ''}`}
-                onClick={() =>
-                  onStartThread?.(
-                    line.kind === 'remove'
-                      ? { filePath: file.path, oldLine: line.old_line }
-                      : { filePath: file.path, newLine: line.new_line },
-                  )
-                }
-              />
-            </span>
-          )}
-        </td>
-      </>
-    )
+    if (rows.length === 0) return <p className="nipa-diff-note">No lines to show.</p>
     return (
-      <Fragment key={`row-${index}`}>
-        {row.left === row.right ? (
-          <tr>{cell(row.left)}</tr>
-        ) : (
-          <>
-            <tr>{cell(row.left)}</tr>
-            <tr>{cell(row.right)}</tr>
-          </>
-        )}
-        {rowThreads && (
-          <tr>
-            <td colSpan={4} style={{ padding: 0, borderTop: '1px solid var(--borderColor-muted)' }}>
-              {rowThreads}
-            </td>
-          </tr>
-        )}
-      </Fragment>
+      <table className={`nipa-code nipa-diff-table nipa-diff-${mode}`} style={gutterStyle(hunks)}>
+        <colgroup>
+          <col className="nipa-diff-num-col" />
+          {mode === 'split' && <col />}
+          <col className="nipa-diff-num-col" />
+          <col />
+        </colgroup>
+        <tbody>{rows.map(tableRow)}</tbody>
+      </table>
     )
   }
 
   return (
-    <div
-      id={`file-${file.path}`}
-      style={{ border: '1px solid var(--borderColor-default)', borderRadius: 6, overflow: 'hidden', scrollMarginTop: 16 }}
-    >
+    <div ref={card} id={`file-${file.path}`} className="nipa-diff-file">
       {header}
-      {rows.length === 0 ? (
-        <Text as="p" style={{ padding: 12, color: 'var(--fgColor-muted)' }}>
-          No lines to show.
-        </Text>
-      ) : (
-        <div style={{ overflowX: 'auto', fontSize: 12, lineHeight: 1.4 }}>
-          <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <tbody>{rows.map((row, index) => (mode === 'split' ? splitRow(row, index) : unifiedRow(row, index)))}</tbody>
-          </table>
-        </div>
-      )}
+      {body()}
     </div>
   )
 }
@@ -809,7 +601,7 @@ export function DiffView({
   onDeleteThread?: (threadId: string) => void
   canAdmin?: boolean
 }) {
-  const [mode, setMode] = useState<ViewMode>('split')
+  const [mode, setMode] = useState<ViewMode>(initialViewMode)
 
   if (files.length === 0) {
     return (

@@ -8,17 +8,7 @@ export function CodeView({ code, path }: { code: string; path: string }) {
   return (
     <Highlight theme={githubDarkTheme} code={trimmed} language={language}>
       {({ tokens, getLineProps, getTokenProps }) => (
-        <pre
-          style={{
-            margin: 0,
-            padding: '16px 0',
-            overflowX: 'auto',
-            fontSize: 12.5,
-            lineHeight: '20px',
-            fontFamily: 'var(--fontStack-monospace)',
-            background: 'transparent',
-          }}
-        >
+        <pre className="nipa-code" style={{ margin: 0, padding: '16px 0', overflowX: 'auto' }}>
           {tokens.map((line, index) => {
             const lineProps = getLineProps({ line })
             return (

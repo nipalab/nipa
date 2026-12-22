@@ -358,8 +358,14 @@ inline comments or reviews refreshes the shared thread list, so both tabs and
 the overview stay in sync.
 
 The diff renderer (`web/src/components/repo/DiffView.tsx`) renders hunks
-**side by side by default** with a Unified/Split toggle, and is shared with
-the commit detail page. Review comments float directly under their anchored
+**side by side by default** (unified on phones) with a Unified/Split toggle,
+and is shared with the commit detail and compare pages. Code is monospace 13px
+on a 20px line, the same as the blob viewer; the two split halves are always
+equal and long lines wrap. Known languages get syntax colours once Prism has
+loaded, except in very large files, which stay plain. Each file's header stays
+at the top while its diff scrolls, and ticking **Viewed** also collapses the
+file (unticking expands it). The button to comment on a line appears on hover
+or keyboard focus, and always on touch screens. Review comments float directly under their anchored
 line: each thread card (`web/src/components/repo/ThreadCard.tsx`) supports
 inline reply, resolve/reopen and edit/delete of your own comments, and a new
 comment opens a composer in place. Files can be filtered to the lines that

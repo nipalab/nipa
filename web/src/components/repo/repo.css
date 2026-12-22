@@ -1,3 +1,12 @@
+/* Primer's stack with Noto Sans Mono and DejaVu Sans Mono added ahead of
+   Liberation Mono, the Courier-like font it gives most Linux machines. macOS
+   and Windows match an earlier entry, as before. main.tsx must import this file
+   after the Primer CSS. */
+:root {
+  --fontStack-monospace: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Noto Sans Mono", "DejaVu Sans Mono",
+    "Liberation Mono", monospace;
+}
+
 .nipa-markdown {
   color: var(--fgColor-default);
   font-size: 15px;
@@ -121,6 +130,18 @@
   background: var(--borderColor-default);
   border: 0;
   margin: 24px 0;
+}
+
+/* Code everywhere (blob view, diffs, thread snippets) shares one size. */
+.nipa-code {
+  --nipa-code-size: 13px;
+  --nipa-code-line: 20px;
+  background: transparent;
+  color: var(--fgColor-default);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--nipa-code-size);
+  line-height: var(--nipa-code-line);
+  tab-size: 4;
 }
 
 .nipa-code-line:hover {
@@ -538,6 +559,95 @@
 .nipa-changes-sidebar {
   position: sticky;
   top: 16px;
+  min-width: 0;
+}
+
+.nipa-changes-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.nipa-changes-panel-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  background: var(--bgColor-muted);
+  border-bottom: 1px solid var(--borderColor-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nipa-changes-list {
+  min-height: 0;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.nipa-changes-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fgColor-default);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  text-decoration: none;
+}
+
+.nipa-changes-folder {
+  gap: 6px;
+  cursor: pointer;
+}
+
+.nipa-changes-folder:disabled {
+  cursor: default;
+}
+
+.nipa-changes-row:hover:not(:disabled) {
+  background: var(--control-transparent-bgColor-hover);
+}
+
+.nipa-changes-row:focus-visible {
+  outline: 2px solid var(--borderColor-accent-emphasis);
+  outline-offset: -2px;
+}
+
+.nipa-changes-row[data-viewed='true'] {
+  opacity: 0.6;
+}
+
+.nipa-changes-row-icon {
+  display: inline-flex;
+  color: var(--fgColor-muted);
+}
+
+.nipa-changes-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nipa-changes-row-count {
+  flex-shrink: 0;
+  color: var(--fgColor-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .nipa-changes-main {
@@ -547,6 +657,20 @@
   min-width: 0;
 }
 
+.nipa-changes-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--borderColor-muted);
+  font-size: 14px;
+}
+
+.nipa-changes-filter {
+  flex: 0 1 240px;
+}
+
 @media (max-width: 900px) {
   .nipa-changes-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -554,6 +678,372 @@
 
   .nipa-changes-sidebar {
     position: static;
+  }
+
+  .nipa-changes-panel {
+    max-height: 40vh;
+  }
+}
+
+/* One changed file. overflow: clip rounds the corners without becoming a scroll
+   container, which would keep the header from sticking to the page. */
+.nipa-diff-file {
+  isolation: isolate;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  overflow: hidden;
+  overflow: clip;
+  scroll-margin-top: 16px;
+}
+
+.nipa-diff-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  background: var(--bgColor-muted);
+  border-bottom: 1px solid var(--borderColor-default);
+  font-size: 14px;
+}
+
+.nipa-diff-header[data-collapsed='true'] {
+  border-bottom: 0;
+}
+
+.nipa-diff-header > * {
+  flex-shrink: 0;
+}
+
+.nipa-diff-toggle {
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fgColor-muted);
+  cursor: pointer;
+}
+
+.nipa-diff-toggle:hover {
+  background: var(--control-transparent-bgColor-hover);
+  color: var(--fgColor-default);
+}
+
+.nipa-diff-header > .nipa-diff-path {
+  flex-shrink: 1;
+  min-width: 0;
+  font-family: var(--fontStack-monospace);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.nipa-diff-path-dir {
+  color: var(--fgColor-muted);
+  font-weight: 400;
+}
+
+.nipa-diff-counts {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nipa-diff-additions {
+  color: var(--fgColor-success);
+}
+
+.nipa-diff-deletions {
+  color: var(--fgColor-danger);
+}
+
+.nipa-diff-open-threads {
+  color: var(--fgColor-muted);
+  font-size: 13px;
+}
+
+.nipa-diff-viewed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.nipa-diff-viewed:hover {
+  background: var(--control-transparent-bgColor-hover);
+}
+
+.nipa-diff-viewed[data-checked='true'] {
+  border-color: var(--borderColor-accent-muted);
+  background: var(--bgColor-accent-muted);
+}
+
+.nipa-diff-note {
+  margin: 0;
+  padding: 16px;
+  color: var(--fgColor-muted);
+  font-size: 14px;
+}
+
+.nipa-diff-banner {
+  padding: 12px;
+}
+
+.nipa-diff-table,
+.nipa-diff-snippet {
+  /* Room for the widest line number plus the cell's padding. */
+  --nipa-diff-gutter: calc(var(--nipa-diff-digits) * 1ch + 20px);
+}
+
+/* Fixed layout: the split sides share the width equally whatever they hold. */
+.nipa-diff-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.nipa-diff-num-col {
+  width: var(--nipa-diff-gutter);
+}
+
+.nipa-diff-num {
+  padding: 0 10px 0 4px;
+  color: var(--fgColor-muted);
+  font-size: 12px;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.nipa-diff-code {
+  position: relative;
+  padding: 0 12px 0 26px;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nipa-diff-split .nipa-diff-num:nth-child(3) {
+  border-left: 1px solid var(--borderColor-muted);
+}
+
+.nipa-diff-add {
+  background: var(--diffBlob-additionLine-bgColor);
+}
+
+.nipa-diff-remove {
+  background: var(--diffBlob-deletionLine-bgColor);
+}
+
+.nipa-diff-empty {
+  background: var(--diffBlob-emptyLine-bgColor);
+}
+
+.nipa-diff-num.nipa-diff-add {
+  background: var(--diffBlob-additionNum-bgColor);
+  color: var(--diffBlob-additionNum-fgColor);
+}
+
+.nipa-diff-num.nipa-diff-remove {
+  background: var(--diffBlob-deletionNum-bgColor);
+  color: var(--diffBlob-deletionNum-fgColor);
+}
+
+.nipa-diff-code.nipa-diff-add::before,
+.nipa-diff-code.nipa-diff-remove::before {
+  position: absolute;
+  left: 14px;
+  user-select: none;
+}
+
+.nipa-diff-code.nipa-diff-add::before {
+  content: '+';
+}
+
+.nipa-diff-code.nipa-diff-remove::before {
+  content: '-';
+}
+
+.nipa-diff-no-newline {
+  color: var(--fgColor-muted);
+  font-style: italic;
+}
+
+.nipa-diff-hunk {
+  padding: 4px 12px;
+  background: var(--diffBlob-hunkLine-bgColor);
+  color: var(--diffBlob-hunkLine-fgColor);
+  font-size: 12px;
+}
+
+/* The button straddles the gutter edge, clear of the +/- marker and the code.
+   It is only transparent until needed, so it stays in the tab order. */
+.nipa-diff-comment {
+  position: absolute;
+  top: 0;
+  left: -9px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bgColor-accent-emphasis);
+  color: var(--fgColor-onEmphasis);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.nipa-diff-unified tr:hover > .nipa-diff-code > .nipa-diff-comment,
+.nipa-diff-split tr:hover > .nipa-diff-context > .nipa-diff-comment,
+.nipa-diff-num:hover + .nipa-diff-code > .nipa-diff-comment,
+.nipa-diff-code:hover > .nipa-diff-comment,
+.nipa-diff-comment:focus-visible {
+  opacity: 1;
+}
+
+.nipa-diff-comment:focus-visible {
+  outline: 2px solid var(--borderColor-accent-emphasis);
+  outline-offset: 2px;
+}
+
+/* Touch screens cannot hover: always there, but quieter than the hover style. */
+@media (hover: none) {
+  .nipa-diff-comment {
+    background: var(--bgColor-default);
+    box-shadow: inset 0 0 0 1px var(--borderColor-default);
+    color: var(--fgColor-accent);
+    opacity: 1;
+  }
+}
+
+/* Threads sit inside the code table but read as page text. */
+.nipa-diff-thread-cell {
+  padding: 0;
+  background: var(--bgColor-default);
+  border-top: 1px solid var(--borderColor-muted);
+  border-bottom: 1px solid var(--borderColor-muted);
+  font-family: var(--fontStack-sansSerif);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.nipa-diff-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 960px;
+  padding: 12px;
+}
+
+.nipa-diff-draft {
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.nipa-diff-draft-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bgColor-muted);
+  border-bottom: 1px solid var(--borderColor-muted);
+  color: var(--fgColor-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.nipa-diff-draft-header strong {
+  color: var(--fgColor-default);
+}
+
+.nipa-diff-draft-body {
+  padding: 12px;
+}
+
+.nipa-diff-draft-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.nipa-diff-snippet {
+  border: 1px solid var(--borderColor-muted);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.nipa-diff-snippet-line {
+  display: flex;
+}
+
+.nipa-diff-snippet-line > .nipa-diff-num {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: var(--nipa-diff-gutter);
+}
+
+.nipa-diff-snippet-line > .nipa-diff-code {
+  flex: 1;
+  min-width: 0;
+}
+
+.nipa-diff-snippet-line[data-anchor='true'] {
+  position: relative;
+}
+
+.nipa-diff-snippet-line[data-anchor='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--fgColor-accent);
+}
+
+@media (max-width: 600px) {
+  .nipa-diff-header {
+    flex-wrap: wrap;
+  }
+
+  .nipa-diff-header > .nipa-diff-path {
+    flex: 1 1 calc(100% - 80px);
+  }
+
+  .nipa-diff-code {
+    padding-right: 6px;
+    padding-left: 22px;
+  }
+
+  .nipa-diff-code.nipa-diff-add::before,
+  .nipa-diff-code.nipa-diff-remove::before {
+    left: 12px;
+  }
+
+  .nipa-diff-split .nipa-diff-num {
+    padding-right: 8px;
+    padding-left: 0;
+  }
+
+  .nipa-commit-header {
+    flex-direction: column;
   }
 }
 
@@ -1016,23 +1506,27 @@
   display: flex;
   align-items: flex-start;
   gap: 16px;
-  padding: 16px;
+  padding: 20px 16px;
   background: var(--bgColor-muted);
   border-bottom: 1px solid var(--borderColor-default);
 }
 
 .nipa-commit-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 600;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .nipa-commit-body {
-  margin: 8px 0 0;
+  margin: 12px 0 0;
+  max-width: 100ch;
   font-family: inherit;
   font-size: 14px;
+  line-height: 1.6;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: var(--fgColor-muted);
 }
 
@@ -1041,9 +1535,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 16px;
-  font-size: 13px;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  font-size: 14px;
   color: var(--fgColor-muted);
 }
 
@@ -1061,7 +1555,30 @@
 }
 
 .nipa-commit-ids {
-  gap: 16px;
+  gap: 4px 16px;
+}
+
+.nipa-commit-ids .nipa-mono-link,
+.nipa-commit-id,
+.nipa-commit-row .nipa-mono-link {
+  font-size: 13px;
+}
+
+.nipa-commit-id {
+  font-family: var(--fontStack-monospace);
+  overflow-wrap: anywhere;
+}
+
+.nipa-commit-row {
+  align-items: center;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.nipa-commit-row .nipa-list-row-meta {
+  gap: 4px 6px;
+  margin-top: 4px;
+  font-size: 14px;
 }
 
 .nipa-commit-group {
