@@ -52,10 +52,15 @@ export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+// MAX_HIGHLIGHT_LINE_CHARS is the longest line worth highlighting. A line past
+// it is usually minified code: the regex grammars are slowest there and the
+// coloured markup can be several times the text, which makes the page sluggish.
+export const MAX_HIGHLIGHT_LINE_CHARS = 2000;
+
 // highlightLine returns safe HTML for one line. Lines are highlighted on their
 // own, so constructs spanning lines (block comments) may be coloured only
 // partly; that is the price of virtualized rows.
 export function highlightLine(text: string, language: string | undefined): string {
-  if (!language) return escapeHtml(text);
+  if (!language || text.length > MAX_HIGHLIGHT_LINE_CHARS) return escapeHtml(text);
   return hljs.highlight(text, { language, ignoreIllegals: true }).value;
 }

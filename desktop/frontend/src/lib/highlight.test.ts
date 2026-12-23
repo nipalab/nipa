@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escapeHtml, highlightLine, languageFor } from "./highlight";
+import { escapeHtml, highlightLine, languageFor, MAX_HIGHLIGHT_LINE_CHARS } from "./highlight";
 
 describe("highlight", () => {
   it("maps game and code extensions to languages", () => {
@@ -21,5 +21,13 @@ describe("highlight", () => {
     const html = highlightLine('func main() { s := "<x>" }', "go");
     expect(html).toContain('<span class="hljs-keyword">func</span>');
     expect(html).toContain("&lt;x&gt;");
+  });
+
+  it("leaves very long lines as escaped plain text", () => {
+    const long = `<div>${"x".repeat(MAX_HIGHLIGHT_LINE_CHARS)}</div>`;
+    const html = highlightLine(long, "xml");
+    expect(html).toBe(escapeHtml(long));
+    expect(html).not.toContain("hljs-");
+    expect(highlightLine("<b>", "xml")).toContain("hljs-tag");
   });
 });

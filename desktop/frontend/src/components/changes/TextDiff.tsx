@@ -1,10 +1,10 @@
-import { useMemo, useRef, type ReactNode } from "react";
+import { memo, useMemo, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ExternalLink, MessageSquarePlus } from "lucide-react";
 import type { FileDiff } from "@/api/desktop";
 import type { BlameCell, BlameCells } from "@/lib/blame";
 import { splitRows, unifiedRows, type SplitCell, type SplitRow, type UnifiedRow } from "@/lib/diff";
-import { highlightLine, languageFor } from "@/lib/highlight";
+import { highlightLine, languageFor, MAX_HIGHLIGHT_LINE_CHARS } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
@@ -91,11 +91,17 @@ const gutterTone = {
   context: "text-muted-foreground/70",
 };
 
-function Code({ text, language, noNewline }: { text: string; language?: string; noNewline: boolean }) {
+// Code memoizes the highlighted markup so virtualizer re-renders on scroll do
+// not rebuild it. A very long line is left unwrapped and unhighlighted: wrapped
+// into thousands of visual rows it would stall layout, and minified lines are
+// where highlighting is slowest.
+const Code = memo(function Code({ text, language, noNewline }: { text: string; language?: string; noNewline: boolean }) {
   const { t } = useTranslation();
+  const html = useMemo(() => highlightLine(text, language), [text, language]);
+  const long = text.length > MAX_HIGHLIGHT_LINE_CHARS;
   return (
-    <span className="min-w-0 flex-1 whitespace-pre-wrap break-all px-2">
-      <span dangerouslySetInnerHTML={{ __html: highlightLine(text, language) }} />
+    <span className={cn("min-w-0 flex-1 px-2", long ? "whitespace-pre" : "whitespace-pre-wrap break-all")}>
+      <span dangerouslySetInnerHTML={{ __html: html }} />
       {noNewline && (
         <span className="ml-2 select-none text-[10px] text-muted-foreground" title={t("textDiff.noNewlineAtEndOf")}>
           ⏎̸
@@ -103,7 +109,7 @@ function Code({ text, language, noNewline }: { text: string; language?: string; 
       )}
     </span>
   );
-}
+});
 
 function HunkRow({ header }: { header: string }) {
   return <div className="flex h-full items-center bg-accent-soft/60 px-3 font-mono text-[11px] text-muted-foreground">{header}</div>;
@@ -138,8 +144,9 @@ function SplitHalf({ cell, language, side, comments, tools }: { cell: SplitCell;
   const blame = side === "new" ? tools?.blame : undefined;
   if (!cell) return <div className={cn("flex w-1/2 min-w-0 bg-muted/50", side === "old" && "border-r border-border")}>{blame && <BlameGutter />}</div>;
   const anchor = splitAnchor(cell, side);
+  const long = cell.text.length > MAX_HIGHLIGHT_LINE_CHARS;
   return (
-    <div className={cn("group relative flex w-1/2 min-w-0", lineTone[cell.kind], side === "old" && "border-r border-border")}>
+    <div className={cn("group relative flex w-1/2 min-w-0", long && "overflow-x-auto", lineTone[cell.kind], side === "old" && "border-r border-border")}>
       {blame && <BlameGutter cell={blame.get(cell.line)} onSelect={tools?.onSelectCommit} />}
       {anchor && <AddComment anchor={anchor} comments={comments} />}
       {side === "new" && <OpenLine line={cell.line} tools={tools} />}
@@ -178,7 +185,7 @@ export function TextDiff({ diff, layout, comments, tools }: { diff: FileDiff; la
   });
 
   return (
-    <div ref={parent} className="hljs-scope h-full overflow-y-auto select-text font-mono text-[12px] leading-5" role="table" aria-label={translate("textDiff.diffOf", { path: diff.path })}>
+    <div ref={parent} className="hljs-scope h-full overflow-auto select-text font-mono text-[12px] leading-5" role="table" aria-label={translate("textDiff.diffOf", { path: diff.path })}>
       <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
         {virtualizer.getVirtualItems().map((item) => {
           const row = rows[item.index];
