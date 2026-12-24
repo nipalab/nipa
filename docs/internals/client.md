@@ -1074,10 +1074,9 @@ status pool (`maxStatusHashWorkers`) and takes the results as they come,
 saving fingerprints `statusFlushEntries` (4,096) at a time; a file gone
 since the walk is missing, any other error stops the pool and is returned
 (`hash "<path>": ...`). The exception is a file another program holds locked
-(`isFileInUse`, Windows): status goes on, lists it as modified unless size and
-time are those of its fingerprint and that hash is the tracked one
-(`unreadChanged`; no fingerprint, or `--no-cache`, means modified), saves no
-fingerprint for it and names it in `Status.Warnings`. Fingerprints of a status that fails part way may be
+(`isFileInUse`, Windows): status goes on, lists it as modified (it is only
+read when no fresh fingerprint vouches for it), saves no fingerprint for it
+and names it in `Status.Warnings`. Fingerprints of a status that fails part way may be
 saved; each is valid on its own. `Missing` is the tracked files the walk did
 not find (or found gone). What is left grows with the tracked files, at
 about a quarter of what it was (table below). `nipa add` errors on an

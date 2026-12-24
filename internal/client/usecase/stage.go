@@ -470,10 +470,10 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 			case isMissing(err):
 				base.present = false
 			case isFileInUse(err):
+				// It is hashed because no fingerprint vouches for it, so
+				// nothing says it is unchanged.
 				unread = append(unread, base.path)
-				if base.unreadChanged(job) {
-					st.Modified = append(st.Modified, base.path)
-				}
+				st.Modified = append(st.Modified, base.path)
 			}
 			return domain.StatEntry{}, false
 		}

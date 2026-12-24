@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"strings"
 
@@ -243,7 +242,7 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		if !removed {
 			var err error
 			if removed, err = guardedRemove(root, base); err != nil {
-				return nil, fmt.Errorf("remove %s: %w", p, writeError(root, "remove", p, err))
+				return nil, removeError(root, p, err)
 			}
 		}
 		if removed {

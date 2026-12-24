@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -46,6 +47,14 @@ func writeError(root, verb, path string, err error) error {
 		return err
 	}
 	return inUseError(fmt.Sprintf("cannot %s %q: another program has it open", verb, displayPath(root, path)), err)
+}
+
+// removeError is writeError for a removal; any other error gets the path too.
+func removeError(root, path string, err error) error {
+	if held := writeError(root, "remove", path, err); !errors.Is(err, held) {
+		return held
+	}
+	return fmt.Errorf("remove %s: %w", displayPath(root, path), err)
 }
 
 // readError is writeError for a file that could not be read.

@@ -26,25 +26,13 @@ func TestInUseErrors_LeaveOtherErrorsAlone(t *testing.T) {
 	other := errors.New("disk full")
 	require.Equal(t, other, writeError(root, "replace", "a", other))
 	require.Equal(t, other, readError(root, "a", other))
+	require.EqualError(t, removeError(root, "a", other), "remove a: disk full")
 	require.NoError(t, writeError(root, "replace", "a", nil))
 	require.NoError(t, readError(root, "a", nil))
 	require.NoError(t, checkReplaceable(context.Background(), root, []string{"missing"}, true))
 }
 
-func TestStatusFile_UnreadChanged(t *testing.T) {
-	same := statusFile{mode: 2, cached: true, cacheHashSame: true, size: 5, mtime: 7}
-	job := statusRehash{perm: 0o644, size: 5, mtime: 7}
-	require.False(t, same.unreadChanged(job))
-	for name, change := range map[string]func(f *statusFile, j *statusRehash){
-		"size":           func(_ *statusFile, j *statusRehash) { j.size = 6 },
-		"time":           func(_ *statusFile, j *statusRehash) { j.mtime = 8 },
-		"known edit":     func(f *statusFile, _ *statusRehash) { f.cacheHashSame = false },
-		"no fingerprint": func(f *statusFile, _ *statusRehash) { f.cached = false },
-	} {
-		f, j := same, job
-		change(&f, &j)
-		require.True(t, f.unreadChanged(j), name)
-	}
+func TestStatusFile_UnreadWarning(t *testing.T) {
 	require.Empty(t, unreadWarning(nil))
 	require.Contains(t, unreadWarning([]string{"b.bin", "a.bin"}), "could not read a.bin, b.bin:")
 	require.Contains(t, unreadWarning(make([]string, maxListedLocalChanges+3)), " and 3 more")

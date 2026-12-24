@@ -847,7 +847,7 @@ func removeLeftFiles(ctx context.Context, root string, lr any, removals []client
 	err = runPool(ctx, removals, func(base clientDomain.SnapshotFile) error {
 		removed, err := guardedRemoveCached(root, base, statCache)
 		if err != nil {
-			return fmt.Errorf("remove %s: %w", base.Path, writeError(root, "remove", base.Path, err))
+			return removeError(root, base.Path, err)
 		}
 		if removed {
 			mu.Lock()

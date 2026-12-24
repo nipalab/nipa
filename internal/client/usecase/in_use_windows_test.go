@@ -212,6 +212,44 @@ func TestSync_CaseRenamedFileInUse(t *testing.T) {
 	require.Equal(t, from, (&deltaClone{t: t, root: root}).working())
 }
 
+// A file opened after the first check is named once when its removal fails.
+func TestRemoveLeftFiles_NamesAFileInUse(t *testing.T) {
+	shortBackoff(t)
+	lr, root := newDirectRepo(t)
+	f := threeWaySide(t, lr, map[string]string{"a.txt": "a\n"})["a.txt"]
+	writeRepoFile(t, root, "a.txt", "a\n")
+	removals := []domain.SnapshotFile{{Path: "a.txt", Hash: f.Hash, Mode: f.Mode, Encoding: f.Encoding}}
+	release := hold(t, filepath.Join(root, "a.txt"), shareReadWrite)
+	require.EqualError(t, removeLeftFiles(context.Background(), root, struct{}{}, removals),
+		`cannot remove "a.txt": another program has it open; close the program using it, then run the command again`)
+	release()
+	require.NoError(t, removeLeftFiles(context.Background(), root, struct{}{}, removals))
+	require.NoFileExists(t, filepath.Join(root, "a.txt"))
+}
+
+// Status rereads a file whose time is not older than its fingerprint; locked,
+// it cannot be told unchanged.
+func TestStatus_LockedFileWithAnUntrustedFingerprint(t *testing.T) {
+	ctx := context.Background()
+	fx := newShelfFixture(t, heldFrom)
+	_, err := fx.wc.Status(ctx)
+	require.NoError(t, err)
+	entries, err := fx.lr.StatEntries([]string{"big.bin"})
+	require.NoError(t, err)
+	e := entries["big.bin"]
+	e.CachedAt = e.MtimeNS
+	require.NoError(t, fx.lr.SaveStatEntries(map[string]domain.StatEntry{"big.bin": e}))
+	release := hold(t, filepath.Join(fx.root, "big.bin"), shareNone)
+	st, err := fx.wc.Status(ctx)
+	require.NoError(t, err)
+	require.Contains(t, st.Modified, "big.bin")
+	require.Len(t, st.Warnings, 1)
+	release()
+	st, err = fx.wc.Status(ctx)
+	require.NoError(t, err)
+	require.Empty(t, st.Modified)
+}
+
 func TestRestore_FileInUseChangesNothing(t *testing.T) {
 	shortBackoff(t)
 	ctx := context.Background()

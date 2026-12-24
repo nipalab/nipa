@@ -139,15 +139,6 @@ type statusRehash struct {
 	mtime int64
 }
 
-// unreadChanged decides for a file that cannot be read because another
-// program holds it locked: it is modified unless the fingerprint has its size
-// and time and the tracked content. Without a fingerprint nothing says it is
-// unchanged, so it counts as modified.
-func (f *statusFile) unreadChanged(job statusRehash) bool {
-	return !f.cached || f.size != job.size || f.mtime != job.mtime || !f.cacheHashSame ||
-		trackedModeFromPerm(job.perm, int(f.mode)) != normalizedMode(int(f.mode))
-}
-
 // unreadWarning tells which tracked files status could not read; "" for none.
 func unreadWarning(paths []string) string {
 	if len(paths) == 0 {
@@ -158,7 +149,7 @@ func unreadWarning(paths []string) string {
 	if len(shown) > maxListedLocalChanges {
 		shown, more = shown[:maxListedLocalChanges], fmt.Sprintf(" and %d more", len(paths)-maxListedLocalChanges)
 	}
-	return fmt.Sprintf("could not read %s%s: open and locked in another program; listed as modified unless size and time are those of the last check", strings.Join(shown, ", "), more)
+	return fmt.Sprintf("could not read %s%s: open and locked in another program; listed as modified", strings.Join(shown, ", "), more)
 }
 
 // statusFlushEntries is how many fingerprints status saves at once.
