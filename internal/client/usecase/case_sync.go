@@ -174,7 +174,8 @@ func (c *caseRenames) took(p string) bool {
 // the files are written, with nothing of the sync open below them.
 func (c *caseRenames) renameFolders() error {
 	for _, dir := range c.folders {
-		if err := c.respell("folder", dir); err != nil {
+		// The rename of a parent makes the names read before it stale.
+		if err := c.respell(newDiskNames(c.root), "folder", dir); err != nil {
 			return err
 		}
 	}
@@ -184,8 +185,9 @@ func (c *caseRenames) renameFolders() error {
 // nameFiles gives the written files their new spelling where replacing the
 // old file kept its name, which depends on the file system.
 func (c *caseRenames) nameFiles() error {
+	names := newDiskNames(c.root)
 	for p := range c.files {
-		if err := c.respell("file", p); err != nil {
+		if err := c.respell(names, "file", p); err != nil {
 			return err
 		}
 	}
@@ -193,13 +195,13 @@ func (c *caseRenames) nameFiles() error {
 }
 
 // respell renames the last segment of p on disk to the case p has.
-func (c *caseRenames) respell(kind, p string) error {
+func (c *caseRenames) respell(names *diskNames, kind, p string) error {
 	name, err := diskName(c.root, p)
 	if err != nil {
 		return err
 	}
 	leaf := filepath.Base(name)
-	_, onDisk := splitRepoPath(newDiskNames(c.root).spelling(filepath.ToSlash(name)))
+	_, onDisk := splitRepoPath(names.spelling(filepath.ToSlash(name)))
 	if onDisk == leaf {
 		return nil
 	}

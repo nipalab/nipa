@@ -185,6 +185,33 @@ func TestSync_CaseRenamedFolderInUse(t *testing.T) {
 	require.Equal(t, map[string]string{"Src/a.txt": "a2\n", "Src/mine.log": "log\n", "z.txt": "z2\n"}, c.working())
 }
 
+// The old and the new name of a file renamed by case are one file on disk: it
+// is reported once.
+func TestSync_CaseRenamedFileInUse(t *testing.T) {
+	shortBackoff(t)
+	from := map[string]string{"eol.txt": "a\n"}
+	to := map[string]string{"EOL.txt": "a2\n"}
+	const want = "1 file(s) to replace or delete are open in another program:\n  EOL.txt\nnothing was changed"
+
+	server := newDeltaServer(t)
+	c, base := newSwapClone(t, server, from)
+	needCaseless(t, c.root)
+	target := server.commit(to)
+	release := hold(t, c.path("eol.txt"), shareReadWrite)
+	require.ErrorContains(t, c.move("update", false, false, target), want)
+	release()
+	c.requireBase(base, from)
+	require.NoError(t, c.move("update", false, false, target))
+	c.requireAt(target)
+
+	_, root, err := applySwapThreeWay(t, from, from, to, func(root string) {
+		release = hold(t, filepath.Join(root, "eol.txt"), shareReadWrite)
+	})
+	release()
+	require.ErrorContains(t, err, want)
+	require.Equal(t, from, (&deltaClone{t: t, root: root}).working())
+}
+
 func TestRestore_FileInUseChangesNothing(t *testing.T) {
 	shortBackoff(t)
 	ctx := context.Background()

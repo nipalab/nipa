@@ -87,12 +87,6 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		// clash (ours adds the file a, theirs a/b), so a tracked file in the
 		// way is not blamed on a damaged target (no markKeptTracked).
 		var err error
-		if err = checkReplaceable(ctx, root, syncPaths(targets, removals), true); err != nil {
-			return nil, err
-		}
-		if swaps, err = planSwapsWith(ctx, root, local, targets, removals, false); err != nil {
-			return nil, err
-		}
 		removed := toSet(res.Deleted)
 		if recased, err = planCaseRenames(root, writes, removals, func(dir string) (bool, error) {
 			for p := range ours {
@@ -102,6 +96,12 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 			}
 			return false, nil
 		}); err != nil {
+			return nil, err
+		}
+		if err = checkReplaceable(ctx, root, syncPaths(targets, recased.left(removals)), true); err != nil {
+			return nil, err
+		}
+		if swaps, err = planSwapsWith(ctx, root, local, targets, removals, false); err != nil {
 			return nil, err
 		}
 	}

@@ -577,12 +577,6 @@ func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCo
 	if err := checkSyncTargets(root, jobFiles, removals); err != nil {
 		return err
 	}
-	// A file another program holds open cannot be replaced; found here,
-	// nothing is downloaded or written for it.
-	touched := syncPaths(jobFiles, removals)
-	if err := checkReplaceable(ctx, root, touched, true); err != nil {
-		return err
-	}
 	written := make([]string, 0, len(jobFiles))
 	for _, f := range jobFiles {
 		written = append(written, f.Path)
@@ -592,6 +586,12 @@ func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCo
 		return err
 	}
 	recased.adopt(p)
+	// A file another program holds open cannot be replaced; found here,
+	// nothing is downloaded or written for it.
+	touched := syncPaths(jobFiles, recased.left(removals))
+	if err := checkReplaceable(ctx, root, touched, true); err != nil {
+		return err
+	}
 
 	// What stands where a file becomes a folder or a folder a file is
 	// checked before anything changes, forced or not.
