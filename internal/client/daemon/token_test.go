@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -90,4 +91,16 @@ func TestWriteEndpointCreateTempError(t *testing.T) {
 		t.Skip("needs a parent directory where regular files cannot be created")
 	}
 	require.Error(t, WriteEndpoint("/proc/nipa-daemon-test.json", Endpoint{}))
+}
+
+// Windows keeps an exited process openable while a handle to it is held.
+func TestProcessAlive_ExitedProcessWithAnOpenHandle(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	require.NoError(t, cmd.Start())
+	held, err := os.FindProcess(cmd.Process.Pid)
+	require.NoError(t, err)
+	defer func() { _ = held.Release() }()
+	require.NoError(t, cmd.Wait())
+
+	require.False(t, ProcessAlive(cmd.Process.Pid))
 }

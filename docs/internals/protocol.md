@@ -50,7 +50,12 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   is the `pb.FileMode` class, classified from the Unix permission by one rule,
   `domain.ClassifyPerm` (any exec bit → EXECUTABLE, else no write bit →
   READ_ONLY, else READ_WRITE; only `0o777` counts), shared by client status
-  (`serverModeFromPerm`) and the push transport (`intToPBFileMode`); the server
+  (`serverModeFromPerm`) and the push transport (`intToPBFileMode`). A tracked
+  file's permission is read through `trackedModeFromPerm`/`pushPerm`, which
+  ignore a lock guard's removed write bit and, on Windows (`diskHasExecBit`),
+  the executable bit the disk cannot hold: a file tracked as executable stays
+  so, a file new to the snapshot is always read-write or read-only there, and
+  the executable bit cannot be added or removed from Windows. The server
   stores 0o755/0o444/0o644. Tree hashes include the mode class
   (`internal/treehash`): a file's serialized kind byte is 0 for read-write
   (exactly the pre-mode format, so read-write-only trees kept their hashes), 2

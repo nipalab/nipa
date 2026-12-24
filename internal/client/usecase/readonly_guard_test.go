@@ -42,6 +42,83 @@ func TestPushPerm(t *testing.T) {
 	require.Equal(t, os.FileMode(0o640), pushPerm(0o640, 2))
 }
 
+// Windows reports 0666 for a writable file and 0444 for a read-only one, never
+// an executable bit.
+func TestTrackedMode_DiskWithoutExecBit(t *testing.T) {
+	cases := []struct {
+		name     string
+		perm     os.FileMode
+		tracked  int
+		want     int
+		wantPush os.FileMode
+	}{
+		{"executable", 0o666, 3, 3, 0o777},
+		{"guarded executable", 0o444, 3, 3, 0o755},
+		{"read-write", 0o666, 2, 2, 0o666},
+		{"guarded read-write", 0o444, 2, 2, 0o644},
+		{"unspecified", 0o666, 0, 2, 0o666},
+		{"read-only", 0o444, 1, 1, 0o444},
+		{"read-only made writable", 0o666, 1, 2, 0o666},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, trackedMode(tc.perm, tc.tracked, false))
+			push := pushedPerm(tc.perm, tc.tracked, false)
+			require.Equal(t, tc.wantPush, push)
+			require.Equal(t, tc.want, serverModeFromPerm(push), "a push records the mode status compares")
+		})
+	}
+	require.Equal(t, 2, trackedMode(0o644, 3, true), "a removed exec bit is a change where the disk has one")
+	require.Equal(t, os.FileMode(0o644), pushedPerm(0o644, 3, true))
+}
+
+// A file tracked as executable and materialized with that mode is unchanged on
+// every platform, and an edit of it keeps the mode.
+func TestWorkingCopy_TrackedExecutableIsClean(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	writeRepoFile(t, root, "run.sh", "echo hi\n")
+	require.NoError(t, os.Chmod(filepath.Join(root, "run.sh"), materializedMode(3)))
+	snapshot := trackedSnapshot(t, "run.sh", "echo hi\n")
+	snapshot.Files[0].Mode = 3
+	base := map[string]domain.SnapshotFile{"run.sh": snapshot.Files[0]}
+	wc := newWorkingCopy(t, &stubLocalRepo{snapshot: snapshot}, root)
+
+	for _, run := range []string{"cold", "cached"} {
+		st, err := wc.Status(ctx)
+		require.NoError(t, err)
+		require.Empty(t, st.Modified, run)
+	}
+	changed, _ := wc.changedFromSnapshot([]string{"run.sh"}, base, nil)
+	require.Empty(t, changed, "restore has nothing to do")
+
+	writeRepoFile(t, root, "run.sh", "echo edited\n")
+	st, err := wc.Status(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"run.sh"}, st.Modified, "a content edit still shows")
+
+	toRead, _, err := classifyStaged(root, []string{"run.sh"}, base)
+	require.NoError(t, err)
+	require.Len(t, toRead, 1)
+	toRead[0].cfg = chunker.DefaultConfig
+	file, err := scanPushFile(toRead[0], newPlanCollector())
+	require.NoError(t, err)
+	require.Equal(t, 3, serverModeFromPerm(os.FileMode(uint32(file.Mode))), "an edit keeps the executable mode")
+}
+
+func TestDiff_TrackedExecutableIsClean(t *testing.T) {
+	root := t.TempDir()
+	stub := newDiffStub()
+	withSnapshotFile(t, stub, "run.sh", "echo hi\n")
+	stub.snapshot.Files[0].Mode = 3
+	writeRepoFile(t, root, "run.sh", "echo hi\n")
+	require.NoError(t, os.Chmod(filepath.Join(root, "run.sh"), materializedMode(3)))
+
+	files, err := NewDiff(nil, nil, stub).Run(context.Background(), root, nil, DiffOptions{NoCache: true})
+	require.NoError(t, err)
+	require.Empty(t, files)
+}
+
 func guardFile(t *testing.T, root, path string) {
 	t.Helper()
 	require.NoError(t, os.Chmod(filepath.Join(root, path), 0o444))
