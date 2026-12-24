@@ -25,6 +25,11 @@ func hold(t *testing.T, path string, share uint32) (release func()) {
 	require.NoError(t, err)
 	h, err := windows.CreateFile(p, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, 0, 0)
 	require.NoError(t, err)
+	if share == shareNone {
+		// Sharing nothing did not stop reads on GitHub's Windows runners; a
+		// lock on the content does. Closing the handle releases it.
+		require.NoError(t, windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1<<20, 0, &windows.Overlapped{}))
+	}
 	open := true
 	release = func() {
 		if open {
