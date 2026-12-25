@@ -479,8 +479,8 @@ and import again.
 
 A name Windows cannot store (`aux.txt`, `a:b`, `q?.txt`) is imported, unlike
 in a push, because old history cannot easily be renamed. The preview and the dry run
-print one `warning:` per name (kind `windows_name`): commits that hold it cannot
-be checked out on Windows until it is renamed or deleted.
+print one `warning:` per name (kind `windows_name`): checkouts on Windows leave
+the file out until it is renamed.
 
 **Not implemented yet.** The `NIPA_BENCH_GIT_IMPORT` benchmark from
 "Performance targets" does not exist, so no import throughput is recorded in

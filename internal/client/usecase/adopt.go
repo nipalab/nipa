@@ -158,6 +158,7 @@ func (r *Repo) adoptStreamed(ctx context.Context, streamer manifestStreamer, sav
 	if err := spool.finish(); err != nil {
 		return err
 	}
+	reportSkipped(a.root, spool.skipped, progress)
 	cache, _ := r.localRepo.(chunkCache)
 	if err := a.useTargetBoundaries(ctx, r.repoInterface, cache, in.scope(), spool.externals); err != nil {
 		return err
@@ -197,6 +198,7 @@ func (r *Repo) adoptTree(ctx context.Context, a *adoption, in adoptInput, progre
 	if err != nil {
 		return err
 	}
+	reportSkipped(a.root, dropUnstorable(root), progress)
 	if err := validateSyncTree(root); err != nil {
 		return err
 	}

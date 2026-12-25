@@ -426,6 +426,8 @@ func sortedStrings(in []string) []string {
 	return out
 }
 
+// treeFromFiles builds the tree to store for the working copy that holds
+// files.
 func treeFromFiles(files map[string]merge.File) *serverDomain.TreeNode {
 	root := &serverDomain.TreeNode{Name: "", Mode: 0o040000}
 	cache := map[string]*nodeRef{"": {node: root}}
@@ -459,6 +461,7 @@ func treeFromFiles(files map[string]merge.File) *serverDomain.TreeNode {
 			Chunks:    chunksOf(f),
 		})
 	}
+	dropUnstorable(root)
 	return root
 }
 

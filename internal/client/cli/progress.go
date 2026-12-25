@@ -49,6 +49,20 @@ func (p *progressRenderer) UploadEnd() {
 	p.finish("Uploaded")
 }
 
+// maxListedSkipped bounds the skipped paths a sync prints.
+const maxListedSkipped = 10
+
+func (p *progressRenderer) Skipped(paths []string) {
+	_, _ = fmt.Fprintf(p.w, "Warning: skipped %d path(s) whose names Windows cannot store. They stay on the server; rename them on Linux or macOS to get them here:\n", len(paths))
+	for i, path := range paths {
+		if i == maxListedSkipped {
+			_, _ = fmt.Fprintf(p.w, "  ... and %d more\n", len(paths)-i)
+			break
+		}
+		_, _ = fmt.Fprintf(p.w, "  %s\n", path)
+	}
+}
+
 func (p *progressRenderer) begin(verb string, objects int, bytes int64) {
 	p.verb = verb
 	p.totalObjects = objects

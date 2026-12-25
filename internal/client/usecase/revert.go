@@ -556,6 +556,8 @@ func (r *Revert) skip(ctx context.Context, root string, url *domain.NipaUrl, bra
 	if headTree == nil {
 		return nil, domain.NewUserError(fmt.Sprintf("branch %q has no commits", branch))
 	}
+	// Read before the sync takes out the names this machine cannot store.
+	ours := merge.Flatten(headTree)
 	if err := syncWorkingCopy(ctx, r.client, r.localRepo, root, headTree, scope); err != nil {
 		return nil, err
 	}
@@ -578,7 +580,7 @@ func (r *Revert) skip(ctx context.Context, root string, url *domain.NipaUrl, bra
 		}
 		return &RevertOutcome{}, nil
 	}
-	return r.process(ctx, root, url, branch, state, merge.Flatten(headTree), progress...)
+	return r.process(ctx, root, url, branch, state, ours, progress...)
 }
 
 func (r *Revert) parentTree(ctx context.Context, url *domain.NipaUrl, detail *domain.CommitDetail, mainline int) (map[string]merge.File, error) {

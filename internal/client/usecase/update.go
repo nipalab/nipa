@@ -418,6 +418,8 @@ func syncWorkingCopyOpts(ctx context.Context, client chunkDownloader, lr working
 		attribute.String(obs.AttrProject, scope.Project))
 	defer func() { obs.FinishSpan(span, err) }()
 
+	// The caller saves the same tree, so the stored tree lacks them too.
+	reportSkipped(root, dropUnstorable(tree), progress)
 	if err := validateSyncTree(tree); err != nil {
 		return err
 	}
@@ -509,12 +511,13 @@ func (p *syncPlan) insideBoundary(root, path string) bool {
 // there. No fingerprint is saved for them either. The stored tree still
 // records the commit's rows (status lists such a tracked path as missing,
 // like any tracked path from before the boundary existed, until an add
-// stages its deletion), and a removed path simply leaves the tree.
+// stages its deletion), and a removed path simply leaves the tree. The same
+// goes for a path this machine cannot store that an older client tracked.
 func (p *syncPlan) dropBoundaries(root string) {
 	if len(p.jobFiles) == 0 && len(p.removals) == 0 {
 		return
 	}
-	inside := func(path string) bool { return p.insideBoundary(root, path) }
+	inside := func(path string) bool { return p.insideBoundary(root, path) || unstorablePath(path) }
 	jobFiles := slices.DeleteFunc(slices.Clone(p.jobFiles), func(f materializedFile) bool { return inside(f.Path) })
 	removals := slices.DeleteFunc(slices.Clone(p.removals), func(f clientDomain.SnapshotFile) bool { return inside(f.Path) })
 	if len(removals) != len(p.removals) {

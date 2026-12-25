@@ -478,6 +478,7 @@ func (p *Push) saveLandedTree(ctx context.Context, nipaUrl *domain.NipaUrl, bran
 	if err != nil {
 		return false, err
 	}
+	dropUnstorable(rootTree)
 	return false, saveSyncedTree(p.localRepo, rootTree, commitID, sparse, view)
 }
 

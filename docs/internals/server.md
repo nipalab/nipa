@@ -116,8 +116,8 @@ them (`refuseUnportableNames`, a 400 starting with
 `domain.UnportableNameMessage`), so a stored name can still be edited, added to
 and deleted. Server-side merges and git import let them through, since they
 bring names that are stored already; the import dry run warns
-(`gitimport.WarnWindowsName`). A tree that holds one still cannot be cloned on
-Windows (`ValidateLocalPathSegment`). Tests: `usecase/push_portable_test.go`,
+(`gitimport.WarnWindowsName`). A client on Windows leaves a stored one out of
+its working copy (`client.md`, "Names Windows cannot store"). Tests: `usecase/push_portable_test.go`,
 `e2e/push_name_collision_test.go`.
 
 Branch creation (`usecase.Branch.CreateBranch`) always forks from a commit:

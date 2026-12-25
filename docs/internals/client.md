@@ -645,7 +645,8 @@ Delta sync (`Update.syncTo`, `usecase/sync_delta.go`, span `sync.tree`):
   in between, so a refused or interrupted sync leaves the stored tree at the
   base and no record. Span attribute `nipa.sync.tree_sync` = `delta`.
 - *Silent fallback*. A delta that leads to another commit than the one asked
-  for (`commit`), a plan or apply that reports the stored tree is not the
+  for (`commit`), one that lists a name this machine cannot store (`names`), a
+  plan or apply that reports the stored tree is not the
   base (`base`: `ErrTreeDeltaBase`, e.g. an unchanged file the tree does not
   hold), a root hash that does not match (`mismatch`), or any other plan or
   apply failure (`error`) makes `syncTo` fetch the full manifest (no base)
@@ -825,6 +826,33 @@ builds a one-level index from memory once), the files below a colliding
 tracked folder are read only for that folder, and a repository that tracks
 nothing is not read. The same pass refuses new names Windows cannot store
 (`domain.UnportableReason`, `unportableNameError`), on every OS.
+
+Names Windows cannot store that the server already holds are skipped on
+Windows (`usecase/unstorable.go`; `unstorableName` is false on every other OS,
+a variable so tests can switch the rule on). The transport lets them through
+(`manifest.go` checks only `ValidatePathSegment`; a `..` or `.nipa` is still
+refused, never skipped), so merge, revert and the previews see complete trees.
+The rules:
+- *Sync.* `dropUnstorable` takes them out of the tree in place, in
+  `syncWorkingCopyOpts` (whose callers save the same tree), `adoptTree`, the
+  push refetch and `treeFromFiles`; the manifest spool leaves them out as they
+  arrive. The stored tree must lack them, or status would call them deleted
+  and an `add .` would push that. The directory hashes stay the server's, so
+  the root hash still names the commit's tree (revert checks it). Read a tree
+  before syncing it if the complete one is needed after (`Revert.skip`).
+- *Delta.* A delta that lists such a name falls back to the full manifest
+  (`names`), since the stored rows lack it; one that keeps the folder
+  unchanged applies.
+- *Push* sends only its changes, so the server keeps the skipped files. An
+  `ApplyPush` in a folder with a skipped name does not match the root hash and
+  refetches the manifest.
+- *Merge, revert, shelve apply* (`refuseUnstorableChanges` in
+  `applyThreeWay`) refuse, before any write, a result that changes such a
+  file: it could not be written, and leaving it out would lose the change.
+- *Older clones* that already track such a name keep the file on disk:
+  `dropBoundaries` takes its write and removal out of the plan.
+- *Warning.* A `DownloadProgress` that implements `SkippedProgress` is told
+  the skipped paths; the CLI prints them. The daemon does not report them yet.
 
 Renames that only change case on a case-insensitive disk (Windows, macOS by
 default): a stat of the old name finds the new file, so presence is decided
