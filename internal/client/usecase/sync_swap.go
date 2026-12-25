@@ -360,7 +360,7 @@ func (s *swapPlan) removeTracked(ctx context.Context, root string, files []clien
 	return runPool(ctx, files, func(f clientDomain.SnapshotFile) error {
 		removed, err := guardedRemoveCached(root, f, s.statCache)
 		if err != nil {
-			return fmt.Errorf("remove %s: %w", displayPath(root, f.Path), err)
+			return removeError(root, f.Path, err)
 		}
 		if !removed {
 			return swapConflictError(root, []swapBlocker{{f.Path, "changed while the sync ran"}})

@@ -2,8 +2,8 @@ package usecase
 
 import (
 	"context"
-	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/client/domain"
@@ -59,7 +59,7 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 			writes = append(writes, p)
 		}
 	}
-	swaps := &swapPlan{}
+	swaps, recased := &swapPlan{}, &caseRenames{}
 	if write {
 		defer guardWrites(root)()
 		if err := checkTargets(root, "write", writes); err != nil {
@@ -86,6 +86,20 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		// clash (ours adds the file a, theirs a/b), so a tracked file in the
 		// way is not blamed on a damaged target (no markKeptTracked).
 		var err error
+		removed := toSet(res.Deleted)
+		if recased, err = planCaseRenames(root, writes, removals, func(dir string) (bool, error) {
+			for p := range ours {
+				if strings.HasPrefix(p, dir+"/") && !removed[p] {
+					return true, nil
+				}
+			}
+			return false, nil
+		}); err != nil {
+			return nil, err
+		}
+		if err = checkReplaceable(ctx, root, syncPaths(targets, recased.left(removals)), true); err != nil {
+			return nil, err
+		}
 		if swaps, err = planSwapsWith(ctx, root, local, targets, removals, false); err != nil {
 			return nil, err
 		}
@@ -106,6 +120,9 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		if err := swaps.removeBlocking(ctx, root); err != nil {
 			return nil, err
 		}
+		if err := recased.renameFolders(); err != nil {
+			return nil, err
+		}
 		if err := swaps.clearFolders(ctx, root); err != nil {
 			return nil, err
 		}
@@ -116,6 +133,14 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		out.Files[p] = f
 	}
 	statEntries := make(map[string]domain.StatEntry)
+	// The mode a written file was tracked with, under its old name when only
+	// the case of the name changes.
+	prevMode := func(p string, ours merge.File) int {
+		if old, ok := recased.files[p]; ok && ours.Mode == 0 {
+			return old.Mode
+		}
+		return ours.Mode
+	}
 
 	for _, p := range sortedEntryPaths(res.Entries) {
 		e := res.Entries[p]
@@ -125,7 +150,7 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 
 		case merge.KeepTheirs:
 			if write {
-				if err := materializeFile(root, toMaterialized(e.Theirs), e.Ours.Mode, local.OpenChunk); err != nil {
+				if err := materializeFile(root, toMaterialized(e.Theirs), prevMode(p, e.Ours), local.OpenChunk); err != nil {
 					return nil, err
 				}
 				if entry, err := statEntryFor(root, p, e.Theirs.Hash); err == nil {
@@ -155,7 +180,7 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 				if err != nil {
 					return nil, err
 				}
-				if err := materializeFile(root, toMaterialized(mf), e.Ours.Mode, local.OpenChunk); err != nil {
+				if err := materializeFile(root, toMaterialized(mf), prevMode(p, e.Ours), local.OpenChunk); err != nil {
 					return nil, err
 				}
 				if entry, err := statEntryFor(root, p, mf.Hash); err == nil {
@@ -197,6 +222,9 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		}
 	}
 
+	if err := recased.nameFiles(); err != nil {
+		return nil, err
+	}
 	for _, p := range sortedStrings(res.Deleted) {
 		delete(out.Files, p)
 		base, ok := baseByPath[p]
@@ -210,11 +238,11 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		}
 		// A path inside a boundary leaves the tree without its file being
 		// touched: it is the nested working copy's.
-		removed := swaps.gone(p) || bounds.covers(p)
+		removed := swaps.gone(p) || recased.took(p) || bounds.covers(p)
 		if !removed {
 			var err error
 			if removed, err = guardedRemove(root, base); err != nil {
-				return nil, fmt.Errorf("remove %s: %w", p, err)
+				return nil, removeError(root, p, err)
 			}
 		}
 		if removed {

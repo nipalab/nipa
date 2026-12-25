@@ -338,7 +338,7 @@ func (p *directPlan) finish(ctx context.Context) error {
 		f := df.job.file
 		name, err := diskName(p.root, f.Path)
 		if err == nil {
-			err = p.wt.replace(df.tmp, name)
+			err = writeError(p.root, "replace", f.Path, p.wt.replace(df.tmp, name))
 		}
 		if err != nil {
 			return &materializeError{path: f.Path, err: err}

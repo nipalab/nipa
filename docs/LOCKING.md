@@ -165,6 +165,8 @@ nipa update                            # locked paths become read-only on disk
   `internal/client/usecase`). Engine plugins (the Godot add-on's strict mode) can therefore
   guard foreign-locked files read-only without the guard showing up as a change or reaching
   the server. Making a tracked read-only file writable is still a mode change.
+  On Windows, which has no executable bit, the same two functions keep a file tracked as
+  executable executable, so it neither shows as modified nor loses its mode on push.
 - **Switch while holding locks:** locks are global and server-side; they survive branch
   switches. The worked-copy re-marking follows the new branch's manifest.
 - **Web UI:** `ListLocks` feeds the repository browse page (`Locked by X` badges), reusing

@@ -101,6 +101,9 @@ func (w *WorkingCopy) AddWithReport(ctx context.Context, targets []string, opts 
 	if err != nil {
 		return rep, err
 	}
+	if err := w.markCaseRenames(tracked, paths, inside); err != nil {
+		return rep, err
+	}
 	paths, err = w.withoutUnchanged(tracked, paths, inside)
 	if err != nil {
 		return rep, err
@@ -125,6 +128,29 @@ func (w *WorkingCopy) AddWithReport(ctx context.Context, targets []string, opts 
 	return rep, w.localRepo.StageAddMany(paths)
 }
 
+// markCaseRenames adds to gone the tracked paths among paths that only
+// changed letter case on disk, their new name being among paths too. A
+// case-insensitive disk still finds the file under the old name, but it is a
+// deletion to stage like that of any other rename.
+func (w *WorkingCopy) markCaseRenames(scope *trackedScope, paths []string, gone map[string]bool) error {
+	fresh, err := scope.untracked(paths)
+	if err != nil || len(fresh) == 0 || len(fresh) == len(paths) {
+		return err
+	}
+	tracked := make([]string, 0, len(paths)-len(fresh))
+	for _, p := range paths {
+		if _, ok := scope.files[p]; ok {
+			tracked = append(tracked, p)
+		}
+	}
+	for p := range newDiskNames(w.root).renamed(fresh, tracked) {
+		if _, ok := scope.files[p]; ok {
+			gone[p] = true
+		}
+	}
+	return nil
+}
+
 // scopedStatEntries loads the fingerprints of the tracked paths a scope was
 // asked about: the rows of those paths when the repository reads by path,
 // the whole cache when the scope holds the whole snapshot anyway.
@@ -138,8 +164,9 @@ func (w *WorkingCopy) scopedStatEntries(tracked *trackedScope, paths []string) (
 // withoutUnchanged drops tracked paths whose cached fingerprint still matches
 // the snapshot, so adding a large tree only stages new, modified and deleted
 // files. Paths without a trustworthy fingerprint stay staged; Add never hashes
-// content. Tracked paths inside a parent boundary (inside) are deletions and
-// always stay, unstatted: their files belong to the nested working copy.
+// content. Tracked paths inside a parent boundary or renamed to another
+// letter case (inside) are deletions and always stay, unstatted: the file a
+// stat would find is the nested working copy's, or the new name's.
 func (w *WorkingCopy) withoutUnchanged(scope *trackedScope, paths []string, inside map[string]bool) ([]string, error) {
 	if err := scope.prefetch(paths); err != nil {
 		return nil, err
@@ -323,6 +350,12 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 	// the memo.
 	bounds.Memoize()
 	var stagedInside []string
+	// A staged rename that only changed case leaves the old name findable on
+	// a case-insensitive disk; it is a deletion all the same.
+	recased := newDiskNames(w.root).renamed(splitTracked(stagedSorted, func(p string) bool {
+		_, tracked := idx.byPath[p]
+		return tracked
+	}))
 	wr := workingRootOf(w.root)
 	for _, p := range staged {
 		var err error
@@ -343,6 +376,8 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 			// unstaged (classifyStaged), so it stays listed from its row.
 			// The warning names the working-copy path nipa remove takes.
 			stagedInside = append(stagedInside, d)
+		case recased[p]:
+			err = fs.ErrNotExist
 		case tracked:
 			// A tracked file that is a folder now is a deletion.
 			_, err = statTracked(w.root, p)
@@ -395,6 +430,7 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 	}
 
 	observedAt := time.Now().UnixNano()
+	var unread []string
 	var jobs []statusRehash
 	err = statusWalk(w.root, ignores, bounds, func(path string) error {
 		if stagedByPath[path] {
@@ -430,8 +466,14 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 	err = w.rehashStatus(ctx, idx, jobs, func(job statusRehash, hash serverDomain.Hash, err error) (domain.StatEntry, bool) {
 		base := &idx.files[job.file]
 		if err != nil {
-			if isMissing(err) {
+			switch {
+			case isMissing(err):
 				base.present = false
+			case isFileInUse(err):
+				// It is hashed because no fingerprint vouches for it, so
+				// nothing says it is unchanged.
+				unread = append(unread, base.path)
+				st.Modified = append(st.Modified, base.path)
 			}
 			return domain.StatEntry{}, false
 		}
@@ -451,6 +493,9 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 		}
 	}
 	sort.Strings(st.Modified)
+	if warn := unreadWarning(displayPaths(w.root, unread)); warn != "" {
+		st.Warnings = append(st.Warnings, warn)
+	}
 	return st, nil
 }
 
@@ -459,7 +504,8 @@ func (w *WorkingCopy) status(ctx context.Context, opts ...StatusOptions) (*domai
 // the daemon watcher's accelerator: paths that left the snapshot or the disk,
 // and files whose fingerprint Status would already trust, are skipped — the
 // trust model stays exactly Status's, so the accelerator never changes an
-// answer.
+// answer. A file another program holds locked is skipped too: Status reports
+// it, and the next change to it asks again.
 //
 // paths are relative to the working-copy folder (the watcher's), mapped to
 // server paths here.
@@ -510,7 +556,7 @@ func (w *WorkingCopy) RefreshStatEntries(paths []string) error {
 	for i, result := range w.rehash(jobs) {
 		job := jobs[i]
 		if result.err != nil {
-			if isMissing(result.err) {
+			if isMissing(result.err) || isFileInUse(result.err) {
 				continue
 			}
 			return fmt.Errorf("hash %q: %w", displayPath(w.root, job.path), result.err)
@@ -779,6 +825,9 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 	// Targets and the walk are disk paths; what is staged, and the tracked
 	// rows, are server paths.
 	wr := workingRootOf(w.root)
+	names := newDiskNames(w.root)
+	lister, _ := w.localRepo.(dirLister)
+	listDir := rememberDirNames(trackedDirNames(tracked, lister))
 
 	var out []string
 	seen := make(map[string]bool)
@@ -821,6 +870,33 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 			}
 			continue
 		}
+		// A case-insensitive disk also finds the target under another case:
+		// the name on disk is the one to stage, and a tracked name that is
+		// only that name's old case goes with it (caseTwins). Where the tree
+		// holds both spellings, the one the user names is meant.
+		real := names.spelling(t)
+		if real != t {
+			both, err := tracksBoth(tracked, st, wr.ToServer(real), info.IsDir())
+			if err != nil {
+				return nil, nil, err
+			}
+			if both {
+				real = t
+			}
+		}
+		if real != t {
+			t, st, abs = real, wr.ToServer(real), filepath.Join(w.root, filepath.FromSlash(real))
+			if err := bounds.Check(t); err != nil {
+				return nil, nil, err
+			}
+		}
+		addTwins := func() error {
+			twins, err := names.caseTwins(tracked, listDir, st, info.IsDir())
+			for _, p := range twins {
+				add(p)
+			}
+			return err
+		}
 		if !info.IsDir() {
 			ignored := !force && ignores.skipFile(t)
 			if tracked.err != nil {
@@ -833,6 +909,11 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 			if err := stageDisplaced(tracked, st, false, add); err != nil {
 				return nil, nil, err
 			}
+			if _, ok := tracked.files[st]; !ok {
+				if err := addTwins(); err != nil {
+					return nil, nil, err
+				}
+			}
 			continue
 		}
 		if err := stageDisplaced(tracked, st, true, add); err != nil {
@@ -843,6 +924,11 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 		under, err := tracked.under(st)
 		if err != nil {
 			return nil, nil, err
+		}
+		if len(under) == 0 {
+			if err := addTwins(); err != nil {
+				return nil, nil, err
+			}
 		}
 		ignored := !force && ignores.skipDir(t)
 		if tracked.err != nil {
@@ -901,6 +987,43 @@ func (w *WorkingCopy) expandAddTargets(tracked *trackedScope, targets []string, 
 	}
 	sort.Strings(out)
 	return out, inside, nil
+}
+
+// tracksBoth reports whether the snapshot tracks both a and b (as folders
+// with isDir): two spellings of one name stored before collisions were
+// refused.
+func tracksBoth(tracked *trackedScope, a, b string, isDir bool) (bool, error) {
+	for _, p := range []string{a, b} {
+		var (
+			ok  bool
+			err error
+		)
+		if isDir {
+			ok, err = tracked.tracksUnder(p)
+		} else {
+			_, ok, err = tracked.get(p)
+		}
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// rememberDirNames keeps what list returned per directory.
+func rememberDirNames(list func(string) ([]string, []string, error)) func(string) ([]string, []string, error) {
+	type names struct{ dirs, files []string }
+	known := map[string]names{}
+	return func(dir string) ([]string, []string, error) {
+		if n, ok := known[dir]; ok {
+			return n.dirs, n.files, nil
+		}
+		dirs, files, err := list(dir)
+		if err == nil {
+			known[dir] = names{dirs, files}
+		}
+		return dirs, files, err
+	}
 }
 
 func ignoredPathError(path string) error {

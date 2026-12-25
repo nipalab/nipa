@@ -577,6 +577,21 @@ func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCo
 	if err := checkSyncTargets(root, jobFiles, removals); err != nil {
 		return err
 	}
+	written := make([]string, 0, len(jobFiles))
+	for _, f := range jobFiles {
+		written = append(written, f.Path)
+	}
+	recased, err := planCaseRenames(root, written, removals, keptBelow(lr, removals))
+	if err != nil {
+		return err
+	}
+	recased.adopt(p)
+	// A file another program holds open cannot be replaced; found here,
+	// nothing is downloaded or written for it.
+	touched := syncPaths(jobFiles, recased.left(removals))
+	if err := checkReplaceable(ctx, root, touched, true); err != nil {
+		return err
+	}
 
 	// What stands where a file becomes a folder or a folder a file is
 	// checked before anything changes, forced or not.
@@ -602,7 +617,7 @@ func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCo
 	if err := swaps.removeBlocking(ctx, root); err != nil {
 		return err
 	}
-	removals = swaps.left(removals)
+	removals = recased.left(swaps.left(removals))
 
 	missingChunks := lr.MissingChunks
 	if p.missing != nil {
@@ -650,8 +665,18 @@ func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCo
 	if err := downloadChunksStream(ctx, client, scope, missing, estimated, sink, syncStreamTarget(lr, direct, cached), progress...); err != nil {
 		return err
 	}
-	// Every file is downloaded; a folder a file takes the place of goes now,
-	// right before the files are swapped in.
+	// Every file is downloaded. The download may have taken long, so what is
+	// open is asked again while still no file was swapped in; a write that
+	// fails between two others would leave the first looking like an edit.
+	if err := checkReplaceable(ctx, root, touched, false); err != nil {
+		return err
+	}
+	direct.handles.closeAll()
+	if err := recased.renameFolders(); err != nil {
+		return err
+	}
+	// A folder a file takes the place of goes now, right before the files are
+	// swapped in.
 	if err := swaps.clearFolders(ctx, root); err != nil {
 		return err
 	}
@@ -664,6 +689,10 @@ func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCo
 	}
 	for path, entry := range direct.entries {
 		statEntries[path] = entry
+	}
+
+	if err := recased.nameFiles(); err != nil {
+		return err
 	}
 
 	if err := removeLeftFiles(ctx, root, lr, removals); err != nil {
@@ -818,7 +847,7 @@ func removeLeftFiles(ctx context.Context, root string, lr any, removals []client
 	err = runPool(ctx, removals, func(base clientDomain.SnapshotFile) error {
 		removed, err := guardedRemoveCached(root, base, statCache)
 		if err != nil {
-			return fmt.Errorf("remove %s: %w", base.Path, err)
+			return removeError(root, base.Path, err)
 		}
 		if removed {
 			mu.Lock()
@@ -1160,7 +1189,7 @@ func guardedRemoveCached(root string, base clientDomain.SnapshotFile, statCache 
 			if entry.Hash != base.Hash {
 				return false, nil
 			}
-			err := dir.Remove(leaf)
+			err := retryInUse(func() error { return dir.Remove(leaf) })
 			if os.IsNotExist(err) {
 				err = nil
 			}
@@ -1192,7 +1221,7 @@ func guardedRemoveCached(root string, base clientDomain.SnapshotFile, statCache 
 		return false, err
 	}
 	if chunker.FileHash(hashes) == base.Hash {
-		return true, dir.Remove(leaf)
+		return true, retryInUse(func() error { return dir.Remove(leaf) })
 	}
 	return false, nil
 }

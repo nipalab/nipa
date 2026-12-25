@@ -139,13 +139,27 @@ type statusRehash struct {
 	mtime int64
 }
 
+// unreadWarning tells which tracked files status could not read; "" for none.
+func unreadWarning(paths []string) string {
+	if len(paths) == 0 {
+		return ""
+	}
+	sort.Strings(paths)
+	shown, more := paths, ""
+	if len(shown) > maxListedLocalChanges {
+		shown, more = shown[:maxListedLocalChanges], fmt.Sprintf(" and %d more", len(paths)-maxListedLocalChanges)
+	}
+	return fmt.Sprintf("could not read %s%s: open and locked in another program; listed as modified", strings.Join(shown, ", "), more)
+}
+
 // statusFlushEntries is how many fingerprints status saves at once.
 const statusFlushEntries = 4096
 
 // rehashStatus hashes jobs on the status worker pool and hands each result to
 // done on one goroutine as it comes, saving the fingerprints statusFlushEntries
 // at a time: nothing holds a result per file. A file gone since the walk is
-// reported to done with its error; any other error stops the pool.
+// reported to done with its error, and so is one another program holds
+// locked; any other error stops the pool.
 func (w *WorkingCopy) rehashStatus(ctx context.Context, idx *statusIndex, jobs []statusRehash, done func(job statusRehash, hash serverDomain.Hash, err error) (domain.StatEntry, bool)) error {
 	if len(jobs) == 0 {
 		return nil
@@ -209,7 +223,7 @@ func (w *WorkingCopy) rehashStatus(ctx context.Context, idx *statusIndex, jobs [
 			continue
 		}
 		entry, keep := done(r.job, r.hash, r.err)
-		if r.err != nil && !isMissing(r.err) {
+		if r.err != nil && !isMissing(r.err) && !isFileInUse(r.err) {
 			firstErr = fmt.Errorf("hash %q: %w", displayPath(w.root, idx.files[r.job.file].path), r.err)
 			cancel()
 			continue

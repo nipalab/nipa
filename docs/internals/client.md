@@ -823,10 +823,60 @@ memory; each tracked directory that receives a new name is listed one level
 deep (`LocalRepo.ListDir`, two indexed queries; the whole-snapshot repository
 builds a one-level index from memory once), the files below a colliding
 tracked folder are read only for that folder, and a repository that tracks
-nothing is not read. On a case-insensitive disk a case-only rename still
-stats the old name as present, so it has to be done as delete + add.
+nothing is not read.
 
-Not handled: case-insensitive renames (`A` -> `a`) are not treated as swaps;
+Renames that only change case on a case-insensitive disk (Windows, macOS by
+default): a stat of the old name finds the new file, so presence is decided
+by the name on disk (`diskNames`, `case_names.go`). `ignoresCase` is one
+`Lstat` (is `.nipa` found as `.NIPA`), and nothing else runs on a
+case-sensitive disk. `renamed(fresh, tracked)` looks only at new/tracked
+pairs with the same `NameFoldKey`; a lookup is one `FindFirstFile` per path
+segment on Windows and one remembered listing per folder elsewhere, never one
+per tracked file. It decides in add (`markCaseRenames`, which puts the old
+names into the `inside`/gone set of `withoutUnchanged`, `recordProvenance` and
+`checkAddedNames`), in the staged loop of status, in `classifyStaged` (push
+and its plan) and, for the paths a filter names, in `scopedWorkingFiles`
+(diff). A target is staged under its name on disk (`spelling`; a tree that
+already tracks both spellings keeps the one named, `tracksBoth`), and
+`caseTwins` adds what is tracked under the target's other spelling and gone
+from disk. So `add .`, `add EOL.txt`, `add eol.txt`, both, and the folder
+forms all stage the rename. This differs from a case-sensitive disk on
+purpose: there `add EOL.txt` alone is refused, since `eol.txt` may be meant to
+stay; here the two cannot both exist. Adding one file of a renamed folder is
+still refused (the others would keep the old folder), as is a target pair that
+really is two files. Names that differ by Unicode composition only are never
+taken for a rename.
+
+On the receiving side `planCaseRenames` (`case_sync.go`, called by
+`syncPlan.run` and `applyThreeWay`) pairs a written path with the removal that
+is the same file on disk. The removal is dropped (it would delete the file
+just written), the old row becomes the base of the overwrite check and
+supplies the previous mode, and a folder whose old spelling the target no
+longer tracks is renamed right before the files are swapped in
+(`renameFolders`; `nameFiles` corrects a file whose replacement kept the old
+name). Tests: `case_names_test.go`.
+
+Files other programs hold open (`in_use*.go`; Windows only, `filesCanBeHeld`
+is false elsewhere): an open handle without `FILE_SHARE_DELETE`, or a running
+program or loaded library, keeps a file from being replaced. `replaceIn` and
+the guarded removals retry for about 1.4 s (`retryInUse`), then `writeError`
+names the file in a 400. Because a write that fails between two others would
+leave the first ones looking like the user's edits (the stored tree and
+fingerprints are saved last), `checkReplaceable` asks first: a sync checks
+every file it replaces or removes before it clears the synced-tree record and
+again after the download, before the first swap; restore, merge, revert and
+shelve apply check once before writing. It costs one open per existing target.
+What is left is a program that opens a file between that check and its swap
+and keeps it longer than the retry: the files written before it then show as
+modified until the command is run again, which treats content equal to the
+target as already done. `profileForFile` and `scanPushFile` fail on a file they
+cannot read instead of guessing that it is text. Tests: `in_use_test.go`,
+`in_use_windows_test.go`.
+
+Not handled: a file that becomes a folder of another case (`a` -> `A/b`) is
+refused by the swap check on a case-insensitive disk, and `nipa restore` of the
+old name does not undo an unpushed case-only rename there (the content is in
+place); rename it back.
 `internal/merge.ThreeWay` has no file/folder conflict, so a
 merge where one side edits `a/b` and the other turns it into `a/b/c` is
 refused by the swap check instead of reported as a conflict.
@@ -1023,7 +1073,10 @@ tracked file no fresh fingerprint vouches for becomes a 24-byte
 status pool (`maxStatusHashWorkers`) and takes the results as they come,
 saving fingerprints `statusFlushEntries` (4,096) at a time; a file gone
 since the walk is missing, any other error stops the pool and is returned
-(`hash "<path>": ...`). Fingerprints of a status that fails part way may be
+(`hash "<path>": ...`). The exception is a file another program holds locked
+(`isFileInUse`, Windows): status goes on, lists it as modified (it is only
+read when no fresh fingerprint vouches for it), saves no fingerprint for it
+and names it in `Status.Warnings`. Fingerprints of a status that fails part way may be
 saved; each is valid on its own. `Missing` is the tracked files the walk did
 not find (or found gone). What is left grows with the tracked files, at
 about a quarter of what it was (table below). `nipa add` errors on an

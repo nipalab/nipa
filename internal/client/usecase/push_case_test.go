@@ -174,6 +174,22 @@ func TestAdd_RefusesANameCollision(t *testing.T) {
 				require.NoError(t, err)
 			}
 			writeRepoFile(t, fx.root, "assets/new.png", "n\n")
+			if newDiskNames(fx.root).ignoresCase() {
+				// The file went into Assets, the folder on disk, and x is X:
+				// there is no second name to collide.
+				require.NoError(t, wc.Add(ctx, []string{"assets/new.png"}))
+				writeRepoFile(t, fx.root, "n/X", "1\n")
+				require.NoError(t, wc.Add(ctx, []string{"n/X"}))
+				require.NoError(t, wc.Add(ctx, []string{"n/x"}))
+				require.Equal(t, []string{"Assets/new.png", "n/X"}, stagedOf(t, fx))
+				// A stored collision: the spelling named is the one staged.
+				writeRepoFile(t, fx.root, "legacy/Foo.png", "edited\n")
+				require.NoError(t, wc.Add(ctx, []string{"legacy/Foo.png"}))
+				require.Contains(t, stagedOf(t, fx), "legacy/Foo.png")
+				require.NoError(t, wc.Add(ctx, []string{"legacy/foo.png"}))
+				require.Contains(t, stagedOf(t, fx), "legacy/foo.png")
+				return
+			}
 			err := wc.Add(ctx, []string{"assets/new.png"})
 			require.ErrorContains(t, err, "cannot add: "+serverDomain.NameCollisionMessage)
 			require.ErrorContains(t, err, `"Assets" and "assets"`)
@@ -194,15 +210,20 @@ func TestAdd_RefusesANameCollision(t *testing.T) {
 	}
 }
 
-// The rename the user makes on a case-sensitive disk: the old name is gone,
-// the new one is there. Adding only the new name is refused; adding both (or
-// the folder) stages the rename.
+// A rename that only changes case. Adding both names, or the folder, stages
+// it on every disk. Adding only the new name is refused on a case-sensitive
+// disk, where the old one could be meant to stay; on a case-insensitive one
+// the two cannot both exist, so it stages the rename.
 func TestAdd_CaseOnlyRename(t *testing.T) {
 	ctx := context.Background()
 	fx := newShelfFixture(t, caseTracked)
 	require.NoError(t, os.Rename(filepath.Join(fx.root, "Readme.md"), filepath.Join(fx.root, "README.md")))
 	err := fx.wc.Add(ctx, []string{"README.md"})
-	require.ErrorContains(t, err, `"README.md" and "Readme.md"`)
+	if newDiskNames(fx.root).ignoresCase() {
+		require.NoError(t, err)
+	} else {
+		require.ErrorContains(t, err, `"README.md" and "Readme.md"`)
+	}
 
 	require.NoError(t, fx.wc.Add(ctx, []string{"README.md", "Readme.md"}))
 	require.Equal(t, []string{"README.md", "Readme.md"}, stagedOf(t, fx))

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -673,13 +674,16 @@ func scopedWorkingFiles(root string, oldMap map[string]diff.Entry, staged map[st
 	sort.Strings(paths)
 	dirs := make(map[string]bool)
 	bounds := boundary.Load(root)
+	names := newDiskNames(root)
 	out := paths[:0]
 	for _, p := range paths {
 		ok, err := walkReaches(root, p, bounds, dirs)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		// The walk lists a file by its name on disk; after a rename that only
+		// changed case the old name is gone.
+		if ok && names.has(p) {
 			out = append(out, p)
 		}
 	}
@@ -907,20 +911,42 @@ func serverModeFromPerm(perm os.FileMode) int {
 	return serverDomain.ClassifyPerm(perm)
 }
 
-// trackedModeFromPerm ignores a removed write bit on a file tracked as
-// writable, so an engine plugin's read-only lock guard never reads as a mode
-// change.
+// diskHasExecBit is whether a working file's permission carries an executable
+// bit. Windows has none: Go reports every file there as 0666 or 0444 and a
+// Chmod to 0755 drops the bit.
+const diskHasExecBit = runtime.GOOS != "windows"
+
+// trackedModeFromPerm classifies a tracked file's permission, ignoring what is
+// not a change the user made: a removed write bit on a file tracked as
+// writable (an engine plugin's read-only lock guard), and a missing executable
+// bit where the disk cannot hold one.
 func trackedModeFromPerm(perm os.FileMode, tracked int) int {
+	return trackedMode(perm, tracked, diskHasExecBit)
+}
+
+func trackedMode(perm os.FileMode, tracked int, hasExecBit bool) int {
+	if tracked == serverDomain.FileModeClassExecutable && !hasExecBit {
+		return tracked
+	}
 	mode := serverModeFromPerm(perm)
-	if mode == 1 && normalizedMode(tracked) != 1 {
-		return 2
+	if mode == serverDomain.FileModeClassReadOnly && normalizedMode(tracked) != serverDomain.FileModeClassReadOnly {
+		return serverDomain.FileModeClassReadWrite
 	}
 	return mode
 }
 
-// pushPerm restores the owner write bit on a tracked writable file the same way.
+// pushPerm restores the bits trackedModeFromPerm ignores, so a push records
+// the tracked mode: the owner write bit of a file tracked as writable, and the
+// executable bits where the disk cannot hold them.
 func pushPerm(perm os.FileMode, tracked int) os.FileMode {
-	if tracked != 0 && tracked != 1 && perm&0o222 == 0 {
+	return pushedPerm(perm, tracked, diskHasExecBit)
+}
+
+func pushedPerm(perm os.FileMode, tracked int, hasExecBit bool) os.FileMode {
+	if tracked == serverDomain.FileModeClassExecutable && !hasExecBit {
+		perm |= 0o111
+	}
+	if tracked != 0 && tracked != serverDomain.FileModeClassReadOnly && perm&0o222 == 0 {
 		return perm | 0o200
 	}
 	return perm

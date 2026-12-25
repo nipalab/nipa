@@ -8,7 +8,14 @@ Flow for `nipa serve` (client daemon, design in `docs/DAEMON.md`):
 `internal/client/grpc/daemonpb`) and publishes `~/.config/nipa/daemon.json`
 (`{pid, port, token, version}`, 0600, atomic write); every RPC must carry the
 `x-nipa-daemon-token` metadata (constant-time compare), and `Shutdown`/SIGTERM
-drain in-flight operations before removing the file. `WatchRepo(root)` resolves
+drain in-flight operations before removing the file. `Serve` refuses to start
+only when the recorded daemon answers a `Ping` with the recorded token
+(`running.go`): a live pid proves nothing, since the system reuses the pid of a
+killed daemon. A dead pid is not asked, a refused connection or token means
+stale, and a daemon that accepts the connection but is slow gets 5 s
+(`runningPingTimeout`). The record is read again after each unanswered ping, so
+a daemon published meanwhile is asked too; two starts that both read before
+either writes can still both win, as there is no lock. `WatchRepo(root)` resolves
 any path inside a clone to its root (up to 32 parents), validates
 `.nipa/config` and pins a per-root entry: cached `localrepo` handle +
 `usecase.WorkingCopy`, watcher/reconciler, coordinator and a `RepoOps` graph

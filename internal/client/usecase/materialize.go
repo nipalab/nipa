@@ -139,7 +139,7 @@ func materializeFile(root string, f materializedFile, prevMode int, openChunk fu
 	if err != nil {
 		return err
 	}
-	return replaceIn(dir, tmpName, leaf)
+	return writeError(root, "replace", f.Path, replaceIn(dir, tmpName, leaf))
 }
 
 // replaceFS is what replacing a file needs: os.Root, or pathFS for files

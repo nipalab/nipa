@@ -6,7 +6,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -195,22 +194,104 @@ func TestServer_ShutdownRemovesEndpoint(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond, "the endpoint file must be removed on shutdown")
 }
 
-func TestServer_ServeRejectsLiveDaemon(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("pid 1 liveness check is unix-specific")
-	}
-	path := filepath.Join(t.TempDir(), "daemon.json")
-	require.NoError(t, WriteEndpoint(path, Endpoint{PID: 1, Port: 1, Token: "other"}))
-
+// otherServer is a second daemon on the endpoint file of another.
+func otherServer(t *testing.T, path string) *Server {
+	t.Helper()
 	srv, err := NewServer(Options{EndpointPath: path})
 	require.NoError(t, err)
-	defer func() {
+	t.Cleanup(func() {
 		srv.Stop()
 		_ = srv.listener.Close()
-	}()
+		srv.bridge.close()
+	})
+	return srv
+}
 
-	err = srv.Serve(context.Background())
+// recordAs writes ep as the record of a live process other than this one.
+func recordAs(t *testing.T, path string, ep Endpoint) {
+	t.Helper()
+	ep.PID = os.Getppid()
+	require.True(t, ProcessAlive(ep.PID))
+	require.NoError(t, WriteEndpoint(path, ep))
+}
+
+func TestServer_ServeRejectsLiveDaemon(t *testing.T) {
+	live := startTestServer(t, Options{})
+	path := filepath.Join(t.TempDir(), "daemon.json")
+	recordAs(t, path, live.Endpoint())
+
+	err := otherServer(t, path).Serve(context.Background())
 	require.ErrorContains(t, err, "already running")
+	ep, err := ReadEndpoint(path)
+	require.NoError(t, err)
+	require.Equal(t, live.Endpoint().Token, ep.Token, "the record of the live daemon stays")
+}
+
+// The record of a killed daemon names a process id the system has given to
+// another program since: nothing, something else, or a daemon with another
+// token is at its port.
+func TestServer_ServeReplacesStaleRecord(t *testing.T) {
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	closedPort := closed.Addr().(*net.TCPAddr).Port
+	require.NoError(t, closed.Close())
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = silent.Close() }()
+	other := startTestServer(t, Options{})
+
+	old := runningPingTimeout
+	runningPingTimeout = 300 * time.Millisecond
+	defer func() { runningPingTimeout = old }()
+	for name, ep := range map[string]Endpoint{
+		"nobody listens":    {Port: closedPort, Token: "gone"},
+		"never answers":     {Port: silent.Addr().(*net.TCPAddr).Port, Token: "gone"},
+		"another daemon":    {Port: other.Endpoint().Port, Token: "gone"},
+		"no port, no token": {},
+		"no token":          {Port: other.Endpoint().Port},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "daemon.json")
+			recordAs(t, path, ep)
+			srv := startTestServer(t, Options{EndpointPath: path})
+			got, err := ReadEndpoint(path)
+			require.NoError(t, err)
+			require.Equal(t, srv.Endpoint().Token, got.Token)
+		})
+	}
+}
+
+// A daemon that is slow to answer is waited for and keeps its place.
+func TestServer_ServeWaitsForSlowDaemon(t *testing.T) {
+	slow := otherServer(t, filepath.Join(t.TempDir(), "slow.json"))
+	path := filepath.Join(t.TempDir(), "daemon.json")
+	recordAs(t, path, slow.Endpoint())
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		_ = slow.Serve(context.Background())
+	}()
+	require.ErrorContains(t, otherServer(t, path).Serve(context.Background()), "already running")
+}
+
+// A daemon that publishes its record while the old one is asked is not
+// overwritten.
+func TestServer_ServeSeesDaemonStartedMeanwhile(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = silent.Close() }()
+	live := startTestServer(t, Options{})
+	path := filepath.Join(t.TempDir(), "daemon.json")
+	recordAs(t, path, Endpoint{Port: silent.Addr().(*net.TCPAddr).Port, Token: "gone"})
+	old := runningPingTimeout
+	runningPingTimeout = time.Second
+	defer func() { runningPingTimeout = old }()
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		ep := live.Endpoint()
+		ep.PID = os.Getppid()
+		_ = WriteEndpoint(path, ep)
+	}()
+	require.ErrorContains(t, otherServer(t, path).Serve(context.Background()), "already running")
 }
 
 func TestNewServer_PortFromEnv(t *testing.T) {
