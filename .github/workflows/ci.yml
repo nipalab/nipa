@@ -94,10 +94,39 @@ jobs:
             report.json
           retention-days: 1
 
+  # Code for Windows' file locks, case-insensitive names and process handles
+  # cannot run on Linux. Only the tests for it run here: much of the rest of
+  # the client suite does not pass on Windows yet.
+  windows-tests:
+    name: Windows client tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run Tests & Generate Coverage
+        shell: bash
+        run: |
+          go test -covermode=atomic -coverprofile=coverage.out \
+            -coverpkg=./internal/client/usecase,./internal/client/daemon \
+            -run 'Case|InUse|HeldOpen|LockedFile|ReplaceIn|DiskNames|TrackedMode|TrackedExecutable|PushPerm|ProcessAlive|TestServer_Serve|TestStatusFile' \
+            ./internal/client/usecase ./internal/client/daemon
+
+      - name: Upload Go coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-windows
+          path: coverage.out
+          retention-days: 1
+
   coverage:
     name: Go coverage gate
     runs-on: ubuntu-latest
-    needs: [test, heavy-tests]
+    needs: [test, heavy-tests, windows-tests]
     steps:
       - uses: actions/checkout@v4
 
@@ -117,9 +146,15 @@ jobs:
           name: coverage-heavy
           path: coverage-heavy
 
+      - name: Download Windows coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-windows
+          path: coverage-windows
+
       - name: Merge coverage and reports
         run: |
-          go run ./tests/cmd/covermerge -out coverage.out coverage-race/coverage.out coverage-heavy/coverage.out
+          go run ./tests/cmd/covermerge -out coverage.out coverage-race/coverage.out coverage-heavy/coverage.out coverage-windows/coverage.out
           cat coverage-race/report.json coverage-heavy/report.json > report.json
 
       - name: Enforce coverage threshold
