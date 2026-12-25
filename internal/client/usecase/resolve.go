@@ -277,13 +277,15 @@ func checkWorkingMarkers(abs, p string) error {
 
 func hasMarkers(data []byte) bool {
 	for _, m := range conflictMarkers {
-		for rest := data; ; {
-			i := bytes.Index(rest, m)
+		for from := 0; ; {
+			i := bytes.Index(data[from:], m)
 			if i < 0 {
 				break
 			}
-			lineStart := i == 0 || rest[i-1] == '\n'
-			rest = rest[i+len(m):]
+			at := from + i
+			lineStart := at == 0 || data[at-1] == '\n'
+			from = at + len(m)
+			rest := data[from:]
 			if lineStart && (bytes.HasPrefix(rest, []byte{'\n'}) || bytes.HasPrefix(rest, []byte("\r\n"))) {
 				return true
 			}

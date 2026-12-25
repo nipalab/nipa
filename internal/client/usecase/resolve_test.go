@@ -243,6 +243,8 @@ func TestHasMarkers(t *testing.T) {
 	require.True(t, hasMarkers([]byte("a\r\n>>>>>>> theirs\r\n")))
 	require.True(t, hasMarkers([]byte("a <<<<<<< ours\n<<<<<<< ours\n")))
 	require.False(t, hasMarkers([]byte("a <<<<<<< ours\n")))
+	require.False(t, hasMarkers([]byte("a <<<<<<< ours<<<<<<< ours\n")), "a second marker on the line does not start it")
+	require.False(t, hasMarkers([]byte("<<<<<<< ours>>>>>>> theirs\r\n")))
 	require.False(t, hasMarkers([]byte("<<<<<<< ours too\r\n>>>>>>> theirs")))
 	require.False(t, hasMarkers([]byte("plain\n")))
 }

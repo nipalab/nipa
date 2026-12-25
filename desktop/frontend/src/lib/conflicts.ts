@@ -15,8 +15,10 @@ export type Eol = "\n" | "\r\n";
 const isMarker = (line: string, marker: string) => line === marker + "\n" || line === marker + "\r\n";
 
 function indexOfMarker(lines: string[], marker: string, from: number): number {
-  const i = lines.slice(from).findIndex((line) => isMarker(line, marker));
-  return i < 0 ? -1 : from + i;
+  for (let i = from; i < lines.length; i++) {
+    if (isMarker(lines[i], marker)) return i;
+  }
+  return -1;
 }
 
 export function parseConflicts(text: string): Segment[] {
