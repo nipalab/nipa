@@ -40,6 +40,9 @@ type OpOutcome struct {
 	// Externals is the externals step of Update/Switch/Clone or the result
 	// of SyncExternals; unset when it did not run.
 	Externals *ExternalsOutcome `json:"externals,omitempty"`
+	// Skipped lists the files and folders (trailing slash) left out of the
+	// working copy because this machine cannot store their names (Windows).
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // Push uploads the staged files and commits them with message. Cancelling the
@@ -104,7 +107,9 @@ func (s *Service) streamOp(ctx context.Context, client daemonpb.NipaDaemonClient
 		case ev.GetFailure() != nil:
 			return OpOutcome{}, failureError(ev.GetFailure())
 		default:
-			return toOutcome(ev.GetResult()), nil
+			out := toOutcome(ev.GetResult())
+			out.Skipped = ev.GetResult().GetSkipped()
+			return out, nil
 		}
 		s.emit(EventOpProgress, progress)
 	}

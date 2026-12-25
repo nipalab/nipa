@@ -83,6 +83,8 @@ func (r *Repo) cloneStreamed(ctx context.Context, streamer manifestStreamer, sav
 		return err
 	}
 
+	reportSkipped(target, spool.skipped, progress)
+
 	if err := r.localRepo.SaveConfig(clientDomain.Config{Url: url, Branch: branch, Sparse: paths, Head: head}); err != nil {
 		return err
 	}
@@ -283,6 +285,10 @@ type manifestSpool struct {
 
 	open    []spoolDir
 	clashes []string
+	// skipped lists what this machine cannot store (skipUnstorable);
+	// skippedDir is the last folder of it, with a trailing slash.
+	skipped    []string
+	skippedDir string
 }
 
 // spoolDir is an open directory of the stream with the names seen in it.
@@ -339,10 +345,14 @@ func (s *manifestSpool) Restart() error {
 	s.files, s.chunks, s.bytes = 0, 0, 0
 	s.externals = nil
 	s.open, s.clashes = nil, nil
+	s.skipped, s.skippedDir = nil, ""
 	return nil
 }
 
 func (s *manifestSpool) Dir(p string, hash domain.Hash) error {
+	if s.skipUnstorable(p, true) {
+		return nil
+	}
 	if p != "" {
 		parent := parentDir(p)
 		for len(s.open) > 0 && s.open[len(s.open)-1].path != parent {
@@ -368,6 +378,9 @@ func (s *manifestSpool) Dir(p string, hash domain.Hash) error {
 }
 
 func (s *manifestSpool) File(p string, f *domain.File) error {
+	if s.skipUnstorable(p, false) {
+		return nil
+	}
 	if len(s.open) == 0 {
 		return fmt.Errorf("malformed tree manifest: file %q outside the tree", p)
 	}

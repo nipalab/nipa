@@ -85,12 +85,12 @@ func (s *stubPushRunner) Run(ctx context.Context, root, message string, progress
 }
 
 type stubMergeRunner struct {
-	run func(ctx context.Context, root, sourceBranch string, opts usecase.MergeOptions) (*usecase.Outcome, error)
+	run func(ctx context.Context, root, sourceBranch string, opts usecase.MergeOptions, progress ...usecase.DownloadProgress) (*usecase.Outcome, error)
 }
 
-func (s *stubMergeRunner) Run(ctx context.Context, root, sourceBranch string, opts usecase.MergeOptions) (*usecase.Outcome, error) {
+func (s *stubMergeRunner) Run(ctx context.Context, root, sourceBranch string, opts usecase.MergeOptions, progress ...usecase.DownloadProgress) (*usecase.Outcome, error) {
 	if s.run != nil {
-		return s.run(ctx, root, sourceBranch, opts)
+		return s.run(ctx, root, sourceBranch, opts, progress...)
 	}
 	return &usecase.Outcome{}, nil
 }
@@ -251,7 +251,7 @@ func TestServer_PushFailureIsMapped(t *testing.T) {
 
 func TestServer_MergeConflictsAreAResult(t *testing.T) {
 	root := newTestClone(t)
-	srv := newOpServer(t, RepoOps{Merge: &stubMergeRunner{run: func(_ context.Context, _ string, sourceBranch string, _ usecase.MergeOptions) (*usecase.Outcome, error) {
+	srv := newOpServer(t, RepoOps{Merge: &stubMergeRunner{run: func(_ context.Context, _ string, sourceBranch string, _ usecase.MergeOptions, _ ...usecase.DownloadProgress) (*usecase.Outcome, error) {
 		require.Equal(t, "feature", sourceBranch)
 		return &usecase.Outcome{Conflicts: []string{"a.txt"}}, nil
 	}}})
@@ -277,6 +277,20 @@ func TestServer_MergeAbortIsMarked(t *testing.T) {
 
 	merge := terminalEvent(t, stream.events()).GetResult().GetMerge()
 	require.True(t, merge.GetAborted())
+}
+
+func TestServer_MergeReportsSkippedNames(t *testing.T) {
+	root := newTestClone(t)
+	srv := newOpServer(t, RepoOps{Merge: &stubMergeRunner{run: func(_ context.Context, root, _ string, _ usecase.MergeOptions, progress ...usecase.DownloadProgress) (*usecase.Outcome, error) {
+		progress[0].(usecase.SkippedProgress).Skipped(root, []string{"aux.txt"})
+		return &usecase.Outcome{FastForwarded: true}, nil
+	}}})
+	_, err := srv.repos.watch(root)
+	require.NoError(t, err)
+
+	stream := &opTestStream{ctx: context.Background()}
+	require.NoError(t, srv.Merge(&daemonpb.MergeOpRequest{Root: root, SourceBranch: "feature"}, stream))
+	require.Equal(t, []string{"aux.txt"}, terminalEvent(t, stream.events()).GetResult().GetSkipped())
 }
 
 func TestServer_RevertReportsOutcome(t *testing.T) {
@@ -530,7 +544,7 @@ func TestServer_OpRunnerFailures(t *testing.T) {
 		Push: &stubPushRunner{run: func(context.Context, string, string, ...usecase.UploadProgress) error {
 			return boom
 		}},
-		Merge: &stubMergeRunner{run: func(context.Context, string, string, usecase.MergeOptions) (*usecase.Outcome, error) {
+		Merge: &stubMergeRunner{run: func(context.Context, string, string, usecase.MergeOptions, ...usecase.DownloadProgress) (*usecase.Outcome, error) {
 			return nil, boom
 		}},
 		Revert: &stubRevertRunner{run: func(context.Context, string, string, usecase.RevertOptions, ...usecase.UploadProgress) (*usecase.RevertOutcome, error) {

@@ -113,7 +113,7 @@ jobs:
         run: |
           go test -covermode=atomic -coverprofile=coverage.out \
             -coverpkg=./internal/client/usecase,./internal/client/daemon \
-            -run 'Case|TestAdd_RefusesANameCollision|InUse|HeldOpen|LockedFile|ReplaceIn|DiskNames|TrackedMode|TrackedExecutable|PushPerm|ProcessAlive|TestServer_Serve|TestStatusFile' \
+            -run 'Case|TestAdd_RefusesANameCollision|InUse|HeldOpen|LockedFile|ReplaceIn|DiskNames|TrackedMode|TrackedExecutable|PushPerm|ProcessAlive|TestServer_Serve|TestStatusFile|Unstorable' \
             ./internal/client/usecase ./internal/client/daemon
 
       - name: Upload Go coverage

@@ -289,6 +289,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `OpEvent.external` into `OpProgress` phase `external` with `External`;
   `toOutcome` fills `OpOutcome.Externals` from `OpResult.externals` and
   `SyncResult.externals` (per-external failures are never an op error).
+  `OpResult.skipped` (names Windows cannot store) becomes
+  `OpOutcome.Skipped`, and `Repo.Skipped` on the repo `Clone` returns; the
+  toast names the first three (`lib/skipped.ts`) and stays until dismissed.
   `Changes.DetachedKind` (`tag`|`commit`, from `StatusHead.kind`) sits next
   to `Detached`; `Changes.Externals` carries the status's not-ok externals.
   `EditExternal(root, ExternalInput)` is op `editExternal`; `External.Resolved`

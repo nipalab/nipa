@@ -1662,6 +1662,8 @@
   "repoView.externalsSynced_one": "{{count}} 件の外部参照を同期しました",
   "repoView.externalsSynced_other": "{{count}} 件の外部参照を同期しました",
   "repoView.noExternalsToSync": "同期する外部参照はありません",
+  "skipped.message_one": "{{text}}。Windows で保存できない名前のため、{{count}} 件のパスをスキップしました：{{paths}}",
+  "skipped.message_other": "{{text}}。Windows で保存できない名前のため、{{count}} 件のパスをスキップしました：{{paths}}",
   "repoView.externalsNotSynced": "{{text}}。ただし、一部の外部参照は同期されませんでした：{{summary}}",
   "externalsPanel.externals": "外部参照",
   "externalsPanel.needAttention_one": "{{count}} 件要確認",

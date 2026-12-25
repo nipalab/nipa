@@ -674,6 +674,13 @@ describe("push and update", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: 1 external not synced: lib: no permission"));
   });
 
+  it("reports files the update skipped because of their names", async () => {
+    api.update.mockResolvedValueOnce({ branch: "main", skipped: ["art/aux.txt"] });
+    view();
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main. 1 path was skipped because Windows cannot store its name: art/aux.txt"));
+  });
+
   it("reports an externals step that could not run as a failure", async () => {
     api.update.mockResolvedValueOnce({ branch: "main", externals: { results: [], warnings: [], failed: 0, error: ".nipaexternals: line 1: bad" } });
     view();
@@ -1063,6 +1070,10 @@ describe("history, branches and pending operations", () => {
     await userEvent.click(within(banner).getByRole("button", { name: "Abort" }));
     expect(api.abortMerge).toHaveBeenCalledWith("/work/game");
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Merge aborted; the clone is back at the branch head", "success"));
+
+    api.abortMerge.mockResolvedValue({ merge: { upToDate: false, fastForwarded: false, mergeCommitted: false, aborted: true, conflicts: [] }, skipped: ["art/aux.txt"] });
+    await userEvent.click(within(banner).getByRole("button", { name: "Abort" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Merge aborted; the clone is back at the branch head. 1 path was skipped because Windows cannot store its name: art/aux.txt", "error"));
   });
 
   it("finishes a resolved merge with a merge commit message", async () => {

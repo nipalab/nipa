@@ -220,6 +220,8 @@ func (u *Update) deltaBase(goal syncGoal, sparse []string) (treedelta.Base, stri
 // the rows are then written in one transaction. A non-empty reason means the
 // delta could not be used and the caller must sync from the full manifest:
 // "commit" (the delta leads to another commit than the one asked for),
+// "names" (it lists a name this machine cannot store, which the full sync
+// skips),
 // "base" (the stored tree is not the delta's base), "mismatch" (the result
 // does not hash to the root the delta or the plan names) or "error". Local
 // changes in the way, download and write failures are errors, as in the full
@@ -228,6 +230,9 @@ func (u *Update) syncDelta(ctx context.Context, root string, manifest *treedelta
 	if manifest.CommitID != commitID {
 		slog.Debug("delta manifest leads to another commit; fetching the manifest", "asked", commitID, "got", manifest.CommitID)
 		return nil, "commit", nil
+	}
+	if deltaNamesUnstorable(manifest.Delta.Root) {
+		return nil, "names", nil
 	}
 	lr := u.localRepo.(treeDeltaLocalRepo)
 	in := clientDomain.TreeDeltaApply{

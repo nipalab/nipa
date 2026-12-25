@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -68,9 +69,9 @@ func TestEndToEnd_PushRejectsNameCollisions(t *testing.T) {
 	cloneWorktree(t, env.grpcClient, env.auth, env.host, "main")
 }
 
-// storeCollidingCommit writes, behind the usecases, a tree a push could
-// store before the rule: Foo.txt and foo.txt side by side at the root.
-func storeCollidingCommit(t *testing.T, env *strategyEnv) {
+// storeCommit writes, behind the usecases, a tree a push could store before
+// its names were refused: empty files with these names (sorted) at the root.
+func storeCommit(t *testing.T, env *strategyEnv, names ...string) {
 	t.Helper()
 	ctx := context.Background()
 	org, err := sqlite.NewOrgRepository(env.dbConn).GetBySlug(ctx, e2eOrgSlug)
@@ -83,8 +84,13 @@ func storeCollidingCommit(t *testing.T, env *strategyEnv) {
 	require.NoError(t, err)
 
 	empty := treehash.FileHash(nil)
-	file := func(name string) treehash.FileEntry { return treehash.FileEntry{Name: name, Mode: 0o644, Hash: empty} }
-	rootHash := treehash.TreeHash([]treehash.FileEntry{file("Foo.txt"), file("foo.txt")}, nil)
+	var entries []treehash.FileEntry
+	var rows []serverUsecase.PushFileRow
+	for _, name := range names {
+		entries = append(entries, treehash.FileEntry{Name: name, Mode: 0o644, Hash: empty})
+		rows = append(rows, serverUsecase.PushFileRow{Name: name, Mode: 0o644, Encoding: "raw", Hash: empty})
+	}
+	rootHash := treehash.TreeHash(entries, nil)
 	node, err := snow.NewNode(0)
 	require.NoError(t, err)
 	rootID := int64(1)
@@ -92,13 +98,10 @@ func storeCollidingCommit(t *testing.T, env *strategyEnv) {
 		ProjectID:  project.ID,
 		BranchID:   branch.ID,
 		CommitID:   node.Generate(),
-		CommitHash: treehash.CommitHashWithOrigin(rootHash, nil, "collision", ""),
+		CommitHash: treehash.CommitHashWithOrigin(rootHash, nil, "stored", ""),
 		UserID:     admin.ID,
-		Message:    "collision",
-		Dirs: []serverUsecase.PushDir{{ID: rootID, Hash: rootHash, Name: "root", Mode: 0o444, Files: []serverUsecase.PushFileRow{
-			{Name: "Foo.txt", Mode: 0o644, Encoding: "raw", Hash: empty},
-			{Name: "foo.txt", Mode: 0o644, Encoding: "raw", Hash: empty},
-		}}},
+		Message:    "stored",
+		Dirs:       []serverUsecase.PushDir{{ID: rootID, Hash: rootHash, Name: "root", Mode: 0o444, Files: rows}},
 	}
 	require.NoError(t, sqlite.NewPushRepository(env.dbConn).ApplyPush(ctx, req))
 }
@@ -109,7 +112,7 @@ func storeCollidingCommit(t *testing.T, env *strategyEnv) {
 func TestEndToEnd_PreexistingNameCollision(t *testing.T) {
 	t.Parallel()
 	env := setupStrategyEnv(t)
-	storeCollidingCommit(t, env)
+	storeCommit(t, env, "Foo.txt", "foo.txt")
 
 	_, err := env.rawPush(t, "main", []string{"bar"}, nil)
 	require.NoError(t, err, "an unrelated name next to the collision")
@@ -231,4 +234,80 @@ func TestEndToEnd_PushRejectsNamesWindowsCannotStore(t *testing.T) {
 		require.Contains(t, status.Convert(err).Message(), want)
 	}
 	require.Equal(t, before.ID, branchHeadCommit(t, env.dbConn, "main").ID)
+}
+
+// TestEndToEnd_StoredNameWindowsCannotStore works on a project that holds
+// aux.txt from before such names were refused. Windows leaves the file out of
+// the working copy and refuses a merge that changes it; every other system
+// has it as any file. On both, work on other files keeps it on the server.
+func TestEndToEnd_StoredNameWindowsCannotStore(t *testing.T) {
+	t.Parallel()
+	windows := runtime.GOOS == "windows"
+	env := setupStrategyEnv(t)
+	storeCommit(t, env, "aux.txt", "readme.txt")
+	requireFiles := func(branch string, want ...string) {
+		t.Helper()
+		files, _ := env.treePaths(t, branch)
+		require.Equal(t, want, files)
+	}
+	requireClean := func(dir string) {
+		t.Helper()
+		lr := localrepo.NewLocalRepo()
+		defer func() { _ = lr.Close() }()
+		wc, err := clientusecase.NewWorkingCopy(lr, dir)
+		require.NoError(t, err)
+		st, err := wc.Status(env.ctx)
+		require.NoError(t, err)
+		require.Empty(t, st.Missing)
+		require.Empty(t, st.Modified)
+		require.Empty(t, st.Untracked)
+		snapshot, err := lr.Snapshot()
+		require.NoError(t, err)
+		tracked := false
+		for _, f := range snapshot.Files {
+			tracked = tracked || f.Path == "aux.txt"
+		}
+		require.Equal(t, !windows, tracked)
+	}
+
+	dir := cloneWorktree(t, env.grpcClient, env.auth, env.host, "main")
+	other := cloneWorktree(t, env.grpcClient, env.auth, env.host, "main")
+	requireClean(dir)
+	env.commit(t, dir, "readme.txt", "one\n", "edit")
+	env.commit(t, dir, "src/a.txt", "a\n", "add")
+	requireFiles("main", "aux.txt", "readme.txt", "src/a.txt")
+	requireClean(dir)
+	added, _ := pinnedCommit(t, dir)
+	require.NoError(t, clientusecase.NewUpdate(env.auth, env.grpcClient, localrepo.NewLocalRepo()).Run(env.ctx, other))
+	requireClean(other)
+
+	// A merge and a revert that leave the file alone work everywhere.
+	feature := env.branch(t, "feature")
+	env.commit(t, feature, "src/b.txt", "b\n", "feature work")
+	env.commit(t, dir, "readme.txt", "two\n", "main work")
+	_, err := env.merger.Run(env.ctx, dir, "feature", clientusecase.MergeOptions{})
+	require.NoError(t, err)
+	requireFiles("main", "aux.txt", "readme.txt", "src/a.txt", "src/b.txt")
+	requireClean(dir)
+	reverter := clientusecase.NewRevert(env.auth, env.grpcClient, localrepo.NewLocalRepo(), env.pusher)
+	_, err = reverter.Run(env.ctx, dir, added, clientusecase.RevertOptions{})
+	require.NoError(t, err)
+	requireFiles("main", "aux.txt", "readme.txt", "src/b.txt")
+	requireClean(dir)
+
+	// A merge that brings a change of the file: refused on Windows, and still
+	// possible with a merge request.
+	require.NoError(t, env.rawPushContent(t, "feature", "aux.txt", env.storedFile(t, "main", "readme.txt")))
+	before := branchHeadCommit(t, env.dbConn, "main")
+	_, err = env.merger.Run(env.ctx, dir, "feature", clientusecase.MergeOptions{NoFF: true})
+	if windows {
+		require.ErrorContains(t, err, "whose names Windows cannot store:\n  aux.txt")
+		require.Equal(t, before.ID, branchHeadCommit(t, env.dbConn, "main").ID)
+		requireClean(dir)
+		_, err = env.merge(t, env.createMR(t, "feature", "Change aux.txt"), "merge", false)
+	}
+	require.NoError(t, err)
+	require.Equal(t, env.storedFile(t, "main", "readme.txt").Hash, env.storedFile(t, "main", "aux.txt").Hash)
+	require.NoError(t, clientusecase.NewUpdate(env.auth, env.grpcClient, localrepo.NewLocalRepo()).Run(env.ctx, dir))
+	requireClean(dir)
 }

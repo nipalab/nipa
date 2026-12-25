@@ -225,6 +225,22 @@ describe("App", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("says which files a clone skipped", async () => {
+    api.repos.mockResolvedValue([]);
+    api.accountStatus.mockResolvedValue({ host: "nipa.test", address: "https://nipa.test", signedIn: true, email: "", userId: "u" });
+    api.listProjects.mockResolvedValue([{ org: "studio", orgName: "Studio", orgRole: "owner", project: "game", name: "Game", description: "" }]);
+    api.remoteBranches.mockResolvedValue([{ name: "main", isDefault: true, protected: false }]);
+    api.clone.mockResolvedValue({ ...game, skipped: ["art/aux.d/"] });
+    renderWithProviders(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: /Clone a repository…/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Server" }), "https://nipa.test{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: /Game/ }));
+    await screen.findByRole("option", { name: "main (default)" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Location" }), "/work");
+    await userEvent.click(screen.getByRole("button", { name: "Clone" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cloned game. 1 path was skipped because Windows cannot store its name: art/aux.d/");
+  });
+
   it("asks how the app is used on first run and switches to simple mode", async () => {
     localStorage.clear();
     resetSettingsForTest();

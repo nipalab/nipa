@@ -120,8 +120,13 @@ func hashWorkingLayout(root, path, encoding string) (domain.Hash, []domain.Chunk
 
 // localChangesError refuses a sync that would overwrite local changes.
 func localChangesError(paths []string) error {
+	return clientDomain.NewUserError(fmt.Sprintf("local changes to %d file(s) would be overwritten:%s", len(paths), listPaths(paths))).
+		WithHint("nothing was changed in the working copy", "push or shelve the changes first, or run again with --force to discard them")
+}
+
+// listPaths is the paths one per line, cut after maxListedLocalChanges.
+func listPaths(paths []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "local changes to %d file(s) would be overwritten:", len(paths))
 	for i, p := range paths {
 		if i == maxListedLocalChanges {
 			fmt.Fprintf(&b, "\n  ... and %d more", len(paths)-i)
@@ -129,6 +134,5 @@ func localChangesError(paths []string) error {
 		}
 		b.WriteString("\n  " + p)
 	}
-	return clientDomain.NewUserError(b.String()).
-		WithHint("nothing was changed in the working copy", "push or shelve the changes first, or run again with --force to discard them")
+	return b.String()
 }

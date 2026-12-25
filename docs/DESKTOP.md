@@ -513,7 +513,8 @@ Sonar never compile it.
   sparse`/`no access`) adds the nested copy as its own clone and selects
   it. Update and Switch run the externals step by default; when some
   externals failed, the success toast becomes an error toast with the
-  summary. The list refreshes after operations, on `repo:changed` and on
+  summary. On Windows the toast also names files left out because Windows
+  cannot store their names. The list refreshes after operations, on `repo:changed` and on
   every status poll.
   - Update has a menu next to it (the chevron): "Update with optional
     externals" (mode `all`) and "Update without externals" (mode `none`);

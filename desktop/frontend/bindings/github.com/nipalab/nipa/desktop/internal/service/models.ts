@@ -1166,6 +1166,12 @@ export interface OpOutcome {
      * of SyncExternals; unset when it did not run.
      */
     "externals"?: ExternalsOutcome | null;
+
+    /**
+     * Skipped lists the files and folders (trailing slash) left out of the
+     * working copy because this machine cannot store their names (Windows).
+     */
+    "skipped"?: string[] | null;
 }
 
 /**
@@ -1334,6 +1340,12 @@ export interface Repo {
      * clone anymore); the app keeps showing it so the user can remove it.
      */
     "error"?: string;
+
+    /**
+     * Skipped is OpOutcome.Skipped of the clone that made it; only Clone sets
+     * it.
+     */
+    "skipped"?: string[] | null;
 }
 
 /**

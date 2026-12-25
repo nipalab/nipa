@@ -74,7 +74,7 @@ func NewMerge(auth *Auth, client mergeClient, localRepo mergeLocalRepo, push *Pu
 	}
 }
 
-func (m *Merge) Run(ctx context.Context, root, sourceBranch string, opts MergeOptions) (*Outcome, error) {
+func (m *Merge) Run(ctx context.Context, root, sourceBranch string, opts MergeOptions, progress ...DownloadProgress) (*Outcome, error) {
 	if err := m.localRepo.Init(root); err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (m *Merge) Run(ctx context.Context, root, sourceBranch string, opts MergeOp
 	}
 
 	if opts.Abort {
-		return m.abort(ctx, root, nipaUrl, cfg.Branch)
+		return m.abort(ctx, root, nipaUrl, cfg.Branch, progress...)
 	}
 	if strings.TrimSpace(sourceBranch) == "" {
 		return nil, domain.NewUserError("a source branch is required to merge")
@@ -163,7 +163,7 @@ func (m *Merge) Run(ctx context.Context, root, sourceBranch string, opts MergeOp
 		if opts.DryRun {
 			return m.planFastForward(ctx, nipaUrl, cfg.Branch, sourceBranch)
 		}
-		return m.fastForward(ctx, root, nipaUrl, cfg.Branch, sourceBranch, info.SourceCommitHash)
+		return m.fastForward(ctx, root, nipaUrl, cfg.Branch, sourceBranch, info.SourceCommitHash, progress...)
 	}
 
 	return m.trueMerge(ctx, root, nipaUrl, cfg.Branch, sourceBranch, info, opts)
@@ -187,7 +187,7 @@ func (m *Merge) planFastForward(ctx context.Context, url *domain.NipaUrl, target
 	return &Outcome{Plan: plan}, nil
 }
 
-func (m *Merge) fastForward(ctx context.Context, root string, url *domain.NipaUrl, targetBranch, sourceBranch, sourceCommitHash string) (*Outcome, error) {
+func (m *Merge) fastForward(ctx context.Context, root string, url *domain.NipaUrl, targetBranch, sourceBranch, sourceCommitHash string, progress ...DownloadProgress) (*Outcome, error) {
 	branch, err := m.client.MergeFastForward(ctx, url.Org, url.Project, targetBranch, sourceBranch)
 	if err != nil {
 		return nil, err
@@ -211,7 +211,7 @@ func (m *Merge) fastForward(ctx context.Context, root string, url *domain.NipaUr
 		Project:   url.Project,
 		CommitIDs: commitIDs(commitID),
 	}
-	if err := syncWorkingCopy(ctx, m.client, m.localRepo, root, targetTree, scope); err != nil {
+	if err := syncWorkingCopy(ctx, m.client, m.localRepo, root, targetTree, scope, progress...); err != nil {
 		return nil, err
 	}
 	if err := m.saveFastForwardTree(targetTree, commitID, view); err != nil {
@@ -322,7 +322,7 @@ func (m *Merge) trueMerge(ctx context.Context, root string, url *domain.NipaUrl,
 	return outcome, nil
 }
 
-func (m *Merge) abort(ctx context.Context, root string, url *domain.NipaUrl, branch string) (*Outcome, error) {
+func (m *Merge) abort(ctx context.Context, root string, url *domain.NipaUrl, branch string, progress ...DownloadProgress) (*Outcome, error) {
 	pending, err := m.localRepo.LoadMergeState()
 	if err != nil {
 		return nil, err
@@ -349,7 +349,7 @@ func (m *Merge) abort(ctx context.Context, root string, url *domain.NipaUrl, bra
 	if err != nil {
 		return nil, err
 	}
-	if err := syncWorkingCopy(ctx, m.client, m.localRepo, root, targetTree, scope); err != nil {
+	if err := syncWorkingCopy(ctx, m.client, m.localRepo, root, targetTree, scope, progress...); err != nil {
 		return nil, err
 	}
 	if err := m.localRepo.SaveTree(targetTree); err != nil {
@@ -426,6 +426,8 @@ func sortedStrings(in []string) []string {
 	return out
 }
 
+// treeFromFiles builds the tree to store for the working copy that holds
+// files.
 func treeFromFiles(files map[string]merge.File) *serverDomain.TreeNode {
 	root := &serverDomain.TreeNode{Name: "", Mode: 0o040000}
 	cache := map[string]*nodeRef{"": {node: root}}
@@ -459,6 +461,7 @@ func treeFromFiles(files map[string]merge.File) *serverDomain.TreeNode {
 			Chunks:    chunksOf(f),
 		})
 	}
+	dropUnstorable(root)
 	return root
 }
 

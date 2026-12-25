@@ -4426,6 +4426,7 @@ type OpResult struct {
 	//	*OpResult_ShelveApply
 	//	*OpResult_Externals
 	Outcome       isOpResult_Outcome `protobuf_oneof:"outcome"`
+	Skipped       []string           `protobuf:"bytes,9,rep,name=skipped,proto3" json:"skipped,omitempty"` // files and folders (trailing slash) left out of the working copy because this machine cannot store their names (Windows)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4535,6 +4536,13 @@ func (x *OpResult) GetExternals() *ExternalsOutcome {
 		if x, ok := x.Outcome.(*OpResult_Externals); ok {
 			return x.Externals
 		}
+	}
+	return nil
+}
+
+func (x *OpResult) GetSkipped() []string {
+	if x != nil {
+		return x.Skipped
 	}
 	return nil
 }
@@ -14321,7 +14329,7 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\tno_change\x18\x02 \x01(\bR\bnoChange\x12\x18\n" +
 	"\askipped\x18\x03 \x01(\bR\askipped\x12\x18\n" +
 	"\aaborted\x18\x04 \x01(\bR\aaborted\x12\x1c\n" +
-	"\tconflicts\x18\x05 \x03(\tR\tconflicts\"\xcb\x03\n" +
+	"\tconflicts\x18\x05 \x03(\tR\tconflicts\"\xe5\x03\n" +
 	"\bOpResult\x12,\n" +
 	"\x04sync\x18\x01 \x01(\v2\x16.nipadaemon.SyncResultH\x00R\x04sync\x12,\n" +
 	"\x04push\x18\x02 \x01(\v2\x16.nipadaemon.PushResultH\x00R\x04push\x12/\n" +
@@ -14330,7 +14338,8 @@ const file_internal_client_grpc_proto_daemon_proto_rawDesc = "" +
 	"\arestore\x18\x05 \x01(\v2!.nipadaemon.RestoreRevisionResultH\x00R\arestore\x122\n" +
 	"\x06shelve\x18\x06 \x01(\v2\x18.nipadaemon.ShelveResultH\x00R\x06shelve\x12B\n" +
 	"\fshelve_apply\x18\a \x01(\v2\x1d.nipadaemon.ShelveApplyResultH\x00R\vshelveApply\x12<\n" +
-	"\texternals\x18\b \x01(\v2\x1c.nipadaemon.ExternalsOutcomeH\x00R\texternalsB\t\n" +
+	"\texternals\x18\b \x01(\v2\x1c.nipadaemon.ExternalsOutcomeH\x00R\texternals\x12\x18\n" +
+	"\askipped\x18\t \x03(\tR\askippedB\t\n" +
 	"\aoutcome\"7\n" +
 	"\fShelveResult\x12'\n" +
 	"\x05shelf\x18\x01 \x01(\v2\x11.nipadaemon.ShelfR\x05shelf\"\x94\x01\n" +

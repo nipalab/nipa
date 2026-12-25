@@ -295,6 +295,12 @@ stream disconnect cancels the op context; progress lost mid-flight is
 acceptable (the usecases are idempotent up to their existing transactional
 guarantees).
 
+On Windows a sync leaves out files whose names Windows cannot store
+(`docs/internals/client.md`). The result of any operation lists them in
+`OpResult.skipped`: paths in the operation's working copy, those in its
+externals included, a skipped folder once with a trailing slash. They are part
+of the result, not a progress event, so none is dropped.
+
 ---
 
 ## Status pipeline

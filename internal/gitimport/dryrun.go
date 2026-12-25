@@ -74,7 +74,7 @@ func (c *Converter) DryRun(plan *Plan) (*Report, error) {
 			if p := domain.UnportablePrefix(f.path); p != "" && !unportable[p] {
 				unportable[p] = true
 				r.Warnings = append(r.Warnings, Warning{Kind: WarnWindowsName, Commit: pc.Hash.String(), Path: p,
-					Message: domain.UnportableReason(path.Base(p)) + "; it is imported, but commits that hold it cannot be checked out on Windows"})
+					Message: domain.UnportableReason(path.Base(p)) + "; it is imported, but checkouts on Windows leave it out"})
 			}
 			sha := f.blob.String()
 			if blobs[sha] {

@@ -98,7 +98,7 @@ func UnportableReason(name string) string {
 
 // UnportableNameMessage starts every refusal of a new name Windows cannot
 // store, on the server and in the client.
-const UnportableNameMessage = "names must be valid on Windows too, or the tree cannot be checked out there"
+const UnportableNameMessage = "names must be valid on Windows too, or a checkout there has to leave them out"
 
 // DescribeUnportableName quotes a path whose last name Windows cannot store
 // and says why.

@@ -344,7 +344,7 @@ func (a *streamAssembler) finish() error {
 }
 
 func (a *streamAssembler) checkName(parents []string, name string) error {
-	if err := serverDomain.ValidateLocalPathSegment(name); err != nil {
+	if err := serverDomain.ValidatePathSegment(name); err != nil {
 		path := name
 		for i := len(parents) - 1; i >= 0; i-- {
 			path = parents[i] + "/" + path
@@ -461,7 +461,7 @@ func (a *deltaAssembler) finish() (*treedelta.Delta, error) {
 }
 
 func (a *deltaAssembler) checkName(parents []*treedelta.Dir, name string) error {
-	if err := serverDomain.ValidateLocalPathSegment(name); err != nil {
+	if err := serverDomain.ValidatePathSegment(name); err != nil {
 		path := name
 		for i := len(parents) - 1; i >= 0; i-- {
 			path = parents[i].Name + "/" + path
@@ -590,7 +590,7 @@ func (a *treeAssembler) finish() *serverDomain.TreeNode {
 }
 
 func (a *treeAssembler) checkName(parents []*serverDomain.TreeNode, name string) error {
-	if err := serverDomain.ValidateLocalPathSegment(name); err != nil {
+	if err := serverDomain.ValidatePathSegment(name); err != nil {
 		path := name
 		for i := len(parents) - 1; i >= 0; i-- {
 			path = parents[i].Name + "/" + path
@@ -682,11 +682,12 @@ func (a *manifestAssembler) file(f *pb.TreeManifestFile) error {
 }
 
 // checkManifestName rejects a directory or file name that is not a single safe
-// path segment for this machine, so a hostile manifest cannot place files
-// outside the working copy or inside its .nipa metadata. parents are the
+// path segment, so a hostile manifest cannot place files outside the working
+// copy or inside its .nipa metadata. A name that only Windows cannot store
+// passes: a merge has to see it, and a sync skips it. parents are the
 // enclosing directories below the root, whose name is only a label.
 func checkManifestName(parents []*pb.TreeManifest, name string) error {
-	if err := serverDomain.ValidateLocalPathSegment(name); err != nil {
+	if err := serverDomain.ValidatePathSegment(name); err != nil {
 		path := name
 		for i := len(parents) - 1; i >= 0; i-- {
 			path = parents[i].GetPath() + "/" + path

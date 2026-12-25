@@ -24,6 +24,7 @@ import { locksKey, useLockActions } from "@/hooks/useLocks";
 import { MaintenanceProvider, maintenanceState } from "@/hooks/useMaintenance";
 import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { maintenanceOf, type MaintenanceWindow } from "@/lib/maintenance";
+import { withSkipped } from "@/lib/skipped";
 import { useRepoOperation, type OpName } from "@/hooks/useRepoOperation";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { useShortcuts } from "@/hooks/useShortcuts";
@@ -149,18 +150,20 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
         notify(translate("repoView.to", { what, branch: repo.branch, commitId: outcome.commitId ? translate("repoView.text2", { commitId: outcome.commitId }) : "" }), "success");
         return;
       }
+      // What the operation skipped stays on screen until it is dismissed.
+      const report = (text: string, tone?: "error" | "success") => notify(withSkipped(text, outcome.skipped), outcome.skipped?.length ? "error" : tone);
       if (op === "revert") {
-        notify(...describeRevert(outcome));
+        report(...describeRevert(outcome));
         if (outcome.revert?.conflicts?.length) setTab("conflicts");
         return;
       }
       if (op === "merge") {
-        notify(...describeMerge(outcome, repo.branch));
+        report(...describeMerge(outcome, repo.branch));
         if (outcome.merge?.conflicts?.length) setTab("conflicts");
         return;
       }
       if (op === "externals" || op === "addExternal" || op === "editExternal" || op === "bumpExternals") {
-        notify(...describeExternals(outcome, op));
+        report(...describeExternals(outcome, op));
         return;
       }
       if (op === "restore") {
@@ -174,7 +177,10 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
       else if (op === "switch") text = tagCheckout.current ? translate("repoView.checkedOutTag", { current: tagCheckout.current }) : translate("repoView.switchedTo", { branch: outcome.branch || repo.branch });
       else text = translate("repoView.upToDateWith", { branch: outcome.branch || repo.branch });
       const ext = outcome.externals;
-      if (ext && externalsFailed(ext)) notify(translate("repoView.externalsNotSynced", { text, summary: externalsSummary(ext) }));
+      const failed = !!ext && externalsFailed(ext);
+      if (failed) text = translate("repoView.externalsNotSynced", { text, summary: externalsSummary(ext) });
+      // Either one stays on screen until it is dismissed.
+      if (failed || outcome.skipped?.length) notify(withSkipped(text, outcome.skipped));
       else notify(text, "success");
     },
     onError: (op, err) => {

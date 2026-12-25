@@ -186,15 +186,18 @@ func TestService_AccountsNeedTheDaemon(t *testing.T) {
 func TestService_Clone(t *testing.T) {
 	svc, d, rec := newAccounts(t)
 	target := filepath.Join(t.TempDir(), "game")
+	skipped := syncResult("main")
+	skipped.GetResult().Skipped = []string{"aux.txt"}
 	d.cloneOps = []*daemonpb.OpEvent{
 		{Event: &daemonpb.OpEvent_Started{Started: &daemonpb.OpStarted{Phase: "clone"}}},
 		{Event: &daemonpb.OpEvent_Progress{Progress: &daemonpb.OpProgress{Phase: "download", ObjectsDone: 1, ObjectsTotal: 2}}},
-		syncResult("main"),
+		skipped,
 	}
 	repo, err := svc.Clone(ctx, CloneRequest{Server: "studio.test", Org: "studio", Project: "game", Branch: "main", Sparse: []string{"art"}, Target: target + "/", Externals: "none"})
 	require.NoError(t, err)
 	assert.Equal(t, "none", d.clone.GetExternals())
 	assert.Equal(t, target, repo.Root)
+	assert.Equal(t, []string{"aux.txt"}, repo.Skipped)
 	assert.Equal(t, "http://studio.test/studio/game", d.clone.GetUrl())
 	assert.Equal(t, []string{"art"}, d.clone.GetSparse())
 	assert.Equal(t, target, d.clone.GetTarget())

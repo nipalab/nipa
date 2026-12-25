@@ -33,7 +33,7 @@ func (c *Cli) setupMergeCmd() *cobra.Command {
 			if len(args) == 1 {
 				source = args[0]
 			}
-			outcome, err := c.useCase.Merge().Run(cmd.Context(), root, source, opts)
+			outcome, err := c.useCase.Merge().Run(cmd.Context(), root, source, opts, newProgressRenderer(cmd.OutOrStdout()))
 			if err != nil {
 				return err
 			}

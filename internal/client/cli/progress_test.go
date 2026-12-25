@@ -152,3 +152,16 @@ func TestProgressRenderer_UploadVerify(t *testing.T) {
 	lines := replayTerminal(buf.String())
 	require.Contains(t, lines[len(lines)-1], "Uploaded 65 objects")
 }
+
+func TestProgressRenderer_Skipped(t *testing.T) {
+	var buf bytes.Buffer
+	paths := make([]string, maxListedSkipped+2)
+	for i := range paths {
+		paths[i] = "art/aux.d/"
+	}
+	newProgressRenderer(&buf).Skipped("game", paths)
+	out := buf.String()
+	require.Contains(t, out, "Warning: skipped 12 path(s) in game whose names Windows cannot store.")
+	require.Equal(t, maxListedSkipped, strings.Count(out, "\n  art/aux.d/"))
+	require.True(t, strings.HasSuffix(out, "\n  ... and 2 more\n"), out)
+}

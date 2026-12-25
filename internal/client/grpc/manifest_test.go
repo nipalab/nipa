@@ -14,6 +14,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/client/domain"
 	pb "github.com/nipalab/nipa/internal/grpc/pb"
+	"github.com/nipalab/nipa/internal/treedelta"
 )
 
 // StreamTreeManifest serves the fake's unary manifest (or, for a whole
@@ -316,6 +317,28 @@ func TestClient_StreamTreeManifest_RejectsUnsafeNames(t *testing.T) {
 	var domErr *domain.Error
 	require.ErrorAs(t, err, &domErr)
 	require.Contains(t, domErr.Message, `unsafe path "../escaped.bin"`)
+}
+
+// A name only Windows cannot store passes on every system, in every form a
+// manifest arrives in: a sync skips it later (usecase.dropUnstorable).
+func TestClient_ManifestsKeepUnstorableNames(t *testing.T) {
+	ctx := context.Background()
+	entries := []*pb.TreeManifestEntry{dirEntry(0, "root"), dirEntry(1, "aux"), fileEntry("q?.txt", h32(1))}
+	fs := &fakeServer{rawManifestParts: []*pb.TreeManifestPart{{Branch: "main", Entries: entries}}}
+	c := connectedClient(t, fs, &stubSession{accessToken: "tok"})
+	tree, err := c.GetTreeNodeManifest(ctx, "org", "project", "main", nil)
+	require.NoError(t, err)
+	require.Equal(t, "q?.txt", tree.TreeChildren[0].FileChildren[0].Name)
+	sink := &recordingSink{}
+	_, err = c.StreamTreeManifestTo(ctx, "org", "project", ManifestTarget{Branch: "main"}, nil, sink)
+	require.NoError(t, err)
+	require.Equal(t, []string{"D ", "D aux", "F aux/q?.txt"}, sink.order)
+
+	fs.rawManifestParts = []*pb.TreeManifestPart{{Delta: true, Entries: []*pb.TreeManifestEntry{deltaDir(0, ""), unchangedDir(1, "aux"), deltaDir(1, "b"), unchangedFile("q?.txt")}}}
+	_, err = c.GetTreeManifestDelta(ctx, "org", "project", ManifestTarget{Branch: "main"}, nil, treedelta.Base{CommitID: "base", View: []byte("v")})
+	require.NoError(t, err)
+
+	require.NoError(t, validateManifestNames(&pb.TreeManifest{Path: "root", Files: []*pb.FileNode{{Path: "aux.txt"}}}))
 }
 
 func TestValidateManifestNames(t *testing.T) {
