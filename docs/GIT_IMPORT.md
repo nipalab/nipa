@@ -477,6 +477,11 @@ with an error naming both paths, and the import stops at that commit. The dry ru
 does not detect it. Rewrite the history in Git (rename or drop one of the two)
 and import again.
 
+A name Windows cannot store (`aux.txt`, `a:b`, `q?.txt`) is imported, unlike
+in a push, because old history cannot easily be renamed. The preview and the dry run
+print one `warning:` per name (kind `windows_name`): commits that hold it cannot
+be checked out on Windows until it is renamed or deleted.
+
 **Not implemented yet.** The `NIPA_BENCH_GIT_IMPORT` benchmark from
 "Performance targets" does not exist, so no import throughput is recorded in
 `docs/PERFORMANCE.md`. The server-side import job (phase 6) is not started.

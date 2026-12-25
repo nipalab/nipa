@@ -94,6 +94,13 @@ func TestValidatePortablePathSegment(t *testing.T) {
 		"a:b":        "contains ':'",
 		"c:":         "contains ':'",
 		"x::$DATA":   "contains ':'",
+		"q?.txt":     "contains '?'",
+		"*":          "contains '*'",
+		"a\"b":       "contains '\"'",
+		"<a>":        "contains '<'",
+		"a>":         "contains '>'",
+		"a|b":        "contains '|'",
+		"Icon\r":     "contains a control character",
 		"trailing.":  "ends with a dot or space",
 		"trailing ":  "ends with a dot or space",
 		"CON":        "reserved Windows device name",
@@ -111,6 +118,14 @@ func TestValidatePortablePathSegment(t *testing.T) {
 		require.Error(t, err, "%q", n)
 		assert.Contains(t, err.Error(), want, "%q", n)
 	}
+}
+
+func TestUnportablePaths(t *testing.T) {
+	assert.Empty(t, UnportablePrefix("src/console/main.go"))
+	assert.Equal(t, "src/aux", UnportablePrefix("src/aux/q?.txt"), "the first bad name")
+	assert.Equal(t, "src/q?.txt", UnportablePrefix("src/q?.txt"))
+	assert.Equal(t, `"src/aux" is a reserved Windows device name`, DescribeUnportableName("src/aux"))
+	assert.Equal(t, `"src/q?.txt" contains '?'`, DescribeUnportableName("src/q?.txt"))
 }
 
 func TestValidateSegmentForOS(t *testing.T) {

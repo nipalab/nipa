@@ -365,6 +365,9 @@ func (p *Push) Push(ctx context.Context, projectID snow.ID, branchName, baseTree
 	if err != nil {
 		return nil, err
 	}
+	if err := refuseUnportableNames(root.unportable); err != nil {
+		return nil, err
+	}
 	content := chunkExternalsContent{chunks: p.content, branchRepo: p.branchRepo, projectID: projectID}
 	externalsFile, err := checkExternals(ctx, root, files, content)
 	if err != nil {
@@ -789,6 +792,9 @@ type pushTreeNode struct {
 	// externals is what the build saw of the root .nipaexternals; only the
 	// root carries it.
 	externals externalsRoot
+	// unportable are the new names Windows cannot store; only the root
+	// carries it.
+	unportable []string
 }
 
 // empty reports whether the directory ends up without entries (a push does
@@ -854,6 +860,7 @@ func buildNewTree(ctx context.Context, branchRepo branchRepository, headCommit *
 	b.finalize(ctx, root)
 	root.changes = b.changes
 	root.externals = b.externals
+	root.unportable = b.unportable
 	return root, nil
 }
 
@@ -970,6 +977,10 @@ type treeBuilder struct {
 	// that differ only by letter case or Unicode composition, one of them
 	// new; a tree with any is never returned.
 	collisions [][]string
+	// unportable collects the paths of the new names Windows cannot store.
+	// Only a push refuses them: a merge or a git import brings names that
+	// are stored already.
+	unportable []string
 	// changes records the base and built state of every file the change
 	// touches and every directory it rebuilds: the path change index rows
 	// come from it without another tree read. It is nil without a base tree.
@@ -1163,7 +1174,8 @@ func (b *treeBuilder) noteDamagedBase(dirPath string, node *pushTreeNode) {
 // not block an unrelated change in its directory, and deleting one side
 // repairs it, but nothing can add a colliding name. A directory that gains
 // no new name costs nothing; one that does costs a key per entry, all of
-// them already in memory.
+// them already in memory. The new names Windows cannot store are recorded on
+// the way.
 func (b *treeBuilder) noteNameCollisions(dirPath string, node *pushTreeNode, find func(string) *domain.TreeEntry, replaced map[string]bool) {
 	var fresh []string
 	for _, f := range node.Files {
@@ -1180,6 +1192,11 @@ func (b *treeBuilder) noteNameCollisions(dirPath string, node *pushTreeNode, fin
 	}
 	if len(fresh) == 0 {
 		return
+	}
+	for _, name := range fresh {
+		if domain.UnportableReason(name) != "" {
+			b.unportable = append(b.unportable, joinPath(dirPath, name))
+		}
 	}
 	byKey := make(map[string][]string, len(node.Files)+len(node.keptFiles)+len(node.Children)+len(node.keptDirs))
 	seen := make(map[string]bool, len(node.Files)+len(node.keptFiles))
@@ -1251,6 +1268,25 @@ func newNameCollisionError(collisions [][]string) error {
 		". Rename or delete one of them (a rename that only changes case deletes the old name in the same push) and push again")
 	err.Cause = cause
 	return err
+}
+
+// refuseUnportableNames is the refusal of a push that adds names Windows
+// cannot store: one of them keeps the whole tree from being checked out there.
+func refuseUnportableNames(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	sort.Strings(paths)
+	suffix := ""
+	if len(paths) > treeClashLimit {
+		suffix = fmt.Sprintf(" (+%d more)", len(paths)-treeClashLimit)
+		paths = paths[:treeClashLimit]
+	}
+	parts := make([]string, 0, len(paths))
+	for _, p := range paths {
+		parts = append(parts, domain.DescribeUnportableName(p))
+	}
+	return domain.NewErrorUser(domain.UnportableNameMessage + ": " + strings.Join(parts, "; ") + suffix + ". Rename them and push again")
 }
 
 // recordFileChanges records the base and built state of the files of one

@@ -27,6 +27,7 @@ const (
 	WarnRefOutsideWindow WarningKind = "ref_outside_window"
 	WarnSymlink          WarningKind = "symlink"
 	WarnSubmodule        WarningKind = "submodule"
+	WarnWindowsName      WarningKind = "windows_name"
 )
 
 type Warning struct {

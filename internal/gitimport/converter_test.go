@@ -346,3 +346,28 @@ func TestDryRunReport(t *testing.T) {
 	assert.Equal(t, 1, r.Removed)
 	assert.Equal(t, 4, r.Files)
 }
+
+// Names Windows cannot store are imported: old history cannot be renamed. The
+// dry run, which every import does first, warns once per name.
+func TestUnportableNamesAreImportedWithAWarning(t *testing.T) {
+	f := newFixture(t, false)
+	a := f.commit(map[string]entry{"aux/a": reg("a"), "aux/b": reg("b"), "ok.txt": reg("y")}, "a")
+	b := f.commit(map[string]entry{"aux/a": reg("a2"), "aux/b": reg("b"), "q?.txt": reg("q"), "ok.txt": reg("y")}, "b", a)
+	f.branch("main", b)
+
+	p := plan(t, f, Options{})
+	conv := converter(t, f, ConverterOptions{})
+	r, err := conv.DryRun(p)
+	require.NoError(t, err)
+	assert.Empty(t, r.InvalidPaths)
+	require.Len(t, r.Warnings, 2)
+	assert.Equal(t, WarnWindowsName, r.Warnings[0].Kind)
+	assert.Equal(t, "aux", r.Warnings[0].Path)
+	assert.Equal(t, a.String(), r.Warnings[0].Commit)
+	assert.Contains(t, r.Warnings[0].Message, "is a reserved Windows device name; it is imported")
+	assert.Equal(t, "q?.txt", r.Warnings[1].Path)
+
+	ev, err := conv.Convert(p.Commits[0])
+	require.NoError(t, err)
+	assert.Len(t, ev.Files, 3)
+}

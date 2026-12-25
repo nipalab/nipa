@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -40,7 +41,8 @@ func caseCheck(t *testing.T, fx *shelfFixture, full bool, added, removed []strin
 	}
 	check, err := trackedNameCheck(scope, lister, added, func(p string) bool { return gone[p] })
 	require.NoError(t, err)
-	return stagedNameCollisions(check)
+	collisions, _, err := stagedNameCollisions(check)
+	return collisions, err
 }
 
 func TestStagedNameCollisions(t *testing.T) {
@@ -87,7 +89,7 @@ func TestStagedNameCollisions(t *testing.T) {
 		require.NoError(t, err)
 		check, err := trackedNameCheck(scope, failingLister{}, []string{"a/B", "a/b", "c"}, func(string) bool { return false })
 		require.NoError(t, err)
-		got, err := stagedNameCollisions(check)
+		got, _, err := stagedNameCollisions(check)
 		require.NoError(t, err)
 		require.Equal(t, [][]string{{"a/B", "a/b"}}, got)
 		require.Zero(t, counting.snapshots)
@@ -97,7 +99,7 @@ func TestStagedNameCollisions(t *testing.T) {
 		fx := newShelfFixture(t, caseTracked)
 		check, err := trackedNameCheck(clashScope(t, fx, false), failingLister{}, []string{"x"}, func(string) bool { return false })
 		require.NoError(t, err)
-		_, err = stagedNameCollisions(check)
+		_, _, err = stagedNameCollisions(check)
 		require.ErrorContains(t, err, "list failed")
 	})
 }
@@ -246,4 +248,56 @@ func TestIndexDirsAndDedupe(t *testing.T) {
 	require.Equal(t, []string{"d"}, index["a"].files)
 	require.Equal(t, []string{"c"}, index["a/b"].files)
 	require.Equal(t, []string{"a", "b"}, dedupeSorted([]string{"b", "a", "b", "a"}))
+}
+
+func TestStagedNameCollisions_UnportableNames(t *testing.T) {
+	check := nameCheck{
+		added:     []string{"q?.txt", "dir/con", "nul/a", "nul/b", "a:b/new", "ok.txt"},
+		tracksAny: true,
+		// The folder a:b is tracked already: files can still go into it.
+		listDir: func(dir string) ([]string, []string, error) {
+			if dir == "" {
+				return []string{"a:b"}, nil, nil
+			}
+			return nil, nil, nil
+		},
+	}
+	collisions, unportable, err := stagedNameCollisions(check)
+	require.NoError(t, err)
+	require.Empty(t, collisions)
+	require.Equal(t, []string{"dir/con", "nul", "q?.txt"}, unportable)
+
+	err = refuseNewNames("push", "", check)
+	require.ErrorContains(t, err, "cannot push: "+serverDomain.UnportableNameMessage)
+	require.ErrorContains(t, err, `"dir/con" is a reserved Windows device name`)
+	var userErr *domain.Error
+	require.True(t, errors.As(err, &userErr))
+	require.Contains(t, userErr.Hint, ".nipaignore")
+
+	check.added = nil
+	for i := 0; i < stagedClashLimit+2; i++ {
+		check.added = append(check.added, fmt.Sprintf("f%02d?", i))
+	}
+	err = refuseNewNames("add", "", check)
+	require.ErrorContains(t, err, `"f19?" contains '?'`)
+	require.ErrorContains(t, err, "(and 2 more)")
+	require.NotContains(t, err.Error(), `"f20?"`)
+}
+
+func TestAddAndPush_RefuseAnUnportableName(t *testing.T) {
+	ctx := context.Background()
+	fx := newShelfFixture(t, map[string]string{"keep.txt": "k\n"})
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a disk that stores the name")
+	}
+	writeRepoFile(t, fx.root, "aux.txt", "a\n")
+	require.ErrorContains(t, fx.wc.Add(ctx, []string{"."}), `"aux.txt" is a reserved Windows device name`)
+	require.Empty(t, stagedOf(t, fx), "nothing is staged")
+
+	// Staged behind add's back.
+	require.NoError(t, fx.lr.StageAddMany([]string{"aux.txt"}))
+	client := &clashPushClient{}
+	require.ErrorContains(t, newTestPush(t, fx.lr, client).Run(ctx, fx.root, "bad name"), "cannot push: "+serverDomain.UnportableNameMessage)
+	require.Zero(t, client.pushes)
+	require.Zero(t, client.uploads)
 }

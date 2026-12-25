@@ -823,7 +823,8 @@ memory; each tracked directory that receives a new name is listed one level
 deep (`LocalRepo.ListDir`, two indexed queries; the whole-snapshot repository
 builds a one-level index from memory once), the files below a colliding
 tracked folder are read only for that folder, and a repository that tracks
-nothing is not read.
+nothing is not read. The same pass refuses new names Windows cannot store
+(`domain.UnportableReason`, `unportableNameError`), on every OS.
 
 Renames that only change case on a case-insensitive disk (Windows, macOS by
 default): a stat of the old name finds the new file, so presence is decided
