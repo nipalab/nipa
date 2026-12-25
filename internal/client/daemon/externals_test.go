@@ -514,6 +514,25 @@ func TestServer_CloneRunsExternalsStep(t *testing.T) {
 	require.EqualValues(t, 400, failureOf(t, stream.events()).GetCode())
 }
 
+// The result lists what the clone and its externals skipped, as paths in the
+// parent working copy.
+func TestServer_CloneReportsSkippedNames(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "game")
+	x := &stubExternals{syncFn: func(_ string, opts usecase.ExternalsSyncOptions) ([]usecase.ExternalResult, error) {
+		opts.Progress.(usecase.SkippedProgress).Skipped(filepath.Join(target, "vendor", "lib"), []string{"con.txt"})
+		return nil, nil
+	}}
+	clone := fakeClone(t)
+	srv := newExternalsServer(t, RepoOps{}, x, Accounts{Clone: func(ctx context.Context, url, branch string, sparse []string, target string, progress usecase.DownloadProgress) error {
+		progress.(usecase.SkippedProgress).Skipped(target, []string{"q?.txt", "art/aux.d/"})
+		return clone(ctx, url, branch, sparse, target, progress)
+	}})
+
+	stream := &opTestStream{ctx: context.Background()}
+	require.NoError(t, srv.Clone(&daemonpb.CloneRequest{Url: "u", Branch: "main", Target: target}, stream))
+	require.Equal(t, []string{"art/aux.d/", "q?.txt", "vendor/lib/con.txt"}, terminalEvent(t, stream.events()).GetResult().GetSkipped())
+}
+
 func TestServer_StatusListsExternalsNotOK(t *testing.T) {
 	x := &stubExternals{listFn: func(string, usecase.ExternalsListOptions) ([]clientDomain.ExternalInfo, []string, error) {
 		return []clientDomain.ExternalInfo{

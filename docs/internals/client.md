@@ -852,7 +852,9 @@ The rules:
 - *Older clones* that already track such a name keep the file on disk:
   `dropBoundaries` takes its write and removal out of the plan.
 - *Warning.* A `DownloadProgress` that implements `SkippedProgress` is told
-  the skipped paths; the CLI prints them. The daemon does not report them yet.
+  the skipped paths of each working copy synced, externals included. The CLI
+  prints them; the daemon returns them in `OpResult.skipped`
+  (`docs/internals/daemon.md`), which the desktop app shows.
 
 Renames that only change case on a case-insensitive disk (Windows, macOS by
 default): a stat of the old name finds the new file, so presence is decided

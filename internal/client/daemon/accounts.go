@@ -219,7 +219,7 @@ func (s *Server) RemoteCommits(ctx context.Context, req *daemonpb.RemoteCommitsR
 // Clone checks a repository out into a new folder, streaming download progress.
 func (s *Server) Clone(req *daemonpb.CloneRequest, stream daemonpb.NipaDaemon_CloneServer) error {
 	ctx := stream.Context()
-	return streamOp(ctx, "clone", stream.Send, func(progress *progressAdapter) (*daemonpb.OpEvent, error) {
+	return streamOp(ctx, strings.TrimSpace(req.GetTarget()), "clone", stream.Send, func(progress *progressAdapter) (*daemonpb.OpEvent, error) {
 		if s.accounts.Clone == nil {
 			return nil, status.Error(codes.FailedPrecondition, "clone is not configured")
 		}

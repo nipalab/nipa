@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
@@ -19,7 +21,8 @@ type progressAdapter struct {
 	mu        sync.Mutex
 	dlTotal   [2]int64 // objects, bytes
 	upTotal   [2]int64
-	externals bool // the "externals" phase was announced
+	externals bool                // the "externals" phase was announced
+	skipped   map[string][]string // by working copy root
 }
 
 func newProgressAdapter() *progressAdapter {
@@ -91,6 +94,36 @@ func (p *progressAdapter) uploadProgress(objectsDone, bytesDone int64) *daemonpb
 	total := p.upTotal
 	p.mu.Unlock()
 	return opProgressEvent("upload", objectsDone, total[0], bytesDone, total[1])
+}
+
+// Skipped keeps what a sync left out for the operation's result
+// (usecase.SkippedProgress): it must not be dropped like progress.
+func (p *progressAdapter) Skipped(root string, paths []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.skipped == nil {
+		p.skipped = map[string][]string{}
+	}
+	p.skipped[root] = paths
+}
+
+// skippedBelow lists the skipped paths relative to root, those of its
+// externals included.
+func (p *progressAdapter) skippedBelow(root string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for dir, paths := range p.skipped {
+		prefix := ""
+		if rel, err := filepath.Rel(root, dir); err == nil && rel != "." {
+			prefix = filepath.ToSlash(rel) + "/"
+		}
+		for _, path := range paths {
+			out = append(out, prefix+path)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // external reports one external done (usecase.ExternalsSyncOptions.Report).

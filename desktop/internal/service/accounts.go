@@ -219,7 +219,7 @@ func (s *Service) Clone(ctx context.Context, req CloneRequest) (*Repo, error) {
 		base = "http://" + base // NOSONAR: bare host keeps cleartext h2c by design
 	}
 	url := base + "/" + req.Org + "/" + req.Project
-	_, err = s.streamOp(ctx, client, target, "clone", func(c daemonpb.NipaDaemonClient) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
+	outcome, err := s.streamOp(ctx, client, target, "clone", func(c daemonpb.NipaDaemonClient) (grpc.ServerStreamingClient[daemonpb.OpEvent], error) {
 		return c.Clone(ctx, &daemonpb.CloneRequest{Url: url, Branch: req.Branch, Sparse: req.Sparse, Target: target, Externals: req.Externals})
 	})
 	if err != nil {
@@ -229,6 +229,7 @@ func (s *Service) Clone(ctx context.Context, req CloneRequest) (*Repo, error) {
 	if err != nil {
 		return nil, err
 	}
+	repo.Skipped = outcome.Skipped
 	return &repo, nil
 }
 

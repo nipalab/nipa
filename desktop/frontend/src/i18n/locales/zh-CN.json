@@ -1662,6 +1662,8 @@
   "repoView.externalsSynced_one": "已同步 {{count}} 个外部引用",
   "repoView.externalsSynced_other": "已同步 {{count}} 个外部引用",
   "repoView.noExternalsToSync": "没有需要同步的外部引用",
+  "skipped.message_one": "{{text}}。有 {{count}} 个路径因名称无法在 Windows 上保存而被跳过：{{paths}}",
+  "skipped.message_other": "{{text}}。有 {{count}} 个路径因名称无法在 Windows 上保存而被跳过：{{paths}}",
   "repoView.externalsNotSynced": "{{text}}，但并非所有外部引用都已同步：{{summary}}",
   "externalsPanel.externals": "外部引用",
   "externalsPanel.needAttention_one": "{{count}} 个需要处理",

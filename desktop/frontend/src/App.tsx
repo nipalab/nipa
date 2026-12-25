@@ -17,6 +17,7 @@ import { UpdateBanner } from "@/components/UpdateBanner";
 import { Welcome } from "@/components/Welcome";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { isMac } from "@/lib/shortcuts";
+import { withSkipped } from "@/lib/skipped";
 import { startTourOnce, useStoredMode } from "@/lib/mode";
 import { formatZoom, nextZoom, setZoom, storedZoom } from "@/lib/zoom";
 import { removeSettings, repoSettingsPrefix } from "@/lib/settings";
@@ -222,7 +223,7 @@ export default function App() {
             setCloneHint(undefined);
             remember(repo);
             startTourOnce();
-            notify(translate("app.cloned", { name: repo.name }), "success");
+            notify(withSkipped(translate("app.cloned", { name: repo.name }), repo.skipped), repo.skipped?.length ? "error" : "success");
           }}
         />
       )}

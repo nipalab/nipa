@@ -159,9 +159,9 @@ func TestProgressRenderer_Skipped(t *testing.T) {
 	for i := range paths {
 		paths[i] = "art/aux.d/"
 	}
-	newProgressRenderer(&buf).Skipped(paths)
+	newProgressRenderer(&buf).Skipped("game", paths)
 	out := buf.String()
-	require.Contains(t, out, "Warning: skipped 12 path(s) whose names Windows cannot store.")
+	require.Contains(t, out, "Warning: skipped 12 path(s) in game whose names Windows cannot store.")
 	require.Equal(t, maxListedSkipped, strings.Count(out, "\n  art/aux.d/"))
 	require.True(t, strings.HasSuffix(out, "\n  ... and 2 more\n"), out)
 }

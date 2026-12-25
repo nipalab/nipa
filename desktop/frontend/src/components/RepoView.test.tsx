@@ -674,6 +674,13 @@ describe("push and update", () => {
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: 1 external not synced: lib: no permission"));
   });
 
+  it("reports files the update skipped because of their names", async () => {
+    api.update.mockResolvedValueOnce({ branch: "main", skipped: ["art/aux.txt"] });
+    view();
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main. 1 path was skipped because Windows cannot store its name: art/aux.txt"));
+  });
+
   it("reports an externals step that could not run as a failure", async () => {
     api.update.mockResolvedValueOnce({ branch: "main", externals: { results: [], warnings: [], failed: 0, error: ".nipaexternals: line 1: bad" } });
     view();

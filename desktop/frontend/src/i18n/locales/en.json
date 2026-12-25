@@ -1718,6 +1718,8 @@
   "repoView.externalsSynced_one": "{{count}} external synced",
   "repoView.externalsSynced_other": "{{count}} externals synced",
   "repoView.noExternalsToSync": "No externals to sync",
+  "skipped.message_one": "{{text}}. {{count}} path was skipped because Windows cannot store its name: {{paths}}",
+  "skipped.message_other": "{{text}}. {{count}} paths were skipped because Windows cannot store their names: {{paths}}",
   "repoView.externalsNotSynced": "{{text}}, but not every external was synced: {{summary}}",
   "externalsPanel.externals": "Externals",
   "externalsPanel.needAttention_one": "{{count}} needs attention",

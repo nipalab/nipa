@@ -27,7 +27,7 @@ type skipProgress struct {
 	skipped []string
 }
 
-func (p *skipProgress) Skipped(paths []string) { p.skipped = append(p.skipped, paths...) }
+func (p *skipProgress) Skipped(_ string, paths []string) { p.skipped = append(p.skipped, paths...) }
 
 func TestUnstorableName(t *testing.T) {
 	require.Equal(t, runtime.GOOS == "windows", unstorableName("aux.txt"))

@@ -33,6 +33,9 @@ type Repo struct {
 	// Error is set when the clone could not be watched (moved, deleted, not a
 	// clone anymore); the app keeps showing it so the user can remove it.
 	Error string `json:"error,omitempty"`
+	// Skipped is OpOutcome.Skipped of the clone that made it; only Clone sets
+	// it.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 type RepoStore interface {

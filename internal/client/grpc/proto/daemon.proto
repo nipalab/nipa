@@ -493,6 +493,7 @@ message OpResult {
         ShelveApplyResult shelve_apply = 7;
         ExternalsOutcome externals = 8; // SyncExternals, AddExternal, BumpExternals
     }
+    repeated string skipped = 9; // files and folders (trailing slash) left out of the working copy because this machine cannot store their names (Windows)
 }
 
 message ShelveResult {

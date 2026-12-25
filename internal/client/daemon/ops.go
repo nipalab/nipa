@@ -90,14 +90,15 @@ func (s *Server) runOp(ctx context.Context, root, phase string, send func(*daemo
 	defer release()
 	defer rp.changes.publish(nil)
 
-	return streamOp(ctx, phase, send, func(progress *progressAdapter) (*daemonpb.OpEvent, error) {
+	return streamOp(ctx, rp.root, phase, send, func(progress *progressAdapter) (*daemonpb.OpEvent, error) {
 		return fn(rp, progress)
 	})
 }
 
-// streamOp runs fn and streams its progress: started, progress events, then
-// exactly one terminal result or failure event.
-func streamOp(ctx context.Context, phase string, send func(*daemonpb.OpEvent) error, fn func(*progressAdapter) (*daemonpb.OpEvent, error)) error {
+// streamOp runs fn, an operation on the working copy root, and streams its
+// progress: started, progress events, then exactly one terminal result or
+// failure event. The result lists what the operation's syncs skipped.
+func streamOp(ctx context.Context, root, phase string, send func(*daemonpb.OpEvent) error, fn func(*progressAdapter) (*daemonpb.OpEvent, error)) error {
 	if err := send(opStartedEvent(phase)); err != nil {
 		return err
 	}
@@ -109,6 +110,9 @@ func streamOp(ctx context.Context, phase string, send func(*daemonpb.OpEvent) er
 		if err != nil {
 			done <- opFailureEvent(err)
 			return
+		}
+		if r := result.GetResult(); r != nil {
+			r.Skipped = progress.skippedBelow(root)
 		}
 		done <- result
 	}()

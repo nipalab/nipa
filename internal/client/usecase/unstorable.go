@@ -34,9 +34,11 @@ func unstorablePath(p string) bool {
 
 // SkippedProgress is implemented by progress sinks that want to tell which
 // files a sync left out because this machine cannot store their names. A
-// folder is listed once, with a trailing slash, for everything in it.
+// folder is listed once, with a trailing slash, for everything in it. The
+// paths are relative to root, the working copy: the one the operation is on or
+// an external in it.
 type SkippedProgress interface {
-	Skipped(paths []string)
+	Skipped(root string, paths []string)
 }
 
 func reportSkipped(root string, skipped []string, progress []DownloadProgress) {
@@ -44,7 +46,7 @@ func reportSkipped(root string, skipped []string, progress []DownloadProgress) {
 		return
 	}
 	if p, ok := progress[0].(SkippedProgress); ok {
-		p.Skipped(displayPaths(root, skipped))
+		p.Skipped(root, displayPaths(root, skipped))
 	}
 }
 
