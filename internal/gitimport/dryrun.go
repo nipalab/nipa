@@ -2,6 +2,9 @@ package gitimport
 
 import (
 	"fmt"
+	"path"
+
+	"github.com/nipalab/nipa/internal/domain"
 )
 
 type PathIssue struct {
@@ -52,6 +55,7 @@ func (c *Converter) DryRun(plan *Plan) (*Report, error) {
 	symlinks := map[string]bool{}
 	submodules := map[string]bool{}
 	oids := map[string]bool{}
+	unportable := map[string]bool{}
 	for _, pc := range plan.Commits {
 		commit, err := c.src.Commit(pc.Hash)
 		if err != nil {
@@ -67,6 +71,11 @@ func (c *Converter) DryRun(plan *Plan) (*Report, error) {
 		r.Files += len(d.files)
 		r.Removed += len(d.removed)
 		for _, f := range d.files {
+			if p := domain.UnportablePrefix(f.path); p != "" && !unportable[p] {
+				unportable[p] = true
+				r.Warnings = append(r.Warnings, Warning{Kind: WarnWindowsName, Commit: pc.Hash.String(), Path: p,
+					Message: domain.UnportableReason(path.Base(p)) + "; it is imported, but commits that hold it cannot be checked out on Windows"})
+			}
 			sha := f.blob.String()
 			if blobs[sha] {
 				continue

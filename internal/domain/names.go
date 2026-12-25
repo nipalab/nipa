@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -62,26 +63,61 @@ func ValidatePathSegment(name string) error {
 }
 
 // ValidatePortablePathSegment is ValidatePathSegment plus the names Windows
-// cannot store as written: a ':' (an NTFS alternate data stream), a trailing
-// dot or space (silently stripped), and the reserved device names such as CON
-// or LPT1, with or without an extension.
+// cannot store as written (UnportableReason).
 func ValidatePortablePathSegment(name string) error {
 	if err := ValidatePathSegment(name); err != nil {
 		return err
 	}
-	reason := ""
-	switch {
-	case strings.ContainsRune(name, ':'):
-		reason = "contains ':'"
-	case strings.HasSuffix(name, ".") || strings.HasSuffix(name, " "):
-		reason = "ends with a dot or space"
-	case isWindowsDeviceName(name):
-		reason = "is a reserved Windows device name"
-	}
-	if reason != "" {
+	if reason := UnportableReason(name); reason != "" {
 		return NewErrorUser(fmt.Sprintf("invalid name %q: %s", name, reason))
 	}
 	return nil
+}
+
+// UnportableReason tells why Windows cannot store a valid name as written, ""
+// when it can: a character it refuses (':' starts an NTFS alternate data
+// stream), a trailing dot or space (silently stripped), or a reserved device
+// name such as CON or LPT1, with or without an extension.
+func UnportableReason(name string) string {
+	for _, r := range name {
+		switch {
+		case r < ' ':
+			return "contains a control character"
+		case strings.ContainsRune(`:*?"<>|`, r):
+			return fmt.Sprintf("contains '%c'", r)
+		}
+	}
+	switch {
+	case strings.HasSuffix(name, ".") || strings.HasSuffix(name, " "):
+		return "ends with a dot or space"
+	case isWindowsDeviceName(name):
+		return "is a reserved Windows device name"
+	}
+	return ""
+}
+
+// UnportableNameMessage starts every refusal of a new name Windows cannot
+// store, on the server and in the client.
+const UnportableNameMessage = "names must be valid on Windows too, or the tree cannot be checked out there"
+
+// DescribeUnportableName quotes a path whose last name Windows cannot store
+// and says why.
+func DescribeUnportableName(p string) string {
+	return strconv.Quote(p) + " " + UnportableReason(path.Base(p))
+}
+
+// UnportablePrefix returns the part of p up to its first name Windows cannot
+// store, "" when it can store them all.
+func UnportablePrefix(p string) string {
+	end := 0
+	for _, seg := range strings.Split(p, "/") {
+		end += len(seg)
+		if UnportableReason(seg) != "" {
+			return p[:end]
+		}
+		end++
+	}
+	return ""
 }
 
 // ValidateLocalPathSegment checks a name that is about to become a file or

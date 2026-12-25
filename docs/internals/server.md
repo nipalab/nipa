@@ -109,6 +109,17 @@ report it). Both editions share it (usecase only; no schema change). Tests:
 pushes, a stored collision, merge requests, client add/push, revert),
 `tests/suite/push_test.go`.
 
+Windows names: `noteNameCollisions` also records the new names Windows cannot
+store (`domain.UnportableReason`: `<>:"|?*` or a control character, a trailing
+dot or space, a device name) in `treeBuilder.unportable`. Only `Push` refuses
+them (`refuseUnportableNames`, a 400 starting with
+`domain.UnportableNameMessage`), so a stored name can still be edited, added to
+and deleted. Server-side merges and git import let them through, since they
+bring names that are stored already; the import dry run warns
+(`gitimport.WarnWindowsName`). A tree that holds one still cannot be cloned on
+Windows (`ValidateLocalPathSegment`). Tests: `usecase/push_portable_test.go`,
+`e2e/push_name_collision_test.go`.
+
 Branch creation (`usecase.Branch.CreateBranch`) always forks from a commit:
 an explicit `CommitID`/`CommitHash`, a named base branch's head, or the default
 branch's head. A base branch with no commits is refused with a 409

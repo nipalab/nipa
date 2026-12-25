@@ -210,3 +210,25 @@ func TestEndToEnd_RevertRefusesNameCollision(t *testing.T) {
 	require.ErrorContains(t, err, `"art/Hero.txt" and "art/hero.txt"`)
 	require.Equal(t, before.ID, branchHeadCommit(t, env.dbConn, "main").ID)
 }
+
+// TestEndToEnd_PushRejectsNamesWindowsCannotStore drives the server with
+// hand-built pushes: a new name Windows cannot store is refused and the branch
+// does not move.
+func TestEndToEnd_PushRejectsNamesWindowsCannotStore(t *testing.T) {
+	t.Parallel()
+	env := setupStrategyEnv(t)
+	_, err := env.rawPushOnto(t, "main", nil, collisionBase, nil)
+	require.NoError(t, err)
+	before := branchHeadCommit(t, env.dbConn, "main")
+	for path, want := range map[string]string{
+		"src/aux.txt": `"src/aux.txt" is a reserved Windows device name`,
+		"ab:c.txt":    `"ab:c.txt" contains ':'`,
+		"q?/x.txt":    `"q?" contains '?'`,
+	} {
+		_, err := env.rawPush(t, "main", []string{path}, nil)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
+		require.Contains(t, status.Convert(err).Message(), serverDomain.UnportableNameMessage)
+		require.Contains(t, status.Convert(err).Message(), want)
+	}
+	require.Equal(t, before.ID, branchHeadCommit(t, env.dbConn, "main").ID)
+}

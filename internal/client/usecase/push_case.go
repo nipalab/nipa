@@ -42,9 +42,12 @@ type nameCheck struct {
 // that receives a new name is listed once (one level), and a tracked entry
 // is checked for survival only when it collides. Nothing is read for a
 // repository that tracks nothing.
-func stagedNameCollisions(in nameCheck) ([][]string, error) {
+//
+// unportable are the paths of the new names Windows cannot store, which the
+// server refuses too.
+func stagedNameCollisions(in nameCheck) (collisions [][]string, unportable []string, err error) {
 	if len(in.added) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	// fresh maps every directory a new path passes through to the names it
 	// adds there, each with whether it is a directory.
@@ -71,7 +74,6 @@ func stagedNameCollisions(in nameCheck) ([][]string, error) {
 		}
 	}
 
-	var collisions [][]string
 	var visit func(dir string, tracked bool) error
 	visit = func(dir string, tracked bool) error {
 		names := fresh[dir]
@@ -94,6 +96,9 @@ func stagedNameCollisions(in nameCheck) ([][]string, error) {
 		for name := range names {
 			if _, ok := trackedNames[name]; !ok {
 				newNames = append(newNames, name)
+				if serverDomain.UnportableReason(name) != "" {
+					unportable = append(unportable, joinRepoPath(dir, name))
+				}
 			}
 		}
 		if len(newNames) > 0 {
@@ -118,10 +123,26 @@ func stagedNameCollisions(in nameCheck) ([][]string, error) {
 		return nil
 	}
 	if err := visit("", in.tracksAny); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.Slice(collisions, func(i, j int) bool { return collisions[i][0] < collisions[j][0] })
-	return collisions, nil
+	sort.Strings(unportable)
+	return collisions, unportable, nil
+}
+
+// refuseNewNames refuses a push or add (verb) of new names that collide or
+// that Windows cannot store.
+func refuseNewNames(verb, root string, check nameCheck) error {
+	collisions, unportable, err := stagedNameCollisions(check)
+	switch {
+	case err != nil:
+		return err
+	case len(collisions) > 0:
+		return nameCollisionError(verb, root, collisions)
+	case len(unportable) > 0:
+		return unportableNameError(verb, root, unportable)
+	}
+	return nil
 }
 
 // dirCollisions groups the entries of one directory after the push by
@@ -210,6 +231,20 @@ func nameCollisionError(verb, root string, collisions [][]string) error {
 	return domain.NewUserError(msg).WithHint(
 		"rename or delete one of them; a rename that only changes case must stage the deletion of the old name too",
 		"nipa add "+first[0])
+}
+
+// unportableNameError is the client's refusal of names Windows cannot store.
+func unportableNameError(verb, root string, paths []string) error {
+	var b strings.Builder
+	b.WriteString("cannot " + verb + ": " + serverDomain.UnportableNameMessage)
+	for i, p := range displayPaths(root, paths) {
+		if i == stagedClashLimit {
+			fmt.Fprintf(&b, "\n  (and %d more)", len(paths)-i)
+			break
+		}
+		b.WriteString("\n  " + serverDomain.DescribeUnportableName(p))
+	}
+	return domain.NewUserError(b.String()).WithHint("rename them, or list files that do not belong in the project in .nipaignore", "")
 }
 
 // trackedNameCheck builds the nameCheck of a scope: a repository that lists
@@ -312,8 +347,8 @@ func indexDirs(paths []string) map[string]*dirListing {
 }
 
 // checkStagedNames refuses a push whose written files add a name that
-// collides with another entry of its directory. It runs before the first
-// chunk is read or uploaded.
+// collides with another entry of its directory or that Windows cannot store.
+// It runs before the first chunk is read or uploaded.
 func (p *Push) checkStagedNames(root string, scope *trackedScope, toRead []stagedFile, removed []string) error {
 	var added []string
 	for _, sf := range toRead {
@@ -333,22 +368,15 @@ func (p *Push) checkStagedNames(root string, scope *trackedScope, toRead []stage
 	if err != nil {
 		return err
 	}
-	collisions, err := stagedNameCollisions(check)
-	if err != nil {
-		return err
-	}
-	if len(collisions) > 0 {
-		return nameCollisionError("push", root, collisions)
-	}
-	return nil
+	return refuseNewNames("push", root, check)
 }
 
 // checkAddedNames refuses an add after which the staged set would add a name
-// that collides with another entry of its directory, the check push makes
-// again before it uploads. paths are the paths this add stages; inside are
-// those of them that are gone after the push whatever a stat of them says:
-// tracked files inside a parent boundary, and the old names of renames that
-// only changed case.
+// that collides with another entry of its directory or that Windows cannot
+// store, the check push makes again before it uploads. paths are the paths
+// this add stages; inside are those of them that are gone after the push
+// whatever a stat of them says: tracked files inside a parent boundary, and
+// the old names of renames that only changed case.
 func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string, inside map[string]bool) error {
 	staged, err := w.localRepo.ListStaged()
 	if err != nil {
@@ -388,14 +416,7 @@ func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string, insid
 	if err != nil {
 		return err
 	}
-	collisions, err := stagedNameCollisions(check)
-	if err != nil {
-		return err
-	}
-	if len(collisions) > 0 {
-		return nameCollisionError("add", w.root, collisions)
-	}
-	return nil
+	return refuseNewNames("add", w.root, check)
 }
 
 func dedupeSorted(paths []string) []string {
