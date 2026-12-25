@@ -848,11 +848,14 @@ The rules:
   refetches the manifest.
 - *Merge, revert, shelve apply* (`refuseUnstorableChanges` in
   `applyThreeWay`) refuse, before any write, a result that changes such a
-  file: it could not be written, and leaving it out would lose the change.
+  file: it could not be written, and leaving it out would lose the change. A
+  deletion inside a parent boundary passes only when the stored tree tracks the
+  file (an older clone); push would drop any other.
 - *Older clones* that already track such a name keep the file on disk:
   `dropBoundaries` takes its write and removal out of the plan.
 - *Warning.* A `DownloadProgress` that implements `SkippedProgress` is told
-  the skipped paths of each working copy synced, externals included. The CLI
+  the skipped paths of each working copy synced, externals included. Merge
+  (fast-forward, abort) and revert (skip, abort) pass theirs too. The CLI
   prints them; the daemon returns them in `OpResult.skipped`
   (`docs/internals/daemon.md`), which the desktop app shows.
 

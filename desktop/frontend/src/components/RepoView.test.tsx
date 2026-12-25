@@ -1070,6 +1070,10 @@ describe("history, branches and pending operations", () => {
     await userEvent.click(within(banner).getByRole("button", { name: "Abort" }));
     expect(api.abortMerge).toHaveBeenCalledWith("/work/game");
     await waitFor(() => expect(notify).toHaveBeenCalledWith("Merge aborted; the clone is back at the branch head", "success"));
+
+    api.abortMerge.mockResolvedValue({ merge: { upToDate: false, fastForwarded: false, mergeCommitted: false, aborted: true, conflicts: [] }, skipped: ["art/aux.txt"] });
+    await userEvent.click(within(banner).getByRole("button", { name: "Abort" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Merge aborted; the clone is back at the branch head. 1 path was skipped because Windows cannot store its name: art/aux.txt", "error"));
   });
 
   it("finishes a resolved merge with a merge commit message", async () => {

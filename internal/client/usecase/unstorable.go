@@ -96,8 +96,10 @@ func deltaNamesUnstorable(d *treedelta.Dir) bool {
 // refuseUnstorableChanges refuses a merge or revert that changes a file this
 // machine cannot store: the change could not be written, and leaving it out
 // of the result would lose it. A file ours does not hold has nothing to
-// delete.
-func refuseUnstorableChanges(ours map[string]merge.File, res *merge.Result) error {
+// delete. A deletion inside a parent boundary is staged without touching the
+// disk, but only of a file the stored tree tracks (an older clone's): push
+// drops any other, so that one is refused too.
+func refuseUnstorableChanges(ours map[string]merge.File, baseByPath map[string]clientDomain.SnapshotFile, res *merge.Result, bounds *boundaryFilter) error {
 	var changed []string
 	for p, e := range res.Entries {
 		if e.Decision != merge.KeepOurs && unstorablePath(p) {
@@ -105,9 +107,13 @@ func refuseUnstorableChanges(ours map[string]merge.File, res *merge.Result) erro
 		}
 	}
 	for _, p := range res.Deleted {
-		if _, held := ours[p]; held && unstorablePath(p) {
-			changed = append(changed, p)
+		if _, held := ours[p]; !held || !unstorablePath(p) {
+			continue
 		}
+		if _, tracked := baseByPath[p]; tracked && bounds.covers(p) {
+			continue
+		}
+		changed = append(changed, p)
 	}
 	if len(changed) == 0 {
 		return nil

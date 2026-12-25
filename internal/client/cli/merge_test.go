@@ -147,6 +147,20 @@ func TestSetupMergeCmd_FastForward(t *testing.T) {
 	require.Equal(t, "Fast-forwarded current branch to \"feature\".\n", out)
 }
 
+func TestSetupMergeCmd_FastForwardShowsProgress(t *testing.T) {
+	root := setupRepo(t, "main")
+	client := &fakeMergeClient{
+		baseInfo:     &domain.MergeBaseInfo{TargetCommitID: "B", SourceCommitID: "S", MergeBaseCommitID: "B"},
+		treeByBranch: map[string]*serverDomain.TreeNode{"main": cliTree("a.txt", "a\n")},
+		download:     chunkMapOf(t, "a\n"),
+	}
+
+	out, err := runCmdInDir(t, root, newMergeCli(t, client).setupMergeCmd(), "feature")
+	require.NoError(t, err)
+	require.Contains(t, out, "Downloading 1 objects")
+	require.Contains(t, out, "Fast-forwarded current branch")
+}
+
 func TestSetupMergeCmd_FFOnlyNotPossible(t *testing.T) {
 	root := setupRepo(t, "main")
 	client := &fakeMergeClient{baseInfo: &domain.MergeBaseInfo{

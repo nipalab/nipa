@@ -108,7 +108,7 @@ func (r *Revert) Run(ctx context.Context, root, target string, opts RevertOption
 
 	switch {
 	case opts.Abort:
-		return r.abort(ctx, root, nipaUrl, cfg.Branch)
+		return r.abort(ctx, root, nipaUrl, cfg.Branch, progress...)
 	case opts.Continue:
 		return r.resume(ctx, root, nipaUrl, cfg.Branch, progress...)
 	case opts.Skip:
@@ -478,7 +478,7 @@ func (r *Revert) resume(ctx context.Context, root string, url *domain.NipaUrl, b
 	return outcome, nil
 }
 
-func (r *Revert) abort(ctx context.Context, root string, url *domain.NipaUrl, branch string) (*RevertOutcome, error) {
+func (r *Revert) abort(ctx context.Context, root string, url *domain.NipaUrl, branch string, progress ...UploadProgress) (*RevertOutcome, error) {
 	state, err := r.localRepo.LoadRevertState()
 	if err != nil {
 		return nil, err
@@ -505,7 +505,7 @@ func (r *Revert) abort(ctx context.Context, root string, url *domain.NipaUrl, br
 	if err != nil {
 		return nil, err
 	}
-	if err := syncWorkingCopy(ctx, r.client, r.localRepo, root, tree, scope); err != nil {
+	if err := syncWorkingCopy(ctx, r.client, r.localRepo, root, tree, scope, downloadProgressOf(progress)...); err != nil {
 		return nil, err
 	}
 	if err := r.localRepo.SaveTree(tree); err != nil {
@@ -558,7 +558,7 @@ func (r *Revert) skip(ctx context.Context, root string, url *domain.NipaUrl, bra
 	}
 	// Read before the sync takes out the names this machine cannot store.
 	ours := merge.Flatten(headTree)
-	if err := syncWorkingCopy(ctx, r.client, r.localRepo, root, headTree, scope); err != nil {
+	if err := syncWorkingCopy(ctx, r.client, r.localRepo, root, headTree, scope, downloadProgressOf(progress)...); err != nil {
 		return nil, err
 	}
 	if err := r.localRepo.SaveTree(headTree); err != nil {
@@ -581,6 +581,17 @@ func (r *Revert) skip(ctx context.Context, root string, url *domain.NipaUrl, bra
 		return &RevertOutcome{}, nil
 	}
 	return r.process(ctx, root, url, branch, state, ours, progress...)
+}
+
+// downloadProgressOf is the download side of an operation's progress sink, for
+// the syncs of an operation that also uploads; none when it has no such side.
+func downloadProgressOf(progress []UploadProgress) []DownloadProgress {
+	if len(progress) > 0 {
+		if p, ok := progress[0].(DownloadProgress); ok {
+			return []DownloadProgress{p}
+		}
+	}
+	return nil
 }
 
 func (r *Revert) parentTree(ctx context.Context, url *domain.NipaUrl, detail *domain.CommitDetail, mainline int) (map[string]merge.File, error) {

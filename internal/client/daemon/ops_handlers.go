@@ -103,7 +103,7 @@ func (s *Server) Push(req *daemonpb.PushRequest, stream daemonpb.NipaDaemon_Push
 // user to resolve.
 func (s *Server) Merge(req *daemonpb.MergeOpRequest, stream daemonpb.NipaDaemon_MergeServer) error {
 	ctx := stream.Context()
-	return s.runOp(ctx, req.GetRoot(), "merge", stream.Send, func(rp *repo, _ *progressAdapter) (*daemonpb.OpEvent, error) {
+	return s.runOp(ctx, req.GetRoot(), "merge", stream.Send, func(rp *repo, progress *progressAdapter) (*daemonpb.OpEvent, error) {
 		if rp.merge == nil {
 			return nil, status.Error(codes.FailedPrecondition, "merge is not configured")
 		}
@@ -112,7 +112,7 @@ func (s *Server) Merge(req *daemonpb.MergeOpRequest, stream daemonpb.NipaDaemon_
 			FFOnly:  req.GetFfOnly(),
 			NoFF:    req.GetNoFf(),
 			Message: req.GetMessage(),
-		})
+		}, progress)
 		if err != nil {
 			return nil, err
 		}

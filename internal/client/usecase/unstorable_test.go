@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nipalab/nipa/internal/client/domain"
+	serverDomain "github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/merge"
 	"github.com/nipalab/nipa/internal/snow"
 )
@@ -220,5 +221,73 @@ func TestApplyThreeWay_UnstorableNames(t *testing.T) {
 			tree := treeFromFiles(applied.Files)
 			require.Empty(t, flattenTree(tree, ""), "the stored tree does not hold it")
 		})
+	}
+}
+
+// Merge and revert tell what their own syncs skip, like an update.
+func TestMergeAndRevert_ReportSkippedNames(t *testing.T) {
+	onWindows(t)
+	tree := func() *serverDomain.TreeNode {
+		return treeWithFiles(map[string]serverDomain.File{"aux.txt": fileOf("aux.txt", serverDomain.Hash{0x01}, nil)})
+	}
+	merging := func(client *stubMergeClient, local *stubLocalRepo, opts MergeOptions) func(string, *skipProgress) error {
+		client.treeByBranch = map[string]*serverDomain.TreeNode{"main": tree()}
+		return func(root string, p *skipProgress) error {
+			_, err := newTestMerge(t, client, local, nil).Run(context.Background(), root, "feature", opts, p)
+			return err
+		}
+	}
+	reverting := func(opts RevertOptions) func(string, *skipProgress) error {
+		local := &stubLocalRepo{loadConfig: revertConfig(), revertState: &domain.RevertState{Targets: []domain.CommitRef{{ID: "2"}}}, snapshot: &domain.Snapshot{}}
+		revert, _ := newTestRevert(t, &stubRevertClient{headTree: tree()}, local)
+		return func(root string, p *skipProgress) error {
+			_, err := revert.Run(context.Background(), root, "", opts, p)
+			return err
+		}
+	}
+	ffClient, ffLocal := fastForwardSeed()
+	_, abortLocal := fastForwardSeed()
+	abortLocal.mergeState = &domain.MergeState{SourceBranch: "feature"}
+	for name, run := range map[string]func(string, *skipProgress) error{
+		"fast-forward": merging(ffClient, ffLocal, MergeOptions{}),
+		"merge abort":  merging(&stubMergeClient{}, abortLocal, MergeOptions{Abort: true}),
+		"revert abort": reverting(RevertOptions{Abort: true}),
+		"revert skip":  reverting(RevertOptions{Skip: true}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			progress := &skipProgress{}
+			require.NoError(t, run(t.TempDir(), progress))
+			require.Equal(t, []string{"aux.txt"}, progress.skipped)
+		})
+	}
+}
+
+// Inside a parent boundary a deletion is staged without touching the disk, if
+// the stored tree tracks the file. Otherwise push would drop it, so the merge
+// is refused there too instead of losing the deletion.
+func TestApplyThreeWay_UnstorableDeletionInsideABoundary(t *testing.T) {
+	onWindows(t)
+	const p = "vendor/lib/aux.txt"
+	f, _, err := encodeMergedFile(p, []byte("a"), 2, false)
+	require.NoError(t, err)
+	ours := map[string]merge.File{p: f}
+	for _, tracked := range []bool{true, false} {
+		lr, root := newDirectRepo(t)
+		writeTree(t, root, map[string]string{"vendor/lib/.nipa/config": nestedConfig})
+		base := map[string]domain.SnapshotFile{}
+		if tracked {
+			base[p] = domain.SnapshotFile{Path: p, Hash: f.Hash, Mode: 2}
+		}
+		res := merge.ThreeWay(ours, ours, nil)
+		applied, err := applyThreeWay(context.Background(), noDownload{}, lr, root, ours, base, res, domain.ChunkScope{}, true)
+		if !tracked {
+			require.ErrorContains(t, err, "whose names Windows cannot store:\n  "+p)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, []string{p}, applied.Staged)
+		_, removed, err := classifyStaged(root, applied.Staged, base)
+		require.NoError(t, err)
+		require.Equal(t, []string{p}, removed, "push deletes it")
 	}
 }

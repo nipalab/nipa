@@ -58,7 +58,7 @@ type PushRunner interface {
 }
 
 type MergeRunner interface {
-	Run(ctx context.Context, root, sourceBranch string, opts usecase.MergeOptions) (*usecase.Outcome, error)
+	Run(ctx context.Context, root, sourceBranch string, opts usecase.MergeOptions, progress ...usecase.DownloadProgress) (*usecase.Outcome, error)
 }
 
 type RevertRunner interface {

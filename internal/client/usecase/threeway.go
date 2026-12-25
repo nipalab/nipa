@@ -47,7 +47,7 @@ func (r *threeWayResult) conflict(p, kind string, binary bool) {
 func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLocalRepo, root string, ours map[string]merge.File, baseByPath map[string]domain.SnapshotFile, res *merge.Result, scope domain.ChunkScope, write bool) (*threeWayResult, error) {
 	bounds := newBoundaryFilter(root)
 	res = withoutBoundaryEntries(res, bounds)
-	if err := refuseUnstorableChanges(ours, res); err != nil {
+	if err := refuseUnstorableChanges(ours, baseByPath, res, bounds); err != nil {
 		return nil, err
 	}
 	var needs []merge.File
