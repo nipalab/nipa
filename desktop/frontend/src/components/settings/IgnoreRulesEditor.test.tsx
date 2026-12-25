@@ -34,6 +34,21 @@ describe("IgnoreRulesEditor", () => {
     await waitFor(() => expect(save).toBeDisabled());
   });
 
+  it("keeps CRLF rules CRLF and leaves the other file as it is", async () => {
+    api.ignoreRules.mockResolvedValue({ shared: "*.tmp\r\nLibrary/\r\n", local: "a/\r\nb/\n" });
+    api.saveIgnoreRules.mockResolvedValue(undefined);
+    renderWithProviders(<IgnoreRulesEditor root="/work/game" notify={notify} />);
+    const shared = await screen.findByLabelText("Shared rules (.nipaignore)");
+    const save = screen.getByRole("button", { name: /Save ignore rules/ });
+    await userEvent.type(shared, "x");
+    expect(save).toBeEnabled();
+    await userEvent.type(shared, "{Backspace}");
+    expect(save).toBeDisabled();
+    await userEvent.type(shared, "Build/{Enter}");
+    await userEvent.click(save);
+    expect(api.saveIgnoreRules).toHaveBeenLastCalledWith("/work/game", { shared: "*.tmp\r\nLibrary/\r\nBuild/\r\n", local: "a/\r\nb/\n" });
+  });
+
   it("reports a failed read", async () => {
     api.ignoreRules.mockRejectedValue(new Error("permission denied"));
     renderWithProviders(<IgnoreRulesEditor root="/work/game" notify={notify} />);

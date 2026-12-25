@@ -24,6 +24,8 @@ import { locksKey, useLockActions } from "@/hooks/useLocks";
 import { MaintenanceProvider, maintenanceState } from "@/hooks/useMaintenance";
 import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { maintenanceOf, type MaintenanceWindow } from "@/lib/maintenance";
+import type { ToastTone } from "@/components/Toast";
+import { withEndings } from "@/lib/endingReport";
 import { withSkipped } from "@/lib/skipped";
 import { useRepoOperation, type OpName } from "@/hooks/useRepoOperation";
 import { usePersistedState } from "@/hooks/usePersistedState";
@@ -43,7 +45,7 @@ const REPO_POLL_MS = 30_000;
 
 const isTab = (v: unknown): v is TabId => tabs.some((t) => t.id === v);
 
-export type Notify = (message: string, tone?: "error" | "success") => void;
+export type Notify = (message: string, tone?: ToastTone) => void;
 export type { Intent, TabId };
 
 type RepoViewProps = {
@@ -147,11 +149,13 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
         setMessage("");
         const what = finishing.current ? translate("repoView.mergedAndPushed") : translate("repoView.pushed");
         finishing.current = false;
-        notify(translate("repoView.to", { what, branch: repo.branch, commitId: outcome.commitId ? translate("repoView.text2", { commitId: outcome.commitId }) : "" }), "success");
+        const text = translate("repoView.to", { what, branch: repo.branch, commitId: outcome.commitId ? translate("repoView.text2", { commitId: outcome.commitId }) : "" });
+        const warned = withEndings(text, outcome.lineEndings);
+        notify(warned, warned === text ? "success" : "warning");
         return;
       }
-      // What the operation skipped stays on screen until it is dismissed.
-      const report = (text: string, tone?: "error" | "success") => notify(withSkipped(text, outcome.skipped), outcome.skipped?.length ? "error" : tone);
+      // Skipped names make a success a warning; a failure stays one.
+      const report = (text: string, tone?: "error" | "success") => notify(withSkipped(text, outcome.skipped), tone === "success" && outcome.skipped?.length ? "warning" : tone);
       if (op === "revert") {
         report(...describeRevert(outcome));
         if (outcome.revert?.conflicts?.length) setTab("conflicts");
@@ -179,9 +183,7 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
       const ext = outcome.externals;
       const failed = !!ext && externalsFailed(ext);
       if (failed) text = translate("repoView.externalsNotSynced", { text, summary: externalsSummary(ext) });
-      // Either one stays on screen until it is dismissed.
-      if (failed || outcome.skipped?.length) notify(withSkipped(text, outcome.skipped));
-      else notify(text, "success");
+      report(text, failed ? "error" : "success");
     },
     onError: (op, err) => {
       finishing.current = false;

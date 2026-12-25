@@ -4,6 +4,7 @@ import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDi
 import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type Shelf, type ShelveInput } from "@/api/desktop";
 import { CommitBox, type LockIssue } from "@/components/changes/CommitBox";
 import { DiffViewer } from "@/components/changes/DiffViewer";
+import { EndingsNotice } from "@/components/changes/EndingsNotice";
 import { FileList, type IgnoreRequest, type Selection } from "@/components/changes/FileList";
 import { ViewToggle } from "@/components/changes/ViewToggle";
 import type { DiffLayout } from "@/components/changes/TextDiff";
@@ -19,6 +20,7 @@ import { ConfirmDialog } from "@/components/ui/confirm";
 import { lockStateMap, useLockActions, useLockStatus, type Notify } from "@/hooks/useLocks";
 import { useSimple } from "@/lib/mode";
 import { useMaintenance } from "@/hooks/useMaintenance";
+import { coversAny, stagedEndings, type StagedEndings } from "@/lib/endingReport";
 import { usePushChecks } from "@/hooks/usePushChecks";
 import { useLLMSettings } from "@/hooks/useGenerate";
 import type { OpState } from "@/hooks/useRepoOperation";
@@ -119,11 +121,30 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
     },
     onError: (err: unknown) => onError(errorMessage(err)),
   };
-  const stage = useMutation({ mutationFn: (paths: string[]) => desktop.stage(root, paths), ...applyChanges });
+  const [endings, setEndings] = useState<StagedEndings>();
+  const stage = useMutation({
+    mutationFn: (paths: string[]) => desktop.stage(root, paths),
+    ...applyChanges,
+    // The stage checks its files anew, so what an earlier one said about any of
+    // them is void. A stage of other files leaves an unread warning alone.
+    onMutate: (paths) => setEndings((cur) => (cur && coversAny(paths, cur.files) ? undefined : cur)),
+    onSuccess: async (next: ChangeSet) => {
+      // A status read before the stage would look like the files were unstaged.
+      await queryClient.cancelQueries({ queryKey: ["changes", root] });
+      applyChanges.onSuccess(next);
+      if (next.lineEndings) setEndings(stagedEndings(next.lineEndings, next.staged.map((f) => f.path)));
+    },
+  });
   const unstage = useMutation({ mutationFn: (paths: string[]) => desktop.unstage(root, paths), ...applyChanges });
   const discard = useMutation({ mutationFn: (paths: string[]) => desktop.discard(root, paths), ...applyChanges });
 
   const data = changes.data;
+  useEffect(() => {
+    if (!data || !endings) return;
+    const staged = new Set(data.staged.map((f) => f.path));
+    // Dropped for good, not hidden: the file may come back fixed.
+    if (endings.files.some((p) => !staged.has(p))) setEndings(undefined);
+  }, [data, endings]);
   const stageGuard = useStageGuard(root, data, (paths) => stage.mutate(paths), onError);
   const meta = useQuery({
     queryKey: ["meta", root, changes.dataUpdatedAt],
@@ -275,6 +296,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
         )}
         <ExternalsNotice externals={c.externals} onShow={onShowExternals} />
         {onApplyShelf && <ShelvesPanel root={root} busy={busy} picked={shelfPick} onPick={setShelfPick} onApply={onApplyShelf} onError={onError} />}
+        <EndingsNotice report={endings?.report} staged={c.staged} onSelect={(path) => selectFirst([path])} onDismiss={() => setEndings(undefined)} />
         <CommitBox
           stagedCount={c.staged.length}
           blockedReason={blocked}

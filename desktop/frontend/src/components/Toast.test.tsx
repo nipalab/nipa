@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toast } from "./Toast";
 
@@ -21,5 +21,20 @@ describe("Toast", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Failed");
     act(() => vi.advanceTimersByTime(10000));
     expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("keeps warnings until dismissed, without announcing an error", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const { container, rerender } = render(<Toast message="Pushed" tone="success" onDismiss={onDismiss} />);
+    expect(container.querySelector(".bg-success")).toBeInTheDocument();
+    rerender(<Toast message="Pushed, with a note" tone="warning" onDismiss={onDismiss} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Pushed, with a note");
+    expect(container.querySelector(".bg-warning")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(10000));
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 });

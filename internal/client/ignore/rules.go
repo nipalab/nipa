@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nipalab/nipa/internal/client/fsperm"
+	"github.com/nipalab/nipa/internal/diff"
 )
 
 // GitignoreFile is the git ignore file ImportGitignore reads.
@@ -128,19 +129,23 @@ func appendRulesFile(file, header string, patterns []string) (int, error) {
 	if len(add) == 0 {
 		return 0, nil
 	}
+	eol := "\n"
+	if diff.DetectEndings(data) == diff.EndingsCRLF {
+		eol = "\r\n"
+	}
 	var b strings.Builder
 	b.Write(data)
 	if len(data) > 0 && !strings.HasSuffix(string(data), "\n") {
-		b.WriteString("\n")
+		b.WriteString(eol)
 	}
 	if header != "" {
 		if len(data) > 0 {
-			b.WriteString("\n")
+			b.WriteString(eol)
 		}
-		b.WriteString(header + "\n")
+		b.WriteString(header + eol)
 	}
 	for _, p := range add {
-		b.WriteString(p + "\n")
+		b.WriteString(p + eol)
 	}
 	if err := replaceRules(file, []byte(b.String())); err != nil {
 		return 0, fmt.Errorf("write ignore rules: %w", err)

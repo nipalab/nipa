@@ -85,6 +85,8 @@ import type {
   ModelCompare,
   ModelSide,
   ModelStats,
+  LineEndingFiles,
+  LineEndingReport,
   OpOutcome,
   OpProgress,
   RemoteBranch,
@@ -216,7 +218,7 @@ export type { CleanUpResult };
 export type { AssetRef, Origin, OriginInput, OriginSaved };
 export type AssetReferences = Omit<RawAssetReferences, "uses" | "usedBy" | "unknown"> & { uses: AssetRef[]; usedBy: string[]; unknown: AssetRef[] };
 export type Provenance = { enabled: boolean; origins: Origin[] };
-export type { DaemonInfo, DiffHunk, DiffLine, FileChange, FileDiff, FileSide, ImageCompare, ImageInfo, ImageLayer, ImageOptions, ImageRef, ImageStats, ModelCompare, ModelSide, ModelStats, OpOutcome, OpProgress, Repo, RepoChanged };
+export type { DaemonInfo, DiffHunk, DiffLine, FileChange, FileDiff, FileSide, ImageCompare, ImageInfo, ImageLayer, ImageOptions, ImageRef, ImageStats, LineEndingFiles, LineEndingReport, ModelCompare, ModelSide, ModelStats, OpOutcome, OpProgress, Repo, RepoChanged };
 
 export type ExternalFiles = { [K in keyof RawExternalFiles]: string[] };
 export type External = Omit<RawExternal, "sparse" | "files"> & { sparse: string[]; files?: ExternalFiles };
@@ -251,6 +253,8 @@ export type ChangeSet = {
   detached?: string;
   detachedKind?: DetachedKind;
   externals?: External[];
+  // lineEndings warns about the files just staged; only stage sets it.
+  lineEndings?: LineEndingReport;
   pending?: PendingOp;
   pendingRemaining?: number;
   staged: FileChange[];
@@ -272,6 +276,7 @@ const changeSet = (c: Changes): ChangeSet => ({
   detached: c.detached || undefined,
   detachedKind: c.detached ? (c.detachedKind === "commit" ? "commit" : "tag") : undefined,
   externals: c.externals?.length ? c.externals.map(external) : undefined,
+  lineEndings: c.lineEndings ?? undefined,
   pending: pendingOp(c.pending) || undefined,
   pendingRemaining: c.pendingRemaining ?? 0,
   staged: c.staged ?? [],

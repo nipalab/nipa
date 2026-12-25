@@ -23,6 +23,7 @@ type progressAdapter struct {
 	upTotal   [2]int64
 	externals bool                // the "externals" phase was announced
 	skipped   map[string][]string // by working copy root
+	endings   usecase.EndingReport
 }
 
 func newProgressAdapter() *progressAdapter {
@@ -105,6 +106,20 @@ func (p *progressAdapter) Skipped(root string, paths []string) {
 		p.skipped = map[string][]string{}
 	}
 	p.skipped[root] = paths
+}
+
+// LineEndings keeps the warnings about the pushed files for the push's result
+// (usecase.EndingProgress), like Skipped.
+func (p *progressAdapter) LineEndings(report usecase.EndingReport) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.endings = report
+}
+
+func (p *progressAdapter) lineEndings() *daemonpb.LineEndingReport {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return endingReportToPB(p.endings)
 }
 
 // skippedBelow lists the skipped paths relative to root, those of its

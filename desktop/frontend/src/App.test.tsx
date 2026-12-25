@@ -238,7 +238,7 @@ describe("App", () => {
     await screen.findByRole("option", { name: "main (default)" });
     await userEvent.type(screen.getByRole("textbox", { name: "Location" }), "/work");
     await userEvent.click(screen.getByRole("button", { name: "Clone" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Cloned game. 1 path was skipped because Windows cannot store its name: art/aux.d/");
+    expect(await screen.findByRole("status")).toHaveTextContent("Cloned game. 1 path was skipped because Windows cannot store its name: art/aux.d/");
   });
 
   it("asks how the app is used on first run and switches to simple mode", async () => {

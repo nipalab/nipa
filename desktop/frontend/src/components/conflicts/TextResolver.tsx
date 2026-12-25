@@ -5,6 +5,7 @@ import { desktop, type ConflictFile, type ConflictSet, type ConflictTexts, type 
 import { Centered, Mono, ResolverHeader } from "@/components/conflicts/parts";
 import { Button } from "@/components/ui/button";
 import { compose, conflictCount, hasMarkers, mergesScene, segmentsFor, type BlockPick, type Segment } from "@/lib/conflicts";
+import { restoreEndings, shownText } from "@/lib/lineEndings";
 import { cn, errorMessage } from "@/lib/utils";
 import { Trans, useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
@@ -48,11 +49,16 @@ function Editor({ root, file, set, texts, busy, onResolve }: EditorProps) {
   const segments = useMemo(() => segmentsFor(texts, file.kind), [texts, file.kind]);
   const blocks = segments.filter((s): s is Extract<Segment, { kind: "conflict" }> => s.kind === "conflict");
   const [picks, setPicks] = useState<(BlockPick | undefined)[]>(() => blocks.map(() => undefined));
+  // manual is the textarea's text once it differs from the picks. It has lost
+  // the file's own line endings, which are put back when it is saved.
   const [manual, setManual] = useState<string | null>(null);
   const [showBase, setShowBase] = useState(false);
   const resultId = useId();
-  const result = manual ?? compose(segments, picks);
-  const markers = hasMarkers(result);
+  const composed = useMemo(() => compose(segments, picks), [segments, picks]);
+  const shown = useMemo(() => shownText(composed), [composed]);
+  const result = () => (manual === null ? composed : restoreEndings(composed, manual));
+  // A lone CR shows as a line break, so only the real text tells for sure.
+  const markers = hasMarkers(shownText(manual ?? shown)) && hasMarkers(result());
   const picked = picks.filter(Boolean).length;
 
   const pick = (i: number, p: BlockPick) => {
@@ -126,8 +132,8 @@ function Editor({ root, file, set, texts, busy, onResolve }: EditorProps) {
           </span>
           <textarea
             id={resultId}
-            value={result}
-            onChange={(e) => setManual(e.target.value)}
+            value={manual ?? shown}
+            onChange={(e) => setManual(shownText(e.target.value) === shown ? null : e.target.value)}
             spellCheck={false}
             rows={14}
             className="w-full resize-y rounded-md border border-border bg-background p-2 font-mono text-[11px] outline-none focus:border-accent"
@@ -135,7 +141,7 @@ function Editor({ root, file, set, texts, busy, onResolve }: EditorProps) {
         </div>
         <div className="flex items-center justify-end gap-2">
           {markers && <span className="mr-auto text-[11px] text-warning">{t("textResolver.pickASideForEvery")}</span>}
-          <Button size="sm" variant="primary" disabled={busy || markers} onClick={() => onResolve("content", result)}>
+          <Button size="sm" variant="primary" disabled={busy || markers} onClick={() => onResolve("content", result())}>
             {busy && <Loader2 className="animate-spin" />}
             {t("textResolver.markResolved")}
           </Button>

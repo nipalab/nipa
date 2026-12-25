@@ -205,6 +205,13 @@ func TestService_StageUnstageDiscard(t *testing.T) {
 	require.Empty(t, changes.Staged)
 	require.NotNil(t, changes.Conflicts)
 	require.Equal(t, []string{"a"}, d.lastStage.GetAdd())
+	require.True(t, d.lastStage.GetCheckLineEndings())
+	require.Nil(t, changes.LineEndings, "an older daemon sends no report")
+
+	d.status = &daemonpb.StatusResponse{Branch: "main", LineEndings: &daemonpb.LineEndingReport{Mixed: &daemonpb.LineEndingFiles{Count: 4, Examples: []string{"a", "b", "c"}}}}
+	changes, err = svc.Stage(ctx, "/work/game", []string{"."})
+	require.NoError(t, err)
+	require.Equal(t, &LineEndingReport{Mixed: &LineEndingFiles{Count: 4, Examples: []string{"a", "b", "c"}}}, changes.LineEndings)
 
 	_, err = svc.Unstage(ctx, "/work/game", []string{"b"})
 	require.NoError(t, err)
@@ -418,6 +425,27 @@ func TestService_PushStreamsProgress(t *testing.T) {
 		OpProgress{Root: "/work/game", Op: "push", Phase: "push"},
 		OpProgress{Root: "/work/game", Op: "push", Phase: "upload", ObjectsDone: 1, ObjectsTotal: 2, BytesDone: 10, BytesTotal: 20},
 	}, rec.snapshot())
+}
+
+func TestService_PushReportsLineEndings(t *testing.T) {
+	svc, d, _, _ := newOps(t)
+	d.op = opEvents(&daemonpb.OpEvent{Event: &daemonpb.OpEvent_Result{Result: &daemonpb.OpResult{Outcome: &daemonpb.OpResult_Push{Push: &daemonpb.PushResult{
+		CommitId: "c1",
+		LineEndings: &daemonpb.LineEndingReport{
+			ToCrlf: &daemonpb.LineEndingFiles{Count: 1, Examples: []string{"a"}},
+			ToLf:   &daemonpb.LineEndingFiles{Count: 1, Examples: []string{"b"}},
+		},
+	}}}}})
+	out, err := svc.Push(ctx, "/work/game", "m")
+	require.NoError(t, err)
+	require.Equal(t, OpOutcome{CommitID: "c1", LineEndings: &LineEndingReport{
+		ToCRLF: &LineEndingFiles{Count: 1, Examples: []string{"a"}},
+		ToLF:   &LineEndingFiles{Count: 1, Examples: []string{"b"}},
+	}}, out)
+}
+
+func TestToFileDiff_LineEndings(t *testing.T) {
+	require.Equal(t, "LF -> CRLF", toFileDiff(&daemonpb.DiffFile{Path: "a", LineEndings: "LF -> CRLF"}).LineEndings)
 }
 
 func TestService_UpdateOutcomeAndFailures(t *testing.T) {

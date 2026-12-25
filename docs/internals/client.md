@@ -1166,7 +1166,9 @@ with asset budgets. Nipa never reads `.gitignore`: `ignore.ImportGitignore`
 (`nipa ignore import`, the desktop `GitignoreOffer` banner shown once per
 clone while `CanImportGitignore`) appends the root `.gitignore` rules
 `.nipaignore` lacks under a `# imported from .gitignore` header and lists
-lines with unsupported syntax (`[...]`, `\`). `ignore.DetectGenerated` groups
+lines with unsupported syntax (`[...]`, `\`). Every append
+(`appendRulesFile`) keeps the existing bytes and writes CRLF only into a
+uniformly CRLF file. `ignore.DetectGenerated` groups
 new paths under the outermost generated folder (`node_modules`, `.next`,
 `__pycache__`, `.godot`, ... anywhere; Unity `Library`/`Temp`/`Logs`/`obj`/
 `UserSettings` next to `ProjectSettings`; Unreal `Intermediate`/`Saved`/

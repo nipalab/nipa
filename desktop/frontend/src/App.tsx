@@ -11,7 +11,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { DaemonError, Splash } from "@/components/StatusScreens";
 import { ModePrompt } from "@/components/tour/ModePrompt";
 import { Tour } from "@/components/tour/Tour";
-import { Toast } from "@/components/Toast";
+import { Toast, type ToastTone } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { UpdateBanner } from "@/components/UpdateBanner";
 import { Welcome } from "@/components/Welcome";
@@ -51,7 +51,7 @@ export default function App() {
   }, []);
   const [intent, setIntent] = useState<(Intent & { root: string }) | undefined>();
   const seq = useRef(0);
-  const [toast, setToastState] = useState<{ message: string; tone: "error" | "success" } | null>(null);
+  const [toast, setToastState] = useState<{ message: string; tone: ToastTone } | null>(null);
   const notify = useCallback<Notify>((message, tone = "error") => setToastState({ message, tone }), []);
   const dismiss = useCallback(() => setToastState(null), []);
   const setToast = (message: string) => notify(message);
@@ -223,7 +223,7 @@ export default function App() {
             setCloneHint(undefined);
             remember(repo);
             startTourOnce();
-            notify(withSkipped(translate("app.cloned", { name: repo.name }), repo.skipped), repo.skipped?.length ? "error" : "success");
+            notify(withSkipped(translate("app.cloned", { name: repo.name }), repo.skipped), repo.skipped?.length ? "warning" : "success");
           }}
         />
       )}

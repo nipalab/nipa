@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ComponentType } from "react";
-import { ArrowRight, Columns2, Rows3 } from "lucide-react";
+import { ArrowRight, Columns2, Rows3, WrapText } from "lucide-react";
 import type { FileDiff } from "@/api/desktop";
 import { AudioDiff } from "@/components/changes/AudioDiff";
 import { BlameToggle } from "@/components/changes/BlameToggle";
@@ -13,6 +13,7 @@ import { TableDiff } from "@/components/changes/TableDiff";
 import { TextDiff, type DiffLayout, type LineComments, type LineTools } from "@/components/changes/TextDiff";
 import { VideoDiff } from "@/components/changes/VideoDiff";
 import { useTextTools } from "@/hooks/useTextTools";
+import { describeEndingsChange } from "@/lib/endingReport";
 import { hasEmbeddedThumbnail } from "@/lib/files";
 import { isSvgPath, useSvgView } from "@/lib/svg";
 import { cn } from "@/lib/utils";
@@ -99,6 +100,12 @@ export function DiffViewer({ root, diff, layout, onLayout, comments }: DiffViewe
           </div>
         )}
       </div>
+      {diff.lineEndings && (
+        <p className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-4 py-1.5 text-[11px] text-muted-foreground">
+          <WrapText className="size-3.5 shrink-0" />
+          {describeEndingsChange(diff.lineEndings)}
+        </p>
+      )}
       <div className="min-h-0 flex-1">
         <Suspense fallback={null}>
           <Viewer root={root} diff={diff} layout={layout} comments={comments} tools={tools} />

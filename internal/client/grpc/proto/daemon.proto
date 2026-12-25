@@ -85,6 +85,7 @@ message StatusResponse {
     repeated string warnings = 13; // non-fatal problems, e.g. a malformed .nipaexternals disabling declared externals
     string root = 14; // project folder a re-rooted clone (nipa clone --root) shows as its root; the paths above are relative to it
     repeated ExternalInfo externals = 15; // externals not ok (as nipa status lists them, outside-sparse ones left out); local metadata only, no file status
+    LineEndingReport line_endings = 16; // Stage with check_line_endings only: set when a staged file's line endings look like an accident
 }
 
 message StatusHead {
@@ -96,6 +97,7 @@ message StageRequest {
     string root = 1;
     repeated string add = 2; // paths/directories to stage, including tracked deletions
     repeated string unstage = 3; // staged paths to drop from the staged set
+    bool check_line_endings = 4; // read the added text files, up to 1000 files and 64 MiB, to fill the response's line_endings
 }
 
 message RestoreRequest {
@@ -262,6 +264,7 @@ message DiffFile {
     // file was too big to diff, so they count the lines left on each side
     // after trimming the common prefix and suffix (an upper bound).
     bool counts_approximate = 12;
+    string line_endings = 13; // set when only the line endings changed, e.g. "LF -> CRLF" (as in nipa diff --format json)
 }
 
 message DiffFileEvent {
@@ -464,6 +467,7 @@ message PushResult {
     string commit_id = 1; // base36 snow ID
     string commit_hash = 2; // hex-encoded BLAKE3 hash
     string tree_hash = 3; // hex-encoded root tree hash
+    LineEndingReport line_endings = 4; // set when a pushed file's line endings look like an accident
 }
 
 message MergeResult {
@@ -1539,4 +1543,18 @@ service NipaDaemon {
     rpc RemoveExternal(RemoveExternalRequest) returns (RemoveExternalResponse);
     rpc PinExternals(PinExternalsRequest) returns (ExternalsOutcome);
     rpc BumpExternals(BumpExternalsRequest) returns (stream OpEvent);
+}
+
+// LineEndingReport warns about text files whose line endings look like an
+// accident; they are stored byte for byte either way. A kind without files is
+// unset.
+message LineEndingReport {
+    LineEndingFiles mixed = 1; // both LF and CRLF endings, unlike the base version
+    LineEndingFiles to_crlf = 2; // changed from LF to CRLF
+    LineEndingFiles to_lf = 3; // changed from CRLF to LF
+}
+
+message LineEndingFiles {
+    int32 count = 1;
+    repeated string examples = 2; // the first paths, 3 at most
 }

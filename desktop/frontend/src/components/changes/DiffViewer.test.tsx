@@ -54,6 +54,13 @@ describe("DiffViewer notices", () => {
     expect(screen.getByTitle(/Estimated: the file is too large to diff/)).toBeInTheDocument();
   });
 
+  it("says when only the line endings changed and keeps the hunks", () => {
+    const line = { kind: "added", old: 0, new: 1, text: "same text" };
+    show(diff({ lineEndings: "LF -> CRLF", additions: 1, hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, lines: [line] }] }));
+    expect(screen.getByText("Only line endings changed (LF → CRLF)")).toBeInTheDocument();
+    expect(screen.getByText("same text")).toBeInTheDocument();
+  });
+
   it("shows exact counts without a marker", () => {
     show(diff({ additions: 2, deletions: 1 }));
     expect(screen.getByText("+2")).toBeInTheDocument();

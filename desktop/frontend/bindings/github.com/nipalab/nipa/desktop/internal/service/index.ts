@@ -74,6 +74,8 @@ export type {
     IssueKey,
     IssueSearch,
     LLMSettings,
+    LineEndingFiles,
+    LineEndingReport,
     LockFailure,
     LockRequest,
     LockResult,

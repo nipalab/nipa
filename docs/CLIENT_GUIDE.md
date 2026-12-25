@@ -579,7 +579,8 @@ include the root `.nipaignore`.
 `nipa ignore import` (and the desktop app's add-to-ignore action) rewrite
 `.nipaignore` by replacing the file: a `.nipaignore` that is a symbolic link
 becomes a real file holding the rules it pointed at plus the new ones, and the
-link's target is never written.
+link's target is never written. The added lines end like the file's own: CRLF
+when every line of the file does, LF otherwise.
 
 ## Sparse checkout
 

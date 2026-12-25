@@ -37,6 +37,37 @@ type Changes struct {
 	PendingRemaining int    `json:"pendingRemaining,omitempty"`
 	// Externals lists the externals that are not ok (local metadata only).
 	Externals []External `json:"externals,omitempty"`
+	// LineEndings warns about the files just staged; only Stage sets it.
+	LineEndings *LineEndingReport `json:"lineEndings,omitempty"`
+}
+
+// LineEndingReport lists the text files whose line endings look like an
+// accident. A kind without files is unset.
+type LineEndingReport struct {
+	// Mixed files hold both LF and CRLF endings, unlike their last version.
+	Mixed  *LineEndingFiles `json:"mixed,omitempty"`
+	ToCRLF *LineEndingFiles `json:"toCrlf,omitempty"`
+	ToLF   *LineEndingFiles `json:"toLf,omitempty"`
+}
+
+// LineEndingFiles counts files and names the first ones (3 at most).
+type LineEndingFiles struct {
+	Count    int      `json:"count"`
+	Examples []string `json:"examples"`
+}
+
+func toLineEndings(r *daemonpb.LineEndingReport) *LineEndingReport {
+	files := func(f *daemonpb.LineEndingFiles) *LineEndingFiles {
+		if f.GetCount() == 0 {
+			return nil
+		}
+		return &LineEndingFiles{Count: int(f.GetCount()), Examples: append([]string{}, f.GetExamples()...)}
+	}
+	out := LineEndingReport{Mixed: files(r.GetMixed()), ToCRLF: files(r.GetToCrlf()), ToLF: files(r.GetToLf())}
+	if out == (LineEndingReport{}) {
+		return nil
+	}
+	return &out
 }
 
 type FileSide struct {
@@ -80,6 +111,9 @@ type FileDiff struct {
 	CountsApproximate  bool `json:"countsApproximate,omitempty"`
 	ContentUnavailable bool `json:"contentUnavailable,omitempty"`
 	Untracked          bool `json:"untracked,omitempty"`
+	// LineEndings is set when only the line endings changed, for example
+	// "LF -> CRLF" or "still mixed LF/CRLF".
+	LineEndings string `json:"lineEndings,omitempty"`
 	// OldRevision and NewRevision are set for a commit's changes; the working
 	// copy diff leaves them empty.
 	OldRevision string `json:"oldRevision,omitempty"`
@@ -101,7 +135,7 @@ func (s *Service) Changes(ctx context.Context, root string) (Changes, error) {
 // Stage adds files (including deletions) to the next push.
 func (s *Service) Stage(ctx context.Context, root string, paths []string) (Changes, error) {
 	return s.statusCall(ctx, root, func(c daemonpb.NipaDaemonClient) (*daemonpb.StatusResponse, error) {
-		return c.Stage(ctx, &daemonpb.StageRequest{Root: root, Add: paths})
+		return c.Stage(ctx, &daemonpb.StageRequest{Root: root, Add: paths, CheckLineEndings: true})
 	})
 }
 
@@ -145,6 +179,7 @@ func toChanges(resp *daemonpb.StatusResponse) Changes {
 		Resolved:         append([]string{}, resp.GetResolved()...),
 		Pending:          resp.GetPending(),
 		PendingRemaining: int(resp.GetPendingRemaining()),
+		LineEndings:      toLineEndings(resp.GetLineEndings()),
 	}
 	if head := resp.GetHead(); head != nil {
 		out.Detached = head.GetName()
@@ -307,6 +342,7 @@ func toFileDiff(f *daemonpb.DiffFile) *FileDiff {
 		HunksOmitted:       f.GetHunksOmitted(),
 		CountsApproximate:  f.GetCountsApproximate(),
 		ContentUnavailable: f.GetContentUnavailable(),
+		LineEndings:        f.GetLineEndings(),
 	}
 	if out.Status == "renamed" {
 		out.OldPath = f.GetOld().GetPath()

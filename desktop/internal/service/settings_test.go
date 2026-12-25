@@ -224,6 +224,13 @@ func TestService_IgnoreRules(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, IgnoreRules{Local: "build/\n"}, rules, "clearing an existing file empties it")
 
+	local := filepath.Join(root, ".nipa", "ignore")
+	require.NoError(t, os.WriteFile(local, []byte("a/\r\nb/"), 0o600))
+	require.NoError(t, h.svc.SaveIgnoreRules(root, IgnoreRules{Shared: "a\r\nb", Local: "a/\r\nb/"}))
+	rules, err = h.svc.IgnoreRules(root)
+	require.NoError(t, err)
+	require.Equal(t, IgnoreRules{Shared: "a\r\nb\r\n", Local: "a/\r\nb/"}, rules, "the added final newline follows the file; an unchanged file is left alone")
+
 	_, err = h.svc.IgnoreRules("/elsewhere")
 	require.ErrorContains(t, err, "open the clone")
 	require.ErrorContains(t, h.svc.SaveIgnoreRules("/elsewhere", IgnoreRules{}), "open the clone")
