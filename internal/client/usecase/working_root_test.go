@@ -585,7 +585,7 @@ func TestRooted_PushRefusalsNameWorkingCopyPaths(t *testing.T) {
 	require.Equal(t, "nipa add Foo.png", derr.Action)
 
 	writeRepoFile(t, root, "a.txt", "abc")
-	_, err = scanPushFile(stagedFile{path: "src/a.txt", root: root, info: fileStat{size: 99}, cfg: chunker.DefaultConfig}, newPlanCollector())
+	_, _, err = scanPushFile(stagedFile{path: "src/a.txt", root: root, info: fileStat{size: 99}, cfg: chunker.DefaultConfig}, newPlanCollector(), false)
 	require.ErrorAs(t, err, &derr)
 	require.Equal(t, `file "a.txt" changed while reading`, derr.Message)
 	require.Equal(t, "nipa add a.txt", derr.Action)

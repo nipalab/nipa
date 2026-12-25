@@ -603,7 +603,8 @@ Sonar never compile it.
   resolved) and Abort. Text files open a three-way editor: each marker
   block shows mine and theirs side by side with Mine / Theirs / Both (either
   order), the common ancestor on demand, and an editable result that is
-  saved with Mark resolved (refused while markers remain). Binary and
+  saved with Mark resolved (refused while markers remain; markers may end in
+  CRLF, like the file). Binary and
   deleted-on-one-side files offer Take mine / Take theirs (Keep the file /
   Delete it, Keep it deleted / Restore theirs) and "Use the file on disk",
   with ours and theirs compared in the asset viewers (`ConflictDiff`).

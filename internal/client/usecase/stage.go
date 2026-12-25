@@ -76,6 +76,10 @@ type AddOptions struct {
 	Force bool
 	// NoProvenance skips recording provenance for the staged files.
 	NoProvenance bool
+	// CheckEndings reads the staged text files, within a budget, to report
+	// their line endings (ProvenanceReport.Endings). Add reads no content
+	// otherwise.
+	CheckEndings bool
 }
 
 func (w *WorkingCopy) Add(ctx context.Context, targets []string, opts ...AddOptions) error {
@@ -125,7 +129,13 @@ func (w *WorkingCopy) AddWithReport(ctx context.Context, targets []string, opts 
 	if err := w.checkAddedNames(tracked, paths, inside); err != nil {
 		return rep, err
 	}
-	return rep, w.localRepo.StageAddMany(paths)
+	if err := w.localRepo.StageAddMany(paths); err != nil {
+		return rep, err
+	}
+	if opt.CheckEndings {
+		rep.Endings = w.checkEndings(ctx, tracked.files, paths, inside)
+	}
+	return rep, nil
 }
 
 // markCaseRenames adds to gone the tracked paths among paths that only

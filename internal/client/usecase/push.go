@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/client/boundary"
 	"github.com/nipalab/nipa/internal/client/domain"
+	"github.com/nipalab/nipa/internal/diff"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/obs"
@@ -142,7 +144,7 @@ func (p *Push) Run(ctx context.Context, root, message string, progress ...Upload
 		}
 	}
 
-	_, landed, err := p.pushStagedEffect(ctx, root, nipaUrl, cfg.Branch, message, baseTreeHash, baseCommitID, parent2, parent2ID, nil, progress...)
+	_, landed, err := p.pushStagedEffect(ctx, root, nipaUrl, cfg.Branch, message, baseTreeHash, baseCommitID, parent2, parent2ID, nil, true, progress...)
 	if err != nil {
 		return err
 	}
@@ -205,7 +207,7 @@ func (p *Push) Plan(ctx context.Context, root string) (*domain.Plan, error) {
 	collector := newPlanCollector()
 	changes := make([]domain.PlanChange, 0, len(toRead)+len(removed))
 	for _, sf := range toRead {
-		file, err := scanPushFile(sf, collector)
+		file, _, err := scanPushFile(sf, collector, false)
 		if err != nil {
 			return nil, err
 		}
@@ -275,7 +277,7 @@ func (p *Push) stagedBase() ([]string, map[string]domain.SnapshotFile, string, e
 }
 
 func (p *Push) pushStaged(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2 string, progress ...UploadProgress) (*serverDomain.PushResult, error) {
-	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, "", nil, progress...)
+	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, "", nil, false, progress...)
 	return result, err
 }
 
@@ -283,7 +285,7 @@ func (p *Push) pushStaged(ctx context.Context, root string, nipaUrl *domain.Nipa
 // (revert): sources are those commits, named to the upload so a
 // path-restricted caller's chunks visible there are answered as present.
 func (p *Push) pushStagedFrom(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID string, sources []string, progress ...UploadProgress) (*serverDomain.PushResult, error) {
-	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, "", "", sources, progress...)
+	result, _, err := p.pushStagedEffect(ctx, root, nipaUrl, branch, message, baseTreeHash, baseCommitID, "", "", sources, false, progress...)
 	return result, err
 }
 
@@ -291,7 +293,10 @@ func (p *Push) pushStagedFrom(ctx context.Context, root string, nipaUrl *domain.
 // left unreferenced in the object cache. parent2ID is the second parent's
 // commit id for a merge; with the base commit it scopes the upload, so a
 // path-restricted caller skips the unchanged chunks visible to them there.
-func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, parent2ID string, sources []string, progress ...UploadProgress) (*serverDomain.PushResult, *pushCacheEffect, error) {
+// warnEndings reports the line endings of the pushed files to a progress sink
+// that takes them (EndingProgress); the pushes of merge and revert, whose
+// content comes from commits, leave it out.
+func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domain.NipaUrl, branch, message, baseTreeHash, baseCommitID, parent2, parent2ID string, sources []string, warnEndings bool, progress ...UploadProgress) (*serverDomain.PushResult, *pushCacheEffect, error) {
 	if err := p.localRepo.Init(root); err != nil {
 		return nil, nil, err
 	}
@@ -356,7 +361,12 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 		attribute.Int64("nipa.push.upload_bytes", estBytes))
 	uploader := newChunkUploader(uploadCtx, p.pushClient, p.localRepo,
 		domain.ChunkScope{Org: nipaUrl.Org, Project: nipaUrl.Project, CommitIDs: uploadCommits(append([]string{baseCommitID, parent2ID}, sources...)...)}, onChunk)
-	files, err := scanPushFiles(toRead, uploader)
+	var endings *endingWatch
+	endingSink, _ := prog.(EndingProgress)
+	if warnEndings && endingSink != nil {
+		endings = newEndingWatch(p.localRepo, baseByPath, len(toRead))
+	}
+	files, err := scanPushFiles(toRead, uploader, endings)
 	if err != nil {
 		uploader.abort()
 		obs.FinishSpan(uploadSpan, err)
@@ -369,6 +379,11 @@ func (p *Push) pushStagedEffect(ctx context.Context, root string, nipaUrl *domai
 	obs.FinishSpan(uploadSpan, nil)
 	if prog != nil {
 		prog.UploadEnd()
+	}
+	if endings != nil {
+		if report := endings.report(root, toRead); !report.Empty() {
+			endingSink.LineEndings(report)
+		}
 	}
 	if err := savePushStatEntries(p.localRepo.SaveStatEntries, toRead, files); err != nil {
 		return nil, nil, err
@@ -915,25 +930,32 @@ func (c *planCollector) add(ch *serverDomain.ChunkData, _ bool) error {
 	return nil
 }
 
-func scanPushFile(sf stagedFile, sink chunkSink) (*serverDomain.PushFile, error) {
+// scanPushFile chunks one file into sink. With watchEndings it also returns the
+// line ending style of a text file, seen as the content passes to the chunker.
+func scanPushFile(sf stagedFile, sink chunkSink, watchEndings bool) (*serverDomain.PushFile, diff.EndingStyle, error) {
 	f, err := os.Open(sf.abs())
 	if err != nil {
-		return nil, readError(sf.root, sf.path, err)
+		return nil, diff.EndingsNone, readError(sf.root, sf.path, err)
 	}
 	defer func() { _ = f.Close() }()
+	var content io.ReadSeeker = f
+	watched := &endingReader{ReadSeeker: f}
+	if watchEndings && !sf.isBinary {
+		content = watched
+	}
 	var hashes []serverDomain.Hash
 	var rawSize int64
-	encoding, err := chunker.Encode(f, sf.path, sf.isBinary, "", func(c chunker.EncodedChunk) error {
+	encoding, err := chunker.Encode(content, sf.path, sf.isBinary, "", func(c chunker.EncodedChunk) error {
 		hashes = append(hashes, c.Hash)
 		rawSize += c.RawSize
 		return sink.add(&serverDomain.ChunkData{Hash: c.Hash, Data: c.Data, RawSize: c.RawSize}, sf.cache)
 	})
 	if err != nil {
-		return nil, readError(sf.root, sf.path, err)
+		return nil, diff.EndingsNone, readError(sf.root, sf.path, err)
 	}
 	if rawSize != sf.info.size {
 		shown := displayPath(sf.root, sf.path)
-		return nil, domain.NewUserError(fmt.Sprintf("file %q changed while reading", shown)).
+		return nil, diff.EndingsNone, domain.NewUserError(fmt.Sprintf("file %q changed while reading", shown)).
 			WithHint("re-run nipa add after the write finishes", "nipa add "+shown)
 	}
 	// The list grew by doubling; a whole tree's lists are kept until the push
@@ -949,7 +971,7 @@ func scanPushFile(sf stagedFile, sink chunkSink) (*serverDomain.PushFile, error)
 		Encoding:    encoding,
 		FileHash:    chunker.FileHash(hashes),
 		ChunkHashes: hashes,
-	}, nil
+	}, watched.scan.Style(), nil
 }
 
 const maxPushScanWorkers = 8
@@ -970,8 +992,9 @@ func pushScanWorkers(n int) int {
 
 // scanPushFiles hashes files with bounded parallelism, overlapping disk reads
 // across cores. Results are indexed so the push payload keeps path order; the
-// first error stops the remaining work.
-func scanPushFiles(staged []stagedFile, sink chunkSink) ([]*serverDomain.PushFile, error) {
+// first error stops the remaining work. endings, when not nil, is told the
+// line endings of every text file.
+func scanPushFiles(staged []stagedFile, sink chunkSink, endings *endingWatch) ([]*serverDomain.PushFile, error) {
 	if len(staged) == 0 {
 		return nil, nil
 	}
@@ -988,9 +1011,13 @@ func scanPushFiles(staged []stagedFile, sink chunkSink) ([]*serverDomain.PushFil
 				if stopped.Load() {
 					continue
 				}
-				files[idx], errs[idx] = scanPushFile(staged[idx], sink)
-				if errs[idx] != nil {
+				var style diff.EndingStyle
+				files[idx], style, errs[idx] = scanPushFile(staged[idx], sink, endings != nil)
+				switch {
+				case errs[idx] != nil:
 					stopped.Store(true)
+				case endings != nil:
+					endings.saw(idx, files[idx], style)
 				}
 			}
 		}()

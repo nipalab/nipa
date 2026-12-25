@@ -26,6 +26,9 @@ type ProvenanceReport struct {
 	// Generated lists the folders whose newly staged files look like build
 	// output or installed dependencies.
 	Generated []ignore.Generated
+	// Endings is what the staged files' line endings call for a warning
+	// about; it is only filled with AddOptions.CheckEndings.
+	Endings EndingReport
 }
 
 func (r ProvenanceReport) Changed() bool {

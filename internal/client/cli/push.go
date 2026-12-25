@@ -57,7 +57,7 @@ func (c *Cli) setupPushCmd() *cobra.Command {
 					return err
 				}
 			}
-			return c.useCase.Push().Run(cmd.Context(), root, message, newProgressRenderer(cmd.OutOrStdout()))
+			return c.useCase.Push().Run(cmd.Context(), root, message, pushProgress{progressRenderer: newProgressRenderer(cmd.OutOrStdout()), errOut: cmd.ErrOrStderr()})
 		},
 	}
 	cmd.Flags().StringP("message", "m", "", "Commit message for the push (required unless --generate)")

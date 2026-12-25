@@ -95,8 +95,10 @@ jobs:
           retention-days: 1
 
   # Code for Windows' file locks, case-insensitive names and process handles
-  # cannot run on Linux. Only the tests for it run here: much of the rest of
-  # the client suite does not pass on Windows yet.
+  # cannot run on Linux. Only the tests for it run here, with the line ending
+  # tests (Ending, TestHasMarkers), as CRLF files come from Windows: much of
+  # the rest of the client suite does not pass on Windows yet. The diff and
+  # merge packages touch no disk, so they run whole; the Linux jobs cover them.
   windows-tests:
     name: Windows client tests
     runs-on: windows-latest
@@ -113,8 +115,9 @@ jobs:
         run: |
           go test -covermode=atomic -coverprofile=coverage.out \
             -coverpkg=./internal/client/usecase,./internal/client/daemon \
-            -run 'Case|TestAdd_RefusesANameCollision|InUse|HeldOpen|LockedFile|ReplaceIn|DiskNames|TrackedMode|TrackedExecutable|PushPerm|ProcessAlive|TestServer_Serve|TestStatusFile|Unstorable' \
-            ./internal/client/usecase ./internal/client/daemon
+            -run 'Case|TestAdd_RefusesANameCollision|InUse|HeldOpen|LockedFile|ReplaceIn|DiskNames|TrackedMode|TrackedExecutable|PushPerm|ProcessAlive|TestServer_Serve|TestStatusFile|Unstorable|Ending|TestHasMarkers$' \
+            ./internal/client/usecase ./internal/client/daemon ./internal/client/cli
+          go test ./internal/diff ./internal/merge
 
       - name: Upload Go coverage
         uses: actions/upload-artifact@v4

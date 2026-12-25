@@ -16,7 +16,9 @@ import (
 
 const maxMarkerScanBytes = 64 << 20
 
-var conflictMarkers = [][]byte{[]byte("<<<<<<< ours\n"), []byte(">>>>>>> theirs\n")}
+// conflictMarkers are the lines that mark a conflict, without their ending:
+// markers follow the file's line endings.
+var conflictMarkers = [][]byte{[]byte("<<<<<<< ours"), []byte(">>>>>>> theirs")}
 
 type ConflictRepo interface {
 	LoadConfig() (*domain.Config, error)
@@ -275,8 +277,18 @@ func checkWorkingMarkers(abs, p string) error {
 
 func hasMarkers(data []byte) bool {
 	for _, m := range conflictMarkers {
-		if bytes.HasPrefix(data, m) || bytes.Contains(data, append([]byte{'\n'}, m...)) {
-			return true
+		for from := 0; ; {
+			i := bytes.Index(data[from:], m)
+			if i < 0 {
+				break
+			}
+			at := from + i
+			lineStart := at == 0 || data[at-1] == '\n'
+			from = at + len(m)
+			rest := data[from:]
+			if lineStart && (bytes.HasPrefix(rest, []byte{'\n'}) || bytes.HasPrefix(rest, []byte("\r\n"))) {
+				return true
+			}
 		}
 	}
 	return false

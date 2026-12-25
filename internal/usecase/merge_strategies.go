@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nipalab/nipa/internal/chunker"
+	"github.com/nipalab/nipa/internal/diff"
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/externals"
 	"github.com/nipalab/nipa/internal/merge"
@@ -332,6 +333,9 @@ func (b *Branch) mergeStep(ctx context.Context, projectID snow.ID, state *mergeS
 		}
 	}
 	result := merge.ThreeWay(base, ours, theirs)
+	if err := b.settleAddAdds(ctx, projectID, result); err != nil {
+		return nil, err
+	}
 	if len(result.Conflicts) > 0 {
 		return nil, conflictError(conflictPaths(result), label)
 	}
@@ -341,6 +345,33 @@ func (b *Branch) mergeStep(ctx context.Context, projectID snow.ID, state *mergeS
 		return nil, err
 	}
 	return stored, nil
+}
+
+// settleAddAdds keeps ours where both sides added the same text with different
+// line endings. Any other conflict refuses the merge, so nothing is read when
+// there is one, and reading stops at the first file that really differs.
+func (b *Branch) settleAddAdds(ctx context.Context, projectID snow.ID, result *merge.Result) error {
+	candidates := result.EndingCandidates()
+	if len(candidates) < len(result.Conflicts) {
+		return nil
+	}
+	var same []string
+	for _, c := range candidates {
+		ours, err := b.loadMergedContent(ctx, projectID, c.Ours)
+		if err != nil {
+			return err
+		}
+		theirs, err := b.loadMergedContent(ctx, projectID, c.Theirs)
+		if err != nil {
+			return err
+		}
+		if !diff.OnlyEndingsChanged(ours, theirs) {
+			break
+		}
+		same = append(same, c.Path)
+	}
+	result.KeepOurs(same...)
+	return nil
 }
 
 // mergeInputs compares the unfiltered trees of baseID (nil for the empty

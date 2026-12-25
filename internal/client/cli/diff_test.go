@@ -19,7 +19,10 @@ import (
 
 func newDiffCmd(t *testing.T) *cobra.Command {
 	t.Helper()
-	cli := NewCli(&fakeUsecaseContainer{diff: usecase.NewDiff(nil, nil, localrepo.NewLocalRepo())}, &fakeConnector{})
+	lr := localrepo.NewLocalRepo()
+	// Windows cannot remove the test's folder while the database is open.
+	t.Cleanup(func() { _ = lr.Close() })
+	cli := NewCli(&fakeUsecaseContainer{diff: usecase.NewDiff(nil, nil, lr)}, &fakeConnector{})
 	return cli.setupDiffCmd()
 }
 

@@ -420,3 +420,28 @@ func TestEndToEnd_MergeRequestMergeStrategyCopiesStoredChunks(t *testing.T) {
 	assertFileContent(t, after, "main.txt", "main\n")
 	require.Equal(t, "main", loadBranchConfig(t, after))
 }
+
+// One branch converts a file to CRLF, the other edits its text or adds the
+// same new file with other endings: the server merges without a conflict and
+// the result is wholly CRLF.
+func TestEndToEnd_MergeRequestFlippedLineEndings(t *testing.T) {
+	t.Parallel()
+	env := setupStrategyEnv(t)
+	env.commit(t, env.mainDir, "a.txt", "a\nb\nc\n", "seed main")
+	featureDir := env.branch(t, "feature")
+	env.commit(t, featureDir, "a.txt", "a\r\nb\r\nc\r\n", "convert to CRLF")
+	env.commit(t, featureDir, "new.txt", "one\r\ntwo\r\n", "add new.txt")
+	env.commit(t, env.mainDir, "a.txt", "a\nB\nc\n", "edit b")
+	env.commit(t, env.mainDir, "new.txt", "one\ntwo\n", "add new.txt too")
+
+	number := env.createMR(t, "feature", "Line endings")
+	_, err := env.merge(t, number, "merge", false)
+	require.NoError(t, err)
+
+	dir := cloneWorktree(t, env.grpcClient, env.auth, env.host, "main")
+	for path, want := range map[string]string{"a.txt": "a\r\nB\r\nc\r\n", "new.txt": "one\ntwo\n"} {
+		data, err := os.ReadFile(filepath.Join(dir, path))
+		require.NoError(t, err)
+		require.Equal(t, want, string(data), path)
+	}
+}

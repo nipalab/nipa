@@ -91,7 +91,13 @@ New `internal/client/merge/` package:
     - otherwise (either side binary) → conflict **file** that records a pick
       (take ours / take theirs / keep both), with a placeholder on disk. Never
       write merge markers into a binary.
-  - add/add (different content) → conflict. modify/delete, delete/modify →
+    - Line endings are merged apart from the text (`merge.MergeText`): lines are
+      compared without LF/CRLF, and the ending is its own three-way choice (the
+      side that changed it, ours when both did). A file that ends up with one
+      style has it on every line, conflict markers included. Lines of a mixed
+      file keep their own endings, and markers there end in LF.
+  - add/add (different content) → conflict, unless a text differs in line
+    endings only: then ours stays. modify/delete, delete/modify →
     conflict. deleted on both → gone.
 - Writes the merged tree to the working copy (`syncWorkingCopy`-style) and a
   conflict list in `.nipa/` (`conflicts.json`).
@@ -324,7 +330,7 @@ Packages: `internal/client/usecase/mr.go`, `internal/client/merge/*.go`
 | Source advanced while merging | `parent_2` = the exact commit(s) resolved against (snapshot). Server accepts any same-project commit hash as parent2. |
 | Concurrent pushes to target | `baseTreeHash`/lease checks reject; loser refreshes and re-merges (existing optimistic concurrency). |
 | Merge races a fast-forward | `MergeRequest` re-checks inside its tx with a fresh base; if target became an ancestor, degrade to pointer move. |
-| Add/add, modify/delete, delete/modify | Always a conflict, never silent. |
+| Add/add, modify/delete, delete/modify | Always a conflict, never silent. The one exception is the same text added with different line endings: ours stays. |
 | Binary conflicts | Conflict file records the pick (ours/theirs/both). Resolution lives in the editor plugins (Godot/Unity/Unreal) later. |
 | MR source branch deleted | MR status → `invalid`; merge refused. |
 | Merged MR merge again | Rejected (`merge_commit_id` set). |

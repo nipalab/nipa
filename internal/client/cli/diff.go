@@ -42,7 +42,7 @@ func (c *Cli) setupDiffCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "diff [<rev1> [<rev2>]] [--] [<path>...]",
 		Short:         "Show working-copy and revision changes",
-		Long:          "Show changes as a unified patch. With no revisions, the working tree is compared against the last synced snapshot, fully offline (staged new files count as additions; untracked files are listed by nipa status). With one revision, the revision's tree is compared against the working tree; with two, the first revision's tree is compared against the second. A revision is a branch name, a base36 commit ID (as printed by nipa log) or HEAD/@ (the locally pinned commit, falling back to the configured branch); <a>..<b> compares the two endpoints and <a>...<b> compares their merge base against <b>. Renames are detected automatically. Use -U to change the context size, --stat/--name-only/--name-status for other formats, --staged for what the next push would upload, -w/-b to ignore whitespace, --ext-diff to open each changed file in the configured external tool, --exit-code to fail when there are differences, and --no-cache to re-read every working file instead of trusting the stat cache.",
+		Long:          "Show changes as a unified patch. With no revisions, the working tree is compared against the last synced snapshot, fully offline (staged new files count as additions; untracked files are listed by nipa status). With one revision, the revision's tree is compared against the working tree; with two, the first revision's tree is compared against the second. A revision is a branch name, a base36 commit ID (as printed by nipa log) or HEAD/@ (the locally pinned commit, falling back to the configured branch); <a>..<b> compares the two endpoints and <a>...<b> compares their merge base against <b>. Renames are detected automatically. A text file whose line endings (LF or CRLF) are all that changed is shown as one line saying so; --json keeps its hunks. Use -U to change the context size, --stat/--name-only/--name-status for other formats, --staged for what the next push would upload, -w/-b to ignore whitespace, --ext-diff to open each changed file in the configured external tool, --exit-code to fail when there are differences, and --no-cache to re-read every working file instead of trusting the stat cache.",
 		Args:          cobra.ArbitraryArgs,
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -310,6 +310,7 @@ func renderDiff(files []diff.FileDiff, mode diffMode, opts diff.Options) []strin
 	case diffModeNameStatus:
 		return diff.NameStatus(files)
 	default:
+		opts.NoteEndings = true
 		return diff.Patch(files, opts)
 	}
 }
@@ -349,7 +350,8 @@ func colorizePatchLine(line string) string {
 		strings.HasPrefix(line, "similarity index"),
 		strings.HasPrefix(line, "rename from"),
 		strings.HasPrefix(line, "rename to"),
-		strings.HasPrefix(line, "Binary files"):
+		strings.HasPrefix(line, "Binary files"),
+		strings.HasPrefix(line, diff.EndingsNotePrefix):
 		return ansiBold + line + ansiColorReset
 	case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
 		return ansiGreen + line + ansiColorReset

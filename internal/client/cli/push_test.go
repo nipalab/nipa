@@ -52,7 +52,10 @@ func (f *fakePushClient) GetTreeNodeManifest(_ context.Context, _, _, _ string, 
 func newPushCli(t *testing.T, client *fakePushClient) *Cli {
 	t.Helper()
 	auth := usecase.NewAuth(fakeExecutor{}, &fakeStorage{token: signTestJWT(t)}, &fakeInput{})
-	pusher := usecase.NewPush(auth, client, localrepo.NewLocalRepo())
+	lr := localrepo.NewLocalRepo()
+	// Windows cannot remove the test's folder while the database is open.
+	t.Cleanup(func() { _ = lr.Close() })
+	pusher := usecase.NewPush(auth, client, lr)
 	return NewCli(&fakeUsecaseContainer{push: pusher}, &fakeConnector{})
 }
 

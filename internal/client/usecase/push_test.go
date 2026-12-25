@@ -661,7 +661,7 @@ func TestScanPushFile_EmptyFile(t *testing.T) {
 	info, err := os.Stat(abs)
 	require.NoError(t, err)
 
-	file, err := scanPushFile(stagedFile{path: "empty.txt", root: dir, info: statOf(info), cfg: chunker.DefaultConfig}, newPlanCollector())
+	file, _, err := scanPushFile(stagedFile{path: "empty.txt", root: dir, info: statOf(info), cfg: chunker.DefaultConfig}, newPlanCollector(), false)
 	require.NoError(t, err)
 	require.Empty(t, file.ChunkHashes)
 	require.Equal(t, int64(0), file.SizeBytes)
@@ -675,7 +675,7 @@ func TestScanPushFile_UsesReadSize(t *testing.T) {
 	info, err := os.Stat(abs)
 	require.NoError(t, err)
 
-	file, err := scanPushFile(stagedFile{path: "a.txt", root: dir, info: statOf(info), cfg: chunker.DefaultConfig}, newPlanCollector())
+	file, _, err := scanPushFile(stagedFile{path: "a.txt", root: dir, info: statOf(info), cfg: chunker.DefaultConfig}, newPlanCollector(), false)
 	require.NoError(t, err)
 	require.Equal(t, int64(5), file.SizeBytes)
 	require.NotEmpty(t, file.ChunkHashes)
@@ -689,7 +689,7 @@ func TestScanPushFile_ShrankDuringRead(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.Truncate(abs, 0))
 
-	_, err = scanPushFile(stagedFile{path: "a.txt", root: dir, info: statOf(info), cfg: chunker.DefaultConfig}, newPlanCollector())
+	_, _, err = scanPushFile(stagedFile{path: "a.txt", root: dir, info: statOf(info), cfg: chunker.DefaultConfig}, newPlanCollector(), false)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "changed while reading")
 }
@@ -702,7 +702,7 @@ func TestScanPushFile_GrewDuringRead(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(abs, []byte("late content"), 0o644))
 
-	_, err = scanPushFile(stagedFile{path: "grow.txt", root: dir, info: statOf(info), cfg: chunker.DefaultConfig}, newPlanCollector())
+	_, _, err = scanPushFile(stagedFile{path: "grow.txt", root: dir, info: statOf(info), cfg: chunker.DefaultConfig}, newPlanCollector(), false)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "changed while reading")
 }
@@ -742,7 +742,7 @@ func TestScanPushFiles_ParallelPreservesOrder(t *testing.T) {
 	}
 
 	sink := &lockedChunkSink{}
-	files, err := scanPushFiles(staged, sink)
+	files, err := scanPushFiles(staged, sink, nil)
 	require.NoError(t, err)
 	require.Len(t, files, len(want))
 	for i, file := range files {
@@ -787,7 +787,7 @@ func TestScanPushFiles_StopsOnError(t *testing.T) {
 	}
 
 	sink := &lockedChunkSink{err: errors.New("upload failed")}
-	files, err := scanPushFiles(staged, sink)
+	files, err := scanPushFiles(staged, sink, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "upload failed")
 	require.Nil(t, files)

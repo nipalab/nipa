@@ -1,6 +1,7 @@
 package merge
 
 import (
+	"bytes"
 	"sort"
 	"strings"
 
@@ -8,9 +9,9 @@ import (
 )
 
 const (
-	mergeStart = "<<<<<<< ours\n"
-	mergeMid   = "=======\n"
-	mergeEnd   = ">>>>>>> theirs\n"
+	markerStart = "<<<<<<< ours"
+	markerMid   = "======="
+	markerEnd   = ">>>>>>> theirs"
 )
 
 // MergeText performs a diff3-style three-way merge of two modified versions of
@@ -18,13 +19,69 @@ const (
 // with markers. Overlapping changes are rendered as one conflict over the whole
 // overlap; disjoint changes in different parts of the file splice cleanly. A
 // change made identically on both sides is not a conflict.
+//
+// Lines are compared without their ending, so LF against CRLF is never a
+// conflict. The ending is its own three-way choice: a side that changed it
+// wins over one that did not, and ours wins when both did. When that gives the
+// file one style (mergedEnding), every line has it, markers and the lines the
+// other side wrote included. A mixed file is never normalized: the choice is
+// then made per line for the lines both sides kept, and a line a side wrote
+// keeps the ending it was written with.
 func MergeText(base, ours, theirs []byte) (merged []byte, conflicted bool) {
-	out, conflicted := mergeLines(
-		splitWithNewlines(string(base)),
-		splitWithNewlines(string(ours)),
-		splitWithNewlines(string(theirs)),
-	)
+	crlf := []byte("\r\n")
+	b, o, t := splitText(base), splitText(ours), splitText(theirs)
+	eol := ""
+	// Without a CRLF on any side every ending is an LF and there is nothing
+	// to resolve; the texts are not looked at again.
+	if bytes.Contains(base, crlf) || bytes.Contains(ours, crlf) || bytes.Contains(theirs, crlf) {
+		b.stripEndings()
+		o.stripEndings()
+		t.stripEndings()
+		eol = mergedEnding(diff.DetectEndings(base), diff.DetectEndings(ours), diff.DetectEndings(theirs))
+	}
+	out, conflicted := mergeLines(b, o, t, eol)
 	return []byte(strings.Join(out, "")), conflicted
+}
+
+// mergedEnding is the ending of the merged file when it has one style, chosen
+// like any three-way change: theirs' style when ours kept the base's, ours'
+// otherwise. A side without any line ending has no say. It is empty when the
+// merged file is mixed, whose lines all keep their own endings.
+func mergedEnding(base, ours, theirs diff.EndingStyle) string {
+	style := ours
+	if theirs != diff.EndingsNone && (ours == base || ours == diff.EndingsNone) {
+		style = theirs
+	}
+	switch style {
+	case diff.EndingsCRLF:
+		return "\r\n"
+	case diff.EndingsLF:
+		return "\n"
+	default:
+		return ""
+	}
+}
+
+// text is one side of a merge. keys are what lines are compared by: the lines
+// with every CRLF written as LF, or the lines themselves when no side has a
+// CRLF.
+type text struct {
+	lines, keys []string
+}
+
+func splitText(data []byte) *text {
+	lines := splitWithNewlines(string(data))
+	return &text{lines: lines, keys: lines}
+}
+
+func (t *text) stripEndings() {
+	t.keys = make([]string, len(t.lines))
+	for i, line := range t.lines {
+		if content, ok := strings.CutSuffix(line, "\r\n"); ok {
+			line = content + "\n"
+		}
+		t.keys[i] = line
+	}
 }
 
 func splitWithNewlines(s string) []string {
@@ -34,6 +91,37 @@ func splitWithNewlines(s string) []string {
 	return strings.SplitAfter(s, "\n")
 }
 
+// withEnding returns lines with every line ending set to eol; an empty eol
+// keeps them as they are.
+func withEnding(lines []string, eol string) []string {
+	if eol == "" {
+		return lines
+	}
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = setEnding(line, eol)
+	}
+	return out
+}
+
+// setEnding is line with its ending set to eol. An empty eol keeps it, and a
+// last line without an ending stays without one.
+func setEnding(line, eol string) string {
+	if eol == "" || !strings.HasSuffix(line, "\n") || strings.HasSuffix(line, "\r\n") == (eol == "\r\n") {
+		return line
+	}
+	return strings.TrimSuffix(line[:len(line)-1], "\r") + eol
+}
+
+// keptLine is the merged form of a line both sides kept. Only its ending can
+// differ, so the lengths tell the versions apart.
+func keptLine(base, ours, theirs string) string {
+	if len(ours) == len(base) {
+		return theirs
+	}
+	return ours
+}
+
 // srange is a changed region: base lines [aStart,aEnd) are replaced by side
 // lines [bStart,bEnd).
 type srange struct {
@@ -41,22 +129,22 @@ type srange struct {
 	side                       byte // 'A' = ours, 'B' = theirs
 }
 
-func mergeLines(base, ours, theirs []string) ([]string, bool) {
-	if len(base) == 0 {
+// mergeLines merges the lines. eol is the ending of the merged file
+// (mergedEnding), given to every line when it is not empty.
+func mergeLines(base, ours, theirs *text, eol string) ([]string, bool) {
+	if len(base.lines) == 0 {
 		switch {
-		case len(ours) == 0:
-			return append([]string(nil), theirs...), false
-		case len(theirs) == 0:
-			return append([]string(nil), ours...), false
-		case equalLines(ours, theirs):
-			return append([]string(nil), ours...), false
+		case len(ours.lines) == 0:
+			return theirs.lines, false
+		case len(theirs.lines) == 0, equalLines(ours.keys, theirs.keys):
+			return ours.lines, false
 		default:
-			return appendConflictMarkers(append([]string(nil), ours...), append([]string(nil), theirs...)), true
+			return conflictLines(ours.lines, theirs.lines, eol), true
 		}
 	}
 
-	cA := changeRanges(base, ours, 'A')
-	cB := changeRanges(base, theirs, 'B')
+	cA := changeRanges(base.keys, ours.keys, 'A')
+	cB := changeRanges(base.keys, theirs.keys, 'B')
 	all := make([]srange, 0, len(cA)+len(cB))
 	all = append(all, cA...)
 	all = append(all, cB...)
@@ -74,60 +162,57 @@ func mergeLines(base, ours, theirs []string) ([]string, bool) {
 
 	var out []string
 	conflicted := false
-	pos := 0
+	// The next line of each side; base line pos corresponds to ours line oPos
+	// and theirs line tPos.
+	pos, oPos, tPos := 0, 0, 0
+	keepUntil := func(end int) {
+		for ; pos < end; pos++ {
+			out = append(out, setEnding(keptLine(base.lines[pos], ours.lines[oPos], theirs.lines[tPos]), eol))
+			oPos++
+			tPos++
+		}
+	}
 	i := 0
 	for i < len(all) {
 		cStart := all[i].aStart
-		for pos < cStart {
-			out = append(out, base[pos])
-			pos++
-		}
+		keepUntil(cStart)
 		cEnd := all[i].aEnd
 		j := i + 1
 		for j < len(all) && rangesIntersect(cStart, cEnd, all[j]) {
-			if all[j].aStart < cStart {
-				cStart = all[j].aStart
-			}
-			if all[j].aEnd > cEnd {
-				cEnd = all[j].aEnd
-			}
+			cEnd = max(cEnd, all[j].aEnd)
 			j++
 		}
-		cluster := all[i:j]
 
+		// A side's view of the cluster is its own lines there: as many as the
+		// base span has, plus what its changes in the cluster add or remove.
 		hasA, hasB := false, false
-		for k := range cluster {
-			switch cluster[k].side {
-			case 'A':
+		oEnd, tEnd := oPos+cEnd-cStart, tPos+cEnd-cStart
+		for _, r := range all[i:j] {
+			grown := (r.bEnd - r.bStart) - (r.aEnd - r.aStart)
+			if r.side == 'A' {
 				hasA = true
-			default:
+				oEnd += grown
+			} else {
 				hasB = true
+				tEnd += grown
 			}
 		}
+		o, t := ours.lines[oPos:oEnd], theirs.lines[tPos:tEnd]
 
 		switch {
-		case hasA && hasB:
-			o := sideView(cluster, 'A', base, ours, cStart, cEnd)
-			t := sideView(cluster, 'B', base, theirs, cStart, cEnd)
-			if equalLines(o, t) {
-				out = append(out, o...)
-			} else {
-				out = append(out, appendConflictMarkers(o, t)...)
-				conflicted = true
-			}
+		case hasA && hasB && !equalLines(ours.keys[oPos:oEnd], theirs.keys[tPos:tEnd]):
+			out = append(out, conflictLines(o, t, eol)...)
+			conflicted = true
 		case hasA:
-			out = append(out, sideView(cluster, 'A', base, ours, cStart, cEnd)...)
+			out = append(out, withEnding(o, eol)...)
 		default:
-			out = append(out, sideView(cluster, 'B', base, theirs, cStart, cEnd)...)
+			out = append(out, withEnding(t, eol)...)
 		}
 
-		pos = cEnd
+		pos, oPos, tPos = cEnd, oEnd, tEnd
 		i = j
 	}
-	for pos < len(base) {
-		out = append(out, base[pos])
-		pos++
-	}
+	keepUntil(len(base.lines))
 	return out, conflicted
 }
 
@@ -150,51 +235,30 @@ func rangesIntersect(cStart, cEnd int, r srange) bool {
 	return r.aStart < cEnd && cStart < r.aEnd
 }
 
-// sideView builds one side's view of the cluster span [cStart,cEnd): kept base
-// lines where the side did not change them, replaced by the side's lines where
-// it did. Pure insertions (zero-width base ranges) contribute their lines
-// directly.
-func sideView(cluster []srange, side byte, base, sideLines []string, cStart, cEnd int) []string {
-	var out []string
-	pos := cStart
-	for k := range cluster {
-		r := &cluster[k]
-		if r.side != side {
-			continue
-		}
-		for pos < r.aStart {
-			out = append(out, base[pos])
-			pos++
-		}
-		out = append(out, sideLines[r.bStart:r.bEnd]...)
-		pos = r.aEnd
-		if pos > cEnd {
-			pos = cEnd
-		}
+// conflictLines renders one conflict: both sides between marker lines. With an
+// eol the whole block takes it, so a conflict does not leave a file of one
+// style mixed; without one the sides keep their endings and the markers end
+// in LF.
+func conflictLines(ours, theirs []string, eol string) []string {
+	markerEOL := eol
+	if markerEOL == "" {
+		markerEOL = "\n"
 	}
-	for pos < cEnd {
-		out = append(out, base[pos])
-		pos++
-	}
-	return out
-}
-
-func appendConflictMarkers(ours, theirs []string) []string {
-	ours = ensureTrailingNL(ours)
-	theirs = ensureTrailingNL(theirs)
+	ours = ensureTrailingNL(withEnding(ours, eol), markerEOL)
+	theirs = ensureTrailingNL(withEnding(theirs, eol), markerEOL)
 	out := make([]string, 0, len(ours)+len(theirs)+3)
-	out = append(out, mergeStart)
+	out = append(out, markerStart+markerEOL)
 	out = append(out, ours...)
-	out = append(out, mergeMid)
+	out = append(out, markerMid+markerEOL)
 	out = append(out, theirs...)
-	out = append(out, mergeEnd)
+	out = append(out, markerEnd+markerEOL)
 	return out
 }
 
 // ensureTrailingNL guarantees the slice ends with a newline so the following
 // conflict marker starts on its own line even if the changed lines lost the
 // file's final newline.
-func ensureTrailingNL(lines []string) []string {
+func ensureTrailingNL(lines []string, eol string) []string {
 	if len(lines) == 0 {
 		return []string{""}
 	}
@@ -203,7 +267,7 @@ func ensureTrailingNL(lines []string) []string {
 		return lines
 	}
 	cp := append([]string(nil), lines...)
-	cp[last] += "\n"
+	cp[last] += eol
 	return cp
 }
 

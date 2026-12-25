@@ -123,7 +123,7 @@ func TestGitImportMatchesPushHashes(t *testing.T) {
 	require.Len(t, imported, len(staged))
 	for _, sf := range staged {
 		collector := newPlanCollector()
-		pushed, err := scanPushFile(sf, collector)
+		pushed, _, err := scanPushFile(sf, collector, false)
 		require.NoError(t, err)
 		got := imported[sf.path]
 		require.Equal(t, *pushed, got.PushFile, sf.path)

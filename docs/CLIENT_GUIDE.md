@@ -208,6 +208,25 @@ Stages new and modified paths, and stages missing tracked paths as deletions.
 Directories expand recursively. Files matched by the ignore rules are skipped;
 `-f, --force` stages them anyway (they then stay tracked).
 
+#### Line endings
+
+Nipa stores and restores the exact bytes of every file and never converts line
+endings. `nipa add` and `nipa push` only warn, on stderr and without stopping
+anything, when a text file
+
+- mixes LF and CRLF endings and its last synced version did not, or
+- had only LF endings and now has only CRLF ones, or the other way round.
+
+```
+warning: 1 file(s) with mixed LF and CRLF line endings: src/a.cs
+warning: 12 file(s) changed line endings from LF to CRLF: src/b.cs, src/c.cs, src/d.cs and 9 more
+```
+
+A new file that is wholly CRLF is fine. The last synced version is only read
+from the local object cache; when it is not there, a changed file gives no
+warning. `nipa add` checks at most 1000 files and 64 MiB, changed files before
+new ones; `nipa push` covers every file it uploads. `--dry-run` does not warn.
+
 ### `nipa remove <path> [...]`
 
 Unstages paths. `-a, --all` unstages everything.
@@ -362,7 +381,10 @@ not available inside a re-rooted clone.
 
 Merges another branch into the current one with a three-way tree merge. It
 fast-forwards when the current branch has not moved; otherwise it creates a
-merge commit (text conflicts use diff3 markers).
+merge commit (text conflicts use diff3 markers). Line endings alone never
+conflict: when one side converted a file to CRLF (or LF) and the other edited
+it, the result has the edits in the converted style, and when both sides
+changed the endings yours win.
 
 | Flag | Meaning |
 | --- | --- |
@@ -444,6 +466,18 @@ commit), or a base36 commit id. Paths must come after `--`.
 | `--no-cache` | Re-read every working file instead of trusting the stat cache. |
 | `--no-color`, `--no-pager` | Disable colors or the interactive pager. |
 | `--json` | Structured output (cannot be combined with other formats or `--ext-diff`). |
+
+A text file whose line endings are all that changed is shown as one line
+instead of every line removed and added again:
+
+```
+diff --nipa a/src/a.cs b/src/a.cs
+Only line endings changed (LF -> CRLF)
+```
+
+Such a patch does not carry the change. `--json` keeps the hunks and adds
+`line_endings` to the file; `-w` and `-b` hide the change, and the other formats
+are not affected.
 
 Renames are detected automatically for every output format. Untracked files are
 not part of a bare `nipa diff`; `nipa status` lists them.
