@@ -180,6 +180,16 @@ beforeEach(() => {
 const onOpenRepo = vi.fn();
 const view = (r: Repo = repo) => renderWithProviders(<RepoView repo={r} removing={false} onRemove={() => {}} notify={notify} onOpenRepo={onOpenRepo} />);
 
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  }) as Promise<T> & { cancel?: () => void };
+  return { promise, resolve, reject };
+}
+
 const fileList = () => screen.findByRole("listbox", { name: "Changed files" });
 
 describe("external branch switch", () => {
@@ -242,6 +252,93 @@ describe("Changes view", () => {
     expect(screen.getByRole("status", { name: "Line ending warning" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Dismiss the line ending warning" }));
     expect(screen.queryByRole("status", { name: "Line ending warning" })).not.toBeInTheDocument();
+  });
+
+  describe("a line ending warning", () => {
+    const text = (path: string) => ({ path, status: "modified", kind: "text" });
+    const lists = (staged: string[], unstaged: string[]) => changeSet({ staged: staged.map(text), unstaged: unstaged.map(text) });
+    const toCrlf = (count: number, ...examples: string[]) => ({ toCrlf: { count, examples } });
+    const notice = () => screen.queryByRole("status", { name: "Line ending warning" });
+    // section waits until name is the only section of the file list.
+    const section = (name: "Staged" | "Changes") =>
+      waitFor(() => {
+        const list = within(screen.getByRole("listbox", { name: "Changed files" }));
+        expect(list.getByText(name)).toBeInTheDocument();
+        expect(list.queryByText(name === "Staged" ? "Changes" : "Staged")).not.toBeInTheDocument();
+      });
+    // answer sets what the next stage or unstage, and every poll after it, returns.
+    const answer = (call: typeof api.stage, next: ChangeSet, lineEndings?: ChangeSet["lineEndings"]) =>
+      call.mockImplementationOnce(async () => {
+        api.changes.mockResolvedValue(next);
+        return { ...next, lineEndings };
+      });
+    // toggle clicks a file's checkbox once the view is idle; the staged row comes first.
+    const toggle = async (path: string, row = 0) => {
+      const box = () => within(screen.getByRole("listbox", { name: "Changed files" })).getAllByRole("checkbox", { name: new RegExp(path) })[row];
+      await waitFor(() => expect(box()).toBeEnabled());
+      await userEvent.click(box());
+    };
+    const stageWarned = async (before: ChangeSet, after: ChangeSet, report: ChangeSet["lineEndings"]) => {
+      api.changes.mockResolvedValue(before);
+      answer(api.stage, after, report);
+      view();
+      await fileList();
+      await toggle("a.txt");
+      await waitFor(() => expect(notice()).toBeInTheDocument());
+    };
+
+    it("does not come back when the file is unstaged, fixed and staged again", async () => {
+      await stageWarned(lists([], ["a.txt"]), lists(["a.txt"], []), toCrlf(1, "a.txt"));
+      answer(api.unstage, lists([], ["a.txt"]));
+      await toggle("a.txt");
+      await waitFor(() => expect(notice()).not.toBeInTheDocument());
+      answer(api.stage, lists(["a.txt"], []));
+      await toggle("a.txt");
+      await section("Staged");
+      expect(api.stage).toHaveBeenCalledTimes(2);
+      expect(notice()).not.toBeInTheDocument();
+    });
+
+    it("goes away when a file that is still staged is staged again", async () => {
+      await stageWarned(lists([], ["a.txt"]), lists(["a.txt"], ["a.txt"]), toCrlf(1, "a.txt"));
+      answer(api.stage, lists(["a.txt"], []));
+      await toggle("a.txt", 1);
+      await waitFor(() => expect(api.stage).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(notice()).not.toBeInTheDocument());
+    });
+
+    it("does not come back when the file left the staged list another way", async () => {
+      await stageWarned(lists([], ["a.txt"]), lists(["a.txt"], []), toCrlf(1, "a.txt"));
+      for (const next of [lists([], ["a.txt"]), lists(["a.txt"], [])]) {
+        api.changes.mockResolvedValue(next);
+        act(() => changed({ root: "/work/game", paths: ["a.txt"] } as RepoChanged));
+        await section(next.staged.length ? "Staged" : "Changes");
+        expect(notice()).not.toBeInTheDocument();
+      }
+    });
+
+    it("stays when an unrelated file is staged, even if it names only some files", async () => {
+      await stageWarned(lists([], ["a.txt", "z.txt"]), lists(["a.txt", "b.txt", "c.txt", "d.txt"], ["z.txt"]), toCrlf(4, "a.txt", "b.txt", "c.txt"));
+      answer(api.stage, lists(["a.txt", "b.txt", "c.txt", "d.txt", "z.txt"], []));
+      await toggle("z.txt");
+      await section("Staged");
+      expect(notice()).toHaveTextContent("4 files changed line endings from LF to CRLF");
+    });
+
+    it("ignores a status read before the files were staged", async () => {
+      const poll = deferred<ChangeSet>();
+      api.changes.mockResolvedValue(lists([], ["a.txt"]));
+      view();
+      await fileList();
+      api.changes.mockReturnValue(poll.promise);
+      act(() => changed({ root: "/work/game", paths: ["a.txt"] } as RepoChanged));
+      api.stage.mockResolvedValueOnce({ ...lists(["a.txt"], []), lineEndings: toCrlf(1, "a.txt") });
+      await toggle("a.txt");
+      await waitFor(() => expect(notice()).toBeInTheDocument());
+      await act(async () => poll.resolve(lists([], ["a.txt"])));
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      expect(notice()).toBeInTheDocument();
+    });
   });
 
   it("adds an untracked file to the shared or local ignore rules", async () => {
@@ -620,16 +717,6 @@ describe("locks on the Changes screen", () => {
 });
 
 describe("push and update", () => {
-  function deferred<T>() {
-    let resolve!: (v: T) => void;
-    let reject!: (e: unknown) => void;
-    const promise = new Promise<T>((res, rej) => {
-      resolve = res;
-      reject = rej;
-    }) as Promise<T> & { cancel?: () => void };
-    return { promise, resolve, reject };
-  }
-
   it("pushes the staged files with a message and shows progress", async () => {
     const call = deferred<{ commitId: string }>();
     api.push.mockReturnValue(call.promise);
@@ -652,7 +739,7 @@ describe("push and update", () => {
     api.push.mockResolvedValue({ commitId: "c44", lineEndings: { toLf: { count: 1, examples: ["a.txt"] } } });
     view();
     await userEvent.type(await screen.findByRole("textbox", { name: "Push message" }), "m{Control>}{Enter}{/Control}");
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Pushed to main (c44). 1 file changed line endings from CRLF to LF: a.txt", "error"));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Pushed to main (c44). 1 file changed line endings from CRLF to LF: a.txt", "warning"));
   });
 
   it("generates a push message and pushes it with the trailer", async () => {
@@ -705,21 +792,28 @@ describe("push and update", () => {
     api.update.mockResolvedValueOnce({ branch: "main", externals: { results: [{ path: "lib", error: "no permission" }], warnings: [], failed: 1, error: "1 external not synced: lib: no permission" } });
     view();
     await userEvent.click(await screen.findByRole("button", { name: "Update" }));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: 1 external not synced: lib: no permission"));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: 1 external not synced: lib: no permission", "error"));
   });
 
   it("reports files the update skipped because of their names", async () => {
     api.update.mockResolvedValueOnce({ branch: "main", skipped: ["art/aux.txt"] });
     view();
     await userEvent.click(await screen.findByRole("button", { name: "Update" }));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main. 1 path was skipped because Windows cannot store its name: art/aux.txt"));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main. 1 path was skipped because Windows cannot store its name: art/aux.txt", "warning"));
+  });
+
+  it("keeps a failure an error when names were skipped too", async () => {
+    api.update.mockResolvedValueOnce({ branch: "main", skipped: ["aux"], externals: { results: [], warnings: [], failed: 1, error: "lib: no permission" } });
+    view();
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: lib: no permission. 1 path was skipped because Windows cannot store its name: aux", "error"));
   });
 
   it("reports an externals step that could not run as a failure", async () => {
     api.update.mockResolvedValueOnce({ branch: "main", externals: { results: [], warnings: [], failed: 0, error: ".nipaexternals: line 1: bad" } });
     view();
     await userEvent.click(await screen.findByRole("button", { name: "Update" }));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: .nipaexternals: line 1: bad"));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Up to date with main, but not every external was synced: .nipaexternals: line 1: bad", "error"));
   });
 
   it("updates with optional externals or without any from the Update menu", async () => {
@@ -1107,7 +1201,7 @@ describe("history, branches and pending operations", () => {
 
     api.abortMerge.mockResolvedValue({ merge: { upToDate: false, fastForwarded: false, mergeCommitted: false, aborted: true, conflicts: [] }, skipped: ["art/aux.txt"] });
     await userEvent.click(within(banner).getByRole("button", { name: "Abort" }));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Merge aborted; the clone is back at the branch head. 1 path was skipped because Windows cannot store its name: art/aux.txt", "error"));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Merge aborted; the clone is back at the branch head. 1 path was skipped because Windows cannot store its name: art/aux.txt", "warning"));
   });
 
   it("finishes a resolved merge with a merge commit message", async () => {

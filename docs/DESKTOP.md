@@ -514,8 +514,8 @@ Sonar never compile it.
   it. Update and Switch run the externals step by default; when some
   externals failed, the success toast becomes an error toast with the
   summary. On Windows the toast also names files left out because Windows
-  cannot store their names. The list refreshes after operations, on `repo:changed` and on
-  every status poll.
+  cannot store their names (an amber warning when nothing failed). The list
+  refreshes after operations, on `repo:changed` and on every status poll.
   - Update has a menu next to it (the chevron): "Update with optional
     externals" (mode `all`) and "Update without externals" (mode `none`);
     the button itself is the default mode. Switch has no such choice.
@@ -597,10 +597,12 @@ Sonar never compile it.
   listed and the line-by-line editor below stays the way to resolve it.
 - Line endings: staging files that mix LF and CRLF, or that switched from one
   to the other, shows a dismissible notice above the push box with the count
-  and up to 3 paths per kind; it blocks nothing and goes away once those files
-  are not staged any more. A push names them in its toast, which then stays
-  until dismissed. The diff viewer says "Only line endings changed
-  (LF → CRLF)" above the hunks when nothing else did.
+  and up to 3 paths per kind; it blocks nothing and goes away as a whole once
+  one of those files is staged again (that checks it anew) or is not staged any
+  more; with files it does not name, any file staged by then counts. A push
+  names them in its toast, which is then an amber warning that stays until
+  dismissed. The diff viewer says "Only line endings changed (LF → CRLF)"
+  above the hunks when nothing else did.
 - Conflicts tab (shown while a merge, revert or shelf apply waits with conflicts, with
   the open count): the conflicted files with their kind (both changed, both
   added, deleted on one side) and resolved state; the merge banner reads

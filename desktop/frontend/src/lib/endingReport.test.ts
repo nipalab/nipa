@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeEndingsChange, endingWarnings, withEndings } from "./endingReport";
+import { coversAny, describeEndingsChange, endingWarnings, stagedEndings, withEndings } from "./endingReport";
 
 describe("endingWarnings", () => {
   it("is empty without a report", () => {
@@ -14,6 +14,27 @@ describe("endingWarnings", () => {
       { kind: "toCrlf", text: "1 file changed line endings from LF to CRLF", examples: ["d"], more: 0 },
       { kind: "toLf", text: "2 files changed line endings from CRLF to LF", examples: [], more: 2 },
     ]);
+  });
+});
+
+describe("stagedEndings", () => {
+  it("is about the named files, or all staged ones when some are not named", () => {
+    const staged = ["a", "b", "c", "d", "e"];
+    const whole = { mixed: { count: 1, examples: ["a"] }, toLf: { count: 1, examples: ["d"] } };
+    expect(stagedEndings(whole, staged)).toEqual({ report: whole, files: ["a", "d"] });
+    const partial = { mixed: { count: 1, examples: ["a"] }, toLf: { count: 4, examples: ["b", "c", "d"] } };
+    expect(stagedEndings(partial, staged)).toEqual({ report: partial, files: staged });
+  });
+});
+
+describe("coversAny", () => {
+  it("matches files, folders and the whole repository", () => {
+    const files = ["src/a.txt", "b.txt"];
+    for (const path of ["b.txt", "src", "src/", ".", ""]) expect(coversAny([path], files)).toBe(true);
+    expect(coversAny(["sr", "a.txt", "src/a", "b.txt/x"], files)).toBe(false);
+    expect(coversAny(["z", "src"], files)).toBe(true);
+    expect(coversAny([], files)).toBe(false);
+    expect(coversAny(["."], [])).toBe(false);
   });
 });
 

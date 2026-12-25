@@ -291,7 +291,10 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `SyncResult.externals` (per-external failures are never an op error).
   `OpResult.skipped` (names Windows cannot store) becomes
   `OpOutcome.Skipped`, and `Repo.Skipped` on the repo `Clone` returns; the
-  toast names the first three (`lib/skipped.ts`) and stays until dismissed.
+  toast names the first three (`lib/skipped.ts`) in the `warning` tone.
+  Toast tones (`Toast.tsx` `ToastTone`): `success` (dismisses itself), `warning`
+  (done, with something to note: `role=status`, stays until dismissed) and
+  `error` (failed: `role=alert`, stays); a failure with a note stays `error`.
   `Changes.DetachedKind` (`tag`|`commit`, from `StatusHead.kind`) sits next
   to `Detached`; `Changes.Externals` carries the status's not-ok externals.
   `EditExternal(root, ExternalInput)` is op `editExternal`; `External.Resolved`
@@ -353,6 +356,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `IgnoreRulesEditor`). It matches the lines between the first and last edit
   with a Myers diff capped at 1000 changed lines, then by position. Warnings:
   `Stage` always sends `check_line_endings`; `Changes.lineEndings` (only from
-  `Stage`) feeds `changes/EndingsNotice.tsx`, `OpOutcome.lineEndings` the push
+  `Stage`) feeds `changes/EndingsNotice.tsx` (`ChangesView` drops the whole
+  report once a file it may be about, `stagedEndings`, is staged again or leaves
+  the staged list), `OpOutcome.lineEndings` the push
   toast (`lib/endingReport.ts` `withEndings`), `FileDiff.lineEndings` the line
   above the viewer in `DiffViewer`. An older daemon leaves all three unset.

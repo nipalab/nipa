@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { desktop, type FileLock, type FileLockState, type LockResult, type LockStatus } from "@/api/desktop";
+import type { ToastTone } from "@/components/Toast";
 import { errorMessage } from "@/lib/utils";
 import { translate } from "@/i18n";
 
@@ -21,7 +22,7 @@ export function lockStateMap(status: LockStatus | undefined): Map<string, FileLo
   return new Map((status?.files ?? []).map((f) => [f.path, f]));
 }
 
-export type Notify = (message: string, tone?: "error" | "success") => void;
+export type Notify = (message: string, tone?: ToastTone) => void;
 
 export function describeLockResult(r: LockResult): string | null {
   if (r.failed.length === 0) return null;

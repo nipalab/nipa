@@ -18,6 +18,27 @@ export function endingWarnings(report?: LineEndingReport | null): EndingWarning[
   });
 }
 
+// StagedEndings is a stage's report with the files it may be about.
+export type StagedEndings = { report: LineEndingReport; files: string[] };
+
+// stagedEndings pairs a report with the files it names, or with every staged
+// file when it names only some of them.
+export function stagedEndings(report: LineEndingReport, staged: string[]): StagedEndings {
+  const warnings = endingWarnings(report);
+  if (warnings.some((w) => w.more > 0)) return { report, files: staged };
+  const named = new Set(warnings.flatMap((w) => w.examples));
+  return { report, files: staged.filter((p) => named.has(p)) };
+}
+
+// coversAny reports whether a stage of paths (files or folders, "." for the
+// whole repository) checks any of files again.
+export function coversAny(paths: string[], files: string[]): boolean {
+  return paths.some((path) => {
+    const p = path.replace(/\/+$/, "");
+    return p === "" || p === "." ? files.length > 0 : files.some((f) => f === p || f.startsWith(p + "/"));
+  });
+}
+
 // withEndings adds the line ending warnings to an operation's message; text
 // itself when there are none.
 export function withEndings(text: string, report?: LineEndingReport | null): string {

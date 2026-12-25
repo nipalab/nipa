@@ -245,6 +245,55 @@ func TestAppendRules_KeepsTheFileMode(t *testing.T) {
 	requireOnly(t, root, FileName)
 }
 
+func TestAppendRules_LineEndings(t *testing.T) {
+	for name, tc := range map[string]struct{ old, want string }{
+		"new file":                 {"", "/x\n/y/\n"},
+		"LF":                       {"a\nb\n", "a\nb\n/x\n/y/\n"},
+		"CRLF":                     {"a\r\nb\r\n", "a\r\nb\r\n/x\r\n/y/\r\n"},
+		"CRLF without a final one": {"a\r\nb", "a\r\nb\r\n/x\r\n/y/\r\n"},
+		"CRLF with a BOM":          {"\xef\xbb\xbfa\r\n", "\xef\xbb\xbfa\r\n/x\r\n/y/\r\n"},
+		"mixed":                    {"a\r\nb\nc\r\n", "a\r\nb\nc\r\n/x\n/y/\n"},
+		"no line ending":           {"a", "a\n/x\n/y/\n"},
+		"a rule already there":     {"/x\r\n", "/x\r\n/y/\r\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			local := filepath.Join(root, filepath.FromSlash(localFile))
+			require.NoError(t, os.MkdirAll(filepath.Dir(local), 0o755))
+			for file, add := range map[string]func(string, []string) (int, error){
+				filepath.Join(root, FileName): AppendRules,
+				local:                         AppendLocalRules,
+			} {
+				require.NoError(t, os.WriteFile(file, []byte(tc.old), 0o644))
+				_, err := add(root, []string{"/x", "/y/"})
+				require.NoError(t, err)
+				got, err := os.ReadFile(file)
+				require.NoError(t, err)
+				require.Equal(t, tc.want, string(got))
+			}
+		})
+	}
+}
+
+func TestImportGitignore_LineEndings(t *testing.T) {
+	for name, tc := range map[string]struct{ git, old, want string }{
+		"into a CRLF file":          {"*.log\ntmp/\n", "keep/\r\n", "keep/\r\n\r\n# imported from .gitignore\r\n*.log\r\ntmp/\r\n"},
+		"a CRLF .gitignore into LF": {"*.log\r\ntmp/\r\n", "keep/\n", "keep/\n\n# imported from .gitignore\n*.log\ntmp/\n"},
+		"into a file cut short":     {"*.log\n", "a\r\nkeep/", "a\r\nkeep/\r\n\r\n# imported from .gitignore\r\n*.log\r\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, root, GitignoreFile, tc.git)
+			writeFile(t, root, FileName, tc.old)
+			_, err := ImportGitignore(root)
+			require.NoError(t, err)
+			got, err := os.ReadFile(filepath.Join(root, FileName))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, string(got))
+		})
+	}
+}
+
 func TestAppendRules_ReportsAWriteFailure(t *testing.T) {
 	_, err := AppendRules(filepath.Join(t.TempDir(), "missing"), []string{"a"})
 	require.ErrorContains(t, err, "write ignore rules")
