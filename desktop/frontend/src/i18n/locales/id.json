@@ -1826,5 +1826,17 @@
   "versionPicker.loading": "Memuat…",
   "versionPicker.nothing": "Tidak ada yang cocok",
   "externalDialog.urlFolder": "URL sudah menyebut folder {{path}}, dan folder itulah yang dipasang. Hapus dari URL untuk memilih folder lain.",
-  "externalsView.nested": "Dideklarasikan di dalam {{parent}}: Sinkronkan semua memperbaruinya; buka {{parent}} sebagai repositori untuk mengubahnya."
+  "externalsView.nested": "Dideklarasikan di dalam {{parent}}: Sinkronkan semua memperbaruinya; buka {{parent}} sebagai repositori untuk mengubahnya.",
+  "lineEndings.mixed_other": "{{count}} file mencampur akhir baris LF dan CRLF",
+  "lineEndings.toCrlf_other": "Akhir baris {{count}} file berubah dari LF ke CRLF",
+  "lineEndings.toLf_other": "Akhir baris {{count}} file berubah dari CRLF ke LF",
+  "lineEndings.more_other": "dan {{count}} file lainnya",
+  "lineEndings.hint": "Nipa menyimpan file persis apa adanya. Jika ini tidak disengaja, perbaiki filenya sebelum push.",
+  "lineEndings.notice": "Peringatan akhir baris",
+  "lineEndings.dismiss": "Tutup peringatan akhir baris",
+  "lineEndings.withPaths": "{{warning}}: {{paths}}",
+  "lineEndings.message": "{{text}}. {{warnings}}",
+  "lineEndings.onlyChanged": "Hanya akhir baris yang berubah ({{from}} → {{to}})",
+  "lineEndings.onlyStillMixed": "Hanya akhir baris yang berubah (masih campuran LF dan CRLF)",
+  "lineEndings.mixedStyle": "campuran"
 }

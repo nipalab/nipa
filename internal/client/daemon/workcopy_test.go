@@ -385,3 +385,37 @@ func TestServer_RestoreDownloadsMissingContent(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "hello", string(got))
 }
+
+func TestServer_StageReportsLineEndings(t *testing.T) {
+	root := newTestCloneWithContent(t, "tracked.txt", "a\nb\n")
+	srv := startTestServer(t, Options{})
+	ctx := authed(context.Background(), srv.Endpoint().Token)
+	_, err := srv.client.WatchRepo(ctx, &daemonpb.WatchRepoRequest{Root: root})
+	require.NoError(t, err)
+
+	writeWorkingFile(t, root, "tracked.txt", "a\r\nb\r\n")
+	writeWorkingFile(t, root, "mixed.txt", "a\r\nb\n")
+	writeWorkingFile(t, root, "fine.txt", "a\r\n")
+	all := []string{"tracked.txt", "mixed.txt", "fine.txt"}
+
+	st, err := srv.client.Stage(ctx, &daemonpb.StageRequest{Root: root, Add: all})
+	require.NoError(t, err)
+	require.Nil(t, st.GetLineEndings(), "a caller that did not ask, like an older plugin, gets no report")
+
+	st, err = srv.client.Stage(ctx, &daemonpb.StageRequest{Root: root, Add: all, CheckLineEndings: true})
+	require.NoError(t, err)
+	require.Len(t, st.GetStaged(), 3)
+	got := st.GetLineEndings()
+	require.EqualValues(t, 1, got.GetMixed().GetCount())
+	require.Equal(t, []string{"mixed.txt"}, got.GetMixed().GetExamples())
+	require.Equal(t, []string{"tracked.txt"}, got.GetToCrlf().GetExamples())
+	require.Nil(t, got.GetToLf())
+
+	st, err = srv.client.Stage(ctx, &daemonpb.StageRequest{Root: root, Add: []string{"fine.txt"}, CheckLineEndings: true})
+	require.NoError(t, err)
+	require.Nil(t, st.GetLineEndings(), "nothing to warn about")
+
+	st, err = srv.client.Status(ctx, &daemonpb.StatusRequest{Root: root})
+	require.NoError(t, err)
+	require.Nil(t, st.GetLineEndings(), "a status reads no content for it")
+}

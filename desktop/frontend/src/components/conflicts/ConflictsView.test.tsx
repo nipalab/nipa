@@ -158,6 +158,61 @@ describe("ConflictsView", () => {
     expect(result).toHaveValue("top\nmine\nmid\n<<<<<<< ours\nm2\n=======\nt2\n>>>>>>> theirs\n");
   });
 
+  // jsdom normalizes a textarea's value like browsers do (CRLF and CR become
+  // LF), so these cover what is saved after an edit; typing itself is simulated.
+  describe("line endings", () => {
+    const crlf = twoConflicts.replaceAll("\n", "\r\n");
+    const open = async (working: string) => {
+      api.conflictTexts.mockResolvedValue(texts(working));
+      view();
+      return (await screen.findByRole("textbox", { name: "Result" })) as HTMLTextAreaElement;
+    };
+    const save = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Mark resolved" }));
+      return api.resolveConflict.mock.calls.at(-1)![3] as string;
+    };
+
+    it("saves a hand-edited CRLF file as CRLF, typed and pasted lines too", async () => {
+      const box = await open("top\r\nmid\r\nend\r\n");
+      expect(box.value).toBe("top\nmid\nend\n");
+      box.setSelectionRange(3, 3);
+      await userEvent.type(box, "!{Enter}typed", { initialSelectionStart: 3, initialSelectionEnd: 3 });
+      await userEvent.paste("\r\npasted\nmore");
+      expect(await save()).toBe("top!\r\ntyped\r\npasted\r\nmore\r\nmid\r\nend\r\n");
+    });
+
+    it("keeps LF files LF and a missing final newline", async () => {
+      const box = await open("a\nb");
+      await userEvent.type(box, "{Enter}c");
+      expect(await save()).toBe("a\nb\nc");
+    });
+
+    it("keeps the endings of the lines a mixed file's edit leaves alone", async () => {
+      const box = await open("a\r\nb\nc\rd\r\ne");
+      await userEvent.type(box, "X", { initialSelectionStart: 3, initialSelectionEnd: 3 });
+      expect(await save()).toBe("a\r\nbX\nc\rd\r\ne");
+    });
+
+    it("saves picks byte for byte, and an edit that was undone", async () => {
+      const box = await open(crlf);
+      expect(screen.queryByText(/edited by hand/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
+      await userEvent.click(within(screen.getByRole("region", { name: "Conflict 1" })).getByRole("button", { name: "Mine" }));
+      await userEvent.click(within(screen.getByRole("region", { name: "Conflict 2" })).getByRole("button", { name: "Theirs" }));
+      await userEvent.type(box, "x");
+      expect(screen.getByText(/edited by hand/)).toBeInTheDocument();
+      await userEvent.type(box, "{Backspace}");
+      expect(screen.queryByText(/edited by hand/)).not.toBeInTheDocument();
+      expect(await save()).toBe("top\r\nmine\r\nmid\r\nt2\r\n");
+    });
+
+    it("sees the markers left in an edited CRLF file", async () => {
+      const box = await open(crlf);
+      await userEvent.type(box, "x");
+      expect(screen.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
+    });
+  });
+
   it("shows the common ancestor and takes a whole side", async () => {
     view();
     await screen.findByRole("region", { name: "Conflict 1" });

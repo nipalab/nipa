@@ -57,15 +57,19 @@ func (s *Server) Status(ctx context.Context, req *daemonpb.StatusRequest) (*daem
 }
 
 // Stage adds paths to the staged set, unstages others, and returns the
-// refreshed status.
+// refreshed status, with the line ending warnings when the request asks for
+// them.
 func (s *Server) Stage(ctx context.Context, req *daemonpb.StageRequest) (*daemonpb.StatusResponse, error) {
 	var status *clientDomain.Status
+	var endings usecase.EndingReport
 	err := s.repos.withRepo(ctx, req.GetRoot(), false, func(rp *repo) error {
 		defer rp.changes.publish(nil)
 		if adds := req.GetAdd(); len(adds) > 0 {
-			if err := rp.wc.Add(ctx, adds); err != nil {
+			rep, err := rp.wc.AddWithReport(ctx, adds, usecase.AddOptions{CheckEndings: req.GetCheckLineEndings()})
+			if err != nil {
 				return err
 			}
+			endings = rep.Endings
 		}
 		if removes := req.GetUnstage(); len(removes) > 0 {
 			if err := rp.wc.Remove(ctx, removes); err != nil {
@@ -82,7 +86,23 @@ func (s *Server) Stage(ctx context.Context, req *daemonpb.StageRequest) (*daemon
 	if err != nil {
 		return nil, toStatusError(err)
 	}
-	return statusToPB(status), nil
+	resp := statusToPB(status)
+	resp.LineEndings = endingReportToPB(endings)
+	return resp, nil
+}
+
+// endingReportToPB returns nil when there is nothing to warn about.
+func endingReportToPB(r usecase.EndingReport) *daemonpb.LineEndingReport {
+	if r.Empty() {
+		return nil
+	}
+	files := func(f usecase.EndingFiles) *daemonpb.LineEndingFiles {
+		if f.Count == 0 {
+			return nil
+		}
+		return &daemonpb.LineEndingFiles{Count: int32(f.Count), Examples: f.Examples}
+	}
+	return &daemonpb.LineEndingReport{Mixed: files(r.Mixed), ToCrlf: files(r.ToCRLF), ToLf: files(r.ToLF)}
 }
 
 // Restore discards unpushed changes to the given files/directories and returns

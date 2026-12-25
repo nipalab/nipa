@@ -163,6 +163,11 @@ export interface Changes {
      * Externals lists the externals that are not ok (local metadata only).
      */
     "externals"?: External[] | null;
+
+    /**
+     * LineEndings warns about the files just staged; only Stage sets it.
+     */
+    "lineEndings"?: LineEndingReport | null;
 }
 
 export interface Check {
@@ -534,6 +539,12 @@ export interface FileDiff {
     "untracked"?: boolean;
 
     /**
+     * LineEndings is set when only the line endings changed, for example
+     * "LF -> CRLF" or "still mixed LF/CRLF".
+     */
+    "lineEndings"?: string;
+
+    /**
      * OldRevision and NewRevision are set for a commit's changes; the working
      * copy diff leaves them empty.
      */
@@ -895,6 +906,27 @@ export interface LLMSettings {
     "configured": boolean;
 }
 
+/**
+ * LineEndingFiles counts files and names the first ones (3 at most).
+ */
+export interface LineEndingFiles {
+    "count": number;
+    "examples": string[] | null;
+}
+
+/**
+ * LineEndingReport lists the text files whose line endings look like an
+ * accident. A kind without files is unset.
+ */
+export interface LineEndingReport {
+    /**
+     * Mixed files hold both LF and CRLF endings, unlike their last version.
+     */
+    "mixed"?: LineEndingFiles | null;
+    "toCrlf"?: LineEndingFiles | null;
+    "toLf"?: LineEndingFiles | null;
+}
+
 export interface LockFailure {
     "path": string;
     "message": string;
@@ -1172,6 +1204,11 @@ export interface OpOutcome {
      * working copy because this machine cannot store their names (Windows).
      */
     "skipped"?: string[] | null;
+
+    /**
+     * LineEndings warns about the files a push sent.
+     */
+    "lineEndings"?: LineEndingReport | null;
 }
 
 /**

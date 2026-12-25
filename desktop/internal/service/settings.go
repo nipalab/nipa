@@ -16,6 +16,7 @@ import (
 	"github.com/nipalab/nipa/desktop/internal/workspace"
 	clientconfig "github.com/nipalab/nipa/internal/client/config"
 	"github.com/nipalab/nipa/internal/client/grpc/daemonpb"
+	"github.com/nipalab/nipa/internal/diff"
 )
 
 type SettingsStore interface {
@@ -263,7 +264,13 @@ func readOptional(path string) (string, error) {
 }
 
 func writeOptional(path, content string) error {
+	if old, err := os.ReadFile(path); err == nil && string(old) == content {
+		return nil
+	}
 	if content != "" && !strings.HasSuffix(content, "\n") {
+		if diff.DetectEndings([]byte(content)) == diff.EndingsCRLF {
+			content += "\r"
+		}
 		content += "\n"
 	}
 	if content == "" {

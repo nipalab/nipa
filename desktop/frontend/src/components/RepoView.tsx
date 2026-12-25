@@ -24,6 +24,7 @@ import { locksKey, useLockActions } from "@/hooks/useLocks";
 import { MaintenanceProvider, maintenanceState } from "@/hooks/useMaintenance";
 import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { maintenanceOf, type MaintenanceWindow } from "@/lib/maintenance";
+import { withEndings } from "@/lib/endingReport";
 import { withSkipped } from "@/lib/skipped";
 import { useRepoOperation, type OpName } from "@/hooks/useRepoOperation";
 import { usePersistedState } from "@/hooks/usePersistedState";
@@ -147,7 +148,10 @@ export function RepoView({ repo, removing, onRemove, notify, activity, intent, l
         setMessage("");
         const what = finishing.current ? translate("repoView.mergedAndPushed") : translate("repoView.pushed");
         finishing.current = false;
-        notify(translate("repoView.to", { what, branch: repo.branch, commitId: outcome.commitId ? translate("repoView.text2", { commitId: outcome.commitId }) : "" }), "success");
+        const text = translate("repoView.to", { what, branch: repo.branch, commitId: outcome.commitId ? translate("repoView.text2", { commitId: outcome.commitId }) : "" });
+        // Like skipped names, line ending warnings stay until dismissed.
+        const warned = withEndings(text, outcome.lineEndings);
+        notify(warned, warned === text ? "success" : "error");
         return;
       }
       // What the operation skipped stays on screen until it is dismissed.

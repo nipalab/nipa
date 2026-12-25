@@ -1882,5 +1882,21 @@
   "versionPicker.loading": "Loading…",
   "versionPicker.nothing": "Nothing matches",
   "externalDialog.urlFolder": "The URL already names the folder {{path}}, which is what gets mounted. Remove it from the URL to pick another folder.",
-  "externalsView.nested": "Declared inside {{parent}}: Sync all updates it; open {{parent}} as a repository to change it."
+  "externalsView.nested": "Declared inside {{parent}}: Sync all updates it; open {{parent}} as a repository to change it.",
+  "lineEndings.mixed_one": "{{count}} file mixes LF and CRLF line endings",
+  "lineEndings.mixed_other": "{{count}} files mix LF and CRLF line endings",
+  "lineEndings.toCrlf_one": "{{count}} file changed line endings from LF to CRLF",
+  "lineEndings.toCrlf_other": "{{count}} files changed line endings from LF to CRLF",
+  "lineEndings.toLf_one": "{{count}} file changed line endings from CRLF to LF",
+  "lineEndings.toLf_other": "{{count}} files changed line endings from CRLF to LF",
+  "lineEndings.more_one": "and {{count}} more file",
+  "lineEndings.more_other": "and {{count}} more files",
+  "lineEndings.hint": "Nipa stores files exactly as they are. If this was not intended, fix the files before you push.",
+  "lineEndings.notice": "Line ending warning",
+  "lineEndings.dismiss": "Dismiss the line ending warning",
+  "lineEndings.withPaths": "{{warning}}: {{paths}}",
+  "lineEndings.message": "{{text}}. {{warnings}}",
+  "lineEndings.onlyChanged": "Only line endings changed ({{from}} → {{to}})",
+  "lineEndings.onlyStillMixed": "Only line endings changed (still a mix of LF and CRLF)",
+  "lineEndings.mixedStyle": "mixed"
 }

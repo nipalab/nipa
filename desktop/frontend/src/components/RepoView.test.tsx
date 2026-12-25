@@ -217,6 +217,33 @@ describe("Changes view", () => {
     expect(screen.getByText("+1")).toBeInTheDocument();
   });
 
+  it("warns about line endings after staging, without blocking, until dismissed", async () => {
+    const staged = changeSet({ staged: [{ path: "src/player.go", status: "modified", kind: "text" }, { path: "notes.txt", status: "added", kind: "text" }], unstaged: [{ path: "art/hero.png", status: "modified", kind: "image" }] });
+    api.stage.mockResolvedValue({ ...staged, lineEndings: { mixed: { count: 1, examples: ["notes.txt"] }, toCrlf: { count: 5, examples: ["src/player.go", "b.txt", "c.txt"] } } });
+    view();
+    await fileList();
+    expect(screen.queryByRole("status", { name: "Line ending warning" })).not.toBeInTheDocument();
+    api.changes.mockResolvedValue(staged);
+    const stageNotes = () => userEvent.click(screen.getByRole("checkbox", { name: /notes.txt/ }));
+    await stageNotes();
+    const notice = await screen.findByRole("status", { name: "Line ending warning" });
+    expect(notice).toHaveTextContent("1 file mixes LF and CRLF line endings");
+    expect(notice).toHaveTextContent("5 files changed line endings from LF to CRLF");
+    expect(notice).toHaveTextContent("and 2 more files");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(notify).not.toHaveBeenCalled();
+    await userEvent.click(within(notice).getByRole("button", { name: "notes.txt" }));
+    expect(within(await fileList()).getByRole("option", { selected: true })).toHaveAttribute("title", "notes.txt");
+
+    // Staging a file with nothing to say keeps the unread warning.
+    api.stage.mockResolvedValue(staged);
+    await userEvent.click(screen.getByRole("checkbox", { name: /hero.png/ }));
+    await waitFor(() => expect(api.stage).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("status", { name: "Line ending warning" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss the line ending warning" }));
+    expect(screen.queryByRole("status", { name: "Line ending warning" })).not.toBeInTheDocument();
+  });
+
   it("adds an untracked file to the shared or local ignore rules", async () => {
     api.ignorePaths.mockResolvedValue({ added: 1, rules: ["/notes.txt"] });
     view();
@@ -619,6 +646,13 @@ describe("push and update", () => {
     await act(async () => call.resolve({ commitId: "c42" }));
     expect(notify).toHaveBeenCalledWith("Pushed to main (c42)", "success");
     expect(screen.getByRole("textbox", { name: "Push message" })).toHaveValue("");
+  });
+
+  it("keeps a push's line ending warnings on screen", async () => {
+    api.push.mockResolvedValue({ commitId: "c44", lineEndings: { toLf: { count: 1, examples: ["a.txt"] } } });
+    view();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Push message" }), "m{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Pushed to main (c44). 1 file changed line endings from CRLF to LF: a.txt", "error"));
   });
 
   it("generates a push message and pushes it with the trailer", async () => {

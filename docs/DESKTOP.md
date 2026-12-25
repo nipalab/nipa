@@ -595,6 +595,12 @@ Sonar never compile it.
   `mergesScene`): a clean merge resolves the file with the merged content
   in one click; otherwise the sections and keys it could not decide are
   listed and the line-by-line editor below stays the way to resolve it.
+- Line endings: staging files that mix LF and CRLF, or that switched from one
+  to the other, shows a dismissible notice above the push box with the count
+  and up to 3 paths per kind; it blocks nothing and goes away once those files
+  are not staged any more. A push names them in its toast, which then stays
+  until dismissed. The diff viewer says "Only line endings changed
+  (LF → CRLF)" above the hunks when nothing else did.
 - Conflicts tab (shown while a merge, revert or shelf apply waits with conflicts, with
   the open count): the conflicted files with their kind (both changed, both
   added, deleted on one side) and resolved state; the merge banner reads
@@ -604,7 +610,13 @@ Sonar never compile it.
   block shows mine and theirs side by side with Mine / Theirs / Both (either
   order), the common ancestor on demand, and an editable result that is
   saved with Mark resolved (refused while markers remain; markers may end in
-  CRLF, like the file). Binary and
+  CRLF, like the file). A text box only knows LF, so the file's own line
+  endings are put back when an edited result is saved: untouched and edited
+  lines keep theirs, a new or pasted line takes the ending of the line above
+  it (below it at the top of the file); a lone CR that an edit leaves right
+  before an empty LF line becomes LF, so the two are not read as one CRLF. A
+  result made with the buttons alone
+  is saved byte for byte. The ignore rules editor does the same. Binary and
   deleted-on-one-side files offer Take mine / Take theirs (Keep the file /
   Delete it, Keep it deleted / Restore theirs) and "Use the file on disk",
   with ours and theirs compared in the asset viewers (`ConflictDiff`).

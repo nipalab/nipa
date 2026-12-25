@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Archive, CheckCircle2, ChevronDown, ChevronRight, FileDiff as FileDiffIcon, GitCommitHorizontal, Loader2, Tag, X } from "lucide-react";
-import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type MetaWarning, type Shelf, type ShelveInput } from "@/api/desktop";
+import { desktop, type ChangeSet, type FileChange, type FileDiff, type FileLockState, type LineEndingReport, type MetaWarning, type Shelf, type ShelveInput } from "@/api/desktop";
 import { CommitBox, type LockIssue } from "@/components/changes/CommitBox";
 import { DiffViewer } from "@/components/changes/DiffViewer";
+import { EndingsNotice } from "@/components/changes/EndingsNotice";
 import { FileList, type IgnoreRequest, type Selection } from "@/components/changes/FileList";
 import { ViewToggle } from "@/components/changes/ViewToggle";
 import type { DiffLayout } from "@/components/changes/TextDiff";
@@ -119,7 +120,16 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
     },
     onError: (err: unknown) => onError(errorMessage(err)),
   };
-  const stage = useMutation({ mutationFn: (paths: string[]) => desktop.stage(root, paths), ...applyChanges });
+  const [endings, setEndings] = useState<LineEndingReport>();
+  const stage = useMutation({
+    mutationFn: (paths: string[]) => desktop.stage(root, paths),
+    ...applyChanges,
+    onSuccess: (next: ChangeSet) => {
+      applyChanges.onSuccess(next);
+      // Staging a fine file next does not take an unread warning away.
+      if (next.lineEndings) setEndings(next.lineEndings);
+    },
+  });
   const unstage = useMutation({ mutationFn: (paths: string[]) => desktop.unstage(root, paths), ...applyChanges });
   const discard = useMutation({ mutationFn: (paths: string[]) => desktop.discard(root, paths), ...applyChanges });
 
@@ -275,6 +285,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
         )}
         <ExternalsNotice externals={c.externals} onShow={onShowExternals} />
         {onApplyShelf && <ShelvesPanel root={root} busy={busy} picked={shelfPick} onPick={setShelfPick} onApply={onApplyShelf} onError={onError} />}
+        <EndingsNotice report={endings} staged={c.staged} onSelect={(path) => selectFirst([path])} onDismiss={() => setEndings(undefined)} />
         <CommitBox
           stagedCount={c.staged.length}
           blockedReason={blocked}

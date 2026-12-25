@@ -58,6 +58,7 @@ func diffFileToPB(f diff.FileDiff, opts diff.Options) *daemonpb.DiffFile {
 		Status:             diffStatusNames[c.Status],
 		Similarity:         int32(c.Similarity),
 		ContentUnavailable: f.OldUnavailable || f.NewUnavailable,
+		LineEndings:        diff.EndingsChange(f),
 	}
 	isBinary := c.New.IsBinary
 	if c.Status != diff.Added {

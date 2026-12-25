@@ -346,3 +346,13 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `detachedLabel` = tag name or `shortId`, `checkedOutAt`, `headIsAt`,
   `viewingDetached`, `revertBlocked`; `*Commit` i18n keys next to the tag
   ones); `HistoryView.detached` is a `Detached`.
+
+- Line endings: `lib/lineEndings.ts` `restoreEndings(original, edited)` undoes
+  what a textarea does to CRLF and lone CR; use it (with `shownText` for the
+  value) for every control that edits file content (`TextResolver`,
+  `IgnoreRulesEditor`). It matches the lines between the first and last edit
+  with a Myers diff capped at 1000 changed lines, then by position. Warnings:
+  `Stage` always sends `check_line_endings`; `Changes.lineEndings` (only from
+  `Stage`) feeds `changes/EndingsNotice.tsx`, `OpOutcome.lineEndings` the push
+  toast (`lib/endingReport.ts` `withEndings`), `FileDiff.lineEndings` the line
+  above the viewer in `DiffViewer`. An older daemon leaves all three unset.

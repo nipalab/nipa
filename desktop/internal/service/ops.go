@@ -43,6 +43,8 @@ type OpOutcome struct {
 	// Skipped lists the files and folders (trailing slash) left out of the
 	// working copy because this machine cannot store their names (Windows).
 	Skipped []string `json:"skipped,omitempty"`
+	// LineEndings warns about the files a push sent.
+	LineEndings *LineEndingReport `json:"lineEndings,omitempty"`
 }
 
 // Push uploads the staged files and commits them with message. Cancelling the
@@ -117,7 +119,7 @@ func (s *Service) streamOp(ctx context.Context, client daemonpb.NipaDaemonClient
 
 func toOutcome(result *daemonpb.OpResult) OpOutcome {
 	if push := result.GetPush(); push != nil {
-		return OpOutcome{CommitID: push.GetCommitId(), CommitHash: push.GetCommitHash()}
+		return OpOutcome{CommitID: push.GetCommitId(), CommitHash: push.GetCommitHash(), LineEndings: toLineEndings(push.GetLineEndings())}
 	}
 	if r := result.GetRevert(); r != nil {
 		return OpOutcome{Revert: &RevertOutcome{Committed: r.GetCommitted(), NoChange: r.GetNoChange(), Skipped: r.GetSkipped(), Aborted: r.GetAborted(), Conflicts: append([]string{}, r.GetConflicts()...)}}

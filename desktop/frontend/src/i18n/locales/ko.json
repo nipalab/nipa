@@ -1826,5 +1826,17 @@
   "versionPicker.loading": "불러오는 중…",
   "versionPicker.nothing": "일치하는 항목 없음",
   "externalDialog.urlFolder": "URL이 이미 {{path}} 폴더를 지정하고 있으며 그 폴더가 마운트됩니다. 다른 폴더를 고르려면 URL에서 제거하세요.",
-  "externalsView.nested": "{{parent}} 안에서 선언됨: 모두 동기화로 업데이트됩니다. 바꾸려면 {{parent}}을(를) 저장소로 여세요."
+  "externalsView.nested": "{{parent}} 안에서 선언됨: 모두 동기화로 업데이트됩니다. 바꾸려면 {{parent}}을(를) 저장소로 여세요.",
+  "lineEndings.mixed_other": "파일 {{count}}개에 LF와 CRLF 줄 끝이 섞여 있습니다",
+  "lineEndings.toCrlf_other": "파일 {{count}}개의 줄 끝이 LF에서 CRLF로 바뀌었습니다",
+  "lineEndings.toLf_other": "파일 {{count}}개의 줄 끝이 CRLF에서 LF로 바뀌었습니다",
+  "lineEndings.more_other": "외 파일 {{count}}개",
+  "lineEndings.hint": "Nipa는 파일을 있는 그대로 저장합니다. 의도한 변경이 아니라면 푸시하기 전에 파일을 고치세요.",
+  "lineEndings.notice": "줄 끝 경고",
+  "lineEndings.dismiss": "줄 끝 경고 닫기",
+  "lineEndings.withPaths": "{{warning}}: {{paths}}",
+  "lineEndings.message": "{{text}}. {{warnings}}",
+  "lineEndings.onlyChanged": "줄 끝만 변경됨({{from}} → {{to}})",
+  "lineEndings.onlyStillMixed": "줄 끝만 변경됨(여전히 LF와 CRLF가 섞여 있음)",
+  "lineEndings.mixedStyle": "혼합"
 }

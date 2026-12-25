@@ -337,3 +337,16 @@ func TestServer_DiffFilesCapsTextAndOmitsTruncated(t *testing.T) {
 	require.EqualValues(t, 1, f.GetDeletions())
 	require.False(t, f.GetContentUnavailable())
 }
+
+func TestServer_DiffFilesNamesALineEndingChange(t *testing.T) {
+	change := diff.Change{Path: "a.txt", Status: diff.Modified, Old: diff.Entry{Path: "a.txt"}, New: diff.Entry{Path: "a.txt"}}
+	srv, root, _ := diffFilesServer(t,
+		diff.FileDiff{Change: change, Old: []byte("a\nb\n"), New: []byte("a\r\nb\r\n")},
+		diff.FileDiff{Change: change, Old: []byte("a\nb\n"), New: []byte("a\r\nc\r\n")})
+	files := runDiffFiles(t, srv, &daemonpb.DiffRequest{Root: root}).files()
+	require.Len(t, files, 2)
+	require.Equal(t, "LF -> CRLF", files[0].GetLineEndings())
+	require.EqualValues(t, 2, files[0].GetAdditions(), "the hunks stay")
+	require.Len(t, files[0].GetHunks(), 1)
+	require.Empty(t, files[1].GetLineEndings(), "the text changed too")
+}

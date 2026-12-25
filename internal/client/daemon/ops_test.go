@@ -747,3 +747,22 @@ func seedCommit(t *testing.T, root, commitID, commitHash string) {
 	require.NoError(t, lr.SaveCommit(commitID, commitHash))
 	require.NoError(t, lr.Close())
 }
+
+func TestServer_PushReportsLineEndings(t *testing.T) {
+	root := newTestClone(t)
+	srv := newOpServer(t, RepoOps{Push: &stubPushRunner{run: func(_ context.Context, _, _ string, progress ...usecase.UploadProgress) error {
+		progress[0].(usecase.EndingProgress).LineEndings(usecase.EndingReport{ToLF: usecase.EndingFiles{Count: 5, Examples: []string{"a", "b", "c"}}})
+		return nil
+	}}})
+	_, err := srv.repos.watch(root)
+	require.NoError(t, err)
+	seedCommit(t, root, "pushed1", "hash1")
+
+	stream := &opTestStream{ctx: context.Background()}
+	require.NoError(t, srv.Push(&daemonpb.PushRequest{Root: root, Message: "m"}, stream))
+	got := terminalEvent(t, stream.events()).GetResult().GetPush().GetLineEndings()
+	require.EqualValues(t, 5, got.GetToLf().GetCount())
+	require.Equal(t, []string{"a", "b", "c"}, got.GetToLf().GetExamples())
+	require.Nil(t, got.GetMixed())
+	require.Nil(t, got.GetToCrlf())
+}

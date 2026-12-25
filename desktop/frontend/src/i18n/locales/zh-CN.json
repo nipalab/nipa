@@ -1826,5 +1826,17 @@
   "versionPicker.loading": "正在加载…",
   "versionPicker.nothing": "没有匹配项",
   "externalDialog.urlFolder": "URL 已指定文件夹 {{path}}，挂载的就是它。要选择其他文件夹，请从 URL 中去掉它。",
-  "externalsView.nested": "在 {{parent}} 中声明：“全部同步”会更新它；要更改它，请将 {{parent}} 作为仓库打开。"
+  "externalsView.nested": "在 {{parent}} 中声明：“全部同步”会更新它；要更改它，请将 {{parent}} 作为仓库打开。",
+  "lineEndings.mixed_other": "{{count}} 个文件混用了 LF 和 CRLF 换行符",
+  "lineEndings.toCrlf_other": "{{count}} 个文件的换行符从 LF 变为 CRLF",
+  "lineEndings.toLf_other": "{{count}} 个文件的换行符从 CRLF 变为 LF",
+  "lineEndings.more_other": "以及另外 {{count}} 个文件",
+  "lineEndings.hint": "Nipa 会按原样保存文件。如果这不是有意的更改，请在推送前修正这些文件。",
+  "lineEndings.notice": "换行符警告",
+  "lineEndings.dismiss": "关闭换行符警告",
+  "lineEndings.withPaths": "{{warning}}：{{paths}}",
+  "lineEndings.message": "{{text}}。{{warnings}}",
+  "lineEndings.onlyChanged": "仅换行符有更改（{{from}} → {{to}}）",
+  "lineEndings.onlyStillMixed": "仅换行符有更改（仍混用 LF 和 CRLF）",
+  "lineEndings.mixedStyle": "混用"
 }

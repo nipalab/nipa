@@ -21,7 +21,11 @@ any path inside a clone to its root (up to 32 parents), validates
 `usecase.WorkingCopy`, watcher/reconciler, coordinator and a `RepoOps` graph
 (`serveRepoOps` builds one usecase set and one gRPC client per root, since the
 client transport binds one host at a time). `Status`/`Stage` are read-through
-`WorkingCopy` calls under the shared coordinator slot (`Status` reports the
+`WorkingCopy` calls under the shared coordinator slot (`Stage` with
+`check_line_endings` adds `AddOptions.CheckEndings` and answers
+`StatusResponse.line_endings`; a push's report reaches `PushResult` through
+`progressAdapter.LineEndings`; `DiffFile.line_endings` is
+`diff.EndingsChange`; `Status` reports the
 configured branch and the detached `head` marker); `IgnorePaths`
 (`daemon/ignore.go`, exclusive slot) validates every target with
 `ignore.RuleFor` before writing, then appends the anchored rules with

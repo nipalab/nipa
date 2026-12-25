@@ -90,9 +90,10 @@ func (s *Server) Push(req *daemonpb.PushRequest, stream daemonpb.NipaDaemon_Push
 		}
 		return opResultEvent(&daemonpb.OpResult{Outcome: &daemonpb.OpResult_Push{
 			Push: &daemonpb.PushResult{
-				CommitId:   commit.CommitID,
-				CommitHash: commit.CommitHash,
-				TreeHash:   treeHash,
+				CommitId:    commit.CommitID,
+				CommitHash:  commit.CommitHash,
+				TreeHash:    treeHash,
+				LineEndings: progress.lineEndings(),
 			},
 		}}), nil
 	})
