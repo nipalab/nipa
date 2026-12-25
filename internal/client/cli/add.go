@@ -15,7 +15,7 @@ func (c *Cli) setupAddCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "add <path> [...]",
 		Short:         "Mark files to be pushed",
-		Long:          "Mark the given files (or everything inside directories) for the next push. Missing paths that are still tracked are marked as deletions, and tracked files that are unchanged are skipped. Paths are relative to the repository root. Files matching the ignore rules in the root .nipaignore file or the local .nipa/ignore file are skipped unless -f is given. When the repository has a .nipaprovenance.yml, new PNG/JPEG files that declare their generator (Automatic1111 or ComfyUI text chunks, C2PA labels) are recorded in it, records follow renamed files with the same content, and staged deletions drop their records; --no-provenance skips this.",
+		Long:          "Mark the given files (or everything inside directories) for the next push. Missing paths that are still tracked are marked as deletions, and tracked files that are unchanged are skipped. Paths are relative to the repository root. Files matching the ignore rules in the root .nipaignore file or the local .nipa/ignore file are skipped unless -f is given. When the repository has a .nipaprovenance.yml, new PNG/JPEG files that declare their generator (Automatic1111 or ComfyUI text chunks, C2PA labels) are recorded in it, records follow renamed files with the same content, and staged deletions drop their records; --no-provenance skips this. A warning lists text files that mix LF and CRLF line endings or whose line endings changed; it stops nothing.",
 		Args:          cobra.MinimumNArgs(1),
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -25,7 +25,7 @@ func (c *Cli) setupAddCmd() *cobra.Command {
 				return err
 			}
 			defer cleanup()
-			rep, err := wc.AddWithReport(cmd.Context(), args, usecase.AddOptions{Force: force, NoProvenance: noProvenance})
+			rep, err := wc.AddWithReport(cmd.Context(), args, usecase.AddOptions{Force: force, NoProvenance: noProvenance, CheckEndings: true})
 			if err != nil {
 				return err
 			}
@@ -33,6 +33,9 @@ func (c *Cli) setupAddCmd() *cobra.Command {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), rep.String())
 			}
 			warnGenerated(cmd.ErrOrStderr(), rep.Generated)
+			if warnEndings(cmd.ErrOrStderr(), rep.Endings) {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "  hint: files are stored exactly as they are; if this was not intended, change the line endings back and add them again")
+			}
 			return nil
 		},
 	}

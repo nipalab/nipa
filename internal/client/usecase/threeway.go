@@ -7,6 +7,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/client/domain"
+	"github.com/nipalab/nipa/internal/diff"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/merge"
 )
@@ -47,6 +48,9 @@ func (r *threeWayResult) conflict(p, kind string, binary bool) {
 func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLocalRepo, root string, ours map[string]merge.File, baseByPath map[string]domain.SnapshotFile, res *merge.Result, scope domain.ChunkScope, write bool) (*threeWayResult, error) {
 	bounds := newBoundaryFilter(root)
 	res = withoutBoundaryEntries(res, bounds)
+	if err := settleAddAdds(ctx, client, local, res, scope); err != nil {
+		return nil, err
+	}
 	if err := refuseUnstorableChanges(ours, baseByPath, res, bounds); err != nil {
 		return nil, err
 	}
@@ -268,6 +272,45 @@ func applyThreeWay(ctx context.Context, client chunkDownloader, local threeWayLo
 		}
 	}
 	return out, nil
+}
+
+// settleAddAdds keeps ours where both sides added the same text with different
+// line endings, so that is no conflict. It downloads what the comparison needs
+// and is missing.
+func settleAddAdds(ctx context.Context, client chunkDownloader, local threeWayLocalRepo, res *merge.Result, scope domain.ChunkScope) error {
+	candidates := res.EndingCandidates()
+	if len(candidates) == 0 {
+		return nil
+	}
+	files := make([]merge.File, 0, 2*len(candidates))
+	var want []serverDomain.Hash
+	for _, c := range candidates {
+		files = append(files, c.Ours, c.Theirs)
+		want = append(append(want, c.Ours.ChunkHashes...), c.Theirs.ChunkHashes...)
+	}
+	missing, err := local.MissingChunks(want)
+	if err != nil {
+		return err
+	}
+	if err := downloadMissing(ctx, client, local, scope, missing, estimatedBytes(files, missing)); err != nil {
+		return err
+	}
+	var same []string
+	for _, c := range candidates {
+		ours, err := loadFileContent(local.LoadChunk, c.Ours)
+		if err != nil {
+			return err
+		}
+		theirs, err := loadFileContent(local.LoadChunk, c.Theirs)
+		if err != nil {
+			return err
+		}
+		if diff.OnlyEndingsChanged(ours, theirs) {
+			same = append(same, c.Path)
+		}
+	}
+	res.KeepOurs(same...)
+	return nil
 }
 
 // withoutBoundaryEntries is res without the decisions on paths inside a

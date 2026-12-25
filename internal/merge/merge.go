@@ -1,6 +1,7 @@
 package merge
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -192,6 +193,47 @@ func (r *Result) deleted(path string) {
 func (r *Result) conflict(kind Decision, path string, b, o, t File) {
 	r.Entries[path] = Entry{Decision: kind, Base: b, Ours: o, Theirs: t}
 	r.Conflicts = append(r.Conflicts, Conflict{Path: path, Kind: kind, Base: b, Ours: o, Theirs: t})
+}
+
+// maxEndingCheckBytes is the largest added file whose content is compared for a
+// difference in line endings only.
+const maxEndingCheckBytes = 16 << 20
+
+// EndingCandidates lists the add/add conflicts that could be the same text with
+// different line endings, in path order. ThreeWay sees hashes only, so the
+// caller compares the contents (diff.OnlyEndingsChanged) and settles the ones
+// that are with KeepOurs. Sizes rule most others out: writing every LF as CRLF
+// at most doubles a file.
+func (r *Result) EndingCandidates() []Conflict {
+	var out []Conflict
+	for _, c := range r.Conflicts {
+		small, large := min(c.Ours.SizeBytes, c.Theirs.SizeBytes), max(c.Ours.SizeBytes, c.Theirs.SizeBytes)
+		if c.Kind == AddAddConflict && !c.Ours.IsBinary && !c.Theirs.IsBinary && c.Ours.Mode == c.Theirs.Mode &&
+			large <= maxEndingCheckBytes && large <= 2*small {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// KeepOurs settles the conflicts at paths by keeping ours.
+func (r *Result) KeepOurs(paths ...string) {
+	if len(paths) == 0 {
+		return
+	}
+	settled := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		settled[p] = true
+	}
+	r.Conflicts = slices.DeleteFunc(r.Conflicts, func(c Conflict) bool {
+		if !settled[c.Path] {
+			return false
+		}
+		e := r.Entries[c.Path]
+		e.Decision = KeepOurs
+		r.Entries[c.Path] = e
+		return true
+	})
 }
 
 func sameFile(a, b File) bool {

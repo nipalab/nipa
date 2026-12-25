@@ -10,9 +10,9 @@ describe("conflicts", () => {
   it("parses marker regions between shared text", () => {
     expect(parseConflicts(marked)).toEqual([
       { kind: "same", text: "top\n" },
-      { kind: "conflict", ours: "mine\n", theirs: "theirs\n" },
+      { kind: "conflict", ours: "mine\n", theirs: "theirs\n", eol: "\n" },
       { kind: "same", text: "middle\n" },
-      { kind: "conflict", ours: "", theirs: "added\n" },
+      { kind: "conflict", ours: "", theirs: "added\n", eol: "\n" },
     ]);
     expect(parseConflicts("")).toEqual([]);
     expect(parseConflicts("a\n<<<<<<< ours\nb\n")).toEqual([{ kind: "same", text: "a\n<<<<<<< ours\nb\n" }]);
@@ -40,9 +40,24 @@ describe("conflicts", () => {
     expect(compose(segments, ["ours", undefined])).toBe("top\nmine\nmiddle\n<<<<<<< ours\n=======\nadded\n>>>>>>> theirs\n");
   });
 
+  it("handles CRLF markers and keeps them CRLF", () => {
+    const crlf = marked.replaceAll("\n", "\r\n");
+    const segments = parseConflicts(crlf);
+    expect(conflictCount(segments)).toBe(2);
+    expect(segments[1]).toEqual({ kind: "conflict", ours: "mine\r\n", theirs: "theirs\r\n", eol: "\r\n" });
+    expect(hasMarkers(crlf)).toBe(true);
+    expect(hasMarkers("a\r\n>>>>>>> theirs\r\n")).toBe(true);
+    expect(hasMarkers("a\r\n<<<<<<< ours too\r\n")).toBe(false);
+    expect(compose(segments, [])).toBe(crlf);
+    expect(compose(segments, ["ours", "theirs"])).toBe("top\r\nmine\r\nmiddle\r\nadded\r\n");
+    expect(pickText("a", "b\r\n", "ours-theirs", "\r\n")).toBe("a\r\nb\r\n");
+    const texts = { base: text("", true), ours: text("mine\r\n"), theirs: text("theirs\r\n"), working: text("mine\r\n") };
+    expect(segmentsFor(texts, "add_add")).toEqual([{ kind: "conflict", ours: "mine\r\n", theirs: "theirs\r\n", eol: "\r\n" }]);
+  });
+
   it("builds a whole-file block only for files both sides added", () => {
     const texts = { base: text("", true), ours: text("mine\n"), theirs: text("theirs\n"), working: text("mine\n") };
-    expect(segmentsFor(texts, "add_add")).toEqual([{ kind: "conflict", ours: "mine\n", theirs: "theirs\n" }]);
+    expect(segmentsFor(texts, "add_add")).toEqual([{ kind: "conflict", ours: "mine\n", theirs: "theirs\n", eol: "\n" }]);
     expect(segmentsFor(texts, "text")).toEqual([{ kind: "same", text: "mine\n" }]);
     expect(segmentsFor({ ...texts, working: text("fixed\n") }, "add_add")).toEqual([{ kind: "same", text: "fixed\n" }]);
     expect(segmentsFor({ ...texts, working: text(marked) }, "add_add")).toHaveLength(4);

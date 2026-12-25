@@ -626,6 +626,69 @@ func TestMaterialize_ReturnsStoredChunks(t *testing.T) {
 	}
 }
 
+func TestMaterialize_FlippedEndingsMergeCleanly(t *testing.T) {
+	content := map[domain.Hash][]byte{
+		{1}: []byte("a\nb\nc\n"),
+		{2}: []byte("a\r\nb\r\nc\r\n"),
+		{3}: []byte("a\nX\nc\nd\n"),
+	}
+	file := func(h byte) merge.File {
+		return merge.File{Path: "a.txt", Encoding: chunker.EncodingRaw, ChunkHashes: []domain.Hash{{h}}, Hash: domain.Hash{h}}
+	}
+	want := "a\r\nX\r\nc\r\nd\r\n"
+	_, chunks, err := chunker.EncodeBytes([]byte(want), "a.txt", false, "")
+	require.NoError(t, err)
+
+	uc, _, _ := newStrategyBranch(t)
+	uc.chunks = &stubChunkReader{data: content}
+	uc.WithChunkUploader(stubChunkUploader{})
+	for _, sides := range [][2]byte{{2, 3}, {3, 2}} {
+		files := func(h byte) map[string]merge.File { return map[string]merge.File{"a.txt": file(h)} }
+		res := merge.ThreeWay(files(1), files(sides[0]), files(sides[1]))
+		merged, _, err := uc.materialize(context.Background(), snow.ID(1), res, map[string]merge.File{}, nil)
+		require.NoError(t, err)
+		require.Equal(t, []domain.Hash{chunks[0].Hash}, merged["a.txt"].ChunkHashes)
+	}
+}
+
+func TestSettleAddAdds(t *testing.T) {
+	reader := &stubChunkReader{data: map[domain.Hash][]byte{
+		{1}: []byte("a\nb\n"), {2}: []byte("a\r\nb\r\n"), {3}: []byte("a\r\nB\r\n"),
+	}}
+	uc, _, _ := newStrategyBranch(t)
+	uc.chunks = reader
+	file := func(h byte) merge.File {
+		return merge.File{SizeBytes: int64(len(reader.data[domain.Hash{h}])), Encoding: chunker.EncodingRaw, ChunkHashes: []domain.Hash{{h}}, Hash: domain.Hash{h}}
+	}
+	settle := func(ours, theirs map[string]merge.File) ([]string, error) {
+		res := merge.ThreeWay(nil, ours, theirs)
+		err := uc.settleAddAdds(context.Background(), snow.ID(1), res)
+		return conflictPaths(res), err
+	}
+
+	left, err := settle(map[string]merge.File{"a": file(1)}, map[string]merge.File{"a": file(2)})
+	require.NoError(t, err)
+	require.Empty(t, left)
+
+	left, err = settle(map[string]merge.File{"a": file(1), "b": file(1)}, map[string]merge.File{"a": file(2), "b": file(3)})
+	require.NoError(t, err)
+	require.Equal(t, []string{"b"}, left)
+
+	// Another conflict refuses the merge anyway, so nothing is read.
+	binary := file(2)
+	binary.IsBinary = true
+	uc.chunks = &stubChunkReader{err: errors.New("must not be read")}
+	left, err = settle(map[string]merge.File{"a": file(1), "b": file(1)}, map[string]merge.File{"a": file(2), "b": binary})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a", "b"}, left)
+
+	_, err = settle(map[string]merge.File{"a": file(1)}, map[string]merge.File{"a": file(2)})
+	require.Error(t, err, "ours content error")
+	uc.chunks = &stubChunkReader{data: map[domain.Hash][]byte{{1}: []byte("a\nb\n")}}
+	_, err = settle(map[string]merge.File{"a": file(1)}, map[string]merge.File{"a": file(2)})
+	require.Error(t, err, "theirs content error")
+}
+
 func TestStoreMergedContent_UploadError(t *testing.T) {
 	uc, _, _ := newStrategyBranch(t)
 	wantErr := errors.New("upload failed")

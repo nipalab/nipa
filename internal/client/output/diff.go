@@ -20,8 +20,11 @@ type DiffFile struct {
 	Old                *DiffEntry `json:"old,omitempty"`
 	New                *DiffEntry `json:"new,omitempty"`
 	ContentUnavailable bool       `json:"content_unavailable,omitempty"`
-	Hunks              []DiffHunk `json:"hunks"`
-	Truncated          bool       `json:"truncated,omitempty"`
+	// LineEndings is set when only the line endings changed, for example
+	// "LF -> CRLF"; the hunks still hold every changed line.
+	LineEndings string     `json:"line_endings,omitempty"`
+	Hunks       []DiffHunk `json:"hunks"`
+	Truncated   bool       `json:"truncated,omitempty"`
 }
 
 type DiffEntry struct {
@@ -63,6 +66,7 @@ func newDiffFile(f diff.FileDiff, opts diff.Options) DiffFile {
 		Binary:             c.Old.IsBinary || c.New.IsBinary,
 		Similarity:         c.Similarity,
 		ContentUnavailable: f.OldUnavailable || f.NewUnavailable,
+		LineEndings:        diff.EndingsChange(f),
 		Hunks:              []DiffHunk{},
 	}
 	if c.Status == diff.Renamed {

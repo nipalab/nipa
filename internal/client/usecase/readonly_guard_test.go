@@ -101,7 +101,7 @@ func TestWorkingCopy_TrackedExecutableIsClean(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, toRead, 1)
 	toRead[0].cfg = chunker.DefaultConfig
-	file, err := scanPushFile(toRead[0], newPlanCollector())
+	file, _, err := scanPushFile(toRead[0], newPlanCollector(), false)
 	require.NoError(t, err)
 	require.Equal(t, 3, serverModeFromPerm(os.FileMode(uint32(file.Mode))), "an edit keeps the executable mode")
 }
@@ -216,7 +216,7 @@ func TestPush_GuardedFileKeepsTrackedMode(t *testing.T) {
 	modes := map[string]int{}
 	for _, sf := range toRead {
 		sf.cfg = chunker.DefaultConfig
-		file, err := scanPushFile(sf, newPlanCollector())
+		file, _, err := scanPushFile(sf, newPlanCollector(), false)
 		require.NoError(t, err)
 		modes[file.Path] = file.Mode
 	}

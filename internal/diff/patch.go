@@ -25,6 +25,9 @@ const contentUnavailable = "content not available locally (run 'nipa update' to 
 
 const contentTooLarge = "content too large to diff"
 
+// EndingsNotePrefix starts the note rendered with Options.NoteEndings.
+const EndingsNotePrefix = "Only line endings changed"
+
 // Options controls rendering of diffs.
 type Options struct {
 	Context int
@@ -32,6 +35,24 @@ type Options struct {
 	IgnoreAllSpace bool
 	// IgnoreSpaceChange treats whitespace runs as equivalent (-b).
 	IgnoreSpaceChange bool
+	// NoteEndings makes FilePatch render a change of line endings alone as
+	// one note instead of a hunk that removes and re-adds every line. Such a
+	// patch is for reading: it does not carry the change.
+	NoteEndings bool
+}
+
+// endingsNote is the line FilePatch renders instead of the hunks of f, empty
+// when it renders the hunks. With a whitespace option the endings are already
+// ignored.
+func (o Options) endingsNote(f FileDiff) string {
+	if !o.NoteEndings || o.IgnoreAllSpace || o.IgnoreSpaceChange {
+		return ""
+	}
+	change := EndingsChange(f)
+	if change == "" {
+		return ""
+	}
+	return EndingsNotePrefix + " (" + change + ")"
 }
 
 func (o Options) equalFunc() EqualFunc {
@@ -65,17 +86,19 @@ func HeaderLine(c Change) string {
 
 // FilePatch renders one change as unified patch lines.
 func FilePatch(f FileDiff, opts Options) []string {
-	return filePatch(f, func() []Hunk { return Hunks(f.Old, f.New, opts) })
+	return filePatch(f, opts.endingsNote(f), func() []Hunk { return Hunks(f.Old, f.New, opts) })
 }
 
 // FilePatchHunks renders one change as unified patch lines from hunks the
 // caller already computed for it (FileHunks or FileHunksBudget with the same
 // options), so a caller that needs both does not diff the file twice.
 func FilePatchHunks(f FileDiff, hunks []Hunk) []string {
-	return filePatch(f, func() []Hunk { return hunks })
+	return filePatch(f, "", func() []Hunk { return hunks })
 }
 
-func filePatch(f FileDiff, hunks func() []Hunk) []string {
+// filePatch renders f with its hunks, or with note in their place when there
+// is one.
+func filePatch(f FileDiff, note string, hunks func() []Hunk) []string {
 	c := f.Change
 	lines := []string{HeaderLine(c)}
 	oldPath, newPath := "a/"+c.Path, "b/"+c.Path
@@ -122,6 +145,9 @@ func filePatch(f FileDiff, hunks func() []Hunk) []string {
 	}
 	if f.Truncated {
 		return append(lines, contentTooLarge)
+	}
+	if note != "" {
+		return append(lines, note)
 	}
 
 	hunkLines := renderHunks(hunks())

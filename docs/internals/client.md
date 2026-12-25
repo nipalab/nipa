@@ -42,7 +42,20 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   tree-vs-tree entry point (`TreeDiff`) and unified/stat/name rendering.
   `internal/merge` (three-way tree decisions + diff3 text merge, shared by the
   client and the server merge strategies) delegates its line diff to
-  `diff.Lines`. Keep `internal/diff`
+  `diff.Lines`. `MergeText` compares lines without their ending (`text.keys`)
+  and picks the ending three-way: `mergedEnding` for the file's style, set on
+  every line when there is one, else `keptLine` per line (a mixed file is never
+  normalized). Without a CRLF on any side the output is byte-identical to the
+  plain diff3 (`endings_ref_test.go` keeps the old algorithm as reference).
+  Marker lines follow the file's style, so every marker parser must accept
+  `\r\n` (`usecase.hasMarkers`, desktop `lib/conflicts.ts`). `ThreeWay` sees
+  hashes only, so both callers settle add/add conflicts that differ in endings
+  only (`Result.EndingCandidates`/`KeepOurs`, `settleAddAdds`); the server
+  reads nothing when another conflict already refuses the merge.
+  `internal/diff/endings.go` classifies styles (`EndingScanner`, streaming) and
+  detects ending-only changes (`EndingsChange`). `Options.NoteEndings` renders
+  those as one note; only `nipa diff` sets it, so the daemon, server and shelf
+  patches keep their hunks. Keep `internal/diff`
   free of client imports: the server merge-request diff reuses it.
   The line diff trims the common prefix/suffix, then runs linear-space Myers
   (divide and conquer on the middle snake): O(lines) memory, O(lines × edits)
@@ -826,6 +839,16 @@ builds a one-level index from memory once), the files below a colliding
 tracked folder are read only for that folder, and a repository that tracks
 nothing is not read. The same pass refuses new names Windows cannot store
 (`domain.UnportableReason`, `unportableNameError`), on every OS.
+
+Line ending warnings (`usecase/endings.go`, `EndingReport`): push sees the
+endings as the content passes to the chunker (`endingReader`), keeps one byte
+per file (`endingWatch`) and calls the sink's optional `EndingProgress` after
+the upload; only `Push.Run` asks for it, not the pushes of merge and revert.
+Add reads no content by itself, so its check is opt-in
+(`AddOptions.CheckEndings`, set by the CLI only) and budgeted
+(`maxAddEndingFiles`, `maxAddEndingBytes`). The base version is read for changed
+files only, from the object cache only, stopping at the first chunk that rules a
+warning out; not cached means no warning. The daemon and MCP get neither.
 
 Names Windows cannot store that the server already holds are skipped on
 Windows (`usecase/unstorable.go`; `unstorableName` is false on every other OS,
