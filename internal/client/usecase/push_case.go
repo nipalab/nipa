@@ -236,8 +236,17 @@ func trackedNameCheck(scope *trackedScope, lister dirLister, added []string, gon
 		}
 		return false, nil
 	}
+	check.listDir = trackedDirNames(scope, lister)
+	return check, nil
+}
+
+// trackedDirNames returns a function that lists the names of the tracked
+// sub-directories and files directly inside a directory: one level read at a
+// time when the repository lists directories, from the whole snapshot, loaded
+// on the first call, otherwise.
+func trackedDirNames(scope *trackedScope, lister dirLister) func(dir string) (dirs, files []string, err error) {
 	if lister != nil && !scope.all {
-		check.listDir = func(dir string) ([]string, []string, error) {
+		return func(dir string) ([]string, []string, error) {
 			dirs, files, err := lister.ListDir(dir)
 			if err != nil {
 				return nil, nil, err
@@ -249,10 +258,9 @@ func trackedNameCheck(scope *trackedScope, lister dirLister, added []string, gon
 			}
 			return dirs, names, nil
 		}
-		return check, nil
 	}
 	var index map[string]*dirListing
-	check.listDir = func(dir string) ([]string, []string, error) {
+	return func(dir string) ([]string, []string, error) {
 		if index == nil {
 			if err := scope.loadAll(); err != nil {
 				return nil, nil, err
@@ -269,7 +277,6 @@ func trackedNameCheck(scope *trackedScope, lister dirLister, added []string, gon
 		}
 		return dirs, l.files, nil
 	}
-	return check, nil
 }
 
 type dirListing struct {
@@ -339,8 +346,9 @@ func (p *Push) checkStagedNames(root string, scope *trackedScope, toRead []stage
 // checkAddedNames refuses an add after which the staged set would add a name
 // that collides with another entry of its directory, the check push makes
 // again before it uploads. paths are the paths this add stages; inside are
-// those of them that are tracked files inside a parent boundary, gone after
-// the push without a look at the nested working copy.
+// those of them that are gone after the push whatever a stat of them says:
+// tracked files inside a parent boundary, and the old names of renames that
+// only changed case.
 func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string, inside map[string]bool) error {
 	staged, err := w.localRepo.ListStaged()
 	if err != nil {
@@ -362,7 +370,9 @@ func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string, insid
 		stagedSet[p] = true
 	}
 	// A tracked file is gone after the push when it is staged and no longer
-	// a file on disk (classifyStaged's rule).
+	// a file on disk under that name (classifyStaged's rule). Only names
+	// that collide are asked about.
+	names := newDiskNames(w.root)
 	gone := func(path string) bool {
 		if !stagedSet[path] {
 			return false
@@ -371,7 +381,7 @@ func (w *WorkingCopy) checkAddedNames(scope *trackedScope, paths []string, insid
 			return true
 		}
 		info, err := os.Stat(diskPath(w.root, path))
-		return (err != nil && isMissing(err)) || (err == nil && info.IsDir())
+		return (err != nil && isMissing(err)) || (err == nil && (info.IsDir() || !names.has(path)))
 	}
 	lister, _ := w.localRepo.(dirLister)
 	check, err := trackedNameCheck(scope, lister, added, gone)

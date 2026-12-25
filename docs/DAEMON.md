@@ -64,6 +64,8 @@ atomically writes:
 Client discovery: read file → check `pid` alive → dial → `Ping`. A stale file
 (pid gone or dial refused) means "no daemon"; the GUI auto-spawns
 `nipa serve` and waits for `Ping` readiness before showing any workspace.
+`nipa serve` applies the same test: it refuses with `nipa daemon already
+running` only when the recorded daemon answers, and replaces a stale file.
 
 ### JSON bridge (`json_port`)
 

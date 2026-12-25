@@ -165,6 +165,9 @@ func (w *WorkingCopy) restoreFiles(ctx context.Context, paths []string, tracked 
 	if err := checkRestoreTargets(w.root, changed); err != nil {
 		return err
 	}
+	if err := checkReplaceable(ctx, w.root, syncPaths(nil, changed), true); err != nil {
+		return err
+	}
 	// A file in place of a folder above a restored file, or a folder with
 	// content in place of a restored file, is refused before anything is
 	// written; an empty folder in the way goes.

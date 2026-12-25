@@ -674,13 +674,16 @@ func scopedWorkingFiles(root string, oldMap map[string]diff.Entry, staged map[st
 	sort.Strings(paths)
 	dirs := make(map[string]bool)
 	bounds := boundary.Load(root)
+	names := newDiskNames(root)
 	out := paths[:0]
 	for _, p := range paths {
 		ok, err := walkReaches(root, p, bounds, dirs)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		// The walk lists a file by its name on disk; after a rename that only
+		// changed case the old name is gone.
+		if ok && names.has(p) {
 			out = append(out, p)
 		}
 	}

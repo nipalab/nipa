@@ -796,6 +796,12 @@ func classifyStaged(root string, staged []string, baseByPath map[string]domain.S
 	var toRead []stagedFile
 	var removed []string
 	var bounds *boundary.Set
+	// The old name of a rename that only changed case is still found on a
+	// case-insensitive disk, but it is gone.
+	recased := newDiskNames(root).renamed(splitTracked(staged, func(p string) bool {
+		_, inBase := baseByPath[p]
+		return inBase
+	}))
 	for _, path := range staged {
 		if isNipaPath(path) {
 			return nil, nil, domain.NewUserError(fmt.Sprintf("cannot push path inside %q: %s", nipaDir, path))
@@ -821,12 +827,18 @@ func classifyStaged(root string, staged []string, baseByPath map[string]domain.S
 			// The tracked file became a folder: its row goes.
 			err = fs.ErrNotExist
 		}
+		if recased[path] {
+			err = fs.ErrNotExist
+		}
 		switch {
 		case err == nil:
 			if !info.Mode().IsRegular() {
 				return nil, nil, domain.NewUserError(fmt.Sprintf("%q is not a regular file", displayPath(root, path)))
 			}
-			cfg, isBinary := profileForFile(path, abs)
+			cfg, isBinary, err := profileForFile(path, abs)
+			if err != nil {
+				return nil, nil, readError(root, path, err)
+			}
 			sf := stagedFile{path: path, root: root, info: statOf(info), cfg: cfg, isBinary: isBinary}
 			if base, inBase := baseByPath[path]; inBase {
 				sf.baseMode = normalizedMode(base.Mode)
@@ -844,17 +856,20 @@ func classifyStaged(root string, staged []string, baseByPath map[string]domain.S
 	return toRead, removed, nil
 }
 
-func profileForFile(path, abs string) (chunker.Config, bool) {
+// profileForFile probes the head of a file for how to chunk it. A file that
+// cannot be read is an error: guessing would push a binary as text once the
+// file is readable again.
+func profileForFile(path, abs string) (chunker.Config, bool, error) {
 	f, err := os.Open(abs)
 	if err != nil {
-		return chunker.DefaultConfig, false
+		return chunker.Config{}, false, err
 	}
 	defer func() { _ = f.Close() }()
 	isBinary, err := chunker.ProbeBinary(f)
 	if err != nil {
-		return chunker.DefaultConfig, false
+		return chunker.Config{}, false, err
 	}
-	return chunker.ConfigForFile(path, isBinary), isBinary
+	return chunker.ConfigForFile(path, isBinary), isBinary, nil
 }
 
 func chunkRawSize(ch *serverDomain.ChunkData) int64 {
@@ -902,7 +917,7 @@ func (c *planCollector) add(ch *serverDomain.ChunkData, _ bool) error {
 func scanPushFile(sf stagedFile, sink chunkSink) (*serverDomain.PushFile, error) {
 	f, err := os.Open(sf.abs())
 	if err != nil {
-		return nil, err
+		return nil, readError(sf.root, sf.path, err)
 	}
 	defer func() { _ = f.Close() }()
 	var hashes []serverDomain.Hash
@@ -913,7 +928,7 @@ func scanPushFile(sf stagedFile, sink chunkSink) (*serverDomain.PushFile, error)
 		return sink.add(&serverDomain.ChunkData{Hash: c.Hash, Data: c.Data, RawSize: c.RawSize}, sf.cache)
 	})
 	if err != nil {
-		return nil, err
+		return nil, readError(sf.root, sf.path, err)
 	}
 	if rawSize != sf.info.size {
 		shown := displayPath(sf.root, sf.path)

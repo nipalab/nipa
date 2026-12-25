@@ -220,10 +220,8 @@ func (s *Server) Ready() <-chan struct{} {
 // called, or the gRPC server stops on its own. The endpoint file is removed
 // only if it still holds this daemon's token.
 func (s *Server) Serve(ctx context.Context) error {
-	if existing, err := ReadEndpoint(s.endpointPath); err == nil {
-		if existing.PID != s.pid && ProcessAlive(existing.PID) {
-			return clientDomain.NewUserError(fmt.Sprintf("nipa daemon already running (pid %d, port %d)", existing.PID, existing.Port))
-		}
+	if err := s.refuseRunning(ctx); err != nil {
+		return err
 	}
 	if err := WriteEndpoint(s.endpointPath, s.Endpoint()); err != nil {
 		return err
