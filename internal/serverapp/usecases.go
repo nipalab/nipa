@@ -172,7 +172,7 @@ func BuildUsecases(repos usecase.Repositories, deps UsecaseDeps) Usecases {
 	if deps.EmailDispatcher != nil {
 		emailDeliveryUsecase = emailDeliveryUsecase.WithKicker(deps.EmailDispatcher)
 		hookEmitter = hookEmitter.WithNotifier(usecase.NewEmailNotifier(
-			repos.Email, repos.User, repos.MergeRequest, repos.MergeRequestReview, cfg.EmailBaseURL, node,
+			repos.Email, repos.User, permissionUsecase, repos.MergeRequest, repos.MergeRequestReview, cfg.EmailBaseURL, node,
 		).WithKicker(deps.EmailDispatcher))
 		orgInvitationUsecase = orgInvitationUsecase.WithOutbox(repos.Email, cfg.EmailBaseURL).WithKicker(deps.EmailDispatcher)
 		mfaUsecase = mfaUsecase.WithNotifier(usecase.NewMFAMailer(repos.Email, node, cfg.EmailBaseURL).WithKicker(deps.EmailDispatcher))

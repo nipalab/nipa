@@ -467,7 +467,8 @@ row is new or the last notification is at least `LockRequestCooldown` (24 h)
 old. `HookEmitter.EmitLockReleaseRequested` queues the `lock.release_requested`
 webhook (`webhook.LockPayload`) and, through the optional
 `lockRequestNotifier` on the email notifier (`NotifyLockRequest`, honouring
-`notify_email`), emails the holder; failures only log. `FileLock.List` fills
+`notify_email` and skipping a holder who can no longer read the path), emails
+the holder; failures only log. `FileLock.List` fills
 `Requests` for the visible locks, so every reader sees them. REST `POST
 .../locks/{id}/requests` (`api_user` rate limit like every route), gRPC
 `RequestFileLockRelease`, `FileLockDetail.requests`, `nipa lock request <path>

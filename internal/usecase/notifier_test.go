@@ -23,6 +23,41 @@ type notifierDeps struct {
 	mrs      *MocknotifierMRRepository
 	reviews  *MocknotifierReviewRepository
 	kicker   *fakeKicker
+	access   *fakeAccess
+}
+
+// fakeAccess scripts what accounts may read; those without an entry read
+// everything.
+type fakeAccess struct {
+	filters map[snow.ID]*PathFilter
+	errs    map[snow.ID]error
+	err     error
+	calls   int
+}
+
+func (f *fakeAccess) AccountFilters(_ context.Context, _ snow.ID, permission domain.Permission) (AccountFilter, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return func(_ context.Context, user *domain.User) (*PathFilter, error) {
+		if err := f.errs[user.ID]; err != nil {
+			return nil, err
+		}
+		if filter, ok := f.filters[user.ID]; ok {
+			filter.permission = permission
+			return filter, nil
+		}
+		return AllowAllFilter(), nil
+	}, nil
+}
+
+func readsOnly(prefixes ...string) *PathFilter {
+	set := &permissionSet{}
+	for _, prefix := range prefixes {
+		set.rules = append(set.rules, &domain.PBACRule{PathPrefix: prefix, Permission: domain.PermissionRead})
+	}
+	return &PathFilter{set: set}
 }
 
 type fakeKicker struct {
@@ -40,8 +75,9 @@ func newNotifierDeps(t *testing.T) *notifierDeps {
 		mrs:     NewMocknotifierMRRepository(ctrl),
 		reviews: NewMocknotifierReviewRepository(ctrl),
 		kicker:  &fakeKicker{},
+		access:  &fakeAccess{filters: map[snow.ID]*PathFilter{}, errs: map[snow.ID]error{}},
 	}
-	deps.notifier = NewEmailNotifier(deps.outbox, deps.users, deps.mrs, deps.reviews,
+	deps.notifier = NewEmailNotifier(deps.outbox, deps.users, deps.access, deps.mrs, deps.reviews,
 		"https://nipa.example.com", newTestBranchNode(t)).WithKicker(deps.kicker)
 	deps.notifier.now = func() time.Time { return time.Unix(1000, 0).UTC() }
 	return deps
@@ -71,7 +107,7 @@ func testNotifyEvent(event string) NotifyEvent {
 }
 
 func testNotifierUser(id snow.ID, email string) *domain.User {
-	return &domain.User{ID: id, Name: "user", Email: email, NotifyEmail: true}
+	return &domain.User{ID: id, Name: "user", Email: email, NotifyEmail: true, EmailVerified: true}
 }
 
 func TestEmailNotifier_Wants(t *testing.T) {
@@ -180,11 +216,11 @@ func TestEmailNotifier_SkipsActorAndUndeliverableUsers(t *testing.T) {
 		}, nil)
 	// The actor is never looked up.
 	deps.users.EXPECT().GetByID(gomock.Any(), snow.ID(20)).
-		Return(&domain.User{ID: 20, Email: "reviewer@example.com", NotifyEmail: false}, nil)
+		Return(&domain.User{ID: 20, Email: "reviewer@example.com", EmailVerified: true}, nil)
 	deps.users.EXPECT().GetByID(gomock.Any(), snow.ID(30)).
-		Return(&domain.User{ID: 30, Email: "nipa", NotifyEmail: true}, nil)
+		Return(&domain.User{ID: 30, Email: "nipa", NotifyEmail: true, EmailVerified: true}, nil)
 	deps.users.EXPECT().GetByID(gomock.Any(), snow.ID(40)).
-		Return(&domain.User{ID: 40, Email: "gone@example.com", NotifyEmail: true, Deleted: true}, nil)
+		Return(&domain.User{ID: 40, Email: "gone@example.com", NotifyEmail: true, EmailVerified: true, Deleted: true}, nil)
 	deps.users.EXPECT().GetByID(gomock.Any(), snow.ID(50)).
 		Return(nil, domain.NewErrorRecordNotFound())
 
@@ -573,10 +609,11 @@ func TestEmailNotifier_NotifyLockRequestSkipsAndFails(t *testing.T) {
 	require.EqualError(t, deps.notifier.NotifyLockRequest(context.Background(), notice), "outbox down")
 
 	for name, user := range map[string]*domain.User{
-		"opted out": {ID: 10, Email: "h@example.com", NotifyEmail: false},
-		"deleted":   {ID: 10, Email: "h@example.com", NotifyEmail: true, Deleted: true},
-		"no email":  {ID: 10, NotifyEmail: true},
-		"nil":       nil,
+		"opted out":  {ID: 10, Email: "h@example.com", EmailVerified: true},
+		"deleted":    {ID: 10, Email: "h@example.com", NotifyEmail: true, EmailVerified: true, Deleted: true},
+		"unverified": {ID: 10, Email: "h@example.com", NotifyEmail: true},
+		"no email":   {ID: 10, NotifyEmail: true, EmailVerified: true},
+		"nil":        nil,
 	} {
 		deps := newNotifierDeps(t)
 		deps.users.EXPECT().GetByID(gomock.Any(), snow.ID(10)).Return(user, nil)

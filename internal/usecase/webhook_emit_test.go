@@ -453,6 +453,55 @@ func TestHookEmitter_EmitMergeRequestCheckCarriesCheck(t *testing.T) {
 	require.Equal(t, domain.MergeRequestCheckFailed, notifier.events[0].Check.State)
 }
 
+// The email gets what was written; the webhook payload stays the merge request
+// alone, because hooks are not checked against path rules.
+func TestHookEmitter_CommentAndReviewReachOnlyTheNotifier(t *testing.T) {
+	thread := &domain.MergeRequestThread{ID: 3, FilePath: "secret/plan.txt"}
+	review := &domain.MergeRequestReview{ID: 4, State: domain.MergeRequestReviewApproved, Body: "the text"}
+	for event, emit := range map[string]func(*HookEmitter) error{
+		domain.WebhookEventMRCommentCreated: func(e *HookEmitter) error {
+			return e.EmitMergeRequestComment(context.Background(), 1, testEmitMergeRequest(), NotifyComment{Thread: thread, Body: "the text", Reply: true}, 7)
+		},
+		domain.WebhookEventMRReviewSubmitted: func(e *HookEmitter) error {
+			return e.EmitMergeRequestReview(context.Background(), 1, testEmitMergeRequest(), review, 7)
+		},
+	} {
+		t.Run(event, func(t *testing.T) {
+			payloads := map[bool][]byte{}
+			for _, withText := range []bool{false, true} {
+				deps := newHookEmitDeps(t)
+				notifier := &fakeEmailNotifier{wants: map[string]bool{event: true}}
+				deps.emitter = deps.emitter.WithNotifier(notifier)
+				deps.emitter.now = func() time.Time { return time.Unix(1000, 0) }
+				deps.hooks.EXPECT().ListActiveByProject(gomock.Any(), snow.ID(1)).
+					Return([]*domain.Webhook{testHook(1001, []string{event}, "")}, nil)
+				deps.expectPayloadContext(snow.ID(1))
+				deps.sender.EXPECT().Enqueue(gomock.Any(), gomock.Any(), event, gomock.Any()).
+					DoAndReturn(func(_ context.Context, _ domain.Webhook, _ string, body []byte) (*domain.WebhookDelivery, error) {
+						payloads[withText] = body
+						return &domain.WebhookDelivery{}, nil
+					})
+				if !withText {
+					require.NoError(t, deps.emitter.EmitMergeRequest(context.Background(), event, 1, testEmitMergeRequest(), 7))
+					continue
+				}
+				require.NoError(t, emit(deps.emitter))
+				require.Len(t, notifier.events, 1)
+				got := notifier.events[0]
+				require.Equal(t, event, got.Event)
+				require.Equal(t, snow.ID(7), got.Actor)
+				require.Equal(t, "acme", got.Envelope.Organization.Slug)
+				if event == domain.WebhookEventMRCommentCreated {
+					require.Equal(t, &NotifyComment{Thread: thread, Body: "the text", Reply: true}, got.Comment)
+				} else {
+					require.Same(t, review, got.Review)
+				}
+			}
+			require.JSONEq(t, string(payloads[false]), string(payloads[true]))
+		})
+	}
+}
+
 type stubLockMailer struct {
 	notices []LockRequestNotice
 	err     error

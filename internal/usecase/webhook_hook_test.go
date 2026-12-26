@@ -247,8 +247,13 @@ func TestMergeRequestReview_SubmitEmitsWebhookEvent(t *testing.T) {
 		})
 	repo.EXPECT().DeleteReviewRequest(gomock.Any(), int64(5), snow.ID(9)).
 		Return(domain.NewErrorNotFound("no request"))
-	hooks := NewMockhookMergeRequestGate(gomock.NewController(t))
-	hooks.EXPECT().EmitMergeRequest(gomock.Any(), domain.WebhookEventMRReviewSubmitted, snow.ID(1), gomock.Any(), snow.ID(9)).Return(nil)
+	hooks := NewMockhookMergeRequestReviewGate(gomock.NewController(t))
+	hooks.EXPECT().EmitMergeRequestReview(gomock.Any(), snow.ID(1), gomock.Any(), gomock.Any(), snow.ID(9)).DoAndReturn(
+		func(_ context.Context, _ snow.ID, _ *domain.MergeRequest, submitted *domain.MergeRequestReview, _ snow.ID) error {
+			require.Equal(t, "lgtm", submitted.Body)
+			require.Equal(t, domain.MergeRequestReviewApproved, submitted.State)
+			return errors.New("mail down")
+		})
 
 	_, err := review.WithHooks(hooks).SubmitReview(permissionCtx(9), snow.ID(1), 5, domain.MergeRequestReviewApproved, "lgtm", nil)
 	require.NoError(t, err)
@@ -265,7 +270,7 @@ func TestMergeRequestReview_DismissEmitsWebhookEvent(t *testing.T) {
 		func(_ context.Context, event domain.MergeRequestTimelineItem) (*domain.MergeRequestTimelineItem, error) {
 			return &event, nil
 		})
-	hooks := NewMockhookMergeRequestGate(gomock.NewController(t))
+	hooks := NewMockhookMergeRequestReviewGate(gomock.NewController(t))
 	hooks.EXPECT().EmitMergeRequest(gomock.Any(), domain.WebhookEventMRReviewDismissed, snow.ID(1), gomock.Any(), snow.ID(9)).Return(nil)
 
 	_, err := review.WithHooks(hooks).DismissReview(permissionCtx(9), snow.ID(1), 5, snow.ID(1))
@@ -285,7 +290,7 @@ func TestMergeRequestReview_RequestEmitsWebhookEvent(t *testing.T) {
 		func(_ context.Context, event domain.MergeRequestTimelineItem) (*domain.MergeRequestTimelineItem, error) {
 			return &event, nil
 		})
-	hooks := NewMockhookMergeRequestGate(gomock.NewController(t))
+	hooks := NewMockhookMergeRequestReviewGate(gomock.NewController(t))
 	hooks.EXPECT().EmitMergeRequest(gomock.Any(), domain.WebhookEventMRReviewRequested, snow.ID(1), gomock.Any(), snow.ID(9)).Return(nil)
 
 	_, err := review.WithHooks(hooks).RequestReview(permissionCtx(9), snow.ID(1), 5, snow.ID(8))
@@ -300,7 +305,7 @@ func TestMergeRequestReview_UnrequestEmitsWebhookEvent(t *testing.T) {
 		func(_ context.Context, event domain.MergeRequestTimelineItem) (*domain.MergeRequestTimelineItem, error) {
 			return &event, nil
 		})
-	hooks := NewMockhookMergeRequestGate(gomock.NewController(t))
+	hooks := NewMockhookMergeRequestReviewGate(gomock.NewController(t))
 	hooks.EXPECT().EmitMergeRequest(gomock.Any(), domain.WebhookEventMRReviewUnrequested, snow.ID(1), gomock.Any(), snow.ID(8)).Return(nil)
 
 	require.NoError(t, review.WithHooks(hooks).RemoveReviewRequest(permissionCtx(8), snow.ID(1), 5, snow.ID(8)))
@@ -323,16 +328,27 @@ func TestMergeRequestReview_CommentsEmitWebhookEvent(t *testing.T) {
 		}).Times(2)
 	repo.EXPECT().GetThread(gomock.Any(), int64(5), gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ int64, _ snow.ID) (*domain.MergeRequestThread, error) {
-			return &domain.MergeRequestThread{ID: 1, MergeRequestID: 5}, nil
+			return &domain.MergeRequestThread{ID: 1, MergeRequestID: 5, FilePath: "assets/a.psd"}, nil
 		})
-	hooks := NewMockhookMergeRequestGate(gomock.NewController(t))
-	hooks.EXPECT().EmitMergeRequest(gomock.Any(), domain.WebhookEventMRCommentCreated, snow.ID(1), gomock.Any(), snow.ID(9)).Return(nil).Times(2)
+	hooks := NewMockhookMergeRequestReviewGate(gomock.NewController(t))
+	var emitted []NotifyComment
+	hooks.EXPECT().EmitMergeRequestComment(gomock.Any(), snow.ID(1), gomock.Any(), gomock.Any(), snow.ID(9)).DoAndReturn(
+		func(_ context.Context, _ snow.ID, _ *domain.MergeRequest, comment NotifyComment, _ snow.ID) error {
+			emitted = append(emitted, comment)
+			return errors.New("mail down")
+		}).Times(2)
 
 	review = review.WithHooks(hooks)
 	thread, err := review.AddComment(permissionCtx(9), snow.ID(1), 5, ThreadComment{Body: "first"})
 	require.NoError(t, err)
 	_, err = review.Reply(permissionCtx(9), snow.ID(1), 5, thread.ID, "second")
 	require.NoError(t, err)
+	require.Len(t, emitted, 2)
+	require.Equal(t, "first", emitted[0].Body)
+	require.False(t, emitted[0].Reply)
+	require.Equal(t, "assets/a.psd", emitted[1].Thread.FilePath, "a reply carries the position of its thread")
+	require.Equal(t, "second", emitted[1].Body)
+	require.True(t, emitted[1].Reply)
 }
 
 func TestMergeRequestReview_ReplyCommentError(t *testing.T) {

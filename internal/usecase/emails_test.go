@@ -20,10 +20,10 @@ import (
 
 // maxNotificationHTML bounds what one outbox row stores: a merge request event
 // queues up to notificationRecipientLimit of them.
-const maxNotificationHTML = 10 * 1024
+const maxNotificationHTML = 12 * 1024
 
 // emailTexts are the user-chosen values of an email.
-type emailTexts struct{ person, org, title, branch, path, message, notice, check, recipient string }
+type emailTexts struct{ person, org, title, branch, path, message, comment, notice, check, recipient string }
 
 func sampleEmailTexts() emailTexts {
 	return emailTexts{
@@ -31,6 +31,7 @@ func sampleEmailTexts() emailTexts {
 		branch: "feature/harbor-lighting", path: "assets/levels/harbor/harbor_lighting.blend",
 		notice:  "We are moving asset storage to new disks.\nPlease push your work before it starts.",
 		message: "Could you release this today?\nI need it for the trailer build.", check: "build/windows",
+		comment:   "The lamps on the east pier are still too bright for the night scene.\nCould you lower them before we bake the lighting?",
 		recipient: "Dana",
 	}
 }
@@ -45,9 +46,16 @@ func queuedMessage(t *testing.T, queued []*domain.EmailDelivery) imail.Message {
 	return msg
 }
 
-func mergeRequestEmail(event string) emailBuilder {
+func mergeRequestEmail(event string, change ...func(*NotifyEvent, emailTexts)) emailBuilder {
+	return mergeRequestEmailTo(AllowAllFilter(), event, change...)
+}
+
+// mergeRequestEmailTo builds the email for a recipient who can read what
+// access allows.
+func mergeRequestEmailTo(access *PathFilter, event string, change ...func(*NotifyEvent, emailTexts)) emailBuilder {
 	return func(t *testing.T, baseURL string, v emailTexts) imail.Message {
 		deps := newNotifierDeps(t)
+		deps.access.filters[10] = access
 		deps.notifier.baseURL = baseURL
 		deps.reviews.EXPECT().ListReviewRequests(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 		deps.reviews.EXPECT().ListReviews(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
@@ -60,6 +68,15 @@ func mergeRequestEmail(event string) emailBuilder {
 		ev.MR.Title, ev.MR.SourceBranch = v.title, v.branch
 		if event == domain.WebhookEventMRCheckReported {
 			ev.Check = &domain.MergeRequestCheck{Name: v.check, State: domain.MergeRequestCheckFailed}
+		}
+		switch event {
+		case domain.WebhookEventMRCommentCreated:
+			ev.Comment = &NotifyComment{Thread: &domain.MergeRequestThread{}, Body: v.comment}
+		case domain.WebhookEventMRReviewSubmitted:
+			ev.Review = &domain.MergeRequestReview{State: domain.MergeRequestReviewApproved, Body: v.comment}
+		}
+		for _, f := range change {
+			f(&ev, v)
 		}
 		require.NoError(t, deps.notifier.Notify(context.Background(), ev))
 		return queuedMessage(t, *queued)
@@ -162,6 +179,32 @@ func sentEmails() map[string]sentEmail {
 		name := "mr-" + strings.ReplaceAll(strings.TrimPrefix(event, "merge_request."), "_", "-")
 		out[strings.ReplaceAll(name, "mr-mr.", "mr-")] = sentEmail{mergeRequestEmail(event), "/acme/game/merges/42"}
 	}
+	const merges = "/acme/game/merges/42"
+	inline := func(reply bool) func(*NotifyEvent, emailTexts) {
+		return func(ev *NotifyEvent, v emailTexts) {
+			line := 128
+			ev.Comment.Thread = &domain.MergeRequestThread{FilePath: v.path, NewLine: &line}
+			ev.Comment.Reply = reply
+		}
+	}
+	verdict := func(state string, withBody bool) func(*NotifyEvent, emailTexts) {
+		return func(ev *NotifyEvent, _ emailTexts) {
+			ev.Review.State = state
+			if !withBody {
+				ev.Review.Body = ""
+			}
+		}
+	}
+	const comment, review = domain.WebhookEventMRCommentCreated, domain.WebhookEventMRReviewSubmitted
+	out["mr-comment-inline"] = sentEmail{mergeRequestEmail(comment, inline(false)), merges}
+	out["mr-comment-inline-reply"] = sentEmail{mergeRequestEmail(comment, inline(true)), merges}
+	out["mr-comment-hidden-path"] = sentEmail{mergeRequestEmailTo(readsOnly("docs"), comment, inline(false)), merges}
+	out["mr-comment-long"] = sentEmail{mergeRequestEmail(comment, func(ev *NotifyEvent, v emailTexts) {
+		ev.Comment.Body = strings.Repeat(v.comment+"\n\n", 40)
+	}), merges}
+	out["mr-review-changes-requested"] = sentEmail{mergeRequestEmail(review, verdict(domain.MergeRequestReviewChangesRequested, true)), merges}
+	out["mr-review-commented"] = sentEmail{mergeRequestEmail(review, verdict(domain.MergeRequestReviewCommented, true)), merges}
+	out["mr-review-approved-no-text"] = sentEmail{mergeRequestEmail(review, verdict(domain.MergeRequestReviewApproved, false)), merges}
 	return out
 }
 
@@ -193,9 +236,9 @@ func TestSentEmails(t *testing.T) {
 
 func TestSentEmailsWithHostileText(t *testing.T) {
 	const evil = "<script>alert(1)</script>\"'&\u202e\r\nBcc: x@evil.example"
-	evilTexts := emailTexts{person: evil, org: evil, title: evil, branch: evil, path: evil, message: evil, notice: evil, check: evil, recipient: evil}
+	evilTexts := emailTexts{person: evil, org: evil, title: evil, branch: evil, path: evil, message: evil, comment: evil, notice: evil, check: evil, recipient: evil}
 	long := strings.Repeat("x", 5000)
-	longTexts := emailTexts{person: long, org: long, title: long, branch: long, path: long, message: long, notice: long, check: long, recipient: long}
+	longTexts := emailTexts{person: long, org: long, title: long, branch: long, path: long, message: long, comment: long, notice: long, check: long, recipient: long}
 	for name, e := range sentEmails() {
 		t.Run(name, func(t *testing.T) {
 			msg := e.build(t, "https://nipa.example.com", evilTexts)

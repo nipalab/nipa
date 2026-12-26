@@ -740,7 +740,7 @@ func TestMergeRequestReview_NoteBranchPush(t *testing.T) {
 		}).Times(2)
 
 	var emitted []int64
-	hooks := NewMockhookMergeRequestGate(gomock.NewController(t))
+	hooks := NewMockhookMergeRequestReviewGate(gomock.NewController(t))
 	hooks.EXPECT().EmitMergeRequest(gomock.Any(), domain.WebhookEventMRSynchronized, snow.ID(1), gomock.Any(), snow.ID(9)).
 		DoAndReturn(func(_ context.Context, event string, _ snow.ID, mr *domain.MergeRequest, _ snow.ID) error {
 			require.Equal(t, domain.WebhookEventMRSynchronized, event)
@@ -764,7 +764,7 @@ func TestMergeRequestReview_NoteBranchPush_HookFailureIsNotFatal(t *testing.T) {
 		domain.MergeRequestDismissedNewCommits, gomock.Any()).Return(nil)
 	repo.EXPECT().CreateEvent(gomock.Any(), gomock.Any()).Return(&domain.MergeRequestTimelineItem{}, nil)
 
-	hooks := NewMockhookMergeRequestGate(gomock.NewController(t))
+	hooks := NewMockhookMergeRequestReviewGate(gomock.NewController(t))
 	hooks.EXPECT().EmitMergeRequest(gomock.Any(), domain.WebhookEventMRSynchronized, snow.ID(1), gomock.Any(), snow.ID(9)).
 		Return(errors.New("dispatcher down"))
 

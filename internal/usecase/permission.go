@@ -121,25 +121,57 @@ func (p *Permission) UserHasProjectAccess(ctx context.Context, projectID, userID
 	if err != nil {
 		return false
 	}
-	if user.IsAdmin || user.IsSuperAdmin {
-		return true
-	}
-	rules, err := p.repo.ListEffectiveRules(ctx, projectID, userID)
+	filterFor, err := p.AccountFilters(ctx, projectID, permission)
 	if err != nil {
 		return false
 	}
+	filter, err := filterFor(ctx, user)
+	return err == nil && filter.AllowsAny()
+}
+
+// AccountFilter compiles the path filter of one account other than the caller.
+type AccountFilter func(ctx context.Context, user *domain.User) (*PathFilter, error)
+
+// AccountFilters prepares CompileFilter for accounts other than the caller, to
+// decide who may be told about something in the project. The caller's claim
+// plays no part in the answers. Rules are read from the repository rather than
+// the cache, because what is sent on an answer cannot be taken back: another
+// instance may have revoked them within the cache's lifetime. What the project
+// itself defines is read once, here.
+func (p *Permission) AccountFilters(ctx context.Context, projectID snow.ID, permission domain.Permission) (AccountFilter, error) {
 	defaults, err := p.repo.ListPathPermissions(ctx, projectID)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	set := &permissionSet{rules: rules, defaults: defaults}
-	if orgID, err := p.repo.ProjectOrgID(ctx, projectID); err == nil {
-		targetCtx := domain.ContextWithClaim(ctx, domain.Claims{UserID: userID})
-		if owner, err := p.orgs.IsOrgOwner(targetCtx, orgID); err == nil {
-			set.orgOwner = owner
+	orgID, err := p.repo.ProjectOrgID(ctx, projectID)
+	if err != nil && !domain.IsErrorNotFound(err) {
+		return nil, err
+	}
+	hasOrg := err == nil
+	return func(ctx context.Context, user *domain.User) (*PathFilter, error) {
+		if user.IsAdmin || user.IsSuperAdmin {
+			return AllowAllFilter(), nil
 		}
-	}
-	return set.grantsAnywhere(permission)
+		filter := &PathFilter{set: &permissionSet{defaults: defaults}, permission: permission}
+		if filter.Unrestricted() {
+			return filter, nil
+		}
+		rules, err := p.repo.ListEffectiveRules(ctx, projectID, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		filter.set.rules = rules
+		if !hasOrg || filter.Unrestricted() {
+			return filter, nil
+		}
+		// IsOrgOwner answers for the claim in its context: hand it one that
+		// holds this account and nothing of the caller's.
+		asAccount := domain.ContextWithClaim(ctx, domain.Claims{UserID: user.ID})
+		if filter.set.orgOwner, err = p.orgs.IsOrgOwner(asAccount, orgID); err != nil {
+			return nil, err
+		}
+		return filter, nil
+	}, nil
 }
 
 // Effective resolves the permission mask for a single path.
@@ -274,6 +306,15 @@ func (f *PathFilter) Allow(path string) bool {
 		return true
 	}
 	return f.set.effective(path).Has(f.permission)
+}
+
+// AllowsAny reports whether the filter's permission is held on any path, the
+// rule HasProjectAccess applies to the caller.
+func (f *PathFilter) AllowsAny() bool {
+	if f == nil {
+		return false
+	}
+	return f.all || f.set.grantsAnywhere(f.permission)
 }
 
 // CanDescend reports whether any path below dir could be allowed.

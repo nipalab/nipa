@@ -253,3 +253,30 @@ func TestName(t *testing.T) {
 		require.False(t, linkLike.MatchString(strings.ReplaceAll(Name(name), "http:\u200c//", "")), name)
 	}
 }
+
+func TestQuoteLimit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text  string
+		limit int
+		want  []string
+	}{
+		"no limit":                {strings.Repeat("x", 50), 0, []string{strings.Repeat("x", 50)}},
+		"exact":                   {"12345", 5, []string{"12345"}},
+		"exact over two lines":    {"12\n45", 5, []string{"12", "45"}},
+		"at a word":               {"one two three", 9, []string{"one two…"}},
+		"in a long word":          {strings.Repeat("ü", 100), 60, []string{strings.Repeat("ü", 60) + "…"}},
+		"no space close enough":   {"a " + strings.Repeat("b", 100), 60, []string{"a " + strings.Repeat("b", 58) + "…"}},
+		"in the second line":      {"first\nsecond line", 13, []string{"first", "second…"}},
+		"at a line break":         {"12345\nrest", 5, []string{"12345", "…"}},
+		"just after a line break": {"12345\nrest", 6, []string{"12345", "…"}},
+		"many short lines":        {strings.Repeat("a\n", 1000), 4, []string{"a", "a", "…"}},
+		"indented long word":      {"abc\n    xxxxxx", 10, []string{"abc", "    xx…"}},
+		"only indentation fits":   {"abc\n    xxxxxx", 8, []string{"abc", "…"}},
+		"indented at a word":      {"abc\n    one two", 13, []string{"abc", "    one…"}},
+		"invisible text is free":  {"\u202e12\u202c345", 5, []string{"12345"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, quoteLines(tc.text, tc.limit))
+		})
+	}
+}

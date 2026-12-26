@@ -424,3 +424,69 @@ func (mr *MockmergeRequestReviewRepositoryMockRecorder) UpsertReview(ctx, review
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertReview", reflect.TypeOf((*MockmergeRequestReviewRepository)(nil).UpsertReview), ctx, review)
 }
+
+// MockhookMergeRequestReviewGate is a mock of hookMergeRequestReviewGate interface.
+type MockhookMergeRequestReviewGate struct {
+	ctrl     *gomock.Controller
+	recorder *MockhookMergeRequestReviewGateMockRecorder
+	isgomock struct{}
+}
+
+// MockhookMergeRequestReviewGateMockRecorder is the mock recorder for MockhookMergeRequestReviewGate.
+type MockhookMergeRequestReviewGateMockRecorder struct {
+	mock *MockhookMergeRequestReviewGate
+}
+
+// NewMockhookMergeRequestReviewGate creates a new mock instance.
+func NewMockhookMergeRequestReviewGate(ctrl *gomock.Controller) *MockhookMergeRequestReviewGate {
+	mock := &MockhookMergeRequestReviewGate{ctrl: ctrl}
+	mock.recorder = &MockhookMergeRequestReviewGateMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockhookMergeRequestReviewGate) EXPECT() *MockhookMergeRequestReviewGateMockRecorder {
+	return m.recorder
+}
+
+// EmitMergeRequest mocks base method.
+func (m *MockhookMergeRequestReviewGate) EmitMergeRequest(ctx context.Context, event string, projectID snow.ID, mr *domain.MergeRequest, actor snow.ID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EmitMergeRequest", ctx, event, projectID, mr, actor)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// EmitMergeRequest indicates an expected call of EmitMergeRequest.
+func (mr_2 *MockhookMergeRequestReviewGateMockRecorder) EmitMergeRequest(ctx, event, projectID, mr, actor any) *gomock.Call {
+	mr_2.mock.ctrl.T.Helper()
+	return mr_2.mock.ctrl.RecordCallWithMethodType(mr_2.mock, "EmitMergeRequest", reflect.TypeOf((*MockhookMergeRequestReviewGate)(nil).EmitMergeRequest), ctx, event, projectID, mr, actor)
+}
+
+// EmitMergeRequestComment mocks base method.
+func (m *MockhookMergeRequestReviewGate) EmitMergeRequestComment(ctx context.Context, projectID snow.ID, mr *domain.MergeRequest, comment NotifyComment, actor snow.ID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EmitMergeRequestComment", ctx, projectID, mr, comment, actor)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// EmitMergeRequestComment indicates an expected call of EmitMergeRequestComment.
+func (mr_2 *MockhookMergeRequestReviewGateMockRecorder) EmitMergeRequestComment(ctx, projectID, mr, comment, actor any) *gomock.Call {
+	mr_2.mock.ctrl.T.Helper()
+	return mr_2.mock.ctrl.RecordCallWithMethodType(mr_2.mock, "EmitMergeRequestComment", reflect.TypeOf((*MockhookMergeRequestReviewGate)(nil).EmitMergeRequestComment), ctx, projectID, mr, comment, actor)
+}
+
+// EmitMergeRequestReview mocks base method.
+func (m *MockhookMergeRequestReviewGate) EmitMergeRequestReview(ctx context.Context, projectID snow.ID, mr *domain.MergeRequest, review *domain.MergeRequestReview, actor snow.ID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EmitMergeRequestReview", ctx, projectID, mr, review, actor)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// EmitMergeRequestReview indicates an expected call of EmitMergeRequestReview.
+func (mr_2 *MockhookMergeRequestReviewGateMockRecorder) EmitMergeRequestReview(ctx, projectID, mr, review, actor any) *gomock.Call {
+	mr_2.mock.ctrl.T.Helper()
+	return mr_2.mock.ctrl.RecordCallWithMethodType(mr_2.mock, "EmitMergeRequestReview", reflect.TypeOf((*MockhookMergeRequestReviewGate)(nil).EmitMergeRequestReview), ctx, projectID, mr, review, actor)
+}
