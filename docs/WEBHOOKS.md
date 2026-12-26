@@ -165,12 +165,35 @@ its own per-user rate-limit bucket. A project has at most 50 active tokens.
 separate and does not imply `read`; give a CI token both when it also calls the
 metadata routes.
 
+### Organization service tokens
+
+An organization owner can create one token for every project of the
+organization, including projects created later, under **Organization settings →
+Service tokens** or `POST /api/v1/orgs/{org}/service-tokens` (same body and
+response, with `org_id` instead of `project_id`). `GET
+/api/v1/orgs/{org}/service-tokens` lists the organization's own tokens and
+`DELETE /api/v1/orgs/{org}/service-tokens/{id}` revokes one. At most 50 may be
+active per organization, apart from the per-project limit.
+
+Scopes, routes and the CLI allowlist are the same as for project tokens, plus
+one route only organization tokens may call: `GET /api/v1/orgs/{org}/projects`
+(scope `read`), to discover the projects. Organization administration
+(members, groups, settings, creating projects, tokens) stays closed.
+
+The token acts as the owner who created it. It answers 403 as soon as that
+person is no longer an owner of the organization, even if they are still an
+admin of some of its projects, and 401 once their account is deleted. Before an
+owner leaves, have another owner create a replacement. Prefer a project token
+when an integration needs a single project: a leaked organization token
+exposes all of them.
+
 ### Cloning with a service token (CI)
 
 A `contents:read` token lets the `nipa` CLI clone and update its project
 without a user login. The gRPC server accepts `Bearer nipa_st_...` only on this
 allowlist (`serviceTokenRPCs` in `internal/grpc/server`), and only when the
-request's `ProjectContext` names the token's project:
+request's `ProjectContext` names the token's project (or, for an organization
+token, any project of its organization):
 
 `GetDefaultBranch`, `GetBranchByName`, `GetBranch`, `GetListBranch`,
 `ListTags`, `GetTagByName`, `GetTreeManifest`, `StreamTreeManifest`,
@@ -191,7 +214,7 @@ with "the server rejected NIPA_SERVICE_TOKEN". `nipa status` is local and works
 as usual; `nipa push` fails with the server's read-only error.
 
 ```sh
-export NIPA_SERVICE_TOKEN=nipa_st_...   # project token with contents:read
+export NIPA_SERVICE_TOKEN=nipa_st_...   # project or organization token with contents:read
 nipa clone https://nipa.example.com/acme/game game
 cd game && nipa update                  # later builds
 nipa switch --tag v1.2.0                # build a release

@@ -64,7 +64,9 @@ nipa log
 While `NIPA_SERVICE_TOKEN` is set every command sends it as the bearer token:
 nothing is prompted, refreshed or stored in the keyring, and the stored
 session (if any) is ignored. The value must start with `nipa_st_`. The token
-works only for its own project and only for reading (clone, update, switch,
+works only for its own project (an organization token, created by an org owner
+under **Organization settings → Service tokens**, for every project of the
+organization) and only for reading (clone, update, switch,
 log, diff, branch and tag listing; `status` is local); `push`, tag/branch
 writes, locks and merge-request commands fail with "service tokens are
 read-only and cannot call ...". A revoked or expired token fails with "the

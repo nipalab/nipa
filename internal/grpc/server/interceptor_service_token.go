@@ -22,7 +22,7 @@ type serviceTokenAuthenticator interface {
 	Authenticate(ctx context.Context, plaintext, orgSlug, projectSlug, scope string) (*domain.Claims, error)
 }
 
-// serviceTokenRPC describes an RPC a project service token may call: the scope
+// serviceTokenRPC describes an RPC a service token may call: the scope
 // it needs and, for a server-streaming RPC, how to allocate its single request
 // message so the interceptor can read it before the handler runs.
 type serviceTokenRPC struct {
@@ -30,11 +30,11 @@ type serviceTokenRPC struct {
 	newRequest func() proto.Message
 }
 
-// serviceTokenRPCs is the gRPC allowlist for project service tokens: the
+// serviceTokenRPCs is the gRPC allowlist for service tokens: the
 // read-only content calls `nipa clone`, `update`, `switch` (branch or tag),
 // `log`, `diff`, `branch`/`tag` listing make (`status` is local).
 // Every request names its project in a ProjectContext, which must resolve to
-// the token's project. Any other RPC (pushes, branch/tag writes, locks, merge
+// the token's project or to a project of its organization. Any other RPC (pushes, branch/tag writes, locks, merge
 // requests, ...) is refused with PermissionDenied.
 var serviceTokenRPCs = map[string]serviceTokenRPC{
 	nipaSvc + "GetDefaultBranch":     {scope: domain.ServiceTokenScopeContentsRead},
@@ -61,7 +61,7 @@ func (i *Interceptor) isServiceToken(token string) bool {
 
 // serviceTokenClaims authenticates a service token for one request of method:
 // the method must be allowlisted and the request's ProjectContext must name
-// the token's project.
+// a project the token covers.
 func (i *Interceptor) serviceTokenClaims(ctx context.Context, method, token string, req any) (*domain.Claims, error) {
 	rpc, ok := serviceTokenRPCs[method]
 	if !ok {

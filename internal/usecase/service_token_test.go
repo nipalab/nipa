@@ -18,6 +18,7 @@ type serviceTokenFixture struct {
 	uc       *ServiceToken
 	repo     *MockserviceTokenRepository
 	perm     *MockpermissionUsecase
+	orgs     *MockorgAuthorizer
 	users    *MockuserLookup
 	projects *MockserviceTokenProjectResolver
 	rec      *captureRecorder
@@ -29,12 +30,13 @@ func newServiceTokenFixture(t *testing.T) serviceTokenFixture {
 	f := serviceTokenFixture{
 		repo:     NewMockserviceTokenRepository(ctrl),
 		perm:     NewMockpermissionUsecase(ctrl),
+		orgs:     NewMockorgAuthorizer(ctrl),
 		users:    NewMockuserLookup(ctrl),
 		projects: NewMockserviceTokenProjectResolver(ctrl),
 		rec:      &captureRecorder{},
 		now:      time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC),
 	}
-	f.uc = NewServiceToken(f.repo, f.perm, f.users, f.projects, newTestBranchNode(t)).WithAudit(f.rec)
+	f.uc = NewServiceToken(f.repo, f.perm, f.orgs, f.users, f.projects, newTestBranchNode(t)).WithAudit(f.rec)
 	f.uc.now = func() time.Time { return f.now }
 	return f
 }
@@ -171,6 +173,9 @@ func TestServiceToken_ListAndRevoke(t *testing.T) {
 
 func (f serviceTokenFixture) token(plaintext string, tok *domain.ServiceToken, err error) {
 	f.repo.EXPECT().GetByHash(gomock.Any(), hashServiceToken(plaintext)).Return(tok, err)
+	if domain.IsErrorNotFound(err) {
+		f.repo.EXPECT().GetOrgTokenByHash(gomock.Any(), hashServiceToken(plaintext)).Return(nil, err)
+	}
 }
 
 func TestServiceToken_Authenticate(t *testing.T) {
@@ -333,4 +338,173 @@ func TestServiceToken_AuthenticateRejects(t *testing.T) {
 	f.admin(false)
 	_, err = f.uc.Authenticate(ctx, plain, "acme", "rocket", "read")
 	require.Equal(t, 403, code(err), "a creator who lost admin cannot use the token")
+}
+
+func (f serviceTokenFixture) owner(ok bool, err error) {
+	f.orgs.EXPECT().IsOrgOwner(gomock.Any(), snow.ID(5)).Return(ok, err)
+}
+
+func TestServiceToken_CreateForOrg(t *testing.T) {
+	f := newServiceTokenFixture(t)
+	ctx := permissionCtx(7)
+	input := ServiceTokenInput{Name: " Jenkins ", Scopes: []string{"contents:read", "read"}}
+
+	_, _, err := f.uc.CreateForOrg(context.Background(), 5, input)
+	require.True(t, domain.IsErrorNoPermission(err), "no claim")
+	f.owner(false, nil)
+	_, _, err = f.uc.CreateForOrg(ctx, 5, input)
+	require.True(t, domain.IsErrorNoPermission(err))
+	boom := errors.New("boom")
+	f.owner(false, boom)
+	_, _, err = f.uc.CreateForOrg(ctx, 5, input)
+	require.ErrorIs(t, err, boom)
+
+	many := make([]*domain.ServiceToken, maxServiceTokensActive)
+	for i := range many {
+		many[i] = &domain.ServiceToken{OrgID: 5}
+	}
+	f.owner(true, nil)
+	f.repo.EXPECT().LockOrg(gomock.Any(), snow.ID(5)).Return(nil)
+	f.repo.EXPECT().ListByOrg(gomock.Any(), snow.ID(5)).Return(many, nil)
+	_, _, err = f.uc.CreateForOrg(ctx, 5, input)
+	require.ErrorContains(t, err, "per organization")
+	require.Empty(t, f.rec.entries)
+
+	f.owner(true, nil)
+	f.repo.EXPECT().LockOrg(gomock.Any(), snow.ID(5)).Return(nil)
+	f.repo.EXPECT().ListByOrg(gomock.Any(), snow.ID(5)).Return(nil, nil)
+	f.repo.EXPECT().CreateForOrg(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, tok domain.ServiceToken) (*domain.ServiceToken, error) {
+		return &tok, nil
+	})
+	created, plaintext, err := f.uc.CreateForOrg(ctx, 5, input)
+	require.NoError(t, err)
+	require.True(t, created.IsOrgToken())
+	require.Equal(t, snow.ID(5), created.OrgID)
+	require.Zero(t, created.ProjectID)
+	require.Equal(t, "Jenkins", created.Name)
+	require.Equal(t, snow.ID(7), created.CreatedBy)
+	require.Equal(t, hashServiceToken(plaintext), created.TokenHash)
+
+	entry := f.rec.only(t)
+	require.Equal(t, domain.AuditServiceTokenCreated, entry.Action)
+	require.Equal(t, snow.ID(5), *entry.OrgID)
+	require.Nil(t, entry.ProjectID)
+}
+
+func TestServiceToken_ListAndRevokeForOrg(t *testing.T) {
+	f := newServiceTokenFixture(t)
+	ctx := permissionCtx(7)
+
+	f.owner(false, nil)
+	_, err := f.uc.ListForOrg(ctx, 5)
+	require.True(t, domain.IsErrorNoPermission(err))
+	f.owner(false, nil)
+	_, err = f.uc.RevokeForOrg(ctx, 5, 3)
+	require.True(t, domain.IsErrorNoPermission(err))
+
+	f.owner(true, nil)
+	f.repo.EXPECT().ListByOrg(gomock.Any(), snow.ID(5)).Return([]*domain.ServiceToken{{ID: 3, OrgID: 5}}, nil)
+	list, err := f.uc.ListForOrg(ctx, 5)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+
+	f.owner(true, nil)
+	f.repo.EXPECT().RevokeForOrg(gomock.Any(), snow.ID(5), snow.ID(4), f.now).Return(nil, domain.NewErrorRecordNotFound())
+	_, err = f.uc.RevokeForOrg(ctx, 5, 4)
+	require.ErrorContains(t, err, "service token not found")
+
+	f.owner(true, nil)
+	f.repo.EXPECT().RevokeForOrg(gomock.Any(), snow.ID(5), snow.ID(3), f.now).Return(&domain.ServiceToken{ID: 3, OrgID: 5, RevokedAt: &f.now}, nil)
+	_, err = f.uc.RevokeForOrg(ctx, 5, 3)
+	require.NoError(t, err)
+	entry := f.rec.only(t)
+	require.Equal(t, domain.AuditServiceTokenRevoked, entry.Action)
+	require.Equal(t, snow.ID(5), *entry.OrgID)
+}
+
+func TestServiceToken_AuthenticateOrgToken(t *testing.T) {
+	f := newServiceTokenFixture(t)
+	ctx := context.Background()
+	const plain = "nipa_st_abcdef"
+	boom := errors.New("boom")
+	tok := &domain.ServiceToken{ID: 9, OrgID: 5, CreatedBy: 7, Scopes: []string{"read"}}
+	lookup := func() {
+		f.repo.EXPECT().GetByHash(gomock.Any(), hashServiceToken(plain)).Return(nil, domain.NewErrorRecordNotFound())
+		f.repo.EXPECT().GetOrgTokenByHash(gomock.Any(), hashServiceToken(plain)).Return(tok, nil)
+	}
+	resolve := func(orgID, projectID snow.ID) {
+		f.projects.EXPECT().ResolveBySlug(gomock.Any(), "acme", "rocket").Return(&domain.Organization{ID: orgID}, &domain.Project{ID: projectID}, nil)
+	}
+	creator := func() {
+		f.users.EXPECT().GetByID(gomock.Any(), snow.ID(7)).Return(&domain.User{ID: 7, EmailVerified: true}, nil)
+	}
+	code := func(err error) int {
+		var domErr *domain.Error
+		require.ErrorAs(t, err, &domErr)
+		return domErr.Code
+	}
+
+	for _, projectID := range []snow.ID{1, 2} {
+		lookup()
+		resolve(5, projectID)
+		creator()
+		f.orgs.EXPECT().IsOrgOwner(gomock.Any(), snow.ID(5)).DoAndReturn(func(ctx context.Context, _ snow.ID) (bool, error) {
+			claim, ok := domain.ClaimFromContext(ctx)
+			require.True(t, ok)
+			require.Equal(t, snow.ID(7), claim.UserID, "ownership is checked for the creator")
+			return true, nil
+		})
+		f.repo.EXPECT().TouchOrgLastUsed(gomock.Any(), snow.ID(9), f.now).Return(nil)
+		claims, err := f.uc.Authenticate(ctx, plain, "acme", "rocket", "read")
+		require.NoError(t, err)
+		require.Equal(t, snow.ID(7), claims.UserID)
+		require.Equal(t, snow.ID(9), claims.ServiceTokenID)
+	}
+
+	lookup()
+	f.projects.EXPECT().ResolveOrg(gomock.Any(), "acme").Return(&domain.Organization{ID: 5}, nil)
+	creator()
+	f.owner(true, nil)
+	f.repo.EXPECT().TouchOrgLastUsed(gomock.Any(), snow.ID(9), f.now).Return(nil)
+	_, err := f.uc.Authenticate(ctx, plain, "acme", "", "read")
+	require.NoError(t, err, "an organization request")
+
+	lookup()
+	resolve(6, 1)
+	_, err = f.uc.Authenticate(ctx, plain, "acme", "rocket", "read")
+	require.Equal(t, 403, code(err), "a project of another organization")
+
+	lookup()
+	f.projects.EXPECT().ResolveOrg(gomock.Any(), "other").Return(&domain.Organization{ID: 6}, nil)
+	_, err = f.uc.Authenticate(ctx, plain, "other", "", "read")
+	require.Equal(t, 403, code(err))
+
+	lookup()
+	f.projects.EXPECT().ResolveOrg(gomock.Any(), "gone").Return(nil, domain.NewErrorNotFound("org"))
+	_, err = f.uc.Authenticate(ctx, plain, "gone", "", "read")
+	require.Equal(t, 403, code(err))
+
+	lookup()
+	resolve(5, 1)
+	_, err = f.uc.Authenticate(ctx, plain, "acme", "rocket", "contents:read")
+	require.Equal(t, 403, code(err), "scopes apply")
+
+	lookup()
+	resolve(5, 1)
+	creator()
+	f.owner(false, nil)
+	_, err = f.uc.Authenticate(ctx, plain, "acme", "rocket", "read")
+	require.Equal(t, 403, code(err))
+	require.ErrorContains(t, err, "no longer an organization owner")
+
+	lookup()
+	resolve(5, 1)
+	creator()
+	f.owner(false, boom)
+	_, err = f.uc.Authenticate(ctx, plain, "acme", "rocket", "read")
+	require.ErrorIs(t, err, boom)
+
+	f.token(plain, &domain.ServiceToken{ID: 3, ProjectID: 1, CreatedBy: 7, Scopes: []string{"read"}}, nil)
+	_, err = f.uc.Authenticate(ctx, plain, "acme", "", "read")
+	require.Equal(t, 403, code(err), "a project token cannot make organization requests")
 }

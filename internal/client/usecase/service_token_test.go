@@ -74,5 +74,5 @@ func TestAuth_MakeSureLoggedInWithServiceToken(t *testing.T) {
 	var domErr *domain.Error
 	require.ErrorAs(t, err, &domErr)
 	require.Equal(t, 400, domErr.Code)
-	require.Contains(t, err.Error(), ServiceTokenEnv+" must hold a project service token")
+	require.Contains(t, err.Error(), ServiceTokenEnv+" must hold a service token")
 }

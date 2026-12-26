@@ -937,6 +937,22 @@ export function revokeServiceToken(org: string, project: string, id: string): Pr
   return apiJson(`${projectBase(org, project)}/service-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+function orgServiceTokens(org: string): string {
+  return `/api/v1/orgs/${encodeURIComponent(org)}/service-tokens`
+}
+
+export function listOrgServiceTokens(org: string): Promise<ServiceTokenResponse[]> {
+  return apiJson(orgServiceTokens(org))
+}
+
+export function createOrgServiceToken(org: string, input: CreateServiceTokenInput): Promise<ServiceTokenResponse> {
+  return apiJson(orgServiceTokens(org), { method: 'POST', body: JSON.stringify(input) })
+}
+
+export function revokeOrgServiceToken(org: string, id: string): Promise<ServiceTokenResponse> {
+  return apiJson(`${orgServiceTokens(org)}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export function getCommitContains(
   org: string,
   project: string,

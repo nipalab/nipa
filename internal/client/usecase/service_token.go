@@ -7,12 +7,12 @@ import (
 	serverDomain "github.com/nipalab/nipa/internal/domain"
 )
 
-// ServiceTokenEnv names the environment variable that holds a project service
-// token (nipa_st_...). When it is set the CLI sends that token as the bearer
+// ServiceTokenEnv names the environment variable that holds a project or
+// organization service token (nipa_st_...). When it is set the CLI sends that token as the bearer
 // for every call, never logs in, refreshes or prompts, and never stores it, so
 // CI can clone and update a project headlessly. The server only accepts it on
-// the read-only clone/update RPCs of the token's project (scope
-// contents:read).
+// the read-only clone/update RPCs of the projects the token
+// covers (scope contents:read).
 const ServiceTokenEnv = "NIPA_SERVICE_TOKEN"
 
 // envServiceToken returns the service token from the environment, or "".
@@ -27,7 +27,7 @@ func envServiceToken(getenv func(string) string) string {
 // (a pasted JWT or password) before anything is sent.
 func checkServiceToken(token string) error {
 	if !strings.HasPrefix(token, serverDomain.ServiceTokenPrefix) {
-		return domain.NewUserError(ServiceTokenEnv + " must hold a project service token (" + serverDomain.ServiceTokenPrefix + "...)")
+		return domain.NewUserError(ServiceTokenEnv + " must hold a service token (" + serverDomain.ServiceTokenPrefix + "...)")
 	}
 	return nil
 }

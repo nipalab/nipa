@@ -69,14 +69,73 @@ func (h *Handler) RevokeServiceToken(appCtx http.AppContext) {
 	_ = appCtx.WriteJson(nethttp.StatusOK, toServiceTokenResponse(revoked, ""))
 }
 
+func (h *Handler) ListOrgServiceTokens(appCtx http.AppContext) {
+	org, err := h.resolveOrg(appCtx)
+	if err != nil {
+		appCtx.HandleError(err)
+		return
+	}
+	tokens, err := h.useCase.ServiceToken().ListForOrg(appCtx.Context(), org.ID)
+	if err != nil {
+		appCtx.HandleError(err)
+		return
+	}
+	resp := make([]model.ServiceTokenResponse, 0, len(tokens))
+	for _, token := range tokens {
+		resp = append(resp, toServiceTokenResponse(token, ""))
+	}
+	_ = appCtx.WriteJson(nethttp.StatusOK, resp)
+}
+
+func (h *Handler) CreateOrgServiceToken(appCtx http.AppContext) {
+	org, err := h.resolveOrg(appCtx)
+	if err != nil {
+		appCtx.HandleError(err)
+		return
+	}
+	body := &model.CreateServiceTokenRequest{}
+	if err := appCtx.ReadJson(body); err != nil {
+		appCtx.HandleError(err)
+		return
+	}
+	created, plaintext, err := h.useCase.ServiceToken().CreateForOrg(appCtx.Context(), org.ID, usecase.ServiceTokenInput{
+		Name:      body.Name,
+		Scopes:    body.Scopes,
+		ExpiresAt: body.ExpiresAt,
+	})
+	if err != nil {
+		appCtx.HandleError(err)
+		return
+	}
+	_ = appCtx.WriteJson(nethttp.StatusOK, toServiceTokenResponse(created, plaintext))
+}
+
+func (h *Handler) RevokeOrgServiceToken(appCtx http.AppContext) {
+	org, err := h.resolveOrg(appCtx)
+	if err != nil {
+		appCtx.HandleError(err)
+		return
+	}
+	id, err := parseID(appCtx.PathParameter("id"), "service token")
+	if err != nil {
+		appCtx.HandleError(err)
+		return
+	}
+	revoked, err := h.useCase.ServiceToken().RevokeForOrg(appCtx.Context(), org.ID, id)
+	if err != nil {
+		appCtx.HandleError(err)
+		return
+	}
+	_ = appCtx.WriteJson(nethttp.StatusOK, toServiceTokenResponse(revoked, ""))
+}
+
 func toServiceTokenResponse(token *domain.ServiceToken, plaintext string) model.ServiceTokenResponse {
 	scopes := token.Scopes
 	if scopes == nil {
 		scopes = []string{}
 	}
-	return model.ServiceTokenResponse{
+	resp := model.ServiceTokenResponse{
 		ID:         token.ID.Base36(),
-		ProjectID:  token.ProjectID.Base36(),
 		Name:       token.Name,
 		Hint:       token.Hint,
 		Scopes:     scopes,
@@ -87,4 +146,10 @@ func toServiceTokenResponse(token *domain.ServiceToken, plaintext string) model.
 		CreatedAt:  token.CreatedAt,
 		Token:      plaintext,
 	}
+	if token.IsOrgToken() {
+		resp.OrgID = token.OrgID.Base36()
+	} else {
+		resp.ProjectID = token.ProjectID.Base36()
+	}
+	return resp
 }

@@ -32,13 +32,16 @@ func IsValidServiceTokenScope(scope string) bool {
 	return slices.Contains(ServiceTokenScopes, scope)
 }
 
-// ServiceToken is a project-scoped credential for integrations. It acts with
-// the permissions of the admin who created it, limited to its project and
-// scopes. Only the SHA-256 of the token is stored; Hint keeps the first
+// ServiceToken is a credential for integrations. A project token (ProjectID
+// set) acts with the permissions of the project admin who created it, limited
+// to that project; an organization token (OrgID set) acts with the permissions
+// of the org owner who created it on every project of the organization. Both
+// are limited to their scopes. Only the SHA-256 of the token is stored; Hint keeps the first
 // characters so admins can tell tokens apart.
 type ServiceToken struct {
 	ID         snow.ID    `json:"id"`
-	ProjectID  snow.ID    `json:"project_id"`
+	ProjectID  snow.ID    `json:"project_id,omitempty"`
+	OrgID      snow.ID    `json:"org_id,omitempty"`
 	Name       string     `json:"name"`
 	TokenHash  string     `json:"-"`
 	Hint       string     `json:"hint"`
@@ -48,6 +51,11 @@ type ServiceToken struct {
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// IsOrgToken reports whether the token covers a whole organization.
+func (t *ServiceToken) IsOrgToken() bool {
+	return t.OrgID != 0
 }
 
 // HasScope reports whether the token grants scope.

@@ -12,6 +12,9 @@ vi.mock('../../api/endpoints', async (importOriginal) => {
     listServiceTokens: vi.fn(async () => []),
     createServiceToken: vi.fn(),
     revokeServiceToken: vi.fn(),
+    listOrgServiceTokens: vi.fn(async () => []),
+    createOrgServiceToken: vi.fn(),
+    revokeOrgServiceToken: vi.fn(),
   }
 })
 
@@ -288,6 +291,33 @@ describe('ServiceTokenSettings', () => {
     click(button(document.querySelector('[role="alertdialog"]') as HTMLElement, 'Revoke'))
     await waitFor(() => vi.mocked(endpoints.revokeServiceToken).mock.calls.length > 0)
     expect(endpoints.revokeServiceToken).toHaveBeenCalledWith('acme', 'game', 't1')
+    act(() => root.unmount())
+  })
+
+  it('manages organization tokens without a project', async () => {
+    const orgToken = token({ project_id: undefined, org_id: 'o1' })
+    vi.mocked(endpoints.listOrgServiceTokens).mockResolvedValue([orgToken])
+    vi.mocked(endpoints.createOrgServiceToken).mockResolvedValue({ ...orgToken, token: 'nipa_st_orgsecret' })
+    vi.mocked(endpoints.revokeOrgServiceToken).mockResolvedValue(orgToken)
+    const { container, root } = await render(<ServiceTokenSettings org="acme" />)
+    await waitFor(() => container.textContent?.includes('nipa_st_abcd') ?? false)
+    expect(container.textContent).toContain('every project of this organization')
+
+    click(button(container, 'New token'))
+    await waitFor(() => nameInput() !== null)
+    expect(document.body.textContent).toContain('the projects of this organization (current and future)')
+    type(nameInput(), 'ci')
+    chooseExpiration('Never')
+    click(generate())
+    await waitFor(() => container.textContent?.includes('nipa_st_orgsecret') ?? false)
+    expect(endpoints.createOrgServiceToken).toHaveBeenCalledWith('acme', { name: 'ci', scopes: ['read'] })
+
+    click(button(container, 'Revoke'))
+    await waitFor(() => document.querySelector('[role="alertdialog"]') !== null)
+    click(button(document.querySelector('[role="alertdialog"]') as HTMLElement, 'Revoke'))
+    await waitFor(() => vi.mocked(endpoints.revokeOrgServiceToken).mock.calls.length > 0)
+    expect(endpoints.revokeOrgServiceToken).toHaveBeenCalledWith('acme', 't1')
+    expect(endpoints.listServiceTokens).not.toHaveBeenCalled()
     act(() => root.unmount())
   })
 

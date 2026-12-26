@@ -63,6 +63,7 @@ read GET /api/v1/orgs/{org}/projects/{project}/tree
 read GET /api/v1/orgs/{org}/projects/{project}/webhooks
 read GET /api/v1/orgs/{org}/projects/{project}/webhooks/{id}
 read GET /api/v1/orgs/{org}/projects/{project}/webhooks/{id}/deliveries
+read GET /api/v1/orgs/{org}/service-tokens
 read GET /api/v1/ping
 read GET /api/v1/users
 read GET /docs/api.json/
@@ -84,6 +85,7 @@ write DELETE /api/v1/orgs/{org}/projects/{project}/permissions/rules/{id}
 write DELETE /api/v1/orgs/{org}/projects/{project}/service-tokens/{id}
 write DELETE /api/v1/orgs/{org}/projects/{project}/tags/{name}
 write DELETE /api/v1/orgs/{org}/projects/{project}/webhooks/{id}
+write DELETE /api/v1/orgs/{org}/service-tokens/{id}
 write DELETE /api/v1/users/{user}
 write DELETE /api/v1/users/{user}/mfa
 write PATCH /api/v1/me
@@ -139,6 +141,7 @@ write POST /api/v1/orgs/{org}/projects/{project}/webhooks
 write POST /api/v1/orgs/{org}/projects/{project}/webhooks/{id}/deliveries/{deliveryId}/redeliver
 write POST /api/v1/orgs/{org}/projects/{project}/webhooks/{id}/rotate-secret
 write POST /api/v1/orgs/{org}/projects/{project}/webhooks/{id}/test
+write POST /api/v1/orgs/{org}/service-tokens
 write POST /api/v1/users
 write POST /api/v1/users/{user}/password
 write POST /api/webhooks/test/

@@ -58,6 +58,21 @@ func (mr *MockserviceTokenRepositoryMockRecorder) Create(ctx, token any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockserviceTokenRepository)(nil).Create), ctx, token)
 }
 
+// CreateForOrg mocks base method.
+func (m *MockserviceTokenRepository) CreateForOrg(ctx context.Context, token domain.ServiceToken) (*domain.ServiceToken, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateForOrg", ctx, token)
+	ret0, _ := ret[0].(*domain.ServiceToken)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateForOrg indicates an expected call of CreateForOrg.
+func (mr *MockserviceTokenRepositoryMockRecorder) CreateForOrg(ctx, token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateForOrg", reflect.TypeOf((*MockserviceTokenRepository)(nil).CreateForOrg), ctx, token)
+}
+
 // Get mocks base method.
 func (m *MockserviceTokenRepository) Get(ctx context.Context, projectID, id snow.ID) (*domain.ServiceToken, error) {
 	m.ctrl.T.Helper()
@@ -88,6 +103,36 @@ func (mr *MockserviceTokenRepositoryMockRecorder) GetByHash(ctx, hash any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByHash", reflect.TypeOf((*MockserviceTokenRepository)(nil).GetByHash), ctx, hash)
 }
 
+// GetOrgTokenByHash mocks base method.
+func (m *MockserviceTokenRepository) GetOrgTokenByHash(ctx context.Context, hash string) (*domain.ServiceToken, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetOrgTokenByHash", ctx, hash)
+	ret0, _ := ret[0].(*domain.ServiceToken)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetOrgTokenByHash indicates an expected call of GetOrgTokenByHash.
+func (mr *MockserviceTokenRepositoryMockRecorder) GetOrgTokenByHash(ctx, hash any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOrgTokenByHash", reflect.TypeOf((*MockserviceTokenRepository)(nil).GetOrgTokenByHash), ctx, hash)
+}
+
+// ListByOrg mocks base method.
+func (m *MockserviceTokenRepository) ListByOrg(ctx context.Context, orgID snow.ID) ([]*domain.ServiceToken, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListByOrg", ctx, orgID)
+	ret0, _ := ret[0].([]*domain.ServiceToken)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListByOrg indicates an expected call of ListByOrg.
+func (mr *MockserviceTokenRepositoryMockRecorder) ListByOrg(ctx, orgID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByOrg", reflect.TypeOf((*MockserviceTokenRepository)(nil).ListByOrg), ctx, orgID)
+}
+
 // ListByProject mocks base method.
 func (m *MockserviceTokenRepository) ListByProject(ctx context.Context, projectID snow.ID) ([]*domain.ServiceToken, error) {
 	m.ctrl.T.Helper()
@@ -101,6 +146,20 @@ func (m *MockserviceTokenRepository) ListByProject(ctx context.Context, projectI
 func (mr *MockserviceTokenRepositoryMockRecorder) ListByProject(ctx, projectID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByProject", reflect.TypeOf((*MockserviceTokenRepository)(nil).ListByProject), ctx, projectID)
+}
+
+// LockOrg mocks base method.
+func (m *MockserviceTokenRepository) LockOrg(ctx context.Context, orgID snow.ID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockOrg", ctx, orgID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// LockOrg indicates an expected call of LockOrg.
+func (mr *MockserviceTokenRepositoryMockRecorder) LockOrg(ctx, orgID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockOrg", reflect.TypeOf((*MockserviceTokenRepository)(nil).LockOrg), ctx, orgID)
 }
 
 // LockProject mocks base method.
@@ -132,6 +191,21 @@ func (mr *MockserviceTokenRepositoryMockRecorder) Revoke(ctx, projectID, id, at 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revoke", reflect.TypeOf((*MockserviceTokenRepository)(nil).Revoke), ctx, projectID, id, at)
 }
 
+// RevokeForOrg mocks base method.
+func (m *MockserviceTokenRepository) RevokeForOrg(ctx context.Context, orgID, id snow.ID, at time.Time) (*domain.ServiceToken, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RevokeForOrg", ctx, orgID, id, at)
+	ret0, _ := ret[0].(*domain.ServiceToken)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RevokeForOrg indicates an expected call of RevokeForOrg.
+func (mr *MockserviceTokenRepositoryMockRecorder) RevokeForOrg(ctx, orgID, id, at any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeForOrg", reflect.TypeOf((*MockserviceTokenRepository)(nil).RevokeForOrg), ctx, orgID, id, at)
+}
+
 // TouchLastUsed mocks base method.
 func (m *MockserviceTokenRepository) TouchLastUsed(ctx context.Context, id snow.ID, at time.Time) error {
 	m.ctrl.T.Helper()
@@ -144,6 +218,20 @@ func (m *MockserviceTokenRepository) TouchLastUsed(ctx context.Context, id snow.
 func (mr *MockserviceTokenRepositoryMockRecorder) TouchLastUsed(ctx, id, at any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TouchLastUsed", reflect.TypeOf((*MockserviceTokenRepository)(nil).TouchLastUsed), ctx, id, at)
+}
+
+// TouchOrgLastUsed mocks base method.
+func (m *MockserviceTokenRepository) TouchOrgLastUsed(ctx context.Context, id snow.ID, at time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TouchOrgLastUsed", ctx, id, at)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// TouchOrgLastUsed indicates an expected call of TouchOrgLastUsed.
+func (mr *MockserviceTokenRepositoryMockRecorder) TouchOrgLastUsed(ctx, id, at any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TouchOrgLastUsed", reflect.TypeOf((*MockserviceTokenRepository)(nil).TouchOrgLastUsed), ctx, id, at)
 }
 
 // MockserviceTokenProjectResolver is a mock of serviceTokenProjectResolver interface.
@@ -184,4 +272,19 @@ func (m *MockserviceTokenProjectResolver) ResolveBySlug(ctx context.Context, org
 func (mr *MockserviceTokenProjectResolverMockRecorder) ResolveBySlug(ctx, orgSlug, projectSlug any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveBySlug", reflect.TypeOf((*MockserviceTokenProjectResolver)(nil).ResolveBySlug), ctx, orgSlug, projectSlug)
+}
+
+// ResolveOrg mocks base method.
+func (m *MockserviceTokenProjectResolver) ResolveOrg(ctx context.Context, orgSlug string) (*domain.Organization, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveOrg", ctx, orgSlug)
+	ret0, _ := ret[0].(*domain.Organization)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveOrg indicates an expected call of ResolveOrg.
+func (mr *MockserviceTokenProjectResolverMockRecorder) ResolveOrg(ctx, orgSlug any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveOrg", reflect.TypeOf((*MockserviceTokenProjectResolver)(nil).ResolveOrg), ctx, orgSlug)
 }

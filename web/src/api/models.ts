@@ -511,7 +511,10 @@ export interface WebhookResponse {
 
 export interface ServiceTokenResponse {
   id: string
-  project_id: string
+  /** Set on project tokens. */
+  project_id?: string
+  /** Set on organization tokens. */
+  org_id?: string
   name: string
   hint: string
   scopes: string[]

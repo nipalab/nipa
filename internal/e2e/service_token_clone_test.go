@@ -78,11 +78,14 @@ func TestEndToEnd_ServiceTokenClone(t *testing.T) {
 	claims, err := uc.Auth.ValidateToken(ctx, loginResult.AccessToken)
 	require.NoError(t, err)
 	adminCtx := serverDomain.ContextWithClaim(ctx, *claims)
-	_, project, err := uc.Common.ResolveBySlug(ctx, e2eOrgSlug, e2eProjectSlug)
+	org, project, err := uc.Common.ResolveBySlug(ctx, e2eOrgSlug, e2eProjectSlug)
 	require.NoError(t, err)
 	_, contentsToken, err := uc.ServiceToken.Create(adminCtx, project.ID, serverusecase.ServiceTokenInput{Name: "jenkins", Scopes: []string{serverDomain.ServiceTokenScopeContentsRead}})
 	require.NoError(t, err)
 	_, readToken, err := uc.ServiceToken.Create(adminCtx, project.ID, serverusecase.ServiceTokenInput{Name: "metadata", Scopes: []string{serverDomain.ServiceTokenScopeRead}})
+	require.NoError(t, err)
+
+	_, orgToken, err := uc.ServiceToken.CreateForOrg(adminCtx, org.ID, serverusecase.ServiceTokenInput{Name: "org ci", Scopes: []string{serverDomain.ServiceTokenScopeContentsRead}})
 	require.NoError(t, err)
 
 	// A fresh client with an empty token store and a prompt that fails: any
@@ -101,6 +104,12 @@ func TestEndToEnd_ServiceTokenClone(t *testing.T) {
 		err := ciRepo.Clone(ctx, url, host, e2eOrgSlug, e2eProjectSlug, "", nil, filepath.Join(t.TempDir(), "denied"))
 		require.Error(t, err, "the metadata-only read scope must not clone")
 		require.Contains(t, err.Error(), "contents:read")
+	})
+
+	withServiceTokenEnv(t, orgToken, func() {
+		dir := filepath.Join(t.TempDir(), "org")
+		require.NoError(t, ciRepo.Clone(ctx, url, host, e2eOrgSlug, e2eProjectSlug, "", nil, dir))
+		assertFileContent(t, dir, "game/level.txt", "level two\n")
 	})
 
 	withServiceTokenEnv(t, contentsToken, func() {
@@ -149,6 +158,10 @@ func TestEndToEnd_ServiceTokenClone(t *testing.T) {
 	}
 	require.NoError(t, call(contentsToken, e2eOrgSlug, e2eProjectSlug))
 	require.Equal(t, codes.PermissionDenied, status.Code(call(contentsToken, e2eOrgSlug, "missing")))
+	require.NoError(t, call(orgToken, e2eOrgSlug, e2eProjectSlug))
+	require.Equal(t, codes.PermissionDenied, status.Code(call(orgToken, e2eOrgSlug, "missing")))
+	require.Equal(t, codes.PermissionDenied, status.Code(call(orgToken, "missing", e2eProjectSlug)))
+	require.Equal(t, codes.PermissionDenied, status.Code(call(orgToken, e2eOrgSlug, "")), "gRPC calls must name a project")
 	stream, err := raw.StreamTreeManifest(bearer(ctx, contentsToken), &pb.GetTreeManifestRequest{Context: &pb.ProjectContext{Org: e2eOrgSlug, Project: "missing"}, Branch: "main", Recursive: true})
 	require.NoError(t, err)
 	_, err = stream.Recv()

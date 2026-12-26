@@ -77,6 +77,7 @@ function stubOrgSettings() {
       if (path.endsWith('/orgs/sticker/groups/g1')) return jsonResponse(GROUP_DETAIL)
       if (path.endsWith('/orgs/sticker/groups')) return jsonResponse(GROUPS)
       if (path.endsWith('/orgs/sticker/members')) return jsonResponse(ORG_MEMBERS)
+      if (path.endsWith('/orgs/sticker/service-tokens')) return jsonResponse([])
       if (path.endsWith('/api/v1/orgs')) return jsonResponse(ORGS)
       return jsonResponse({ error: 'not found' }, 404)
     }),
@@ -172,6 +173,23 @@ describe('OrgSettingsPage issue tracker', () => {
     await waitForText('Connect one Jira site')
 
     expect(findButton('Connect').disabled).toBe(true)
+    act(() => root.unmount())
+  })
+})
+
+describe('OrgSettingsPage service tokens', () => {
+  it('opens the organization tokens for ?tab=tokens', async () => {
+    stubOrgSettings()
+    window.history.pushState({}, '', '/sticker/settings?tab=tokens')
+    const container = document.createElement('div')
+    container.id = 'root'
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<App />)
+    })
+    await waitForText('No active service tokens')
+    expect(document.body.textContent).toContain('including projects created later')
     act(() => root.unmount())
   })
 })

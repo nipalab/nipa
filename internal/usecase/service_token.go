@@ -33,9 +33,17 @@ type serviceTokenRepository interface {
 	LockProject(ctx context.Context, projectID snow.ID) error
 	Revoke(ctx context.Context, projectID, id snow.ID, at time.Time) (*domain.ServiceToken, error)
 	TouchLastUsed(ctx context.Context, id snow.ID, at time.Time) error
+
+	CreateForOrg(ctx context.Context, token domain.ServiceToken) (*domain.ServiceToken, error)
+	GetOrgTokenByHash(ctx context.Context, hash string) (*domain.ServiceToken, error)
+	ListByOrg(ctx context.Context, orgID snow.ID) ([]*domain.ServiceToken, error)
+	LockOrg(ctx context.Context, orgID snow.ID) error
+	RevokeForOrg(ctx context.Context, orgID, id snow.ID, at time.Time) (*domain.ServiceToken, error)
+	TouchOrgLastUsed(ctx context.Context, id snow.ID, at time.Time) error
 }
 
 type serviceTokenProjectResolver interface {
+	ResolveOrg(ctx context.Context, orgSlug string) (*domain.Organization, error)
 	ResolveBySlug(ctx context.Context, orgSlug, projectSlug string) (*domain.Organization, *domain.Project, error)
 }
 
@@ -46,12 +54,15 @@ type ServiceTokenInput struct {
 	ExpiresAt *time.Time
 }
 
-// ServiceToken manages project service tokens and authenticates requests that
-// carry one. A token acts as the project admin who created it, limited to its
-// project and scopes.
+// ServiceToken manages project and organization service tokens and
+// authenticates requests that carry one. A project token acts as the project
+// admin who created it, limited to its project and scopes; an organization
+// token acts as the org owner who created it, on every project of the
+// organization (including later ones), limited to its scopes.
 type ServiceToken struct {
 	repo     serviceTokenRepository
 	perm     permissionUsecase
+	orgs     orgAuthorizer
 	users    userLookup
 	projects serviceTokenProjectResolver
 	snowNode snow.Node
@@ -60,10 +71,11 @@ type ServiceToken struct {
 	paused   func() bool
 }
 
-func NewServiceToken(repo serviceTokenRepository, perm permissionUsecase, users userLookup, projects serviceTokenProjectResolver, snowNode snow.Node) *ServiceToken {
+func NewServiceToken(repo serviceTokenRepository, perm permissionUsecase, orgs orgAuthorizer, users userLookup, projects serviceTokenProjectResolver, snowNode snow.Node) *ServiceToken {
 	return &ServiceToken{
 		repo:     repo,
 		perm:     perm,
+		orgs:     orgs,
 		users:    users,
 		projects: projects,
 		snowNode: snowNode,
@@ -84,12 +96,73 @@ func (s *ServiceToken) WithPause(paused func() bool) *ServiceToken {
 	return s
 }
 
-// Create mints a token and returns it with the plaintext, which is shown once.
+// serviceTokenOwner is what a new token belongs to: a project or an
+// organization.
+type serviceTokenOwner struct {
+	noun   string
+	lock   func(ctx context.Context) error
+	list   func(ctx context.Context) ([]*domain.ServiceToken, error)
+	create func(ctx context.Context, token domain.ServiceToken) (*domain.ServiceToken, error)
+	audit  func(targetID string, metadata map[string]any) *domain.AuditEntry
+}
+
+// Create mints a project token and returns it with the plaintext, which is
+// shown once.
 func (s *ServiceToken) Create(ctx context.Context, projectID snow.ID, input ServiceTokenInput) (*domain.ServiceToken, string, error) {
 	claim, ok := domain.ClaimFromContext(ctx)
 	if !ok || !s.perm.AdminHasProject(ctx, projectID) {
 		return nil, "", domain.NewErrorNoPermission()
 	}
+	return s.mint(ctx, claim.UserID, input, serviceTokenOwner{
+		noun: "project",
+		lock: func(ctx context.Context) error { return s.repo.LockProject(ctx, projectID) },
+		list: func(ctx context.Context) ([]*domain.ServiceToken, error) { return s.repo.ListByProject(ctx, projectID) },
+		create: func(ctx context.Context, token domain.ServiceToken) (*domain.ServiceToken, error) {
+			token.ProjectID = projectID
+			return s.repo.Create(ctx, token)
+		},
+		audit: func(targetID string, metadata map[string]any) *domain.AuditEntry {
+			return projectAudit(domain.AuditServiceTokenCreated, projectID, domain.AuditTargetServiceToken, targetID, metadata)
+		},
+	})
+}
+
+// CreateForOrg mints an organization token (org owner) and returns it with the
+// plaintext, which is shown once.
+func (s *ServiceToken) CreateForOrg(ctx context.Context, orgID snow.ID, input ServiceTokenInput) (*domain.ServiceToken, string, error) {
+	claim, ok := domain.ClaimFromContext(ctx)
+	if !ok {
+		return nil, "", domain.NewErrorNoPermission()
+	}
+	if err := s.requireOrgOwner(ctx, orgID); err != nil {
+		return nil, "", err
+	}
+	return s.mint(ctx, claim.UserID, input, serviceTokenOwner{
+		noun: "organization",
+		lock: func(ctx context.Context) error { return s.repo.LockOrg(ctx, orgID) },
+		list: func(ctx context.Context) ([]*domain.ServiceToken, error) { return s.repo.ListByOrg(ctx, orgID) },
+		create: func(ctx context.Context, token domain.ServiceToken) (*domain.ServiceToken, error) {
+			token.OrgID = orgID
+			return s.repo.CreateForOrg(ctx, token)
+		},
+		audit: func(targetID string, metadata map[string]any) *domain.AuditEntry {
+			return orgAudit(domain.AuditServiceTokenCreated, orgID, domain.AuditTargetServiceToken, targetID, metadata)
+		},
+	})
+}
+
+func (s *ServiceToken) requireOrgOwner(ctx context.Context, orgID snow.ID) error {
+	owner, err := s.orgs.IsOrgOwner(ctx, orgID)
+	if err != nil {
+		return err
+	}
+	if !owner {
+		return domain.NewErrorNoPermission()
+	}
+	return nil
+}
+
+func (s *ServiceToken) mint(ctx context.Context, createdBy snow.ID, input ServiceTokenInput, owner serviceTokenOwner) (*domain.ServiceToken, string, error) {
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
 		return nil, "", domain.NewErrorUser("a token name is required")
@@ -110,10 +183,10 @@ func (s *ServiceToken) Create(ctx context.Context, projectID snow.ID, input Serv
 	}
 	var created *domain.ServiceToken
 	err = auditedWrite(ctx, s.audit, func(ctx context.Context) error {
-		if err := s.repo.LockProject(ctx, projectID); err != nil {
+		if err := owner.lock(ctx); err != nil {
 			return err
 		}
-		existing, err := s.repo.ListByProject(ctx, projectID)
+		existing, err := owner.list(ctx)
 		if err != nil {
 			return err
 		}
@@ -124,16 +197,15 @@ func (s *ServiceToken) Create(ctx context.Context, projectID snow.ID, input Serv
 			}
 		}
 		if active >= maxServiceTokensActive {
-			return domain.NewErrorUser(fmt.Sprintf("at most %d active service tokens are allowed per project", maxServiceTokensActive))
+			return domain.NewErrorUser(fmt.Sprintf("at most %d active service tokens are allowed per %s", maxServiceTokensActive, owner.noun))
 		}
-		created, err = s.repo.Create(ctx, domain.ServiceToken{
+		created, err = owner.create(ctx, domain.ServiceToken{
 			ID:        s.snowNode.Generate(),
-			ProjectID: projectID,
 			Name:      name,
 			TokenHash: hashServiceToken(plaintext),
 			Hint:      plaintext[:serviceTokenHintLen],
 			Scopes:    scopes,
-			CreatedBy: claim.UserID,
+			CreatedBy: createdBy,
 			ExpiresAt: input.ExpiresAt,
 		})
 		return err
@@ -142,7 +214,7 @@ func (s *ServiceToken) Create(ctx context.Context, projectID snow.ID, input Serv
 		if created.ExpiresAt != nil {
 			metadata["expires_at"] = created.ExpiresAt.UTC().Format(time.RFC3339)
 		}
-		return projectAudit(domain.AuditServiceTokenCreated, projectID, domain.AuditTargetServiceToken, created.ID.Base36(), metadata)
+		return owner.audit(created.ID.Base36(), metadata)
 	})
 	if err != nil {
 		return nil, "", err
@@ -157,21 +229,50 @@ func (s *ServiceToken) List(ctx context.Context, projectID snow.ID) ([]*domain.S
 	return s.repo.ListByProject(ctx, projectID)
 }
 
-// Revoke disables a token for good. Revoking an already revoked token is a 404.
+// ListForOrg lists the organization's own tokens, not those of its projects.
+func (s *ServiceToken) ListForOrg(ctx context.Context, orgID snow.ID) ([]*domain.ServiceToken, error) {
+	if err := s.requireOrgOwner(ctx, orgID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListByOrg(ctx, orgID)
+}
+
+// Revoke disables a project token for good. Revoking an already revoked token is a 404.
 func (s *ServiceToken) Revoke(ctx context.Context, projectID, id snow.ID) (*domain.ServiceToken, error) {
 	if !s.perm.AdminHasProject(ctx, projectID) {
 		return nil, domain.NewErrorNoPermission()
 	}
+	return s.revoke(ctx, func(ctx context.Context) (*domain.ServiceToken, error) {
+		return s.repo.Revoke(ctx, projectID, id, s.now())
+	}, func(targetID string, metadata map[string]any) *domain.AuditEntry {
+		return projectAudit(domain.AuditServiceTokenRevoked, projectID, domain.AuditTargetServiceToken, targetID, metadata)
+	})
+}
+
+// RevokeForOrg disables an organization token for good. Revoking an already
+// revoked token is a 404.
+func (s *ServiceToken) RevokeForOrg(ctx context.Context, orgID, id snow.ID) (*domain.ServiceToken, error) {
+	if err := s.requireOrgOwner(ctx, orgID); err != nil {
+		return nil, err
+	}
+	return s.revoke(ctx, func(ctx context.Context) (*domain.ServiceToken, error) {
+		return s.repo.RevokeForOrg(ctx, orgID, id, s.now())
+	}, func(targetID string, metadata map[string]any) *domain.AuditEntry {
+		return orgAudit(domain.AuditServiceTokenRevoked, orgID, domain.AuditTargetServiceToken, targetID, metadata)
+	})
+}
+
+func (s *ServiceToken) revoke(ctx context.Context, write func(ctx context.Context) (*domain.ServiceToken, error), audit func(targetID string, metadata map[string]any) *domain.AuditEntry) (*domain.ServiceToken, error) {
 	var revoked *domain.ServiceToken
 	err := auditedWrite(ctx, s.audit, func(ctx context.Context) error {
 		var err error
-		revoked, err = s.repo.Revoke(ctx, projectID, id, s.now())
+		revoked, err = write(ctx)
 		if domain.IsErrorNotFound(err) {
 			return domain.NewErrorNotFound("service token not found")
 		}
 		return err
 	}, func() *domain.AuditEntry {
-		return projectAudit(domain.AuditServiceTokenRevoked, projectID, domain.AuditTargetServiceToken, revoked.ID.Base36(), serviceTokenAuditValue(revoked))
+		return audit(revoked.ID.Base36(), serviceTokenAuditValue(revoked))
 	})
 	if err != nil {
 		return nil, err
@@ -180,16 +281,19 @@ func (s *ServiceToken) Revoke(ctx context.Context, projectID, id snow.ID) (*doma
 }
 
 // Authenticate resolves a service token for a request on the project named by
-// orgSlug/projectSlug that needs scope. It returns the claims of the admin who
-// created the token, tagged with the token id. Unknown, revoked or expired
-// tokens and inactive creators are 401; a token used outside its project or
-// scopes, or whose creator is no longer a project admin, is 403.
+// orgSlug/projectSlug that needs scope. An empty projectSlug is a request on
+// the organization itself, which only organization tokens may make. It returns
+// the claims of the user who created the token, tagged with the token id.
+// Unknown, revoked or expired tokens and inactive creators are 401; a token
+// used outside its project, organization or scopes, or whose creator is no
+// longer a project admin (project token) or org owner (organization token), is
+// 403.
 func (s *ServiceToken) Authenticate(ctx context.Context, plaintext, orgSlug, projectSlug, scope string) (*domain.Claims, error) {
 	unauthorized := domain.NewErrorUnauthorized("unauthorized access, token not valid")
 	if !strings.HasPrefix(plaintext, domain.ServiceTokenPrefix) {
 		return nil, unauthorized
 	}
-	token, err := s.repo.GetByHash(ctx, hashServiceToken(plaintext))
+	token, err := s.findByHash(ctx, hashServiceToken(plaintext))
 	if err != nil {
 		if domain.IsErrorNotFound(err) {
 			return nil, unauthorized
@@ -200,15 +304,8 @@ func (s *ServiceToken) Authenticate(ctx context.Context, plaintext, orgSlug, pro
 	if !token.Active(now) {
 		return nil, unauthorized
 	}
-	_, project, err := s.projects.ResolveBySlug(ctx, orgSlug, projectSlug)
-	if err != nil {
-		if domain.IsErrorNotFound(err) {
-			return nil, domain.NewErrorForbidden("service token is not valid for this project")
-		}
+	if err := s.checkTarget(ctx, token, orgSlug, projectSlug); err != nil {
 		return nil, err
-	}
-	if project.ID != token.ProjectID {
-		return nil, domain.NewErrorForbidden("service token is not valid for this project")
 	}
 	if !token.HasScope(scope) {
 		return nil, domain.NewErrorForbidden(fmt.Sprintf("service token lacks the %q scope", scope))
@@ -230,13 +327,81 @@ func (s *ServiceToken) Authenticate(ctx context.Context, plaintext, orgSlug, pro
 		OrgID:          []snow.ID{},
 		ServiceTokenID: token.ID,
 	}
-	if !s.perm.AdminHasProject(domain.ContextWithClaim(ctx, claims), token.ProjectID) {
-		return nil, domain.NewErrorForbidden("the service token creator is no longer a project admin")
+	if err := s.checkCreator(domain.ContextWithClaim(ctx, claims), token); err != nil {
+		return nil, err
 	}
 	if (s.paused == nil || !s.paused()) && (token.LastUsedAt == nil || now.Sub(*token.LastUsedAt) >= serviceTokenTouchEvery) {
-		_ = s.repo.TouchLastUsed(ctx, token.ID, now)
+		if token.IsOrgToken() {
+			_ = s.repo.TouchOrgLastUsed(ctx, token.ID, now)
+		} else {
+			_ = s.repo.TouchLastUsed(ctx, token.ID, now)
+		}
 	}
 	return &claims, nil
+}
+
+// findByHash looks the token up among the project tokens, then the
+// organization tokens.
+func (s *ServiceToken) findByHash(ctx context.Context, hash string) (*domain.ServiceToken, error) {
+	token, err := s.repo.GetByHash(ctx, hash)
+	if domain.IsErrorNotFound(err) {
+		return s.repo.GetOrgTokenByHash(ctx, hash)
+	}
+	return token, err
+}
+
+// checkTarget refuses a request outside the token's project or organization.
+// A missing target gets the same answer as a foreign one, so a token cannot
+// probe for names.
+func (s *ServiceToken) checkTarget(ctx context.Context, token *domain.ServiceToken, orgSlug, projectSlug string) error {
+	refused := domain.NewErrorForbidden("service token is not valid for this project")
+	var org *domain.Organization
+	var project *domain.Project
+	var err error
+	if projectSlug == "" {
+		refused = domain.NewErrorForbidden("service token is not valid for this organization")
+		if !token.IsOrgToken() {
+			return refused
+		}
+		org, err = s.projects.ResolveOrg(ctx, orgSlug)
+	} else {
+		org, project, err = s.projects.ResolveBySlug(ctx, orgSlug, projectSlug)
+	}
+	if err != nil {
+		if domain.IsErrorNotFound(err) {
+			return refused
+		}
+		return err
+	}
+	if token.IsOrgToken() {
+		if org.ID != token.OrgID {
+			return refused
+		}
+		return nil
+	}
+	if project.ID != token.ProjectID {
+		return refused
+	}
+	return nil
+}
+
+// checkCreator requires the creator, whose claims ctx carries, to still hold
+// the role that let them create the token.
+func (s *ServiceToken) checkCreator(ctx context.Context, token *domain.ServiceToken) error {
+	if !token.IsOrgToken() {
+		if !s.perm.AdminHasProject(ctx, token.ProjectID) {
+			return domain.NewErrorForbidden("the service token creator is no longer a project admin")
+		}
+		return nil
+	}
+	owner, err := s.orgs.IsOrgOwner(ctx, token.OrgID)
+	if err != nil {
+		return err
+	}
+	if !owner {
+		return domain.NewErrorForbidden("the service token creator is no longer an organization owner")
+	}
+	return nil
 }
 
 func normalizeServiceTokenScopes(raw []string) ([]string, error) {
