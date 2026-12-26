@@ -310,6 +310,11 @@ type Querier interface {
 	OrgMemberList(ctx context.Context, orgID int64) ([]OrgMemberListRow, error)
 	OrgMemberListForUser(ctx context.Context, userID int64) ([]OrgMemberListForUserRow, error)
 	OrgMemberUpsert(ctx context.Context, arg OrgMemberUpsertParams) error
+	OrgServiceTokenCreate(ctx context.Context, arg OrgServiceTokenCreateParams) (OrgServiceToken, error)
+	OrgServiceTokenGetByHash(ctx context.Context, tokenHash string) (OrgServiceToken, error)
+	OrgServiceTokenListByOrg(ctx context.Context, orgID int64) ([]OrgServiceToken, error)
+	OrgServiceTokenRevoke(ctx context.Context, arg OrgServiceTokenRevokeParams) (OrgServiceToken, error)
+	OrgServiceTokenTouch(ctx context.Context, arg OrgServiceTokenTouchParams) error
 	PBACRuleCreate(ctx context.Context, arg PBACRuleCreateParams) (PbacRule, error)
 	PBACRuleDelete(ctx context.Context, id int64) error
 	PBACRuleDeleteByUserOrg(ctx context.Context, arg PBACRuleDeleteByUserOrgParams) error

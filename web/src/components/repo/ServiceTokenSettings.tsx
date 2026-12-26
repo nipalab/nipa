@@ -1,7 +1,14 @@
 import { useState } from 'react'
 import { Button, Checkbox, FormControl, Label, SegmentedControl, Stack, Text, TextInput } from '@primer/react'
 import { KeyIcon, PlusIcon } from '@primer/octicons-react'
-import { createServiceToken, listServiceTokens, revokeServiceToken } from '../../api/endpoints'
+import {
+  createOrgServiceToken,
+  createServiceToken,
+  listOrgServiceTokens,
+  listServiceTokens,
+  revokeOrgServiceToken,
+  revokeServiceToken,
+} from '../../api/endpoints'
 import type { CreateServiceTokenInput, ServiceTokenResponse } from '../../api/models'
 import { useAction, useAsync } from '../../hooks'
 import { useConfirmAction } from '../confirm'
@@ -87,9 +94,13 @@ const STATE_DOT: Record<TokenState, string> = {
   revoked: 'var(--fgColor-muted)',
 }
 
-export function ServiceTokenSettings({ org, project }: { org: string; project: string }) {
+// Without a project it manages the organization's own tokens.
+export function ServiceTokenSettings({ org, project }: { org: string; project?: string }) {
   const confirm = useConfirmAction()
-  const { data: tokens, error, loading, reload } = useAsync(() => listServiceTokens(org, project), [org, project])
+  const { data: tokens, error, loading, reload } = useAsync(
+    () => (project ? listServiceTokens(org, project) : listOrgServiceTokens(org)),
+    [org, project],
+  )
   const { run, error: actionError, clearError } = useAction()
   const [creating, setCreating] = useState(false)
   const [showInactive, setShowInactive] = useState(false)
@@ -103,7 +114,7 @@ export function ServiceTokenSettings({ org, project }: { org: string; project: s
     })
     if (!ok) return
     await run(async () => {
-      await revokeServiceToken(org, project, token.id)
+      await (project ? revokeServiceToken(org, project, token.id) : revokeOrgServiceToken(org, token.id))
       reload()
     })
   }
@@ -119,7 +130,11 @@ export function ServiceTokenSettings({ org, project }: { org: string; project: s
     <Stack direction="vertical" gap="normal">
       <SettingsCard
         title="Service tokens"
-        description="Project-scoped tokens for CI and integrations such as BugBase. A token acts as the admin who created it, limited to this project and its scopes."
+        description={
+          project
+            ? 'Project-scoped tokens for CI and integrations such as BugBase. A token acts as the admin who created it, limited to this project and its scopes.'
+            : 'Tokens for CI and integrations that work on every project of this organization, including projects created later. A token acts as the owner who created it, limited to its scopes, and stops working when that person is no longer an owner.'
+        }
         actions={
           <Button size="small" variant="primary" leadingVisual={PlusIcon} onClick={() => setCreating(true)}>
             New token
@@ -146,7 +161,7 @@ export function ServiceTokenSettings({ org, project }: { org: string; project: s
           <div className="nipa-srow-empty">
             <KeyIcon size={24} />
             <div style={{ fontWeight: 600, marginTop: 8 }}>No active service tokens</div>
-            <div>Create one to let CI or an integration talk to this project.</div>
+            <div>Create one to let CI or an integration talk to {project ? 'this project' : 'every project of this organization'}.</div>
           </div>
         )}
 
@@ -175,9 +190,10 @@ export function ServiceTokenSettings({ org, project }: { org: string; project: s
 
       {creating && (
         <CreateServiceTokenDialog
+          target={project ? 'this project' : 'the projects of this organization (current and future)'}
           onClose={() => setCreating(false)}
           onCreate={async (input) => {
-            const created = await createServiceToken(org, project, input)
+            const created = await (project ? createServiceToken(org, project, input) : createOrgServiceToken(org, input))
             if (created.token) {
               setRevealed({ name: created.name, token: created.token })
             }
@@ -252,9 +268,11 @@ function TokenRow({ token, onRevoke }: { token: ServiceTokenResponse; onRevoke?:
 }
 
 function CreateServiceTokenDialog({
+  target,
   onClose,
   onCreate,
 }: {
+  target: string
   onClose: () => void
   onCreate: (input: CreateServiceTokenInput) => Promise<void>
 }) {
@@ -337,7 +355,7 @@ function CreateServiceTokenDialog({
         <div>
           <h3>Scopes</h3>
           <Text as="p" style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--fgColor-muted)' }}>
-            The token acts as you, limited to this project and the scopes below.
+            The token acts as you, limited to {target} and the scopes below.
           </Text>
         </div>
         <div className="nipa-choices nipa-choices-wide" role="group" aria-label="Scopes">

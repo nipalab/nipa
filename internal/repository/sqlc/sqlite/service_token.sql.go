@@ -10,6 +10,167 @@ import (
 	"database/sql"
 )
 
+const orgServiceTokenCreate = `-- name: OrgServiceTokenCreate :one
+INSERT INTO org_service_tokens (id, org_id, name, token_hash, hint, scopes, created_by, expires_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+RETURNING id, org_id, name, token_hash, hint, scopes, created_by, expires_at, last_used_at, revoked_at, created_at
+`
+
+type OrgServiceTokenCreateParams struct {
+	ID        int64        `json:"id"`
+	OrgID     int64        `json:"org_id"`
+	Name      string       `json:"name"`
+	TokenHash string       `json:"token_hash"`
+	Hint      string       `json:"hint"`
+	Scopes    string       `json:"scopes"`
+	CreatedBy int64        `json:"created_by"`
+	ExpiresAt sql.NullTime `json:"expires_at"`
+}
+
+func (q *Queries) OrgServiceTokenCreate(ctx context.Context, arg OrgServiceTokenCreateParams) (OrgServiceToken, error) {
+	row := q.db.QueryRowContext(ctx, orgServiceTokenCreate,
+		arg.ID,
+		arg.OrgID,
+		arg.Name,
+		arg.TokenHash,
+		arg.Hint,
+		arg.Scopes,
+		arg.CreatedBy,
+		arg.ExpiresAt,
+	)
+	var i OrgServiceToken
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Name,
+		&i.TokenHash,
+		&i.Hint,
+		&i.Scopes,
+		&i.CreatedBy,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const orgServiceTokenGetByHash = `-- name: OrgServiceTokenGetByHash :one
+SELECT id, org_id, name, token_hash, hint, scopes, created_by, expires_at, last_used_at, revoked_at, created_at
+FROM org_service_tokens
+WHERE token_hash = ?1
+LIMIT 1
+`
+
+func (q *Queries) OrgServiceTokenGetByHash(ctx context.Context, tokenHash string) (OrgServiceToken, error) {
+	row := q.db.QueryRowContext(ctx, orgServiceTokenGetByHash, tokenHash)
+	var i OrgServiceToken
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Name,
+		&i.TokenHash,
+		&i.Hint,
+		&i.Scopes,
+		&i.CreatedBy,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const orgServiceTokenListByOrg = `-- name: OrgServiceTokenListByOrg :many
+SELECT id, org_id, name, token_hash, hint, scopes, created_by, expires_at, last_used_at, revoked_at, created_at
+FROM org_service_tokens
+WHERE org_id = ?1
+ORDER BY id DESC
+`
+
+func (q *Queries) OrgServiceTokenListByOrg(ctx context.Context, orgID int64) ([]OrgServiceToken, error) {
+	rows, err := q.db.QueryContext(ctx, orgServiceTokenListByOrg, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OrgServiceToken
+	for rows.Next() {
+		var i OrgServiceToken
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.Name,
+			&i.TokenHash,
+			&i.Hint,
+			&i.Scopes,
+			&i.CreatedBy,
+			&i.ExpiresAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const orgServiceTokenRevoke = `-- name: OrgServiceTokenRevoke :one
+UPDATE org_service_tokens
+SET revoked_at = ?1
+WHERE org_id = ?2 AND id = ?3 AND revoked_at IS NULL
+RETURNING id, org_id, name, token_hash, hint, scopes, created_by, expires_at, last_used_at, revoked_at, created_at
+`
+
+type OrgServiceTokenRevokeParams struct {
+	RevokedAt sql.NullTime `json:"revoked_at"`
+	OrgID     int64        `json:"org_id"`
+	ID        int64        `json:"id"`
+}
+
+func (q *Queries) OrgServiceTokenRevoke(ctx context.Context, arg OrgServiceTokenRevokeParams) (OrgServiceToken, error) {
+	row := q.db.QueryRowContext(ctx, orgServiceTokenRevoke, arg.RevokedAt, arg.OrgID, arg.ID)
+	var i OrgServiceToken
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Name,
+		&i.TokenHash,
+		&i.Hint,
+		&i.Scopes,
+		&i.CreatedBy,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const orgServiceTokenTouch = `-- name: OrgServiceTokenTouch :exec
+UPDATE org_service_tokens
+SET last_used_at = ?1
+WHERE id = ?2
+`
+
+type OrgServiceTokenTouchParams struct {
+	LastUsedAt sql.NullTime `json:"last_used_at"`
+	ID         int64        `json:"id"`
+}
+
+func (q *Queries) OrgServiceTokenTouch(ctx context.Context, arg OrgServiceTokenTouchParams) error {
+	_, err := q.db.ExecContext(ctx, orgServiceTokenTouch, arg.LastUsedAt, arg.ID)
+	return err
+}
+
 const serviceTokenCreate = `-- name: ServiceTokenCreate :one
 INSERT INTO project_service_tokens (id, project_id, name, token_hash, hint, scopes, created_by, expires_at)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)

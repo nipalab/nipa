@@ -415,6 +415,20 @@ type OrgMember struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type OrgServiceToken struct {
+	ID         int64        `json:"id"`
+	OrgID      int64        `json:"org_id"`
+	Name       string       `json:"name"`
+	TokenHash  string       `json:"token_hash"`
+	Hint       string       `json:"hint"`
+	Scopes     string       `json:"scopes"`
+	CreatedBy  int64        `json:"created_by"`
+	ExpiresAt  sql.NullTime `json:"expires_at"`
+	LastUsedAt sql.NullTime `json:"last_used_at"`
+	RevokedAt  sql.NullTime `json:"revoked_at"`
+	CreatedAt  time.Time    `json:"created_at"`
+}
+
 type OrgStorageDefault struct {
 	OrgID           int64     `json:"org_id"`
 	StorageServerID int64     `json:"storage_server_id"`

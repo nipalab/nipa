@@ -31,3 +31,31 @@ RETURNING *;
 UPDATE project_service_tokens
 SET last_used_at = sqlc.arg(last_used_at)
 WHERE id = sqlc.arg(id);
+
+-- name: OrgServiceTokenCreate :one
+INSERT INTO org_service_tokens (id, org_id, name, token_hash, hint, scopes, created_by, expires_at)
+VALUES (sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(name), sqlc.arg(token_hash), sqlc.arg(hint), sqlc.arg(scopes), sqlc.arg(created_by), sqlc.narg(expires_at))
+RETURNING *;
+
+-- name: OrgServiceTokenGetByHash :one
+SELECT *
+FROM org_service_tokens
+WHERE token_hash = sqlc.arg(token_hash)
+LIMIT 1;
+
+-- name: OrgServiceTokenListByOrg :many
+SELECT *
+FROM org_service_tokens
+WHERE org_id = sqlc.arg(org_id)
+ORDER BY id DESC;
+
+-- name: OrgServiceTokenRevoke :one
+UPDATE org_service_tokens
+SET revoked_at = sqlc.arg(revoked_at)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND revoked_at IS NULL
+RETURNING *;
+
+-- name: OrgServiceTokenTouch :exec
+UPDATE org_service_tokens
+SET last_used_at = sqlc.arg(last_used_at)
+WHERE id = sqlc.arg(id);

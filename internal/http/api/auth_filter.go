@@ -46,8 +46,8 @@ func (f *AuthFilter) WithTrustedProxies(proxies []netip.Prefix) *AuthFilter {
 	return f
 }
 
-// WithServiceTokens accepts project service tokens on the routes listed in
-// serviceTokenRoutes.
+// WithServiceTokens accepts project and organization service tokens on the
+// routes listed in serviceTokenRoutes.
 func (f *AuthFilter) WithServiceTokens(st serviceTokenAuthenticator) *AuthFilter {
 	f.serviceTokens = st
 	return f
@@ -96,9 +96,11 @@ func (f *AuthFilter) Auth() restful.FilterFunction {
 	}
 }
 
-// serviceTokenRoutes maps the routes a project service token may call to the
-// scope each one needs. Every other route rejects service tokens.
+// serviceTokenRoutes maps the routes a service token may call to the scope
+// each one needs. Every other route rejects service tokens. A route without
+// {project} only accepts organization tokens.
 var serviceTokenRoutes = map[string]string{
+	"GET /api/v1/orgs/{org}/projects":                                                            domain.ServiceTokenScopeRead,
 	"GET /api/v1/orgs/{org}/projects/{project}":                                                  domain.ServiceTokenScopeRead,
 	"GET /api/v1/orgs/{org}/projects/{project}/branches":                                         domain.ServiceTokenScopeRead,
 	"GET /api/v1/orgs/{org}/projects/{project}/commits":                                          domain.ServiceTokenScopeRead,

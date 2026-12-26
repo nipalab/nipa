@@ -207,7 +207,7 @@ func TestAPIRoutes(t *testing.T) {
 		check:         checkUc,
 		fileLock:      fileLockUc,
 		webhook:       usecase.NewWebhook(webhookRepo, permissionUc, userRepo, webhookDispatcher, node).WithAudit(auditUc),
-		serviceToken: usecase.NewServiceToken(sqlite.NewServiceTokenRepository(dbConn), permissionUc, userRepo,
+		serviceToken: usecase.NewServiceToken(sqlite.NewServiceTokenRepository(dbConn), permissionUc, orgUc, userRepo,
 			usecase.NewCommon(sqlite.NewOrgRepository(dbConn), sqlite.NewProjectRepository(dbConn)), node).WithAudit(auditUc).WithPause(maintSvc.Frozen),
 		emailDelivery: usecase.NewEmailDelivery(sqlite.NewEmailRepository(dbConn), permissionUc),
 		audit:         auditUc,
@@ -2255,6 +2255,69 @@ func TestAPIRoutes(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, status(http.MethodDelete, base+"/service-tokens/"+created.ID, "", aliceLogin.AccessToken))
 		require.Equal(t, http.StatusBadRequest, status(http.MethodDelete, base+"/service-tokens/!!", "", aliceLogin.AccessToken))
 		require.Equal(t, http.StatusNotFound, status(http.MethodGet, server.URL+"/api/v1/orgs/default/projects/missing/service-tokens", "", aliceLogin.AccessToken))
+	})
+
+	t.Run("organization service tokens", func(t *testing.T) {
+		superLogin, _ := loginAs(t, "nipa")
+		superTok := superLogin.AccessToken
+		orgBase := server.URL + "/api/v1/orgs/default"
+		status := func(method, url, body, bearer string) int {
+			resp := doMethod(t, method, url, body, bearer)
+			_ = resp.Body.Close()
+			return resp.StatusCode
+		}
+		user := decodeBody[model.UserResponse](t, doMethod(t, http.MethodPost, server.URL+"/api/v1/users",
+			`{"name":"orgtoken","email":"orgtoken@example.com","password":"password123"}`, superTok))
+		require.Equal(t, http.StatusOK, status(http.MethodPost, orgBase+"/members", `{"user_id":"`+user.ID+`","role":"member"}`, superTok))
+		ownerLogin, _ := loginAs(t, "orgtoken@example.com")
+		ownerTok := ownerLogin.AccessToken
+		const body = `{"name":"Jenkins","scopes":["read"]}`
+
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, orgBase+"/service-tokens", "", ownerTok), "members cannot list")
+		require.Equal(t, http.StatusForbidden, status(http.MethodPost, orgBase+"/service-tokens", body, ownerTok))
+		require.Equal(t, http.StatusOK, status(http.MethodPatch, orgBase+"/members/"+user.ID, `{"role":"owner"}`, superTok))
+
+		created := decodeBody[model.ServiceTokenResponse](t, doMethod(t, http.MethodPost, orgBase+"/service-tokens", body, ownerTok))
+		require.True(t, strings.HasPrefix(created.Token, domain.ServiceTokenPrefix))
+		require.NotEmpty(t, created.OrgID)
+		require.Empty(t, created.ProjectID)
+		require.Equal(t, http.StatusBadRequest, status(http.MethodPost, orgBase+"/service-tokens", `{"name":"x","scopes":["root"]}`, ownerTok))
+		listed := decodeBody[[]model.ServiceTokenResponse](t, doGet(t, orgBase+"/service-tokens", ownerTok))
+		require.Len(t, listed, 1)
+		require.Empty(t, listed[0].Token, "the token is shown once")
+
+		later := decodeBody[model.ProjectResponse](t, doMethod(t, http.MethodPost, orgBase+"/projects", `{"name":"Org token later","slug":"org-token-later"}`, superTok))
+		token := created.Token
+		require.Equal(t, http.StatusOK, status(http.MethodGet, orgBase+"/projects/default/branches", "", token))
+		require.Equal(t, http.StatusOK, status(http.MethodGet, orgBase+"/projects/"+later.Slug, "", token), "projects created later are covered")
+		projects := decodeBody[[]model.ProjectResponse](t, doGet(t, orgBase+"/projects", token))
+		require.GreaterOrEqual(t, len(projects), 2)
+
+		require.Equal(t, http.StatusOK, status(http.MethodPost, server.URL+"/api/v1/orgs", `{"name":"Token Other","slug":"token-other"}`, superTok))
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, server.URL+"/api/v1/orgs/token-other/projects", "", token))
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, orgBase+"/projects/default/tree", "", token), "scopes apply")
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, orgBase+"/service-tokens", "", token), "tokens cannot manage tokens")
+		require.Equal(t, http.StatusForbidden, status(http.MethodPost, orgBase+"/projects", `{"name":"x"}`, token))
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, orgBase+"/members", "", token))
+
+		projectToken := decodeBody[model.ServiceTokenResponse](t, doMethod(t, http.MethodPost, orgBase+"/projects/default/service-tokens", body, ownerTok))
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, orgBase+"/projects", "", projectToken.Token), "a project token cannot list the organization")
+		require.Equal(t, http.StatusNotFound, status(http.MethodDelete, orgBase+"/service-tokens/"+projectToken.ID, "", ownerTok))
+
+		require.Equal(t, http.StatusOK, status(http.MethodPatch, orgBase+"/members/"+user.ID, `{"role":"member"}`, superTok))
+		require.Equal(t, http.StatusForbidden, status(http.MethodGet, orgBase+"/projects/default/branches", "", token), "a demoted creator disables the token")
+		require.Equal(t, http.StatusOK, status(http.MethodPatch, orgBase+"/members/"+user.ID, `{"role":"owner"}`, superTok))
+
+		require.Equal(t, http.StatusBadRequest, status(http.MethodDelete, orgBase+"/service-tokens/!!", "", ownerTok))
+		revoked := decodeBody[model.ServiceTokenResponse](t, doMethod(t, http.MethodDelete, orgBase+"/service-tokens/"+created.ID, "", ownerTok))
+		require.NotNil(t, revoked.RevokedAt)
+		require.Equal(t, http.StatusUnauthorized, status(http.MethodGet, orgBase+"/projects/default/branches", "", token))
+		for _, m := range []string{http.MethodGet, http.MethodPost} {
+			require.Equal(t, http.StatusNotFound, status(m, server.URL+"/api/v1/orgs/missing/service-tokens", body, superTok))
+		}
+		require.Equal(t, http.StatusNotFound, status(http.MethodDelete, server.URL+"/api/v1/orgs/missing/service-tokens/"+created.ID, "", superTok))
+		require.Equal(t, http.StatusOK, status(http.MethodDelete, orgBase+"/projects/"+later.Slug, "", superTok))
+		require.Equal(t, http.StatusOK, status(http.MethodDelete, orgBase+"/members/"+user.ID, "", superTok))
 	})
 
 	t.Run("issue tracker", func(t *testing.T) {

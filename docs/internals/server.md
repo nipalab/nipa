@@ -198,6 +198,19 @@ gRPC rate limiter keys service tokens by `token:<id>` like REST. JWT
 authentication is unchanged. The client side (`NIPA_SERVICE_TOKEN`) is in
 `docs/internals/auth.md`.
 
+Organization service tokens: `org_service_tokens` (sqlite `000036`, postgres
+`000027`) mirrors the project table with `org_id`; same `nipa_st_` prefix and
+`domain.ServiceToken` (`OrgID` set, `ProjectID` zero, `IsOrgToken`).
+`CreateForOrg`/`ListForOrg`/`RevokeForOrg` need an org owner (`LockOrg`, 50
+active per org, audited with the org id) over `GET/POST
+/orgs/{org}/service-tokens` and `DELETE .../{id}`. `Authenticate` looks the
+hash up in the project table, then the org table; an org token needs the
+request's project to belong to its org and the creator to still be an org
+owner (checked uncached; project admin is not enough). An empty `projectSlug`
+means an org-level request, refused for project tokens: a `serviceTokenRoutes`
+entry without `{project}` (only `GET /orgs/{org}/projects`, scope `read`) is
+therefore org-token only. gRPC always requires a project.
+
 Flow for the issue tracker integration (plan in `docs/plans/ISSUE_TRACKER.md`;
 both editions): the pure
 `internal/issuetracker` (`Tracker` + optional `Linker`/`Unlinker`

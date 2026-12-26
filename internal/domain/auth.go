@@ -36,6 +36,6 @@ type Claims struct {
 	// second one when it was asked.
 	AuthMethods []string         `json:"amr,omitempty"`
 	AuthTime    *jwt.NumericDate `json:"auth_time,omitempty"`
-	// ServiceTokenID is set when a project service token authenticated the request.
+	// ServiceTokenID is set when a project or organization service token authenticated the request.
 	ServiceTokenID snow.ID `json:"-"`
 }

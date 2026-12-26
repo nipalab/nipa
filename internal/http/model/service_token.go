@@ -4,7 +4,8 @@ import "time"
 
 type ServiceTokenResponse struct {
 	ID         string     `json:"id"`
-	ProjectID  string     `json:"project_id"`
+	ProjectID  string     `json:"project_id,omitempty"`
+	OrgID      string     `json:"org_id,omitempty"`
 	Name       string     `json:"name"`
 	Hint       string     `json:"hint"`
 	Scopes     []string   `json:"scopes"`

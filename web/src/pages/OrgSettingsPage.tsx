@@ -19,6 +19,7 @@ import {
   DatabaseIcon,
   IssueOpenedIcon,
   KebabHorizontalIcon,
+  KeyIcon,
   PeopleIcon,
   PersonAddIcon,
   PersonIcon,
@@ -52,13 +53,14 @@ import { SettingsLayout, type SettingsNavItem } from '../components/SettingsLayo
 import StorageCard from '../components/StorageCard'
 import { DeletedProjectsCard } from '../components/DeletedProjectsCard'
 import { OrgDefaultStorageCard } from '../components/storage/OrgDefaultStorageCard'
+import { ServiceTokenSettings } from '../components/repo/ServiceTokenSettings'
 import { useByoStorage } from '../components/storage/storage'
 import { UserGroupPicker, type PickerEntry } from '../components/UserGroupPicker'
 import { EmptyState, ErrorBanner, Loading, NoPermission, Page } from '../components/ui'
 import { useAction, useAsync } from '../hooks'
 import { useOrgMembers, useOrgRole } from '../orgHooks'
 
-type OrgTab = 'members' | 'groups' | 'storage' | 'deleted' | 'issues' | 'maintenance'
+type OrgTab = 'members' | 'groups' | 'storage' | 'deleted' | 'tokens' | 'issues' | 'maintenance'
 
 function isOrgTab(value: string | null): value is OrgTab {
   return (
@@ -66,6 +68,7 @@ function isOrgTab(value: string | null): value is OrgTab {
     value === 'groups' ||
     value === 'storage' ||
     value === 'deleted' ||
+    value === 'tokens' ||
     value === 'issues' ||
     value === 'maintenance'
   )
@@ -92,6 +95,7 @@ export default function OrgSettingsPage() {
     { key: 'groups', label: 'Groups', to: `${base}?tab=groups`, icon: PeopleIcon },
     { key: 'storage', label: 'Storage', to: `${base}?tab=storage`, icon: DatabaseIcon, hidden: !hasStorage },
     { key: 'deleted', label: 'Deleted projects', to: `${base}?tab=deleted`, icon: TrashIcon },
+    { key: 'tokens', label: 'Service tokens', to: `${base}?tab=tokens`, icon: KeyIcon },
     { key: 'issues', label: 'Issue tracker', to: `${base}?tab=issues`, icon: IssueOpenedIcon },
     { key: 'maintenance', label: 'Maintenance', to: `${base}?tab=maintenance`, icon: ToolsIcon, hidden: !canMaintain },
   ]
@@ -118,6 +122,7 @@ export default function OrgSettingsPage() {
           </Stack>
         )}
         {tab === 'deleted' && <DeletedProjectsCard org={org} onRestored={reloadStorage} />}
+        {tab === 'tokens' && <ServiceTokenSettings org={org} />}
         {tab === 'issues' && <OrgIssueTrackerSettings org={org} />}
         {tab === 'maintenance' && <OrgMaintenanceTab org={org} />}
       </SettingsLayout>

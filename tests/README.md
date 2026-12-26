@@ -304,7 +304,7 @@ tests/
     admin_rest_test.go    admin REST (auth refresh/logout, users, orgs,
                           projects, branches, browser, signed chunk URLs)
     storage_quota_test.go storage quota (ee) / absent routes incl. billing
-    service_token_test.go project service tokens (scopes, checks, webhooks,
+    service_token_test.go project and organization service tokens (scopes, checks, webhooks,
                           audit tagging, expiry, creator demotion/deletion)
     maintenance_test.go   maintenance windows across CLI, nipa serve and nipa
                           mcp, frozen server, announcement emails

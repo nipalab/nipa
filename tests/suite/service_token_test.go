@@ -379,4 +379,43 @@ var _ = Describe("project service tokens", func() {
 		status, _ = tokenAPI.doRaw(http.MethodGet, p, nil)
 		Expect(status).To(Equal(http.StatusUnauthorized))
 	})
+
+	It("covers every project of the organization with an organization token until its creator stops being an owner", func() {
+		first := newProject("st-org-a")
+		seedRepo(orgSlug, first, map[string][]byte{"a.txt": []byte("a\n")}, "seed a")
+		base := "/orgs/" + orgSlug + "/service-tokens"
+
+		owner := newIdentity("st-org-owner")
+		api.do(http.MethodPost, "/orgs/"+orgSlug+"/members", map[string]any{"user_id": owner.userID, "role": "member"}, nil, true)
+		ownerAPI := newAPIClient(cli.apiURL, owner.email, owner.password)
+		status, _ := ownerAPI.doRaw(http.MethodPost, base, map[string]any{"name": "x", "scopes": []string{"read"}})
+		Expect(status).To(Equal(http.StatusForbidden), "members cannot create organization tokens")
+		api.do(http.MethodPatch, "/orgs/"+orgSlug+"/members/"+owner.userID, map[string]any{"role": "owner"}, nil, true)
+
+		var token serviceTokenJSON
+		ownerAPI.do(http.MethodPost, base, map[string]any{"name": "org ci", "scopes": []string{"read", "contents:read"}}, &token, true)
+		Expect(token.Token).To(HavePrefix("nipa_st_"))
+		Expect(token.ProjectID).To(BeEmpty())
+		later := newProject("st-org-b")
+
+		tokenAPI := newAPIClientWithToken(cli.apiURL, token.Token)
+		for _, path := range []string{projectPath(orgSlug, first), projectPath(orgSlug, first) + "/tree", projectPath(orgSlug, later), "/orgs/" + orgSlug + "/projects"} {
+			status, data := tokenAPI.doRaw(http.MethodGet, path, nil)
+			Expect(status).To(Equal(http.StatusOK), "%s: %s", path, data)
+		}
+		status, _ = tokenAPI.doRaw(http.MethodGet, base, nil)
+		Expect(status).To(Equal(http.StatusForbidden))
+		projectOnly := newAPIClientWithToken(cli.apiURL, api.createServiceToken(orgSlug, first, "project", []string{"read"}, nil).Token)
+		status, _ = projectOnly.doRaw(http.MethodGet, "/orgs/"+orgSlug+"/projects", nil)
+		Expect(status).To(Equal(http.StatusForbidden))
+
+		api.do(http.MethodPatch, "/orgs/"+orgSlug+"/members/"+owner.userID, map[string]any{"role": "member"}, nil, true)
+		status, data := tokenAPI.doRaw(http.MethodGet, projectPath(orgSlug, first), nil)
+		Expect(status).To(Equal(http.StatusForbidden))
+		Expect(errorMessage(data)).To(ContainSubstring("no longer an organization owner"))
+
+		api.do(http.MethodDelete, base+"/"+token.ID, nil, nil, true)
+		status, _ = tokenAPI.doRaw(http.MethodGet, projectPath(orgSlug, first), nil)
+		Expect(status).To(Equal(http.StatusUnauthorized))
+	})
 })
