@@ -483,11 +483,10 @@ func (i *OrgInvitation) enqueue(ctx context.Context, inviterID snow.ID, orgName,
 	if user, err := i.users.GetByID(ctx, inviterID); err == nil && strings.TrimSpace(user.Name) != "" {
 		inviter = user.Name
 	}
-	subject := fmt.Sprintf("%s invited you to join %s on Nipa", inviter, orgName)
 	// The inviter picks both names and the recipient, so the names appear only
 	// as labeled values, never as the words of the email itself.
 	rendered, err := layout.Render(layout.Email{
-		Subject:   subject,
+		Subject:   fmt.Sprintf("%s invited you to join %s on Nipa", inviter, orgName),
 		Preheader: "Open the invitation to accept or decline it.",
 		Heading:   "You're invited to join an organization on Nipa",
 		Intro: []layout.Paragraph{{
@@ -507,7 +506,7 @@ func (i *OrgInvitation) enqueue(ctx context.Context, inviterID snow.ID, orgName,
 	}
 	body, err := imail.EncodeMessage(imail.Message{
 		To:      []string{email},
-		Subject: subject,
+		Subject: rendered.Subject,
 		Text:    rendered.Text,
 		HTML:    rendered.HTML,
 	})
@@ -518,7 +517,7 @@ func (i *OrgInvitation) enqueue(ctx context.Context, inviterID snow.ID, orgName,
 		ID:            i.node.Generate(),
 		Event:         orgInvitationEvent,
 		Email:         email,
-		Subject:       subject,
+		Subject:       rendered.Subject,
 		Body:          body,
 		State:         domain.EmailDeliveryPending,
 		NextAttemptAt: &now,

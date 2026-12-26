@@ -100,7 +100,7 @@ type Item struct {
 // Email is the content of one message. Heading is required; every other part
 // is left out when empty. Values are plain text and are escaped on rendering.
 type Email struct {
-	Subject   string // for the message header; not shown in the body
+	Subject   string // not shown in the body; send Rendered.Subject
 	Preheader string
 	Heading   string
 	// Compact is for frequent notifications: a smaller heading, no greeting
@@ -119,10 +119,12 @@ type Email struct {
 	BaseURL    string   // public web UI, linked in the footer
 }
 
-// Rendered holds the two bodies of a message.
+// Rendered holds the subject, safe to use as one header line, and the two
+// bodies of a message.
 type Rendered struct {
-	Text string
-	HTML string
+	Subject string
+	Text    string
+	HTML    string
 }
 
 type view struct {
@@ -141,7 +143,7 @@ func Render(e Email) (Rendered, error) {
 	if err := htmlTemplate.Execute(&buf, v); err != nil {
 		return Rendered{}, fmt.Errorf("render email: %w", err)
 	}
-	return Rendered{Text: renderText(v), HTML: buf.String()}, nil
+	return Rendered{Subject: cleanSubject(e.Subject), Text: renderText(v), HTML: buf.String()}, nil
 }
 
 // URL joins a path to the configured base URL.
@@ -261,6 +263,14 @@ func quoteLines(text string) []string {
 // clean puts a value on one line and drops characters that could reorder or
 // hide the text around it.
 func clean(s string) string { return strings.Join(strings.Fields(cleanSpan(s)), " ") }
+
+var lineBreaks = regexp.MustCompile(`[\p{Cc}\x{2028}\x{2029}]+`)
+
+// cleanSubject changes only what clean must remove. Spaces stay as typed:
+// mail filters and conversation views compare subjects.
+func cleanSubject(s string) string {
+	return cleanSpan(lineBreaks.ReplaceAllString(s, " "))
+}
 
 // cleanSpan keeps outer spaces, which separate a span from its neighbors.
 func cleanSpan(s string) string {

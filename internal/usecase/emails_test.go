@@ -274,3 +274,54 @@ func TestLockRequestEmailQuotesTheMessage(t *testing.T) {
 	v.message = "  "
 	require.NotContains(t, lockRequestEmail(t, "https://nipa.example.com", v).Text, "wrote")
 }
+
+func TestSentEmailSubjectsAreOneCleanLine(t *testing.T) {
+	const dirty = "Harbor\r\nBcc: x@evil.example\u202e\u2028end"
+	const cleaned = "Harbor Bcc: x@evil.example end"
+	v := sampleEmailTexts()
+	v.title, v.path, v.org, v.person = dirty, dirty, dirty, dirty
+
+	for name, tc := range map[string]struct {
+		build emailBuilder
+		want  string
+	}{
+		"merge request": {mergeRequestEmail(domain.WebhookEventMRCommentCreated), "[game] New comment !42: " + cleaned},
+		"lock":          {lockRequestEmail, "[game] Release requested: " + cleaned},
+		"invitation":    {invitationEmail, cleaned + " invited you to join " + cleaned + " on Nipa"},
+		"maintenance":   {orgMaintenanceEmail(MaintenanceNoticeUpdated), "Maintenance updated: organization " + cleaned + " (acme)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The builders also check that the stored delivery has this subject.
+			require.Equal(t, tc.want, tc.build(t, "https://nipa.example.com", v).Subject)
+		})
+	}
+}
+
+func TestSentEmailSubjectsKeepOrdinaryText(t *testing.T) {
+	v := sampleEmailTexts()
+	v.title = "  Fix  <b> \"x\" & ünïcode 😀 "
+	require.Equal(t, "[game] Merge request merged !42: "+v.title,
+		mergeRequestEmail(domain.WebhookEventMRMerged)(t, "https://nipa.example.com", v).Subject)
+}
+
+func orgMaintenanceEmail(notice MaintenanceNotice) emailBuilder {
+	return maintenanceEmail(notice, func(w *domain.MaintenanceWindow) {
+		org := snow.ID(10)
+		w.OrgID, w.OrgSlug = &org, "acme"
+	})
+}
+
+func TestMaintenanceEmailDoesNotLinkTheOrganizationName(t *testing.T) {
+	v := sampleEmailTexts()
+	v.org = "evil.example"
+	for _, notice := range []MaintenanceNotice{MaintenanceNoticeScheduled, MaintenanceNoticeUpdated, MaintenanceNoticeFinished} {
+		t.Run(string(notice), func(t *testing.T) {
+			msg := orgMaintenanceEmail(notice)(t, "https://nipa.test", v)
+			require.Contains(t, msg.Subject, ": organization evil.example (acme)")
+			for _, part := range []string{msg.Text, msg.HTML} {
+				require.NotContains(t, part, "evil.example")
+				require.Contains(t, part, "organization evil.\u200cexample (acme)")
+			}
+		})
+	}
+}

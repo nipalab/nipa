@@ -415,7 +415,7 @@ func newDelivery(node snow.Node, baseURL string, m outgoingMail, now time.Time) 
 	deliveryID := node.Generate()
 	message := mail.Message{
 		To:        []string{m.to},
-		Subject:   m.content.Subject,
+		Subject:   rendered.Subject,
 		Text:      rendered.Text,
 		HTML:      rendered.HTML,
 		MessageID: fmt.Sprintf("<nipa-%s-%s-%s@%s>", m.kind, m.ref, deliveryID.Base36(), messageHost(baseURL)),
@@ -430,7 +430,7 @@ func newDelivery(node snow.Node, baseURL string, m outgoingMail, now time.Time) 
 		Event:         m.event,
 		UserID:        m.userID,
 		Email:         m.to,
-		Subject:       m.content.Subject,
+		Subject:       rendered.Subject,
 		Body:          body,
 		State:         domain.EmailDeliveryPending,
 		NextAttemptAt: &due,

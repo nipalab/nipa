@@ -124,7 +124,7 @@ func (n *EmailNotifier) Notify(ctx context.Context, event NotifyEvent) error {
 	if err != nil {
 		return err
 	}
-	subject, rendered, err := n.render(event)
+	rendered, err := n.render(event)
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func (n *EmailNotifier) Notify(ctx context.Context, event NotifyEvent) error {
 		root := n.threadRoot(event, recipient.ID)
 		msg := mail.Message{
 			To:      []string{recipient.Email},
-			Subject: subject,
+			Subject: rendered.Subject,
 			Text:    rendered.Text,
 			HTML:    rendered.HTML,
 		}
@@ -156,7 +156,7 @@ func (n *EmailNotifier) Notify(ctx context.Context, event NotifyEvent) error {
 			ProjectID:     event.ProjectID,
 			UserID:        recipient.ID,
 			Email:         recipient.Email,
-			Subject:       subject,
+			Subject:       rendered.Subject,
 			ThreadKey:     threadKey,
 			Body:          body,
 			State:         domain.EmailDeliveryPending,
@@ -307,16 +307,14 @@ var notifierCopy = map[string]struct{ subject, heading string }{
 	domain.WebhookEventMRCheckReported:   {"Status check failed", "%s reported a failed status check on merge request !%d"},
 }
 
-// render builds the subject and the bodies, which are the same for every
+// render builds the subject and bodies, which are the same for every
 // recipient of the event.
-func (n *EmailNotifier) render(event NotifyEvent) (string, layout.Rendered, error) {
+func (n *EmailNotifier) render(event NotifyEvent) (layout.Rendered, error) {
 	words := notifierCopy[event.Event]
 	mr := event.MR
 	org, project := event.Envelope.Organization.Slug, event.Envelope.Project.Slug
-	subject := fmt.Sprintf("[%s] %s !%d: %s", project, words.subject, mr.Number, mr.Title)
-
 	content := layout.Email{
-		Subject:   subject,
+		Subject:   fmt.Sprintf("[%s] %s !%d: %s", project, words.subject, mr.Number, mr.Title),
 		Preheader: fmt.Sprintf("%s in %s/%s", mr.Title, org, project),
 		Heading:   fmt.Sprintf(words.heading, actorName(event.Envelope.Actor), mr.Number),
 		Compact:   true,
@@ -336,8 +334,7 @@ func (n *EmailNotifier) render(event NotifyEvent) (string, layout.Rendered, erro
 		content.Button = &layout.Button{Label: "View merge request", URL: link}
 	}
 	n.optOutFooter(&content, "You received this email because you take part in this merge request.")
-	rendered, err := layout.Render(content)
-	return subject, rendered, err
+	return layout.Render(content)
 }
 
 // optOutFooter says why the email came and where notify_email is turned off.
@@ -402,10 +399,9 @@ func (n *EmailNotifier) NotifyLockRequest(ctx context.Context, notice LockReques
 		return nil
 	}
 	org, project := notice.Envelope.Organization.Slug, notice.Envelope.Project.Slug
-	subject := fmt.Sprintf("[%s] Release requested: %s", project, notice.Lock.Path)
 	requester := actorName(notice.Envelope.Actor)
 	content := layout.Email{
-		Subject:   subject,
+		Subject:   fmt.Sprintf("[%s] Release requested: %s", project, notice.Lock.Path),
 		Preheader: fmt.Sprintf("%s in %s/%s", notice.Lock.Path, org, project),
 		Heading:   "Lock release requested",
 		Compact:   true,
@@ -427,7 +423,7 @@ func (n *EmailNotifier) NotifyLockRequest(ctx context.Context, notice LockReques
 	deliveryID := n.node.Generate()
 	body, err := mail.EncodeMessage(mail.Message{
 		To:        []string{holder.Email},
-		Subject:   subject,
+		Subject:   rendered.Subject,
 		Text:      rendered.Text,
 		HTML:      rendered.HTML,
 		MessageID: fmt.Sprintf("<nipa-%s-%s-lockreq-%s@%s>", org, project, deliveryID.Base36(), n.messageHost()),
@@ -442,7 +438,7 @@ func (n *EmailNotifier) NotifyLockRequest(ctx context.Context, notice LockReques
 		ProjectID:     notice.ProjectID,
 		UserID:        holder.ID,
 		Email:         holder.Email,
-		Subject:       subject,
+		Subject:       rendered.Subject,
 		ThreadKey:     fmt.Sprintf("%s/%s/lock%s", org, project, notice.Lock.ID.Base36()),
 		Body:          body,
 		State:         domain.EmailDeliveryPending,

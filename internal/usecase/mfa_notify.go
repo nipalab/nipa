@@ -90,7 +90,7 @@ func (m *MFAMailer) enqueue(ctx context.Context, user *domain.User, subject, bod
 	}
 	encoded, err := imail.EncodeMessage(imail.Message{
 		To:      []string{user.Email},
-		Subject: subject,
+		Subject: rendered.Subject,
 		Text:    rendered.Text,
 		HTML:    rendered.HTML,
 	})
@@ -102,7 +102,7 @@ func (m *MFAMailer) enqueue(ctx context.Context, user *domain.User, subject, bod
 		Event:         mfaNoticeEvent,
 		UserID:        user.ID,
 		Email:         user.Email,
-		Subject:       subject,
+		Subject:       rendered.Subject,
 		Body:          encoded,
 		State:         domain.EmailDeliveryPending,
 		NextAttemptAt: &now,

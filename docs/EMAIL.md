@@ -161,8 +161,9 @@ backoff, and records `delivered`/`failed` state with the last error.
 `internal/mail/layout` renders every email Nipa sends. A caller fills one
 `layout.Email` (preheader, heading, recipient name, paragraphs, highlighted
 detail, label/value rows, a quote, one button, notes, a numbered or plain
-list, footer reason, base URL) and `layout.Render` returns the HTML and the plain-text part from that same
-value, so the two cannot drift. Values are plain text: the HTML goes through
+list, footer reason, base URL) and `layout.Render` returns the subject, the HTML and the plain-text part from
+that same value, so they cannot drift. Send and store `Rendered.Subject`: it is
+one line without control or bidi characters and otherwise unchanged. Values are plain text: the HTML goes through
 `html/template`, line breaks and bidi controls are removed, and a recipient
 name that looks like a link is left out of the greeting. The markup
 (`email.html.tmpl`) is table based with inline styles and no images, fonts or

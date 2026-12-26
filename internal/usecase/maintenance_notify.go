@@ -56,7 +56,7 @@ func (m *MaintenanceEmailer) Announce(ctx context.Context, a MaintenanceAnnounce
 		return 0, err
 	}
 	now := m.now()
-	subject, rendered, err := m.render(a, now)
+	rendered, err := m.render(a, now)
 	if err != nil {
 		return 0, err
 	}
@@ -65,7 +65,7 @@ func (m *MaintenanceEmailer) Announce(ctx context.Context, a MaintenanceAnnounce
 	for _, r := range recipients {
 		id := m.node.Generate()
 		root := fmt.Sprintf("<nipa-maintenance-%s-%s@%s>", a.Window.ID.Base36(), r.UserID.Base36(), host)
-		msg := imail.Message{To: []string{r.Email}, Subject: subject, Text: rendered.Text, HTML: rendered.HTML, MessageID: root}
+		msg := imail.Message{To: []string{r.Email}, Subject: rendered.Subject, Text: rendered.Text, HTML: rendered.HTML, MessageID: root}
 		if _, ok := seen[r.UserID]; ok {
 			msg.MessageID = fmt.Sprintf("<nipa-maintenance-%s-%s-%s@%s>", a.Window.ID.Base36(), r.UserID.Base36(), id.Base36(), host)
 			msg.InReplyTo = root
@@ -81,7 +81,7 @@ func (m *MaintenanceEmailer) Announce(ctx context.Context, a MaintenanceAnnounce
 			ProjectID:     projectID,
 			UserID:        r.UserID,
 			Email:         r.Email,
-			Subject:       subject,
+			Subject:       rendered.Subject,
 			ThreadKey:     threadKey,
 			Body:          body,
 			State:         domain.EmailDeliveryPending,
@@ -122,9 +122,10 @@ var maintenanceModeTexts = map[string]struct{ name, effect string }{
 	string(maintenance.Frozen):   {"Frozen while the database is moved", "During maintenance, signed-in sessions can still read; signing in and every change are refused."},
 }
 
-func (m *MaintenanceEmailer) render(a MaintenanceAnnouncement, now time.Time) (string, layout.Rendered, error) {
+func (m *MaintenanceEmailer) render(a MaintenanceAnnouncement, now time.Time) (layout.Rendered, error) {
 	w := a.Window
-	scope := maintenanceScopeText(a)
+	subjectScope := maintenanceScopeText(w, a.OrgName)
+	scope := maintenanceScopeText(w, layout.Name(a.OrgName))
 	content := layout.Email{
 		Compact: true,
 		Quote:   &layout.Quote{Label: "Message", Text: w.Message},
@@ -133,16 +134,16 @@ func (m *MaintenanceEmailer) render(a MaintenanceAnnouncement, now time.Time) (s
 	}
 	switch {
 	case a.Notice == MaintenanceNoticeFinished:
-		content.Subject = "Maintenance finished: " + scope
+		content.Subject = "Maintenance finished: " + subjectScope
 		content.Heading = "Maintenance has ended"
 	case a.Notice == MaintenanceNoticeUpdated:
-		content.Subject = "Maintenance updated: " + scope
+		content.Subject = "Maintenance updated: " + subjectScope
 		content.Heading = "Maintenance was updated"
 	case !w.StartsAt.After(now):
-		content.Subject = "Maintenance started: " + scope
+		content.Subject = "Maintenance started: " + subjectScope
 		content.Heading = "Maintenance has started"
 	default:
-		content.Subject = "Maintenance scheduled: " + scope
+		content.Subject = "Maintenance scheduled: " + subjectScope
 		content.Heading = "Maintenance is scheduled"
 	}
 	content.Preheader = "This applies to " + scope + "."
@@ -171,8 +172,7 @@ func (m *MaintenanceEmailer) render(a MaintenanceAnnouncement, now time.Time) (s
 	if link := m.link(w); link != "" {
 		content.Button = &layout.Button{Label: "Open Nipa", URL: link}
 	}
-	rendered, err := layout.Render(content)
-	return content.Subject, rendered, err
+	return layout.Render(content)
 }
 
 // maintenanceReason mirrors how the recipients of each scope are chosen.
@@ -187,14 +187,13 @@ func maintenanceReason(w domain.MaintenanceWindow) string {
 	}
 }
 
-func maintenanceScopeText(a MaintenanceAnnouncement) string {
-	w := a.Window
+func maintenanceScopeText(w domain.MaintenanceWindow, orgName string) string {
 	switch {
 	case w.ProjectID != nil:
 		return fmt.Sprintf("project %s/%s", w.OrgSlug, w.ProjectSlug)
 	case w.OrgID != nil:
-		if a.OrgName != "" && a.OrgName != w.OrgSlug {
-			return fmt.Sprintf("organization %s (%s)", a.OrgName, w.OrgSlug)
+		if orgName != "" && orgName != w.OrgSlug {
+			return fmt.Sprintf("organization %s (%s)", orgName, w.OrgSlug)
 		}
 		return "organization " + w.OrgSlug
 	default:

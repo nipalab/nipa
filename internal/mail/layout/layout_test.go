@@ -147,6 +147,17 @@ func TestRenderWithoutUsableURL(t *testing.T) {
 	}
 }
 
+func TestRenderCleansTheSubject(t *testing.T) {
+	for subject, want := range map[string]string{
+		"":                                 "",
+		"[game]  Two  spaces: <b> & é 😀 ":  "[game]  Two  spaces: <b> & é 😀 ",
+		"a\r\nBcc: b\tc\x00d\u2028\u2029e": "a Bcc: b c d e",
+		"\u202eevil\u2066\xff":             "evil",
+	} {
+		require.Equal(t, want, render(t, Email{Subject: subject, Heading: "h"}).Subject)
+	}
+}
+
 func TestURL(t *testing.T) {
 	require.Equal(t, "https://nipa.example.com/register", URL(" https://nipa.example.com// ", "/register"))
 	require.Equal(t, "/register", URL("", "/register"))
