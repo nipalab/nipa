@@ -278,11 +278,11 @@ func quoteLines(text string, limit int) []string {
 }
 
 // cutLine shortens a line to limit characters, at a space if one is among the
-// last few.
+// last few and has text before it: indentation is no place to cut.
 func cutLine(line string, limit int) string {
 	const near = 40
 	cut := string([]rune(line)[:limit])
-	if space := strings.LastIndexByte(cut, ' '); space >= 0 && utf8.RuneCountInString(cut[space:]) <= near {
+	if space := strings.LastIndexByte(cut, ' '); strings.TrimSpace(cut[:max(space, 0)]) != "" && utf8.RuneCountInString(cut[space:]) <= near {
 		cut = cut[:space]
 	}
 	return strings.TrimRight(cut, " ")

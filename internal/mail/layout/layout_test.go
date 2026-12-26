@@ -270,6 +270,9 @@ func TestQuoteLimit(t *testing.T) {
 		"at a line break":         {"12345\nrest", 5, []string{"12345", "…"}},
 		"just after a line break": {"12345\nrest", 6, []string{"12345", "…"}},
 		"many short lines":        {strings.Repeat("a\n", 1000), 4, []string{"a", "a", "…"}},
+		"indented long word":      {"abc\n    xxxxxx", 10, []string{"abc", "    xx…"}},
+		"only indentation fits":   {"abc\n    xxxxxx", 8, []string{"abc", "…"}},
+		"indented at a word":      {"abc\n    one two", 13, []string{"abc", "    one…"}},
 		"invisible text is free":  {"\u202e12\u202c345", 5, []string{"12345"}},
 	} {
 		t.Run(name, func(t *testing.T) {
