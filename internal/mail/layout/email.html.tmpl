@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{.Heading}}</title>
+{{outlookHead}}
+<style>
+:root { color-scheme: light dark; supported-color-schemes: light dark; }
+a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
+@media (max-width: 480px) {
+  .outer { padding: 24px 12px !important; }
+  .card { padding: 28px 22px !important; }
+  .brand, .foot { padding-left: 10px !important; padding-right: 10px !important; }
+  .title { font-size: 24px !important; line-height: 31px !important; }
+  .button, .button a { display: block !important; }
+  .button a { text-align: center !important; }
+  .button-table { width: 100% !important; }
+}
+@media (prefers-color-scheme: dark) {
+  .page { background-color: #0d1117 !important; }
+  .card { background-color: #161b22 !important; border-color: #30363d !important; }
+  .panel { background-color: #0d1117 !important; border-color: #30363d !important; }
+  .rule { border-color: #30363d !important; }
+  .quote { border-color: #4a5562 !important; }
+  .ink { color: #e6edf3 !important; }
+  .muted { color: #9da7b3 !important; }
+  .link { color: #a5b4fc !important; }
+  .number { background-color: #2b2f55 !important; color: #c7d2fe !important; }
+}
+</style>
+</head>
+<body class="page" style="margin:0;padding:0;width:100%;background-color:#f6f8fa;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+{{- if .Preheader}}
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#f6f8fa;">{{.Preheader}}<span aria-hidden="true">{{previewPadding}}</span></div>
+{{- end}}
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f6f8fa" style="width:100%;background-color:#f6f8fa;">
+<tr>
+<td class="outer" align="center" style="padding:40px 16px;">
+{{outlookOpen}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;text-align:left;">
+
+<tr>
+<td class="brand" style="padding:0 4px 20px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td aria-hidden="true" width="30" height="30" align="center" valign="middle" bgcolor="#4f46e5" style="width:30px;height:30px;background-color:#4f46e5;border-radius:7px;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:30px;font-weight:700;">N</td>
+<td class="ink" valign="middle" style="padding-left:10px;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:19px;line-height:30px;font-weight:700;letter-spacing:-0.2px;">Nipa</td>
+</tr>
+</table>
+</td>
+</tr>
+
+<tr>
+<td class="card" bgcolor="#ffffff" style="padding:40px;background-color:#ffffff;border:1px solid #d0d7de;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<h1 class="{{if not .Compact}}title {{end}}ink" style="margin:0 0 {{if .Compact}}14{{else}}20{{end}}px;color:#1f2328;{{if .Compact}}font-size:21px;line-height:28px;font-weight:700;letter-spacing:-0.2px;{{else}}font-size:27px;line-height:34px;font-weight:700;letter-spacing:-0.4px;{{end}}word-break:break-word;">{{.Heading}}</h1>
+{{- if .Greeting}}
+<p class="ink" style="margin:0 0 16px;color:#1f2328;font-size:16px;line-height:25px;word-break:break-word;">{{.Greeting}}</p>
+{{- end}}
+{{- range .Intro}}
+<p class="ink" style="margin:0 0 16px;color:#1f2328;font-size:16px;line-height:25px;word-break:break-word;">{{range .}}{{if .Strong}}<strong>{{.Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>
+{{- end}}
+{{- with .Detail}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:8px 0 0;">
+<tr>
+<td class="panel" bgcolor="#f6f8fa" style="padding:16px 18px;background-color:#f6f8fa;border:1px solid #d0d7de;border-radius:8px;">
+<p class="muted" style="margin:0 0 3px;color:#59636e;font-size:14px;line-height:20px;">{{.Label}}</p>
+<p class="ink" style="margin:0;color:#1f2328;font-size:17px;line-height:25px;font-weight:600;word-break:break-word;">{{.Value}}</p>
+{{- if .Note}}
+<p class="muted" style="margin:5px 0 0;color:#59636e;font-size:14px;line-height:21px;">{{.Note}}</p>
+{{- end}}
+</td>
+</tr>
+</table>
+{{- end}}
+{{- if .Rows}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:8px 0 0;">
+<tr>
+<td class="panel" bgcolor="#f6f8fa" style="padding:9px 18px;background-color:#f6f8fa;border:1px solid #d0d7de;border-radius:8px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
+{{- range .Rows}}
+<tr>
+<td class="muted" width="92" valign="top" style="width:92px;padding:5px 12px 5px 0;color:#59636e;font-size:14px;line-height:21px;">{{.Label}}</td>
+<td class="ink" valign="top" style="padding:5px 0;color:#1f2328;font-size:15px;line-height:21px;font-weight:600;word-break:break-word;">{{.Value}}</td>
+</tr>
+{{- end}}
+</table>
+</td>
+</tr>
+</table>
+{{- end}}
+{{- if .Quote}}
+<p class="muted" style="margin:20px 0 6px;color:#59636e;font-size:14px;line-height:20px;">{{.Quote.Label}}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
+<tr>
+<td class="quote ink" style="padding:2px 0 2px 16px;border-left:3px solid #afb8c1;color:#1f2328;font-size:16px;line-height:25px;word-break:break-word;">{{range $i, $line := .QuoteLines}}{{if $i}}<br>{{end}}{{$line}}{{end}}</td>
+</tr>
+</table>
+{{- end}}
+{{- if .Button}}
+{{- if .Link}}
+<table role="presentation" class="button-table" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0;">
+<tr>
+<td class="button" align="center" bgcolor="#4f46e5" style="background-color:#4f46e5;border-radius:8px;mso-padding-alt:14px 28px;"><a href="{{.Button.URL}}" style="display:inline-block;padding:14px 28px;border-radius:8px;background-color:#4f46e5;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:20px;font-weight:600;text-decoration:none;">{{.Button.Label}}</a></td>
+</tr>
+</table>
+{{- if not .Compact}}
+<p class="muted" style="margin:16px 0 0;color:#59636e;font-size:13px;line-height:20px;">{{.FallbackHint}}<br><a class="link" href="{{.Button.URL}}" style="color:#4f46e5;text-decoration:underline;word-break:break-all;">{{.Button.URL}}</a></p>
+{{- end}}
+{{- else}}
+<p class="ink" style="margin:24px 0 0;color:#1f2328;font-size:16px;line-height:25px;">{{.PathHint}}<br><strong style="word-break:break-all;">{{.Button.URL}}</strong></p>
+{{- end}}
+{{- end}}
+{{- range .Notes}}
+<p class="muted" style="margin:16px 0 0;color:#59636e;font-size:14px;line-height:21px;">{{.}}</p>
+{{- end}}
+{{- with .List}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:32px 0 0;">
+<tr>
+<td class="rule" colspan="2" style="padding:28px 0 0;border-top:1px solid #d0d7de;">
+<h2 class="ink" style="margin:0;color:#1f2328;font-size:17px;line-height:24px;font-weight:700;">{{.Title}}</h2>
+</td>
+</tr>
+{{- $numbered := .Numbered}}
+{{- range $i, $item := .Items}}
+<tr>
+{{- if $numbered}}
+<td width="42" valign="top" style="width:42px;padding:18px 0 0;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td class="number" width="28" height="28" align="center" valign="middle" bgcolor="#eef2ff" style="width:28px;height:28px;background-color:#eef2ff;border-radius:14px;color:#4338ca;font-size:14px;line-height:28px;font-weight:700;">{{inc $i}}</td>
+</tr>
+</table>
+</td>
+<td valign="top" style="padding:18px 0 0;">
+{{- else}}
+<td colspan="2" valign="top" style="padding:16px 0 0;">
+{{- end}}
+<p class="ink" style="margin:0;color:#1f2328;font-size:16px;line-height:24px;font-weight:600;">{{$item.Title}}</p>
+<p class="muted" style="margin:2px 0 0;color:#59636e;font-size:15px;line-height:23px;">{{$item.Text}}</p>
+</td>
+</tr>
+{{- end}}
+</table>
+{{- end}}
+</td>
+</tr>
+
+<tr>
+<td class="foot" style="padding:22px 4px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+{{- range .Footer}}
+<p class="muted" style="margin:0 0 6px;color:#59636e;font-size:13px;line-height:20px;word-break:break-word;">{{.}}</p>
+{{- end}}
+{{- with .FooterLink}}
+<p class="muted" style="margin:0 0 6px;color:#59636e;font-size:13px;line-height:20px;"><a class="muted" href="{{.URL}}" style="color:#59636e;text-decoration:underline;">{{.Label}}</a></p>
+{{- end}}
+{{- if .SiteURL}}
+<p class="muted" style="margin:0;color:#59636e;font-size:13px;line-height:20px;">Nipa: <a class="muted" href="{{.SiteURL}}" style="color:#59636e;text-decoration:underline;">{{.SiteName}}</a></p>
+{{- end}}
+</td>
+</tr>
+
+</table>
+{{outlookClose}}
+</td>
+</tr>
+</table>
+</body>
+</html>

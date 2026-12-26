@@ -2,7 +2,8 @@
 
 Agent-oriented implementation notes (moved from AGENTS.md). User-facing design docs live one level up in `docs/`.
 
-Flow for email notifications (design in `docs/EMAIL.md`): `internal/mail` is
+Flow for email notifications (design in `docs/EMAIL.md`): every body
+(HTML and text) is rendered by `internal/mail/layout`, never by hand; `internal/mail` is
 the sender layer (`EMAIL_SENDER` = `smtp|sendgrid|scaleway|http|log|off`), one message
 per recipient is persisted in the `email_deliveries` outbox and
 `mail.Dispatcher` claims due rows, retries with exponential backoff
@@ -85,6 +86,8 @@ email per address, social sign-up redirects with `oauth_error=waitlisted`),
 and super admins page `GET /admin/waitlist`, delete entries and
 `POST /admin/waitlist/notify` the oldest unnotified addresses without an
 account (allowlisted while invite-only, then emailed a `/register` link).
+The copy of these emails, the confirmation and the "already have an account" notice is in
+`ee/registration/emails.go`, rendered to HTML and text by `internal/mail/layout` (`docs/EMAIL.md`).
 Both flows end on the SPA `/onboarding` step
 (workspace name + editable URL slug → existing `POST /orgs`); the public SPA pages `/register`,
 `/verify` and `/oauth/callback` plus the profile "Connected accounts" card do

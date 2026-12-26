@@ -156,6 +156,38 @@ request that landed the change. A background dispatcher claims due rows,
 sends them through the configured sender with bounded retries and exponential
 backoff, and records `delivered`/`failed` state with the last error.
 
+## Layout
+
+`internal/mail/layout` renders every email Nipa sends. A caller fills one
+`layout.Email` (preheader, heading, recipient name, paragraphs, highlighted
+detail, label/value rows, a quote, one button, notes, a numbered or plain
+list, footer reason, base URL) and `layout.Render` returns the subject, the HTML and the plain-text part from
+that same value, so they cannot drift. Send and store `Rendered.Subject`: it is
+one line without control or bidi characters and otherwise unchanged. Values are plain text: the HTML goes through
+`html/template`, line breaks and bidi controls are removed, and a recipient
+name that looks like a link is left out of the greeting. The markup
+(`email.html.tmpl`) is table based with inline styles and no images, fonts or
+scripts, follows the reader's dark mode, and stays far below Gmail's 102 KB
+clipping limit.
+
+`Compact` is the style of frequent notifications: a smaller heading, no
+greeting and no fallback link. Text people wrote (a lock request message, a
+maintenance message) goes in `Quote`, which keeps its line breaks. Names that
+their owner chooses freely (people, organizations) go through `layout.Name`,
+which shortens very long ones and adds invisible non-joiners so that mail
+clients do not turn a name such as `evil.example` into a link; do not use it for
+paths, which readers copy. Merge request and maintenance emails are rendered
+once per event and stored once per recipient, about 11 KB each.
+
+The onboarding copy is in `ee/registration/emails.go`; the other emails are
+built next to their usecase in `internal/usecase`. To look at the rendered
+emails in a browser:
+
+```sh
+mkdir -p /tmp/nipa-email
+NIPA_EMAIL_PREVIEW_DIR=/tmp/nipa-email go test -count=1 -run "TestSentEmails$|TestOnboardingEmails$" ./internal/usecase ./ee/registration
+```
+
 ## Notifications
 
 A lock release request (`lock.release_requested`) emails only the lock holder

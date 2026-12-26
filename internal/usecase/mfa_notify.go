@@ -2,13 +2,11 @@ package usecase
 
 import (
 	"context"
-	"fmt"
-	"html"
-	"strings"
 	"time"
 
 	"github.com/nipalab/nipa/internal/domain"
 	imail "github.com/nipalab/nipa/internal/mail"
+	"github.com/nipalab/nipa/internal/mail/layout"
 	"github.com/nipalab/nipa/internal/obs"
 	"github.com/nipalab/nipa/internal/snow"
 )
@@ -68,27 +66,43 @@ func (m *MFAMailer) NotifyMFA(ctx context.Context, user *domain.User, notice str
 }
 
 func (m *MFAMailer) enqueue(ctx context.Context, user *domain.User, subject, body string) error {
-	link := strings.TrimRight(m.baseURL, "/") + "/settings/profile?tab=security"
+	now := m.now()
 	warning := "If this was not you, change your password and contact your administrator."
-	plain := fmt.Sprintf("%s\n\nReview your security settings:\n\n%s\n\n%s\n", body, link, warning)
-	htmlBody := fmt.Sprintf(`<p>%s</p><p><a href="%s">Review your security settings</a></p><p>%s</p>`,
-		html.EscapeString(body), html.EscapeString(link), html.EscapeString(warning))
-	encoded, err := imail.EncodeMessage(imail.Message{
-		To:      []string{user.Email},
-		Subject: subject,
-		Text:    plain,
-		HTML:    htmlBody,
+	rendered, err := layout.Render(layout.Email{
+		Subject:   subject,
+		Preheader: warning,
+		Heading:   subject,
+		Name:      user.Name,
+		Intro: []layout.Paragraph{
+			layout.Text(body),
+			{{Text: warning, Strong: true}},
+		},
+		Rows: []layout.Row{
+			{Label: "Account", Value: user.Email},
+			{Label: "Time", Value: mailTime(now)},
+		},
+		Button:  &layout.Button{Label: "Review your security settings", URL: layout.URL(m.baseURL, "/settings/profile?tab=security")},
+		Footer:  []string{"You received this email because it concerns the security of your Nipa account. These notices are sent even when email notifications are off."},
+		BaseURL: m.baseURL,
 	})
 	if err != nil {
 		return err
 	}
-	now := m.now()
+	encoded, err := imail.EncodeMessage(imail.Message{
+		To:      []string{user.Email},
+		Subject: rendered.Subject,
+		Text:    rendered.Text,
+		HTML:    rendered.HTML,
+	})
+	if err != nil {
+		return err
+	}
 	return m.outbox.Enqueue(ctx, []*domain.EmailDelivery{{
 		ID:            m.node.Generate(),
 		Event:         mfaNoticeEvent,
 		UserID:        user.ID,
 		Email:         user.Email,
-		Subject:       subject,
+		Subject:       rendered.Subject,
 		Body:          encoded,
 		State:         domain.EmailDeliveryPending,
 		NextAttemptAt: &now,

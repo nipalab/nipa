@@ -254,7 +254,7 @@ func TestMaintenanceCommandNotify(t *testing.T) {
 	require.Equal(t, "Maintenance scheduled: the Nipa server", rows[0].subject)
 	msg, err := mail.DecodeMessage(rows[0].body)
 	require.NoError(t, err)
-	require.Contains(t, msg.Text, "Message: backup")
+	require.Contains(t, msg.Text, "Message:\n> backup\n")
 	require.Contains(t, msg.Text, "https://nipa.example/")
 
 	out, err = runCmd(t, cfg, "set", "frozen", "--start", time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), "--notify")

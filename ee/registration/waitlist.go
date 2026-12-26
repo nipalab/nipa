@@ -3,11 +3,11 @@ package registration
 import (
 	"context"
 	"fmt"
-	"html"
 	"strings"
 	"time"
 
 	"github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/mail/layout"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/usecase"
 )
@@ -222,33 +222,18 @@ func (w *Waitlist) kickDispatcher() {
 	}
 }
 
-func greeting(name string) string {
-	if name == "" {
-		return "Hi,"
-	}
-	return "Hi " + name + ","
+// delivery renders the mail for a waitlist entry.
+func (w *Waitlist) delivery(entry *domain.WaitlistEntry, event, kind string, content layout.Email, now time.Time) (*domain.EmailDelivery, error) {
+	return newDelivery(w.node, w.baseURL, outgoingMail{
+		ref: entry.ID.Base36(), to: entry.Email, event: event, kind: kind, content: content,
+	}, now)
 }
 
 func (w *Waitlist) joinedDelivery(entry *domain.WaitlistEntry, now time.Time) (*domain.EmailDelivery, error) {
-	subject := "You're on the Nipa waitlist"
-	text := fmt.Sprintf("%s\n\nThanks for your interest in Nipa. Sign-up is by invitation only for now, so we added %s to the waitlist. We will email you as soon as you can create your account.\n\nIf you did not ask to join, you can ignore this email.\n", greeting(entry.Name), entry.Email)
-	htmlBody := fmt.Sprintf(`<p>%s</p><p>Thanks for your interest in Nipa. Sign-up is by invitation only for now, so we added <strong>%s</strong> to the waitlist. We will email you as soon as you can create your account.</p><p>If you did not ask to join, you can ignore this email.</p>`,
-		html.EscapeString(greeting(entry.Name)), html.EscapeString(entry.Email))
-	return w.delivery(entry, waitlistJoinedEvent, "waitlist", subject, text, htmlBody, now)
+	return w.delivery(entry, waitlistJoinedEvent, "waitlist", waitlistJoinedEmail(w.baseURL, entry.Name, entry.Email), now)
 }
 
 func (w *Waitlist) openDelivery(entry *domain.WaitlistEntry, now time.Time) (*domain.EmailDelivery, error) {
-	link := strings.TrimRight(strings.TrimSpace(w.baseURL), "/") + "/register"
-	subject := "You can now create your Nipa account"
-	text := fmt.Sprintf("%s\n\nGood news: you can now create your Nipa account with %s. Sign up here:\n\n%s\n", greeting(entry.Name), entry.Email, link)
-	htmlBody := fmt.Sprintf(`<p>%s</p><p>Good news: you can now create your Nipa account with <strong>%s</strong>.</p><p><a href="%s">Create your account</a></p>`,
-		html.EscapeString(greeting(entry.Name)), html.EscapeString(entry.Email), html.EscapeString(link))
-	return w.delivery(entry, waitlistOpenEvent, "waitlist-open", subject, text, htmlBody, now)
-}
-
-func (w *Waitlist) delivery(entry *domain.WaitlistEntry, event, kind, subject, text, htmlBody string, now time.Time) (*domain.EmailDelivery, error) {
-	return newDelivery(w.node, w.baseURL, outgoingMail{
-		ref: entry.ID.Base36(), to: entry.Email, event: event, kind: kind,
-		subject: subject, text: text, html: htmlBody,
-	}, now)
+	allowlisted := w.inviteOnly && w.invites != nil
+	return w.delivery(entry, waitlistOpenEvent, "waitlist-open", waitlistOpenEmail(w.baseURL, entry.Name, entry.Email, allowlisted), now)
 }

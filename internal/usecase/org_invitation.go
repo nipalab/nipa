@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"html"
 	stdmail "net/mail"
 	"net/url"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/domain"
 	imail "github.com/nipalab/nipa/internal/mail"
+	"github.com/nipalab/nipa/internal/mail/layout"
 	"github.com/nipalab/nipa/internal/ratelimit"
 	"github.com/nipalab/nipa/internal/snow"
 )
@@ -483,17 +483,32 @@ func (i *OrgInvitation) enqueue(ctx context.Context, inviterID snow.ID, orgName,
 	if user, err := i.users.GetByID(ctx, inviterID); err == nil && strings.TrimSpace(user.Name) != "" {
 		inviter = user.Name
 	}
-	link := strings.TrimRight(i.baseURL, "/") + "/invitations/" + url.PathEscape(token)
-	subject := fmt.Sprintf("%s invited you to join %s on Nipa", inviter, orgName)
-	text := fmt.Sprintf("%s invited you to join the organization %s on Nipa.\n\nOpen the invitation, signing in or creating an account with this email address (%s):\n\n%s\n\nThis link expires in 7 days. If you did not expect this invitation, you can ignore this email.\n",
-		inviter, orgName, email, link)
-	htmlBody := fmt.Sprintf(`<p>%s invited you to join the organization <strong>%s</strong> on Nipa.</p><p><a href="%s">Open the invitation</a></p><p>Sign in or create an account with this email address (%s). This link expires in 7 days. If you did not expect this invitation, you can ignore this email.</p>`,
-		html.EscapeString(inviter), html.EscapeString(orgName), html.EscapeString(link), html.EscapeString(email))
+	// The inviter picks both names and the recipient, so the names appear only
+	// as labeled values, never as the words of the email itself.
+	rendered, err := layout.Render(layout.Email{
+		Subject:   fmt.Sprintf("%s invited you to join %s on Nipa", inviter, orgName),
+		Preheader: "Open the invitation to accept or decline it.",
+		Heading:   "You're invited to join an organization on Nipa",
+		Intro: []layout.Paragraph{{
+			{Text: "Open the invitation to accept or decline it. Sign in or create an account with this email address: "}, {Text: email, Strong: true},
+		}},
+		Rows: []layout.Row{
+			{Label: "Organization", Value: layout.Name(orgName)},
+			{Label: "Invited by", Value: layout.Name(inviter)},
+		},
+		Button:  &layout.Button{Label: "Open the invitation", URL: layout.URL(i.baseURL, "/invitations/"+url.PathEscape(token))},
+		Notes:   []string{fmt.Sprintf("This link expires in %d days, on %s.", int(orgInvitationTTL.Hours()/24), mailTime(now.Add(orgInvitationTTL)))},
+		Footer:  []string{fmt.Sprintf("You received this email because %s was invited to an organization on Nipa. If you did not expect this invitation, you can ignore this email.", email)},
+		BaseURL: i.baseURL,
+	})
+	if err != nil {
+		return err
+	}
 	body, err := imail.EncodeMessage(imail.Message{
 		To:      []string{email},
-		Subject: subject,
-		Text:    text,
-		HTML:    htmlBody,
+		Subject: rendered.Subject,
+		Text:    rendered.Text,
+		HTML:    rendered.HTML,
 	})
 	if err != nil {
 		return err
@@ -502,7 +517,7 @@ func (i *OrgInvitation) enqueue(ctx context.Context, inviterID snow.ID, orgName,
 		ID:            i.node.Generate(),
 		Event:         orgInvitationEvent,
 		Email:         email,
-		Subject:       subject,
+		Subject:       rendered.Subject,
 		Body:          body,
 		State:         domain.EmailDeliveryPending,
 		NextAttemptAt: &now,

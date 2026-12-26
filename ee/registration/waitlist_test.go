@@ -297,7 +297,6 @@ func TestWaitlistDeliveryHeaders(t *testing.T) {
 	body := decodeDelivery(t, delivery)
 	require.Contains(t, body, "nipa-waitlist-open-"+snow.ID(42).Base36())
 	require.Contains(t, body, "&lt;Ann&gt;")
-	require.Equal(t, "Hi,", greeting(""))
 }
 
 func TestWaitlistRoutes(t *testing.T) {

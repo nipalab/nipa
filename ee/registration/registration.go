@@ -11,7 +11,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"html"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/mail"
+	"github.com/nipalab/nipa/internal/mail/layout"
 	"github.com/nipalab/nipa/internal/ratelimit"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/usecase"
@@ -385,27 +385,16 @@ func (r *Registration) kickDispatcher() {
 }
 
 func (r *Registration) verificationDelivery(user *domain.User, token string, now time.Time) (*domain.EmailDelivery, error) {
-	link := r.verificationURL(token)
-	subject := "Confirm your email address"
-	text := fmt.Sprintf("Hi %s,\n\nConfirm your email address and choose a password to activate your Nipa account:\n\n%s\n\nThis link expires in 72 hours. If you did not create an account, you can ignore this email.\n", user.Name, link)
-	htmlBody := fmt.Sprintf(`<p>Hi %s,</p><p>Confirm your email address and choose a password to activate your Nipa account:</p><p><a href="%s">Confirm email address</a></p><p>This link expires in 72 hours. If you did not create an account, you can ignore this email.</p>`,
-		html.EscapeString(user.Name), html.EscapeString(link))
-	return r.delivery(user, verificationEvent, "verify", subject, text, htmlBody, now)
+	return r.delivery(user, verificationEvent, "verify", verificationEmail(r.cfg.BaseURL, user.Name, user.Email, token), now)
 }
 
 func (r *Registration) existingAccountDelivery(user *domain.User, now time.Time) (*domain.EmailDelivery, error) {
-	link := strings.TrimRight(strings.TrimSpace(r.cfg.BaseURL), "/") + "/login"
-	subject := "You already have a Nipa account"
-	text := fmt.Sprintf("Hi %s,\n\nSomeone tried to create a Nipa account with this email address, which already has one. Sign in here:\n\n%s\n\nIf this was not you, you can ignore this email.\n", user.Name, link)
-	htmlBody := fmt.Sprintf(`<p>Hi %s,</p><p>Someone tried to create a Nipa account with this email address, which already has one.</p><p><a href="%s">Sign in</a></p><p>If this was not you, you can ignore this email.</p>`,
-		html.EscapeString(user.Name), html.EscapeString(link))
-	return r.delivery(user, existingAccountEvent, "existing", subject, text, htmlBody, now)
+	return r.delivery(user, existingAccountEvent, "existing", existingAccountEmail(r.cfg.BaseURL, user.Name, user.Email), now)
 }
 
-func (r *Registration) delivery(user *domain.User, event, kind, subject, text, htmlBody string, now time.Time) (*domain.EmailDelivery, error) {
+func (r *Registration) delivery(user *domain.User, event, kind string, content layout.Email, now time.Time) (*domain.EmailDelivery, error) {
 	return newDelivery(r.node, r.cfg.BaseURL, outgoingMail{
-		userID: user.ID, ref: user.ID.Base36(), to: user.Email, event: event, kind: kind,
-		subject: subject, text: text, html: htmlBody,
+		userID: user.ID, ref: user.ID.Base36(), to: user.Email, event: event, kind: kind, content: content,
 	}, now)
 }
 
@@ -415,18 +404,20 @@ type outgoingMail struct {
 	to      string
 	event   string
 	kind    string
-	subject string
-	text    string
-	html    string
+	content layout.Email
 }
 
 func newDelivery(node snow.Node, baseURL string, m outgoingMail, now time.Time) (*domain.EmailDelivery, error) {
+	rendered, err := layout.Render(m.content)
+	if err != nil {
+		return nil, domain.NewErrorInternalServer(err.Error())
+	}
 	deliveryID := node.Generate()
 	message := mail.Message{
 		To:        []string{m.to},
-		Subject:   m.subject,
-		Text:      m.text,
-		HTML:      m.html,
+		Subject:   rendered.Subject,
+		Text:      rendered.Text,
+		HTML:      rendered.HTML,
 		MessageID: fmt.Sprintf("<nipa-%s-%s-%s@%s>", m.kind, m.ref, deliveryID.Base36(), messageHost(baseURL)),
 	}
 	body, err := mail.EncodeMessage(message)
@@ -439,16 +430,11 @@ func newDelivery(node snow.Node, baseURL string, m outgoingMail, now time.Time) 
 		Event:         m.event,
 		UserID:        m.userID,
 		Email:         m.to,
-		Subject:       m.subject,
+		Subject:       rendered.Subject,
 		Body:          body,
 		State:         domain.EmailDeliveryPending,
 		NextAttemptAt: &due,
 	}, nil
-}
-
-func (r *Registration) verificationURL(token string) string {
-	base := strings.TrimRight(strings.TrimSpace(r.cfg.BaseURL), "/")
-	return base + "/verify?token=" + url.QueryEscape(token)
 }
 
 func messageHost(baseURL string) string {

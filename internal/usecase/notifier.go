@@ -3,13 +3,13 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"html"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/nipalab/nipa/internal/domain"
 	"github.com/nipalab/nipa/internal/mail"
+	"github.com/nipalab/nipa/internal/mail/layout"
 	"github.com/nipalab/nipa/internal/snow"
 	"github.com/nipalab/nipa/internal/webhook"
 )
@@ -124,16 +124,19 @@ func (n *EmailNotifier) Notify(ctx context.Context, event NotifyEvent) error {
 	if err != nil {
 		return err
 	}
-	rendered := n.render(event)
+	rendered, err := n.render(event)
+	if err != nil {
+		return err
+	}
 	deliveries := make([]*domain.EmailDelivery, 0, len(recipients))
 	for _, recipient := range recipients {
 		deliveryID := n.node.Generate()
 		root := n.threadRoot(event, recipient.ID)
 		msg := mail.Message{
 			To:      []string{recipient.Email},
-			Subject: rendered.subject,
-			Text:    rendered.text,
-			HTML:    rendered.html,
+			Subject: rendered.Subject,
+			Text:    rendered.Text,
+			HTML:    rendered.HTML,
 		}
 		if _, seen := existing[recipient.ID]; seen {
 			msg.MessageID = n.messageID(event, recipient.ID, deliveryID)
@@ -153,7 +156,7 @@ func (n *EmailNotifier) Notify(ctx context.Context, event NotifyEvent) error {
 			ProjectID:     event.ProjectID,
 			UserID:        recipient.ID,
 			Email:         recipient.Email,
-			Subject:       rendered.subject,
+			Subject:       rendered.Subject,
 			ThreadKey:     threadKey,
 			Body:          body,
 			State:         domain.EmailDeliveryPending,
@@ -289,48 +292,62 @@ func (n *EmailNotifier) commenterIDs(ctx context.Context, mr *domain.MergeReques
 	return ids, nil
 }
 
-type renderedNotification struct {
-	subject string
-	text    string
-	html    string
+// notifierCopy holds the subject prefix and the heading of each event; the
+// heading takes the actor and the merge request number.
+var notifierCopy = map[string]struct{ subject, heading string }{
+	domain.WebhookEventMRCreated:         {"Merge request opened", "%s opened merge request !%d"},
+	domain.WebhookEventMRReady:           {"Merge request ready for review", "%s marked merge request !%d ready for review"},
+	domain.WebhookEventMRReviewRequested: {"Review requested", "%s requested a review on merge request !%d"},
+	domain.WebhookEventMRReviewSubmitted: {"Review submitted", "%s reviewed merge request !%d"},
+	domain.WebhookEventMRCommentCreated:  {"New comment", "%s commented on merge request !%d"},
+	domain.WebhookEventMRSynchronized:    {"New pushes", "%s pushed to merge request !%d"},
+	domain.WebhookEventMRMerged:          {"Merge request merged", "%s merged merge request !%d"},
+	domain.WebhookEventMRClosed:          {"Merge request closed", "%s closed merge request !%d"},
+	domain.WebhookEventMRReopened:        {"Merge request reopened", "%s reopened merge request !%d"},
+	domain.WebhookEventMRCheckReported:   {"Status check failed", "%s reported a failed status check on merge request !%d"},
 }
 
-var notifierCopy = map[string]struct{ subject, action string }{
-	domain.WebhookEventMRCreated:         {subject: "Merge request opened", action: "opened"},
-	domain.WebhookEventMRReady:           {subject: "Merge request ready for review", action: "marked ready for review"},
-	domain.WebhookEventMRReviewRequested: {subject: "Review requested", action: "requested a review on"},
-	domain.WebhookEventMRReviewSubmitted: {subject: "Review submitted", action: "reviewed"},
-	domain.WebhookEventMRCommentCreated:  {subject: "New comment", action: "commented on"},
-	domain.WebhookEventMRSynchronized:    {subject: "New pushes", action: "pushed to"},
-	domain.WebhookEventMRMerged:          {subject: "Merge request merged", action: "merged"},
-	domain.WebhookEventMRClosed:          {subject: "Merge request closed", action: "closed"},
-	domain.WebhookEventMRReopened:        {subject: "Merge request reopened", action: "reopened"},
-	domain.WebhookEventMRCheckReported:   {subject: "Status check failed", action: "reported a failed status check on"},
+// render builds the subject and bodies, which are the same for every
+// recipient of the event.
+func (n *EmailNotifier) render(event NotifyEvent) (layout.Rendered, error) {
+	words := notifierCopy[event.Event]
+	mr := event.MR
+	org, project := event.Envelope.Organization.Slug, event.Envelope.Project.Slug
+	content := layout.Email{
+		Subject:   fmt.Sprintf("[%s] %s !%d: %s", project, words.subject, mr.Number, mr.Title),
+		Preheader: fmt.Sprintf("%s in %s/%s", mr.Title, org, project),
+		Heading:   fmt.Sprintf(words.heading, actorName(event.Envelope.Actor), mr.Number),
+		Compact:   true,
+		Intro:     []layout.Paragraph{{{Text: mr.Title, Strong: true}}},
+		Rows:      []layout.Row{{Label: "Project", Value: org + "/" + project}},
+		BaseURL:   n.baseURL,
+	}
+	if event.Check != nil {
+		content.Rows = append(content.Rows, layout.Row{Label: "Failed check", Value: event.Check.Name})
+	}
+	if mr.SourceBranch != "" && mr.TargetBranch != "" {
+		content.Rows = append(content.Rows,
+			layout.Row{Label: "From branch", Value: mr.SourceBranch},
+			layout.Row{Label: "Into branch", Value: mr.TargetBranch})
+	}
+	if link := n.mergeRequestURL(event); link != "" {
+		content.Button = &layout.Button{Label: "View merge request", URL: link}
+	}
+	n.optOutFooter(&content, "You received this email because you take part in this merge request.")
+	return layout.Render(content)
 }
 
-func (n *EmailNotifier) render(event NotifyEvent) renderedNotification {
-	text := notifierCopy[event.Event]
-	actor := strings.TrimSpace(event.Envelope.Actor.Username)
-	if actor == "" {
-		actor = "someone"
-	}
-	org := event.Envelope.Organization.Slug
-	project := event.Envelope.Project.Slug
-	subject := fmt.Sprintf("[%s] %s !%d: %s", project, text.subject, event.MR.Number, event.MR.Title)
-	summary := fmt.Sprintf("%s %s merge request !%d \"%s\" in %s/%s.",
-		actor, text.action, event.MR.Number, event.MR.Title, org, project)
-	link := n.mergeRequestURL(event)
+// optOutFooter says why the email came and where notify_email is turned off.
+func (n *EmailNotifier) optOutFooter(content *layout.Email, reason string) {
+	content.Footer = []string{reason + " You can turn off email notifications in your Nipa profile settings."}
+	content.FooterLink = &layout.Link{Label: "Profile settings", URL: layout.URL(n.baseURL, "/settings/profile")}
+}
 
-	plain := summary + "\n"
-	if link != "" {
-		plain += "\nView it: " + link + "\n"
+func actorName(actor webhook.Actor) string {
+	if name := layout.Name(actor.Username); name != "" {
+		return name
 	}
-	var htmlBody strings.Builder
-	fmt.Fprintf(&htmlBody, "<p>%s</p>", html.EscapeString(summary))
-	if link != "" {
-		fmt.Fprintf(&htmlBody, `<p><a href="%s">View merge request</a></p>`, html.EscapeString(link))
-	}
-	return renderedNotification{subject: subject, text: plain, html: htmlBody.String()}
+	return "Someone"
 }
 
 func (n *EmailNotifier) mergeRequestURL(event NotifyEvent) string {
@@ -381,33 +398,34 @@ func (n *EmailNotifier) NotifyLockRequest(ctx context.Context, notice LockReques
 	if holder == nil || holder.Deleted || !holder.NotifyEmail || !mail.ValidAddress(holder.Email) {
 		return nil
 	}
-	requester := strings.TrimSpace(notice.Envelope.Actor.Username)
-	if requester == "" {
-		requester = "someone"
-	}
 	org, project := notice.Envelope.Organization.Slug, notice.Envelope.Project.Slug
-	summary := fmt.Sprintf("%s asked you to release your lock on %s in %s/%s.", requester, notice.Lock.Path, org, project)
-	plain := summary + "\n"
-	if message := strings.TrimSpace(notice.Request.Message); message != "" {
-		plain += "\nThey wrote: " + message + "\n"
+	requester := actorName(notice.Envelope.Actor)
+	content := layout.Email{
+		Subject:   fmt.Sprintf("[%s] Release requested: %s", project, notice.Lock.Path),
+		Preheader: fmt.Sprintf("%s in %s/%s", notice.Lock.Path, org, project),
+		Heading:   "Lock release requested",
+		Compact:   true,
+		Intro: []layout.Paragraph{{
+			{Text: requester + " asked you to release your lock on "}, {Text: notice.Lock.Path, Strong: true}, {Text: "."},
+		}},
+		Rows:    []layout.Row{{Label: "Project", Value: org + "/" + project}},
+		Quote:   &layout.Quote{Label: requester + " wrote", Text: notice.Request.Message},
+		BaseURL: n.baseURL,
 	}
-	var htmlBody strings.Builder
-	fmt.Fprintf(&htmlBody, "<p>%s</p>", html.EscapeString(summary))
-	if message := strings.TrimSpace(notice.Request.Message); message != "" {
-		fmt.Fprintf(&htmlBody, "<p>They wrote: %s</p>", html.EscapeString(message))
+	if strings.TrimSpace(n.baseURL) != "" {
+		content.Button = &layout.Button{Label: "Open the locks", URL: layout.URL(n.baseURL, fmt.Sprintf("/%s/%s/locks", org, project))}
 	}
-	if base := strings.TrimRight(strings.TrimSpace(n.baseURL), "/"); base != "" {
-		link := fmt.Sprintf("%s/%s/%s/locks", base, org, project)
-		plain += "\nOpen the locks: " + link + "\n"
-		fmt.Fprintf(&htmlBody, `<p><a href="%s">Open the locks</a></p>`, html.EscapeString(link))
+	n.optOutFooter(&content, "You received this email because you hold this lock.")
+	rendered, err := layout.Render(content)
+	if err != nil {
+		return err
 	}
-	subject := fmt.Sprintf("[%s] Release requested: %s", project, notice.Lock.Path)
 	deliveryID := n.node.Generate()
 	body, err := mail.EncodeMessage(mail.Message{
 		To:        []string{holder.Email},
-		Subject:   subject,
-		Text:      plain,
-		HTML:      htmlBody.String(),
+		Subject:   rendered.Subject,
+		Text:      rendered.Text,
+		HTML:      rendered.HTML,
 		MessageID: fmt.Sprintf("<nipa-%s-%s-lockreq-%s@%s>", org, project, deliveryID.Base36(), n.messageHost()),
 	})
 	if err != nil {
@@ -420,7 +438,7 @@ func (n *EmailNotifier) NotifyLockRequest(ctx context.Context, notice LockReques
 		ProjectID:     notice.ProjectID,
 		UserID:        holder.ID,
 		Email:         holder.Email,
-		Subject:       subject,
+		Subject:       rendered.Subject,
 		ThreadKey:     fmt.Sprintf("%s/%s/lock%s", org, project, notice.Lock.ID.Base36()),
 		Body:          body,
 		State:         domain.EmailDeliveryPending,
