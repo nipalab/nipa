@@ -462,11 +462,8 @@ func TestResendIsSilentForUnknownAndConfirmedAccounts(t *testing.T) {
 }
 
 func TestVerificationURLUsesTheBaseURL(t *testing.T) {
-	env := newRegistrationEnv(t)
-
-	link := env.registration.verificationURL("tok en")
-	require.Equal(t, "https://nipa.example.com/verify?token=tok+en", link)
-	require.True(t, strings.HasPrefix(link, "https://nipa.example.com/verify?token="))
+	content := verificationEmail("https://nipa.example.com/", "Alice", "alice@example.com", "tok en")
+	require.Equal(t, "https://nipa.example.com/verify?token=tok+en", content.Button.URL)
 }
 
 func TestMessageHostFallsBackWithoutABaseURL(t *testing.T) {

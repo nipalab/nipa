@@ -3,13 +3,13 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"html"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/nipalab/nipa/internal/domain"
 	imail "github.com/nipalab/nipa/internal/mail"
+	"github.com/nipalab/nipa/internal/mail/layout"
 	"github.com/nipalab/nipa/internal/maintenance"
 	"github.com/nipalab/nipa/internal/snow"
 )
@@ -56,13 +56,16 @@ func (m *MaintenanceEmailer) Announce(ctx context.Context, a MaintenanceAnnounce
 		return 0, err
 	}
 	now := m.now()
-	subject, text, htmlBody := m.render(a, now)
+	subject, rendered, err := m.render(a, now)
+	if err != nil {
+		return 0, err
+	}
 	host := m.messageHost()
 	deliveries := make([]*domain.EmailDelivery, 0, len(recipients))
 	for _, r := range recipients {
 		id := m.node.Generate()
 		root := fmt.Sprintf("<nipa-maintenance-%s-%s@%s>", a.Window.ID.Base36(), r.UserID.Base36(), host)
-		msg := imail.Message{To: []string{r.Email}, Subject: subject, Text: text, HTML: htmlBody, MessageID: root}
+		msg := imail.Message{To: []string{r.Email}, Subject: subject, Text: rendered.Text, HTML: rendered.HTML, MessageID: root}
 		if _, ok := seen[r.UserID]; ok {
 			msg.MessageID = fmt.Sprintf("<nipa-maintenance-%s-%s-%s@%s>", a.Window.ID.Base36(), r.UserID.Base36(), id.Base36(), host)
 			msg.InReplyTo = root
@@ -113,59 +116,75 @@ func dedupeMaintenanceRecipients(in []domain.MaintenanceRecipient) []domain.Main
 	return out
 }
 
-var maintenanceModeTexts = map[string]string{
-	string(maintenance.ReadOnly): "Read-only. You can sign in, browse, clone and update; pushes, locks, merge requests and other changes are refused.",
-	string(maintenance.Full):     "Closed. You can sign in, but reading and changing data are refused.",
-	string(maintenance.Frozen):   "Frozen while the database is moved. Signed-in sessions can still read; signing in and every change are refused.",
+var maintenanceModeTexts = map[string]struct{ name, effect string }{
+	string(maintenance.ReadOnly): {"Read-only", "During maintenance you can sign in, browse, clone and update; pushes, locks, merge requests and other changes are refused."},
+	string(maintenance.Full):     {"Closed", "During maintenance you can sign in, but reading and changing data are refused."},
+	string(maintenance.Frozen):   {"Frozen while the database is moved", "During maintenance, signed-in sessions can still read; signing in and every change are refused."},
 }
 
-func (m *MaintenanceEmailer) render(a MaintenanceAnnouncement, now time.Time) (subject, text, htmlBody string) {
+func (m *MaintenanceEmailer) render(a MaintenanceAnnouncement, now time.Time) (string, layout.Rendered, error) {
 	w := a.Window
 	scope := maintenanceScopeText(a)
-	var lead string
+	content := layout.Email{
+		Compact: true,
+		Quote:   &layout.Quote{Label: "Message", Text: w.Message},
+		Footer:  []string{maintenanceReason(w) + " Maintenance notices are sent even when email notifications are off."},
+		BaseURL: m.baseURL,
+	}
 	switch {
 	case a.Notice == MaintenanceNoticeFinished:
-		subject = "Maintenance finished: " + scope
-		lead = fmt.Sprintf("Maintenance of %s has ended.", scope)
+		content.Subject = "Maintenance finished: " + scope
+		content.Heading = "Maintenance has ended"
 	case a.Notice == MaintenanceNoticeUpdated:
-		subject = "Maintenance updated: " + scope
-		lead = fmt.Sprintf("The maintenance of %s was updated.", scope)
+		content.Subject = "Maintenance updated: " + scope
+		content.Heading = "Maintenance was updated"
 	case !w.StartsAt.After(now):
-		subject = "Maintenance started: " + scope
-		lead = fmt.Sprintf("Maintenance of %s has started.", scope)
+		content.Subject = "Maintenance started: " + scope
+		content.Heading = "Maintenance has started"
 	default:
-		subject = "Maintenance scheduled: " + scope
-		lead = fmt.Sprintf("Maintenance of %s is scheduled.", scope)
+		content.Subject = "Maintenance scheduled: " + scope
+		content.Heading = "Maintenance is scheduled"
 	}
-	paragraphs := []string{lead}
-	if a.Notice != MaintenanceNoticeFinished {
+	content.Preheader = "This applies to " + scope + "."
+	if a.Notice == MaintenanceNoticeFinished {
+		content.Intro = []layout.Paragraph{layout.Text("Maintenance of " + scope + " has ended.")}
+	} else {
 		mode, ok := maintenanceModeTexts[w.Mode]
-		if !ok {
-			mode = w.Mode
+		if ok {
+			content.Intro = []layout.Paragraph{layout.Text(mode.effect)}
+		} else {
+			mode.name = w.Mode
 		}
-		end := "Estimated end: not announced."
+		end := "Not announced"
 		if w.EndsAt != nil {
-			end = "Estimated end: " + maintenanceTime(*w.EndsAt) + "."
+			end = mailTime(*w.EndsAt)
 		}
-		paragraphs = append(paragraphs,
-			"Mode: "+mode,
-			"Starts: "+maintenanceTime(w.StartsAt)+".",
-			end+" The end is an estimate: maintenance ends when an administrator ends it.")
+		content.Preheader = "Starts " + mailTime(w.StartsAt) + ". " + content.Preheader
+		content.Rows = []layout.Row{
+			{Label: "Applies to", Value: scope},
+			{Label: "Mode", Value: mode.name},
+			{Label: "Starts", Value: mailTime(w.StartsAt)},
+			{Label: "Estimated end", Value: end},
+		}
+		content.Notes = []string{"The end is an estimate: maintenance ends when an administrator ends it."}
 	}
-	if msg := strings.TrimSpace(w.Message); msg != "" {
-		paragraphs = append(paragraphs, "Message: "+msg)
+	if link := m.link(w); link != "" {
+		content.Button = &layout.Button{Label: "Open Nipa", URL: link}
 	}
-	link := m.link(w)
-	var plain, rich strings.Builder
-	for _, p := range paragraphs {
-		plain.WriteString(p + "\n\n")
-		fmt.Fprintf(&rich, "<p>%s</p>", html.EscapeString(p))
+	rendered, err := layout.Render(content)
+	return content.Subject, rendered, err
+}
+
+// maintenanceReason mirrors how the recipients of each scope are chosen.
+func maintenanceReason(w domain.MaintenanceWindow) string {
+	switch {
+	case w.ProjectID != nil:
+		return "You received this email because you administer this project or its organization."
+	case w.OrgID != nil:
+		return "You received this email because you own this organization or administer one of its projects."
+	default:
+		return "You received this email because you own an organization on this server."
 	}
-	if link != "" {
-		plain.WriteString("Open Nipa: " + link + "\n")
-		fmt.Fprintf(&rich, `<p><a href="%s">Open Nipa</a></p>`, html.EscapeString(link))
-	}
-	return subject, plain.String(), rich.String()
 }
 
 func maintenanceScopeText(a MaintenanceAnnouncement) string {
@@ -183,7 +202,8 @@ func maintenanceScopeText(a MaintenanceAnnouncement) string {
 	}
 }
 
-func maintenanceTime(t time.Time) string {
+// mailTime is how emails show a moment, whatever the zone of the reader.
+func mailTime(t time.Time) string {
 	return t.UTC().Format("Mon 2 Jan 2006 15:04 UTC")
 }
 

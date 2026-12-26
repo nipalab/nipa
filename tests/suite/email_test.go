@@ -100,7 +100,7 @@ var _ = Describe("email notifications", func() {
 		ready := runNipaAs(author, dir, "mr", "ready", "1")
 		Expect(ready.ExitCode).To(Equal(0), ready.Output())
 		assigneeReady := email.waitForSubject(assignee.email, "Merge request ready for review")
-		Expect(assigneeReady.Text).To(ContainSubstring("marked ready for review merge request !1"))
+		Expect(assigneeReady.Text).To(ContainSubstring("marked merge request !1 ready for review"))
 		expectReply(assigneeReady, assigneeFirst)
 		expectReply(email.waitForSubject(reviewer.email, "Merge request ready for review"), reviewerFirst)
 

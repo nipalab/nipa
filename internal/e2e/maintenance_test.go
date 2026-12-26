@@ -264,7 +264,7 @@ func TestEndToEnd_MaintenanceAnnouncements(t *testing.T) {
 	require.Equal(t, []string{"game-admin@example.com", "org-admin@example.com", "owner@example.com", "quiet-owner@example.com"}, addresses(got))
 	scheduled := got["owner@example.com"]
 	require.Equal(t, "Maintenance scheduled: project default/default", scheduled.Subject)
-	require.Contains(t, scheduled.Text, "Message: asset repack")
+	require.Contains(t, scheduled.Text, "Message:\n> asset repack")
 	require.Contains(t, scheduled.Text, "https://nipa.example/default/default")
 
 	_, err = uc.Maintenance.SetProject(super, e2eOrgSlug, e2eProjectSlug, serverusecase.MaintenanceInput{Mode: "full", Notify: true})

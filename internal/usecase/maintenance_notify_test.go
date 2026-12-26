@@ -79,14 +79,18 @@ func TestMaintenanceEmailer_ServerScheduled(t *testing.T) {
 	require.Equal(t, []string{"ann@example.com"}, msg.To)
 	require.Equal(t, "<nipa-maintenance-"+snow.ID(77).Base36()+"-1@nipa.example>", msg.MessageID)
 	require.Empty(t, msg.InReplyTo)
-	require.Contains(t, msg.Text, "Maintenance of the Nipa server is scheduled.")
-	require.Contains(t, msg.Text, "Mode: Read-only.")
-	require.Contains(t, msg.Text, "Starts: Fri 20 Nov 2026 22:00 UTC.")
-	require.Contains(t, msg.Text, "Estimated end: Fri 20 Nov 2026 23:00 UTC. The end is an estimate")
-	require.Contains(t, msg.Text, "Message: Disk <swap>")
-	require.Contains(t, msg.Text, "Open Nipa: https://nipa.example/\n")
+	require.Contains(t, msg.Text, "Maintenance is scheduled\n")
+	require.Contains(t, msg.Text, "Applies to: the Nipa server\n")
+	require.Contains(t, msg.Text, "Mode: Read-only\n")
+	require.Contains(t, msg.Text, "pushes, locks, merge requests and other changes are refused.")
+	require.Contains(t, msg.Text, "Starts: Fri 20 Nov 2026 22:00 UTC\n")
+	require.Contains(t, msg.Text, "Estimated end: Fri 20 Nov 2026 23:00 UTC\n")
+	require.Contains(t, msg.Text, "The end is an estimate")
+	require.Contains(t, msg.Text, "Message:\n> Disk <swap>\n")
+	require.Contains(t, msg.Text, "Open Nipa:\nhttps://nipa.example/\n")
 	require.Contains(t, msg.HTML, "Disk &lt;swap&gt;")
-	require.Contains(t, msg.HTML, `<a href="https://nipa.example/">Open Nipa</a>`)
+	require.Contains(t, msg.HTML, `<a href="https://nipa.example/"`)
+	require.Contains(t, msg.HTML, ">Open Nipa</a>")
 }
 
 func TestMaintenanceEmailer_ProjectUpdateReplies(t *testing.T) {
@@ -113,8 +117,8 @@ func TestMaintenanceEmailer_ProjectUpdateReplies(t *testing.T) {
 	require.Equal(t, root, reply.InReplyTo)
 	require.Equal(t, []string{root}, reply.References)
 	require.NotEqual(t, root, reply.MessageID)
-	require.Contains(t, reply.Text, "Mode: Closed.")
-	require.Contains(t, reply.Text, "Estimated end: not announced.")
+	require.Contains(t, reply.Text, "Mode: Closed\n")
+	require.Contains(t, reply.Text, "Estimated end: Not announced\n")
 	require.NotContains(t, reply.Text, "Open Nipa")
 	require.NotContains(t, reply.Text, "Message:")
 
@@ -137,28 +141,28 @@ func TestMaintenanceEmailer_Subjects(t *testing.T) {
 			name:    "org started with name",
 			a:       MaintenanceAnnouncement{Notice: MaintenanceNoticeScheduled, OrgName: "Acme Games", Window: domain.MaintenanceWindow{ID: 1, OrgID: &org, OrgSlug: "acme", Mode: "full", StartsAt: maintNow}},
 			subject: "Maintenance started: organization Acme Games (acme)",
-			text:    "Maintenance of organization Acme Games (acme) has started.",
+			text:    "Maintenance has started\n\nDuring maintenance you can sign in, but reading and changing data are refused.\n\nApplies to: organization Acme Games (acme)\n",
 			link:    "https://nipa.example/acme\n",
 		},
 		{
 			name:    "org without a distinct name",
 			a:       MaintenanceAnnouncement{Notice: MaintenanceNoticeScheduled, OrgName: "acme", Window: domain.MaintenanceWindow{ID: 1, OrgID: &org, OrgSlug: "acme", Mode: "full", StartsAt: maintNow.Add(time.Hour)}},
 			subject: "Maintenance scheduled: organization acme",
-			text:    "Mode: Closed.",
+			text:    "Mode: Closed\n",
 			link:    "https://nipa.example/acme\n",
 		},
 		{
 			name:    "project finished",
 			a:       MaintenanceAnnouncement{Notice: MaintenanceNoticeFinished, Window: domain.MaintenanceWindow{ID: 1, ProjectID: &project, OrgSlug: "acme", ProjectSlug: "game", Mode: "read_only", Message: "done", StartsAt: maintNow}},
 			subject: "Maintenance finished: project acme/game",
-			text:    "Maintenance of project acme/game has ended.\n\nMessage: done\n\n",
+			text:    "Maintenance of project acme/game has ended.\n\nMessage:\n> done\n\n",
 			link:    "https://nipa.example/acme/game\n",
 		},
 		{
 			name:    "server frozen",
 			a:       MaintenanceAnnouncement{Notice: MaintenanceNoticeScheduled, Window: domain.MaintenanceWindow{ID: 1, Mode: "frozen", StartsAt: maintNow.Add(time.Hour)}},
 			subject: "Maintenance scheduled: the Nipa server",
-			text:    "Mode: Frozen while the database is moved.",
+			text:    "Mode: Frozen while the database is moved\n",
 			link:    "https://nipa.example/\n",
 		},
 		{
@@ -181,7 +185,7 @@ func TestMaintenanceEmailer_Subjects(t *testing.T) {
 			require.Equal(t, tc.subject, got[0].Subject)
 			msg := decodeDelivery(t, got[0])
 			require.Contains(t, msg.Text, tc.text)
-			require.Contains(t, msg.Text, "Open Nipa: "+tc.link)
+			require.Contains(t, msg.Text, "Open Nipa:\n"+tc.link)
 			if tc.a.Notice == MaintenanceNoticeFinished {
 				require.NotContains(t, msg.Text, "Mode:")
 			}

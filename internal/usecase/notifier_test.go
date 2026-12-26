@@ -151,7 +151,7 @@ func TestEmailNotifier_CommentRecipients(t *testing.T) {
 	body, err := mail.DecodeMessage(byEmail["author@example.com"].Body)
 	require.NoError(t, err)
 	require.Equal(t, []string{"author@example.com"}, body.To)
-	require.Contains(t, body.Text, "alice commented on merge request !42 \"Fix textures\" in acme/game.")
+	require.Contains(t, body.Text, "alice commented on merge request !42\n\nFix textures\n\nProject: acme/game\n")
 	require.Contains(t, body.Text, "https://nipa.example.com/acme/game/merges/42")
 	require.Contains(t, body.HTML, `href="https://nipa.example.com/acme/game/merges/42"`)
 	require.Equal(t, fmt.Sprintf("<nipa-acme-game-mr42-%s@nipa.example.com>", snow.ID(10).Base36()), body.MessageID,
