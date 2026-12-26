@@ -70,6 +70,9 @@ type Row struct {
 type Quote struct {
 	Label string
 	Text  string
+	// Limit cuts a longer text at that many characters, at the end of a line
+	// or word when one is near. 0 keeps all of it.
+	Limit int
 }
 
 // Link is a secondary link.
@@ -179,7 +182,7 @@ func newView(e Email) view {
 		}
 	}
 	if e.Quote != nil {
-		if lines := quoteLines(e.Quote.Text); len(lines) > 0 {
+		if lines := quoteLines(e.Quote.Text, e.Quote.Limit); len(lines) > 0 {
 			v.Quote, v.QuoteLines = &Quote{Label: clean(e.Quote.Label)}, lines
 		}
 	}
@@ -244,8 +247,9 @@ func truncate(s string, limit int) string {
 	return strings.TrimSpace(string([]rune(s)[:limit])) + "…"
 }
 
-// quoteLines splits text into cleaned lines without blank ones at the ends.
-func quoteLines(text string) []string {
+// quoteLines splits text into cleaned lines without blank ones at the ends. A
+// text over the limit ends in "…".
+func quoteLines(text string, limit int) []string {
 	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n\n").Replace(text)
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
@@ -257,7 +261,31 @@ func quoteLines(text string) []string {
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
+	if limit <= 0 {
+		return lines
+	}
+	for i, line := range lines {
+		size := utf8.RuneCountInString(line)
+		if size > limit {
+			return append(lines[:i], cutLine(line, limit)+"…")
+		}
+		limit -= size + 1 // the line break counts too
+		if limit <= 0 && i < len(lines)-1 {
+			return append(lines[:i+1], "…")
+		}
+	}
 	return lines
+}
+
+// cutLine shortens a line to limit characters, at a space if one is among the
+// last few.
+func cutLine(line string, limit int) string {
+	const near = 40
+	cut := string([]rune(line)[:limit])
+	if space := strings.LastIndexByte(cut, ' '); space >= 0 && utf8.RuneCountInString(cut[space:]) <= near {
+		cut = cut[:space]
+	}
+	return strings.TrimRight(cut, " ")
 }
 
 // clean puts a value on one line and drops characters that could reorder or

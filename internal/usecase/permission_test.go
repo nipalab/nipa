@@ -696,6 +696,120 @@ func TestPermission_UserHasProjectAccess(t *testing.T) {
 	})
 }
 
+type accountFilterDeps struct {
+	perm *Permission
+	repo *MockpbacRepository
+	orgs *MockorgAuthorizer
+}
+
+func newAccountFilterDeps(t *testing.T, defaults ...*domain.ProjectPathPermission) accountFilterDeps {
+	ctrl := gomock.NewController(t)
+	d := accountFilterDeps{repo: NewMockpbacRepository(ctrl), orgs: NewMockorgAuthorizer(ctrl)}
+	d.perm = NewPermission(d.repo, NewMockuserLookup(ctrl), NewMockgroupLookup(ctrl), d.orgs)
+	// Once: project data must not be read again per account.
+	d.repo.EXPECT().ListPathPermissions(gomock.Any(), snow.ID(1)).Return(defaults, nil).Times(1)
+	d.repo.EXPECT().ProjectOrgID(gomock.Any(), snow.ID(1)).Return(snow.ID(5), nil).Times(1)
+	return d
+}
+
+func TestPermission_AccountFiltersIgnoreTheCaller(t *testing.T) {
+	d := newAccountFilterDeps(t)
+	d.repo.EXPECT().ListEffectiveRules(gomock.Any(), snow.ID(1), snow.ID(9)).Return(nil, nil)
+	d.repo.EXPECT().ListEffectiveRules(gomock.Any(), snow.ID(1), snow.ID(8)).
+		Return([]*domain.PBACRule{{PathPrefix: "art", Permission: domain.PermissionRead}}, nil)
+	d.orgs.EXPECT().IsOrgOwner(gomock.Any(), snow.ID(5)).DoAndReturn(func(ctx context.Context, _ snow.ID) (bool, error) {
+		claim, ok := domain.ClaimFromContext(ctx)
+		require.True(t, ok)
+		require.Equal(t, domain.Claims{UserID: claim.UserID}, claim, "nothing of the caller's claim is left")
+		require.NotEqual(t, snow.ID(42), claim.UserID)
+		return false, nil
+	}).Times(2)
+
+	ctx := permissionCtx(42, withAdmin())
+	filterFor, err := d.perm.AccountFilters(ctx, 1, domain.PermissionRead)
+	require.NoError(t, err)
+
+	removed, err := filterFor(ctx, &domain.User{ID: 9})
+	require.NoError(t, err)
+	require.False(t, removed.AllowsAny())
+	require.False(t, removed.Allow("art/a.psd"))
+
+	partial, err := filterFor(ctx, &domain.User{ID: 8})
+	require.NoError(t, err)
+	require.True(t, partial.AllowsAny())
+	require.True(t, partial.Allow("art/a.psd"))
+	require.False(t, partial.Allow("src/a.go"))
+
+	claim, _ := domain.ClaimFromContext(ctx)
+	require.Equal(t, snow.ID(42), claim.UserID)
+	require.Empty(t, d.perm.cache, "answers for others never reach the callers' cache")
+}
+
+func TestPermission_AccountFiltersSkipNeedlessQueries(t *testing.T) {
+	ctx := permissionCtx(42)
+	allows := func(t *testing.T, d accountFilterDeps, users ...*domain.User) {
+		t.Helper()
+		filterFor, err := d.perm.AccountFilters(ctx, 1, domain.PermissionRead)
+		require.NoError(t, err)
+		for _, user := range users {
+			filter, err := filterFor(ctx, user)
+			require.NoError(t, err)
+			require.True(t, filter.Allow("any/file"))
+		}
+	}
+	// The mocks fail on any query without an expectation.
+	allows(t, newAccountFilterDeps(t), &domain.User{ID: 9, IsAdmin: true}, &domain.User{ID: 8, IsSuperAdmin: true})
+	allows(t, newAccountFilterDeps(t, &domain.ProjectPathPermission{Permission: domain.PermissionRead}), &domain.User{ID: 9})
+
+	d := newAccountFilterDeps(t)
+	d.repo.EXPECT().ListEffectiveRules(gomock.Any(), snow.ID(1), snow.ID(9)).
+		Return([]*domain.PBACRule{{Permission: domain.PermissionRead}}, nil)
+	allows(t, d, &domain.User{ID: 9})
+
+	d = newAccountFilterDeps(t)
+	d.repo.EXPECT().ListEffectiveRules(gomock.Any(), snow.ID(1), snow.ID(9)).Return(nil, nil)
+	d.orgs.EXPECT().IsOrgOwner(gomock.Any(), snow.ID(5)).Return(true, nil)
+	allows(t, d, &domain.User{ID: 9})
+}
+
+func TestPermission_AccountFiltersFailClosed(t *testing.T) {
+	ctx := permissionCtx(42, withAdmin())
+	boom := errors.New("boom")
+
+	ctrl := gomock.NewController(t)
+	repo := NewMockpbacRepository(ctrl)
+	perm := NewPermission(repo, NewMockuserLookup(ctrl), NewMockgroupLookup(ctrl), NewMockorgAuthorizer(ctrl))
+	repo.EXPECT().ListPathPermissions(gomock.Any(), gomock.Any()).Return(nil, boom)
+	_, err := perm.AccountFilters(ctx, 1, domain.PermissionRead)
+	require.ErrorIs(t, err, boom)
+	repo.EXPECT().ListPathPermissions(gomock.Any(), gomock.Any()).Return(nil, nil).Times(2)
+	repo.EXPECT().ProjectOrgID(gomock.Any(), gomock.Any()).Return(snow.ID(0), boom)
+	_, err = perm.AccountFilters(ctx, 1, domain.PermissionRead)
+	require.ErrorIs(t, err, boom)
+
+	repo.EXPECT().ProjectOrgID(gomock.Any(), gomock.Any()).Return(snow.ID(0), domain.NewErrorNotFound("project"))
+	filterFor, err := perm.AccountFilters(ctx, 1, domain.PermissionRead)
+	require.NoError(t, err)
+	repo.EXPECT().ListEffectiveRules(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil)
+	filter, err := filterFor(ctx, &domain.User{ID: 9})
+	require.NoError(t, err)
+	require.False(t, filter.AllowsAny(), "no organization, no owner")
+
+	d := newAccountFilterDeps(t)
+	filterFor, err = d.perm.AccountFilters(ctx, 1, domain.PermissionRead)
+	require.NoError(t, err)
+	d.repo.EXPECT().ListEffectiveRules(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, boom)
+	filter, err = filterFor(ctx, &domain.User{ID: 9})
+	require.ErrorIs(t, err, boom)
+	require.False(t, filter.AllowsAny())
+	d.repo.EXPECT().ListEffectiveRules(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return([]*domain.PBACRule{{PathPrefix: "art", Permission: domain.PermissionRead}}, nil)
+	d.orgs.EXPECT().IsOrgOwner(gomock.Any(), gomock.Any()).Return(false, boom)
+	filter, err = filterFor(ctx, &domain.User{ID: 9})
+	require.ErrorIs(t, err, boom)
+	require.False(t, filter.AllowsAny())
+}
+
 func TestPermission_CreateRule_SeatGate(t *testing.T) {
 	userID := snow.ID(9)
 	groupID := snow.ID(7)

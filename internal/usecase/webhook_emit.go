@@ -125,28 +125,41 @@ func (e *HookEmitter) EmitPush(ctx context.Context, event PushEvent) error {
 }
 
 func (e *HookEmitter) EmitMergeRequest(ctx context.Context, event string, projectID snow.ID, mr *domain.MergeRequest, actor snow.ID) error {
-	return e.emitMergeRequest(ctx, event, projectID, mr, actor, nil)
+	return e.emitMergeRequest(ctx, NotifyEvent{Event: event, ProjectID: projectID, MR: mr, Actor: actor})
 }
 
 // EmitMergeRequestCheck publishes a status check event and carries the check
 // to the email notifier.
 func (e *HookEmitter) EmitMergeRequestCheck(ctx context.Context, event string, projectID snow.ID, mr *domain.MergeRequest, check *domain.MergeRequestCheck, actor snow.ID) error {
-	return e.emitMergeRequest(ctx, event, projectID, mr, actor, check)
+	return e.emitMergeRequest(ctx, NotifyEvent{Event: event, ProjectID: projectID, MR: mr, Actor: actor, Check: check})
 }
 
-func (e *HookEmitter) emitMergeRequest(ctx context.Context, event string, projectID snow.ID, mr *domain.MergeRequest, actor snow.ID, check *domain.MergeRequestCheck) error {
+// EmitMergeRequestComment publishes mr.comment_created and carries the comment
+// to the email notifier.
+func (e *HookEmitter) EmitMergeRequestComment(ctx context.Context, projectID snow.ID, mr *domain.MergeRequest, comment NotifyComment, actor snow.ID) error {
+	return e.emitMergeRequest(ctx, NotifyEvent{
+		Event: domain.WebhookEventMRCommentCreated, ProjectID: projectID, MR: mr, Actor: actor, Comment: &comment,
+	})
+}
+
+// EmitMergeRequestReview publishes mr.review_submitted and carries the review
+// to the email notifier.
+func (e *HookEmitter) EmitMergeRequestReview(ctx context.Context, projectID snow.ID, mr *domain.MergeRequest, review *domain.MergeRequestReview, actor snow.ID) error {
+	return e.emitMergeRequest(ctx, NotifyEvent{
+		Event: domain.WebhookEventMRReviewSubmitted, ProjectID: projectID, MR: mr, Actor: actor, Review: review,
+	})
+}
+
+// emitMergeRequest takes the event as the email notifier wants it. What it
+// carries beyond the merge request is not part of the webhook payload.
+func (e *HookEmitter) emitMergeRequest(ctx context.Context, ev NotifyEvent) error {
+	event, projectID, mr, actor := ev.Event, ev.ProjectID, ev.MR, ev.Actor
 	e.syncIssues(ctx, IssueEvent{Event: event, ProjectID: projectID, Actor: actor, MR: mr})
 	var notify func(context.Context, webhook.Envelope) error
 	if e.notifier != nil && e.notifier.Wants(event) {
 		notify = func(ctx context.Context, env webhook.Envelope) error {
-			return e.notifier.Notify(ctx, NotifyEvent{
-				Event:     event,
-				ProjectID: projectID,
-				MR:        mr,
-				Actor:     actor,
-				Envelope:  env,
-				Check:     check,
-			})
+			ev.Envelope = env
+			return e.notifier.Notify(ctx, ev)
 		}
 	}
 	return e.emit(ctx, event, projectID, actor, nil, func(env webhook.Envelope) any {

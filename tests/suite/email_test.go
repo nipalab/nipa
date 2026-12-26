@@ -41,6 +41,7 @@ var _ = Describe("email notifications", func() {
 		reviewerAPI.addMergeRequestComment(orgSlug, project, 1, "", "looks good")
 		commentEmail := email.waitForSubject(author.email, "New comment")
 		Expect(commentEmail.Text).To(ContainSubstring("commented on merge request !1"))
+		Expect(commentEmail.Text).To(ContainSubstring("> looks good\n"))
 		Expect(commentEmail.MessageID).To(MatchRegexp(`-mr1-[0-9a-z]+@`))
 		Expect(commentEmail.InReplyTo).To(BeEmpty())
 		Expect(email.countFor(reviewer.email)).To(Equal(1), "the commenter gets no copy of their own comment")
@@ -108,6 +109,8 @@ var _ = Describe("email notifications", func() {
 		Expect(review.ExitCode).To(Equal(0), review.Output())
 		authorFirst := email.waitForSubject(author.email, "Review submitted")
 		Expect(authorFirst.Text).To(ContainSubstring("reviewed merge request !1"))
+		Expect(authorFirst.Text).To(ContainSubstring("Review: Approved\n"))
+		Expect(authorFirst.Text).To(ContainSubstring("> lgtm\n"))
 		expectRoot(authorFirst, author)
 		expectReply(email.waitForSubject(assignee.email, "Review submitted"), assigneeFirst)
 
@@ -141,6 +144,46 @@ var _ = Describe("email notifications", func() {
 		Expect(email.countSubject(reviewer.email, "Merge request ready for review")).To(Equal(1))
 		Expect(email.countSubject(assignee.email, "Merge request ready for review")).To(Equal(1))
 		Expect(email.countSubject(reviewer.email, "Merge request reopened")).To(Equal(1), "a past reviewer stays a participant")
+	})
+
+	It("stops emailing participants who lost access and hides comments on paths they cannot read", func() {
+		project := newProject("email-access")
+		seedRepo(orgSlug, project, map[string][]byte{"base.txt": []byte("base\n")}, "seed")
+
+		member := newIdentity("email-access-member")
+		partial := newIdentity("email-access-partial")
+		dir := cloneRepo(workspace(), repoURLFor(orgSlug, project), "work")
+		memberRule := grantRule(dir, "--user", member.userID, "--permission", "read")
+		grantRule(dir, "--user", partial.userID, "--path", "art", "--permission", "read")
+
+		Expect(runNipa(dir, "branch", "-c", "feature").ExitCode).To(Equal(0))
+		writeText(dir, "secret/plan.txt", "launch\n")
+		Expect(runNipa(dir, "add", "secret/plan.txt").ExitCode).To(Equal(0))
+		push := runNipa(dir, "push", "-m", uniqueMessage("email access work"))
+		Expect(push.ExitCode).To(Equal(0), push.Output())
+		create := runNipa(dir, "mr", "create", "--title", uniqueMessage("Email access MR"),
+			"--reviewer", member.userID, "--reviewer", partial.userID)
+		Expect(create.ExitCode).To(Equal(0), create.Output())
+		email.waitForSubject(member.email, "Merge request opened")
+		email.waitForSubject(partial.email, "Merge request opened")
+
+		inline := runNipa(dir, "mr", "comment", "1", "--file", "secret/plan.txt", "--new-line", "1", "-m", "rocket goes monday")
+		Expect(inline.ExitCode).To(Equal(0), inline.Output())
+		seen := email.waitForSubject(member.email, "New comment")
+		Expect(seen.Text).To(ContainSubstring("File: secret/plan.txt, line 1\n"))
+		Expect(seen.Text).To(ContainSubstring("> rocket goes monday\n"))
+		hidden := email.waitForSubject(partial.email, "New comment")
+		Expect(hidden.Text).To(ContainSubstring("commented on merge request !1"))
+		for _, part := range []string{hidden.Subject, hidden.Text, hidden.HTML} {
+			Expect(part).NotTo(ContainSubstring("rocket"))
+			Expect(part).NotTo(ContainSubstring("secret"))
+		}
+
+		revoke := runNipa(dir, "acl", "revoke", "--id", memberRule)
+		Expect(revoke.ExitCode).To(Equal(0), revoke.Output())
+		api.addMergeRequestComment(orgSlug, project, 1, "", "after the removal")
+		Eventually(func() int { return email.countSubject(partial.email, "New comment") }, "10s", "100ms").Should(Equal(2))
+		Consistently(func() int { return email.countSubject(member.email, "New comment") }, "2s", "100ms").Should(Equal(1))
 	})
 
 	It("retries failed deliveries and redelivers them from the admin surface", func() {

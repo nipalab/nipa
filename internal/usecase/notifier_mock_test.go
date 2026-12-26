@@ -179,6 +179,45 @@ func (mr *MocknotifierReviewRepositoryMockRecorder) ListReviews(ctx, mergeReques
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListReviews", reflect.TypeOf((*MocknotifierReviewRepository)(nil).ListReviews), ctx, mergeRequestID)
 }
 
+// MocknotifierAccess is a mock of notifierAccess interface.
+type MocknotifierAccess struct {
+	ctrl     *gomock.Controller
+	recorder *MocknotifierAccessMockRecorder
+	isgomock struct{}
+}
+
+// MocknotifierAccessMockRecorder is the mock recorder for MocknotifierAccess.
+type MocknotifierAccessMockRecorder struct {
+	mock *MocknotifierAccess
+}
+
+// NewMocknotifierAccess creates a new mock instance.
+func NewMocknotifierAccess(ctrl *gomock.Controller) *MocknotifierAccess {
+	mock := &MocknotifierAccess{ctrl: ctrl}
+	mock.recorder = &MocknotifierAccessMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MocknotifierAccess) EXPECT() *MocknotifierAccessMockRecorder {
+	return m.recorder
+}
+
+// AccountFilters mocks base method.
+func (m *MocknotifierAccess) AccountFilters(ctx context.Context, projectID snow.ID, permission domain.Permission) (AccountFilter, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AccountFilters", ctx, projectID, permission)
+	ret0, _ := ret[0].(AccountFilter)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AccountFilters indicates an expected call of AccountFilters.
+func (mr *MocknotifierAccessMockRecorder) AccountFilters(ctx, projectID, permission any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AccountFilters", reflect.TypeOf((*MocknotifierAccess)(nil).AccountFilters), ctx, projectID, permission)
+}
+
 // MockdispatcherKicker is a mock of dispatcherKicker interface.
 type MockdispatcherKicker struct {
 	ctrl     *gomock.Controller

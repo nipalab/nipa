@@ -13,13 +13,27 @@ sweeps expired rows; both mains build the sender + dispatcher from
 `usecase.EmailNotifier` is attached through `HookEmitter.WithNotifier`: on the
 MR events (created/ready/review-requested/review-submitted/comment/
 synchronized/merged/closed/reopened and failed `mr.check_reported`, carried by
-`EmitMergeRequestCheck`) it resolves the participants (author, requested
-reviewers, assignees, commenters), skips the actor, deleted users, invalid
-addresses and `users.notify_email = false`, and enqueues one rendered message
+`EmitMergeRequestCheck`; the comment and the review travel the same way through
+`EmitMergeRequestComment`/`EmitMergeRequestReview`, never re-queried and never
+in the webhook payload) it resolves the participants (author, requested
+reviewers, assignees, commenters), skips the actor, deleted or unverified users,
+invalid addresses, `users.notify_email = false` and whoever cannot read the
+project now, and enqueues one rendered message
 per recipient (deep link from `EMAIL_BASE_URL`; the first message to a
 recipient uses a per-recipient thread `Message-ID`, later messages reference
 it with `In-Reply-To`/`References` via the `thread_key` column). The
-dispatcher is kicked after each enqueue. Project admins inspect and redeliver
+dispatcher is kicked after each enqueue. Access comes from
+`Permission.AccountFilters`, the only way to evaluate PBAC for somebody other
+than the caller (`UserHasProjectAccess` uses it too): it hands `IsOrgOwner` a
+context holding just that account's claim, bypasses the permission cache in
+both directions, and returns a `PathFilter` whose `AllowsAny` is the merge
+request gate and whose `Allow(path)` decides whether an inline comment's text
+and position are shown (`render` runs at most once per answer). Cost: two
+queries per event, then per recipient at most two (effective rules, org role)
+besides the user lookup; none for global admins or a default that opens the
+whole project, one for a rule on the project root. A failed lookup drops that
+recipient; `NotifyLockRequest` returns the error instead, so the request's
+cooldown is reset. Project admins inspect and redeliver
 through `usecase.EmailDelivery`: `GET .../emails/deliveries`
 (`state`/`after`/`limit` keyset, `next_cursor`) and
 `POST .../emails/deliveries/{id}/redeliver` (delivered/failed only), surfaced

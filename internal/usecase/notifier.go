@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -16,6 +17,10 @@ import (
 
 // notificationRecipientLimit caps how many recipients one event fans out to.
 const notificationRecipientLimit = 200
+
+// notificationQuoteLimit caps, in characters, how much of a comment or review
+// an email quotes: every recipient's outbox row stores a copy.
+const notificationQuoteLimit = 2000
 
 //go:generate go run go.uber.org/mock/mockgen -source=$GOFILE -destination=notifier_mock_test.go -package=usecase
 type notifierOutbox interface {
@@ -35,6 +40,18 @@ type notifierReviewRepository interface {
 	ListComments(ctx context.Context, mergeRequestID int64) ([]*domain.MergeRequestComment, error)
 }
 
+// notifierAccess tells what other accounts may see of a project.
+type notifierAccess interface {
+	AccountFilters(ctx context.Context, projectID snow.ID, permission domain.Permission) (AccountFilter, error)
+}
+
+// NotifyComment is the comment behind mr.comment_created.
+type NotifyComment struct {
+	Thread *domain.MergeRequestThread
+	Body   string
+	Reply  bool // answers an existing thread
+}
+
 // NotifyEvent carries the resolved event context to the notifier.
 type NotifyEvent struct {
 	Event     string
@@ -43,6 +60,16 @@ type NotifyEvent struct {
 	Actor     snow.ID
 	Envelope  webhook.Envelope
 	Check     *domain.MergeRequestCheck
+	Comment   *NotifyComment
+	Review    *domain.MergeRequestReview
+}
+
+// path is the file the event's comment is anchored to, or "".
+func (e NotifyEvent) path() string {
+	if e.Comment == nil || e.Comment.Thread == nil {
+		return ""
+	}
+	return e.Comment.Thread.FilePath
 }
 
 // EmailNotifier renders merge request notifications and queues them in the
@@ -51,6 +78,7 @@ type NotifyEvent struct {
 type EmailNotifier struct {
 	outbox  notifierOutbox
 	users   userLookup
+	access  notifierAccess
 	mrs     notifierMRRepository
 	reviews notifierReviewRepository
 	baseURL string
@@ -63,12 +91,13 @@ type dispatcherKicker interface {
 	Kick()
 }
 
-func NewEmailNotifier(outbox notifierOutbox, users userLookup, mrs notifierMRRepository,
+func NewEmailNotifier(outbox notifierOutbox, users userLookup, access notifierAccess, mrs notifierMRRepository,
 	reviews notifierReviewRepository, baseURL string, node snow.Node,
 ) *EmailNotifier {
 	return &EmailNotifier{
 		outbox:  outbox,
 		users:   users,
+		access:  access,
 		mrs:     mrs,
 		reviews: reviews,
 		baseURL: baseURL,
@@ -124,12 +153,17 @@ func (n *EmailNotifier) Notify(ctx context.Context, event NotifyEvent) error {
 	if err != nil {
 		return err
 	}
-	rendered, err := n.render(event)
-	if err != nil {
-		return err
-	}
+	// Rendered at most twice: with and without what was written about a path.
+	variants := map[bool]layout.Rendered{}
 	deliveries := make([]*domain.EmailDelivery, 0, len(recipients))
 	for _, recipient := range recipients {
+		rendered, ok := variants[recipient.seesPath]
+		if !ok {
+			if rendered, err = n.render(event, recipient.seesPath); err != nil {
+				return err
+			}
+			variants[recipient.seesPath] = rendered
+		}
 		deliveryID := n.node.Generate()
 		root := n.threadRoot(event, recipient.ID)
 		msg := mail.Message{
@@ -172,16 +206,32 @@ func (n *EmailNotifier) Notify(ctx context.Context, event NotifyEvent) error {
 	return nil
 }
 
-// recipients resolves the participant set of the event to deliverable users:
-// the actor, users without an email, deleted users and users who opted out are
-// skipped, duplicates collapse and the fan-out is capped.
-func (n *EmailNotifier) recipients(ctx context.Context, event NotifyEvent) ([]*domain.User, error) {
+// deliverable reports whether the account wants email and could sign in to see
+// what the email is about.
+func deliverable(user *domain.User) bool {
+	return user != nil && !user.Deleted && user.EmailVerified && user.NotifyEmail && mail.ValidAddress(user.Email)
+}
+
+type notifyRecipient struct {
+	*domain.User
+	// seesPath allows showing the text and position of an inline comment.
+	seesPath bool
+}
+
+// recipients resolves the participant set of the event to deliverable users
+// who could open the merge request now: taking part once grants nothing. The
+// actor and undeliverable users are skipped, duplicates collapse and the
+// fan-out is capped. An account whose access cannot be determined is left out
+// rather than failing the email of everybody else.
+func (n *EmailNotifier) recipients(ctx context.Context, event NotifyEvent) ([]notifyRecipient, error) {
 	ids, err := n.recipientIDs(ctx, event)
 	if err != nil {
 		return nil, err
 	}
 	seen := make(map[snow.ID]struct{}, len(ids))
-	recipients := make([]*domain.User, 0, len(ids))
+	recipients := make([]notifyRecipient, 0, len(ids))
+	var filterFor AccountFilter
+	path := event.path()
 	for _, id := range ids {
 		if id == 0 || id == event.Actor {
 			continue
@@ -197,10 +247,27 @@ func (n *EmailNotifier) recipients(ctx context.Context, event NotifyEvent) ([]*d
 			}
 			return nil, err
 		}
-		if user == nil || user.Deleted || !user.NotifyEmail || !mail.ValidAddress(user.Email) {
+		if !deliverable(user) {
 			continue
 		}
-		recipients = append(recipients, user)
+		if filterFor == nil {
+			if filterFor, err = n.access.AccountFilters(ctx, event.ProjectID, domain.PermissionRead); err != nil {
+				return nil, err
+			}
+		}
+		filter, err := filterFor(ctx, user)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, err
+			}
+			slog.Warn("email recipient skipped: checking project access failed",
+				"event", event.Event, "project", event.ProjectID, "user", id, "error", err)
+			continue
+		}
+		if !filter.AllowsAny() {
+			continue
+		}
+		recipients = append(recipients, notifyRecipient{User: user, seesPath: path == "" || filter.Allow(path)})
 		if len(recipients) >= notificationRecipientLimit {
 			break
 		}
@@ -307,9 +374,15 @@ var notifierCopy = map[string]struct{ subject, heading string }{
 	domain.WebhookEventMRCheckReported:   {"Status check failed", "%s reported a failed status check on merge request !%d"},
 }
 
-// render builds the subject and bodies, which are the same for every
-// recipient of the event.
-func (n *EmailNotifier) render(event NotifyEvent) (layout.Rendered, error) {
+var reviewVerdicts = map[string]string{
+	domain.MergeRequestReviewApproved:         "Approved",
+	domain.MergeRequestReviewChangesRequested: "Changes requested",
+	domain.MergeRequestReviewCommented:        "Commented",
+}
+
+// render builds the subject and bodies. They are the same for every recipient,
+// except that only those who can read the file see an inline comment on it.
+func (n *EmailNotifier) render(event NotifyEvent, seesPath bool) (layout.Rendered, error) {
 	words := notifierCopy[event.Event]
 	mr := event.MR
 	org, project := event.Envelope.Organization.Slug, event.Envelope.Project.Slug
@@ -325,6 +398,18 @@ func (n *EmailNotifier) render(event NotifyEvent) (layout.Rendered, error) {
 	if event.Check != nil {
 		content.Rows = append(content.Rows, layout.Row{Label: "Failed check", Value: event.Check.Name})
 	}
+	if event.Review != nil {
+		content.Rows = append(content.Rows, layout.Row{Label: "Review", Value: reviewVerdicts[event.Review.State]})
+		content.Quote = wroteQuote(event, "wrote", event.Review.Body)
+	}
+	if comment := event.Comment; comment != nil && seesPath {
+		content.Rows = append(content.Rows, layout.Row{Label: "File", Value: commentPosition(comment.Thread)})
+		verb := "wrote"
+		if comment.Reply {
+			verb = "replied"
+		}
+		content.Quote = wroteQuote(event, verb, comment.Body)
+	}
 	if mr.SourceBranch != "" && mr.TargetBranch != "" {
 		content.Rows = append(content.Rows,
 			layout.Row{Label: "From branch", Value: mr.SourceBranch},
@@ -335,6 +420,26 @@ func (n *EmailNotifier) render(event NotifyEvent) (layout.Rendered, error) {
 	}
 	n.optOutFooter(&content, "You received this email because you take part in this merge request.")
 	return layout.Render(content)
+}
+
+// wroteQuote quotes what the actor wrote; the button leads to the rest of a
+// text over the limit.
+func wroteQuote(event NotifyEvent, verb, text string) *layout.Quote {
+	return &layout.Quote{Label: actorName(event.Envelope.Actor) + " " + verb, Text: text, Limit: notificationQuoteLimit}
+}
+
+// commentPosition names the file and line of an inline comment. A line that
+// only the old version has is marked, because its number counts there.
+func commentPosition(thread *domain.MergeRequestThread) string {
+	switch {
+	case thread == nil || thread.IsTopLevel():
+		return ""
+	case thread.NewLine != nil:
+		return fmt.Sprintf("%s, line %d", thread.FilePath, *thread.NewLine)
+	case thread.OldLine != nil:
+		return fmt.Sprintf("%s, line %d (old version)", thread.FilePath, *thread.OldLine)
+	}
+	return thread.FilePath
 }
 
 // optOutFooter says why the email came and where notify_email is turned off.
@@ -386,7 +491,8 @@ func (n *EmailNotifier) messageID(event NotifyEvent, recipient, delivery snow.ID
 }
 
 // NotifyLockRequest emails the holder of a lock that someone asked for it.
-// Holders without a deliverable address or who opted out are skipped.
+// Holders without a deliverable address, who opted out or who can no longer
+// read the locked path are skipped.
 func (n *EmailNotifier) NotifyLockRequest(ctx context.Context, notice LockRequestNotice) error {
 	holder, err := n.users.GetByID(ctx, notice.Lock.HeldBy)
 	if err != nil {
@@ -395,7 +501,18 @@ func (n *EmailNotifier) NotifyLockRequest(ctx context.Context, notice LockReques
 		}
 		return err
 	}
-	if holder == nil || holder.Deleted || !holder.NotifyEmail || !mail.ValidAddress(holder.Email) {
+	if !deliverable(holder) {
+		return nil
+	}
+	filterFor, err := n.access.AccountFilters(ctx, notice.ProjectID, domain.PermissionRead)
+	if err != nil {
+		return err
+	}
+	filter, err := filterFor(ctx, holder)
+	if err != nil {
+		return err
+	}
+	if !filter.Allow(notice.Lock.Path) {
 		return nil
 	}
 	org, project := notice.Envelope.Organization.Slug, notice.Envelope.Project.Slug

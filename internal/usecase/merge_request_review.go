@@ -68,7 +68,15 @@ type MergeRequestReview struct {
 	access     projectAccessChecker
 	snowNode   snow.Node
 	now        func() time.Time
-	hooks      hookMergeRequestGate
+	hooks      hookMergeRequestReviewGate
+}
+
+// hookMergeRequestReviewGate also emits the events that carry what a reviewer
+// wrote.
+type hookMergeRequestReviewGate interface {
+	hookMergeRequestGate
+	EmitMergeRequestComment(ctx context.Context, projectID snow.ID, mr *domain.MergeRequest, comment NotifyComment, actor snow.ID) error
+	EmitMergeRequestReview(ctx context.Context, projectID snow.ID, mr *domain.MergeRequest, review *domain.MergeRequestReview, actor snow.ID) error
 }
 
 func NewMergeRequestReview(repo mergeRequestReviewRepository, mrRepo mergeRequestRepository,
@@ -94,7 +102,7 @@ func (r *MergeRequestReview) WithAccessChecker(access projectAccessChecker) *Mer
 }
 
 // WithHooks enables webhook events on this usecase.
-func (r *MergeRequestReview) WithHooks(hooks hookMergeRequestGate) *MergeRequestReview {
+func (r *MergeRequestReview) WithHooks(hooks hookMergeRequestReviewGate) *MergeRequestReview {
 	r.hooks = hooks
 	return r
 }
@@ -197,7 +205,10 @@ func (r *MergeRequestReview) SubmitReview(ctx context.Context, projectID snow.ID
 		return nil, err
 	}
 	review.Stale = false
-	r.emitHook(ctx, domain.WebhookEventMRReviewSubmitted, projectID, mr, claim.UserID)
+	if r.hooks != nil {
+		logEmitError(r.hooks.EmitMergeRequestReview(ctx, projectID, mr, review, claim.UserID),
+			domain.WebhookEventMRReviewSubmitted, projectID, mr)
+	}
 	return review, nil
 }
 
@@ -277,7 +288,7 @@ func (r *MergeRequestReview) AddComment(ctx context.Context, projectID snow.ID, 
 		return nil, err
 	}
 	thread.Comments = []*domain.MergeRequestComment{created}
-	r.emitHook(ctx, domain.WebhookEventMRCommentCreated, projectID, mr, claim.UserID)
+	r.emitComment(ctx, projectID, mr, NotifyComment{Thread: thread, Body: created.Body}, claim.UserID)
 	return thread, nil
 }
 
@@ -311,7 +322,7 @@ func (r *MergeRequestReview) Reply(ctx context.Context, projectID snow.ID, numbe
 	if err != nil {
 		return nil, err
 	}
-	r.emitHook(ctx, domain.WebhookEventMRCommentCreated, projectID, mr, claim.UserID)
+	r.emitComment(ctx, projectID, mr, NotifyComment{Thread: thread, Body: comment.Body, Reply: true}, claim.UserID)
 	return comment, nil
 }
 
@@ -613,7 +624,19 @@ func (r *MergeRequestReview) emitHook(ctx context.Context, event string, project
 	if r.hooks == nil {
 		return
 	}
-	if err := r.hooks.EmitMergeRequest(ctx, event, projectID, mr, actor); err != nil {
+	logEmitError(r.hooks.EmitMergeRequest(ctx, event, projectID, mr, actor), event, projectID, mr)
+}
+
+func (r *MergeRequestReview) emitComment(ctx context.Context, projectID snow.ID, mr *domain.MergeRequest, comment NotifyComment, actor snow.ID) {
+	if r.hooks == nil {
+		return
+	}
+	logEmitError(r.hooks.EmitMergeRequestComment(ctx, projectID, mr, comment, actor),
+		domain.WebhookEventMRCommentCreated, projectID, mr)
+}
+
+func logEmitError(err error, event string, projectID snow.ID, mr *domain.MergeRequest) {
+	if err != nil {
 		slog.Warn("emitting webhook merge request event failed",
 			"event", event, "project", projectID, "merge_request", mr.Number, "error", err)
 	}

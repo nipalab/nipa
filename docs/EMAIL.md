@@ -171,13 +171,17 @@ scripts, follows the reader's dark mode, and stays far below Gmail's 102 KB
 clipping limit.
 
 `Compact` is the style of frequent notifications: a smaller heading, no
-greeting and no fallback link. Text people wrote (a lock request message, a
-maintenance message) goes in `Quote`, which keeps its line breaks. Names that
+greeting and no fallback link. Text people wrote (a comment, a review, a
+lock request message, a maintenance message) goes in `Quote`, which keeps its
+line breaks and, with `Limit`, cuts a long text at a line or word and ends it
+with "…". Names that
 their owner chooses freely (people, organizations) go through `layout.Name`,
 which shortens very long ones and adds invisible non-joiners so that mail
 clients do not turn a name such as `evil.example` into a link; do not use it for
 paths, which readers copy. Merge request and maintenance emails are rendered
-once per event and stored once per recipient, about 11 KB each.
+once per event (a comment on a file at most twice, see below) and stored once
+per recipient, about 11 KB each plus the quoted text: 4.5 KB more for a plain
+2,000 character comment.
 
 The onboarding copy is in `ee/registration/emails.go`; the other emails are
 built next to their usecase in `internal/usecase`. To look at the rendered
@@ -191,7 +195,8 @@ NIPA_EMAIL_PREVIEW_DIR=/tmp/nipa-email go test -count=1 -run "TestSentEmails$|Te
 ## Notifications
 
 A lock release request (`lock.release_requested`) emails only the lock holder
-(the same opt-out and address rules apply): subject `[project] Release
+(the same opt-out and address rules apply, and the holder must still be able to
+read the locked path): subject `[project] Release
 requested: <path>`, the requester's message and a link to the project's locks
 page. Each message is its own thread, and a repeat request inside 24 hours
 sends nothing.
@@ -204,12 +209,34 @@ author, the requested reviewers, the assignees and the commenters, plus
 everyone who ever submitted a review (dismissed reviews included, since a
 review answers its request) for comments, pushes, failed checks, merge, close
 and reopen; the actor,
-deleted users, users without a valid email address and users who disabled
-`notify_email` in their profile are skipped, duplicates collapse and one event
-fans out to at most 200 recipients. Each message carries a deep link to the
-merge request when `EMAIL_BASE_URL` is set; the first message a recipient gets
-about a merge request uses a per-recipient thread `Message-ID` that later
-messages reference with `In-Reply-To`/`References`, so mail clients group the
+deleted users, users without a valid and confirmed email address and users who
+disabled `notify_email` in their profile are skipped, duplicates collapse and
+one event fans out to at most 200 recipients.
+
+Having taken part grants nothing: a recipient must be able to open the merge
+request when the event happens. That is the web UI's own rule, read permission
+on any path of the project (`docs/PBAC.md`: rules, groups, project defaults,
+organization owner, global admin), evaluated for the recipient and never with
+the rights of the person who caused the event. It is read from the database,
+not from the 30 s permission cache. If the lookup fails for one account, that
+account is left out and a warning is logged; if the project's own rules cannot
+be read, nobody is mailed. Neither affects the comment, review or merge
+itself. The 200 limit counts recipients left after this check. An email that is
+already queued is not checked again when it is sent, retried or redelivered.
+
+`mr.comment_created` quotes the comment and `mr.review_submitted` names the
+verdict (approved, changes requested, commented) and quotes the review text, if
+any. Markdown is shown as typed. At most 2,000 characters are quoted; the
+button leads to the rest. A comment on a file also names the file and line, and
+shows them and its text only to recipients who can read that path, as the
+review threads in the API do; other recipients get the same email without them.
+Comments that are part of a review are not listed in its email. Editing or
+deleting a comment sends nothing and does not change emails already sent.
+Webhook payloads carry none of this text.
+
+Each message carries a deep link to the merge request when `EMAIL_BASE_URL` is
+set; the first message a recipient gets about a merge request uses a
+per-recipient thread `Message-ID` that later messages reference with `In-Reply-To`/`References`, so mail clients group the
 conversation.
 
 Maintenance announcements (`maintenance.scheduled`, `maintenance.updated`,
