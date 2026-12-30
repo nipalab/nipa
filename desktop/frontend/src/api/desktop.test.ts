@@ -107,6 +107,12 @@ const service = vi.hoisted(() => ({
   SetDownloadWorkers: vi.fn(),
   RestartDaemon: vi.fn(),
   ChooseProgram: vi.fn(),
+  CommandLine: vi.fn(),
+  InstallCommandLine: vi.fn(),
+  SkillStatus: vi.fn(),
+  InstallSkill: vi.fn(),
+  GlobalSkillStatus: vi.fn(),
+  InstallGlobalSkill: vi.fn(),
   IgnoreRules: vi.fn(),
   IgnorePaths: vi.fn(),
   SaveIgnoreRules: vi.fn(),
@@ -588,6 +594,22 @@ describe("desktop api", () => {
     service.GenerateMergeRequest.mockResolvedValueOnce({ ...draft, title: "T" });
     expect((await desktop.generateMergeRequest("/a", "feature", "main")).title).toBe("T");
     expect(service.GenerateMergeRequest).toHaveBeenCalledWith("/a", "feature", "main");
+  });
+
+  it("maps the agent skill and the command line", async () => {
+    service.CommandLine.mockResolvedValue({ status: "missing", path: "" });
+    service.InstallCommandLine.mockResolvedValue({ status: "ready", path: "/x/nipa" });
+    expect(await desktop.commandLine()).toEqual({ status: "missing", path: "" });
+    expect(await desktop.installCommandLine()).toEqual({ status: "ready", path: "/x/nipa" });
+    const raw = { status: "current", paths: null, edited: null, agentsFile: true };
+    for (const f of [service.SkillStatus, service.InstallSkill, service.GlobalSkillStatus, service.InstallGlobalSkill]) f.mockResolvedValue(raw);
+    const want = { status: "current", edited: [], agentsFile: true };
+    expect(await desktop.skillStatus("/a")).toEqual(want);
+    expect(await desktop.installSkill("/a", true, false)).toEqual(want);
+    expect(service.InstallSkill).toHaveBeenCalledWith("/a", true, false);
+    expect(await desktop.globalSkillStatus()).toEqual(want);
+    expect(await desktop.installGlobalSkill(true)).toEqual(want);
+    expect(service.InstallGlobalSkill).toHaveBeenCalledWith(true);
   });
 
   it("forwards settings, activity and navigation calls", async () => {

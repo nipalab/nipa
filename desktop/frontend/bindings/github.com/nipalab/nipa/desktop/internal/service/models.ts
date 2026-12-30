@@ -1568,6 +1568,32 @@ export interface SignInResult {
     "expiresIn": number;
 }
 
+/**
+ * SkillState describes the nipa skill for AI coding agents in a clone or in
+ * the home folder.
+ */
+export interface SkillState {
+    /**
+     * Status is SkillMissing, SkillCurrent, SkillOutdated or SkillEdited.
+     */
+    "status": string;
+
+    /**
+     * Paths are the skill folders that hold a copy.
+     */
+    "paths": string[] | null;
+
+    /**
+     * Edited are the files an update would overwrite.
+     */
+    "edited": string[] | null;
+
+    /**
+     * AgentsFile is set when AGENTS.md has the Nipa section.
+     */
+    "agentsFile": boolean;
+}
+
 export interface SvgCompare {
     "old": SvgSide | null;
     "new": SvgSide | null;

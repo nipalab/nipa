@@ -678,6 +678,19 @@ Sonar never compile it.
   `.nipa/ignore` (local); the Changes tab's right-click menu also adds an
   untracked file or folder to either file (staged-new files are unstaged
   too), and tracked edits are left unignorable because tracking wins.
+- AI coding agents: the Details tab installs or updates the Nipa skill of the
+  clone (`nipa skill install`, see [AI.md](AI.md#the-nipa-skill)), optionally
+  with the section in `AGENTS.md`; the files show up in Changes to push.
+  Edited skill files are only replaced after asking. Settings → AI assistance
+  installs the skill into the home folder for every project.
+- The `nipa` command: the app ships the CLI, but a terminal (and an agent in
+  it) needs it on the PATH. When it is not found, the same two places offer
+  "Install command": macOS links `/usr/local/bin/nipa` to the CLI in the app
+  (asks for an administrator password when needed, and refuses while the app
+  runs from the disk image), Windows adds the app folder to the user's PATH
+  (uninstalling the app leaves that entry), Linux links `~/.local/bin/nipa`.
+  A file that is not a link is never replaced. The `.deb`/`.rpm` packages
+  already install it.
 - Merge requests tab: the list (Open/Drafts/Merged/Closed/All, server-side
   search, 50 per page) with status, branches, approvals and changes
   requested, and "New" (source = the clone's branch, target = the default

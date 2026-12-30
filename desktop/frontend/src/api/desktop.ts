@@ -67,6 +67,7 @@ import type {
   ImageRef,
   ImageStats,
   LLMSettings,
+  SkillState as RawSkillState,
   LockFailure,
   LockStatus as RawLockStatus,
   LockWatch,
@@ -129,6 +130,7 @@ import type {
   ExternalResult,
   ExternalsOutcome as RawExternalsOutcome,
 } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
+import type { State as CommandLineState } from "../../bindings/github.com/nipalab/nipa/desktop/internal/clipath/models";
 import type { NotifySettings, Settings as RawSettings, Tool } from "../../bindings/github.com/nipalab/nipa/desktop/internal/workspace/models";
 
 export type { IgnoreRules, IgnoreTarget, MaintenanceWindow, Navigation, NotifySettings, TeamEvent, Tool };
@@ -210,6 +212,10 @@ export type { FontChanges, FontCompare, FontInfo, FontSide, VideoCompare, VideoS
 export type { SvgCompare, SvgSide, SvgViewBox };
 export type { PropChange, RefChange, SceneChange, SceneCompare, SceneObject };
 export type { Draft, LLMSettings };
+export type CommandLine = { status: "ready" | "relogin" | "missing" | "unavailable"; path: string };
+export type SkillState = { status: "missing" | "current" | "outdated" | "edited"; edited: string[]; agentsFile: boolean };
+const toCommandLine = (st: CommandLineState): CommandLine => ({ status: st.status as CommandLine["status"], path: st.path });
+const toSkill = (st: RawSkillState): SkillState => ({ status: st.status as SkillState["status"], edited: st.edited ?? [], agentsFile: st.agentsFile });
 export type Blame = Omit<RawBlame, "lines" | "commits"> & { lines: BlameLine[]; commits: Commit[] };
 export type SceneMerge = Omit<RawSceneMerge, "conflicts"> & { conflicts: SceneMergeConflict[] };
 export type { BlameLine, SceneMergeConflict };
@@ -539,6 +545,12 @@ export const desktop = {
   generateCommitMessage: async (root: string): Promise<Draft> => required(await Service.GenerateCommitMessage(root), "draft"),
   generateMergeRequest: async (root: string, source: string, target: string): Promise<Draft> => required(await Service.GenerateMergeRequest(root, source, target), "draft"),
   chooseProgram: (): Promise<string> => Service.ChooseProgram(),
+  commandLine: async (): Promise<CommandLine> => toCommandLine(await Service.CommandLine()),
+  installCommandLine: async (): Promise<CommandLine> => toCommandLine(await Service.InstallCommandLine()),
+  skillStatus: async (root: string): Promise<SkillState> => toSkill(await Service.SkillStatus(root)),
+  installSkill: async (root: string, agentsFile: boolean, force: boolean): Promise<SkillState> => toSkill(await Service.InstallSkill(root, agentsFile, force)),
+  globalSkillStatus: async (): Promise<SkillState> => toSkill(await Service.GlobalSkillStatus()),
+  installGlobalSkill: async (force: boolean): Promise<SkillState> => toSkill(await Service.InstallGlobalSkill(force)),
   ignoreRules: (root: string): Promise<IgnoreRules> => Service.IgnoreRules(root),
   saveIgnoreRules: (root: string, rules: IgnoreRules): Promise<void> => Service.SaveIgnoreRules(root, rules),
   openLink: (raw: string): Promise<Navigation> => Service.OpenLink(raw),

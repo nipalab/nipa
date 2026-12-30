@@ -78,6 +78,14 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   cached objects, lock pins, "Clean up" with the freed amount as a toast or
   "Repository is busy, try again", and a sparse-editor hint for full
   checkouts over `SPARSE_HINT_BYTES` = 20 GiB),
+  the agent skill and the CLI on the PATH (`service/agents.go`,
+  `components/agents/Agents.tsx`: Details card and Settings group): the skill
+  goes through `agentskill.Check`/`InstallAll`, shared with `nipa skill
+  install`, and updates only the folders already in use; `internal/clipath`
+  finds `nipa` as a new terminal would (macOS GUI apps get a short PATH, the
+  Windows process keeps an old one) and installs a link or a user PATH entry,
+  with the OS parts in `clipath_<os>.go` and the testable parts in
+  `clipath.go`,
   a list/tree toggle on the Changes file list (`lib/changeTree.ts`, pure:
   `flattenRows(changes, mode, collapsed)` gives header/folder/file rows, list
   mode equal to `FileList.buildRows`; tree mode sorts folders before files,

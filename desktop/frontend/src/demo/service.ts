@@ -1,6 +1,6 @@
 import type { CancellablePromise } from "@wailsio/runtime";
 import type * as Real from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/service";
-import type { FileChange, FileDiff, ImageRef, OpOutcome } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
+import type { FileChange, FileDiff, ImageRef, OpOutcome, SkillState } from "../../bindings/github.com/nipalab/nipa/desktop/internal/service/models";
 import * as d from "./data";
 import { demoFileInfo, demoFiles, demoFileView, demoSearch, fileImages } from "./files";
 import { demoProvenance, demoRefs } from "./insight";
@@ -15,6 +15,7 @@ export function createService(scenario: string): typeof Real {
   let state = clone(d.changes(scenario));
   const lockWatches = new Map<string, { branch: string; path: string }>();
   let llm = clone(d.llmSettings);
+  let skill: SkillState = { status: "missing", paths: [], edited: [], agentsFile: false };
   let shelves = clone(d.shelves);
   const provenance = demoProvenance();
   const take = (list: FileChange[], paths: string[] | null) => list.filter((f) => (paths ?? []).includes(f.path));
@@ -335,6 +336,15 @@ export function createService(scenario: string): typeof Real {
     TestLLM: () => ok(undefined),
     GenerateCommitMessage: () => ok(d.commitDraft(state.staged.map((f) => f.path))),
     GenerateMergeRequest: (_root, source, target) => ok(d.mrDraft(source, target)),
+    CommandLine: () => ok({ status: "ready", path: "/usr/local/bin/nipa" }),
+    InstallCommandLine: () => ok({ status: "ready", path: "/usr/local/bin/nipa" }),
+    SkillStatus: () => ok(clone(skill)),
+    InstallSkill: (_root, agentsFile) => {
+      skill = { status: "current", paths: [".claude/skills/nipa", ".agents/skills/nipa"], edited: [], agentsFile: agentsFile || skill.agentsFile };
+      return ok(clone(skill));
+    },
+    GlobalSkillStatus: () => ok({ status: "current", paths: [".claude/skills/nipa", ".agents/skills/nipa"], edited: [], agentsFile: false }),
+    InstallGlobalSkill: () => ok({ status: "current", paths: [".claude/skills/nipa", ".agents/skills/nipa"], edited: [], agentsFile: false }),
     IgnoreRules: () => ok({ shared: "# Unity\nLibrary/\nTemp/\nLogs/\n*.csproj\n", local: "*.tmp\n.vscode/\n" }),
     SaveIgnoreRules: () => ok(undefined),
     GeneratedFolders: () => ok([]),

@@ -7,6 +7,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as clipath$0 from "../clipath/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as workspace$0 from "../workspace/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -189,6 +192,14 @@ export function Clone(req: $models.CloneRequest): $CancellablePromise<$models.Re
  */
 export function CloseMergeRequest(root: string, $number: number): $CancellablePromise<void> {
     return $Call.ByID(524711353, root, $number);
+}
+
+/**
+ * CommandLine reports whether terminals, and the agents that run in them, find
+ * the nipa command.
+ */
+export function CommandLine(): $CancellablePromise<clipath$0.State> {
+    return $Call.ByID(318657779);
 }
 
 /**
@@ -404,6 +415,14 @@ export function GeneratedFolders(root: string, paths: string[] | null): $Cancell
 }
 
 /**
+ * GlobalSkillStatus reports the skill in the home folder, which agents use in
+ * every project.
+ */
+export function GlobalSkillStatus(): $CancellablePromise<$models.SkillState> {
+    return $Call.ByID(1418621558);
+}
+
+/**
  * HasMedia reports whether a prepared media file is still available; the
  * viewer asks after a load error to tell an evicted file from a format the
  * webview cannot decode.
@@ -455,6 +474,31 @@ export function ImageDiff(root: string, old: $models.ImageRef | null, $new: $mod
  */
 export function ImportGitignore(root: string): $CancellablePromise<ignore$0.ImportResult> {
     return $Call.ByID(536994281, root);
+}
+
+/**
+ * InstallCommandLine makes the nipa command shipped with the app available in
+ * terminals. macOS may ask for an administrator password; dismissing that
+ * dialog changes nothing and is not an error.
+ */
+export function InstallCommandLine(): $CancellablePromise<clipath$0.State> {
+    return $Call.ByID(1564993578);
+}
+
+/**
+ * InstallGlobalSkill installs or updates the skill in the home folder.
+ */
+export function InstallGlobalSkill(force: boolean): $CancellablePromise<$models.SkillState> {
+    return $Call.ByID(3510964293, force);
+}
+
+/**
+ * InstallSkill installs or updates the skill in a clone, and with agentsFile
+ * the Nipa section of its AGENTS.md. The files show up as changes to push.
+ * Edited files are only overwritten with force.
+ */
+export function InstallSkill(root: string, agentsFile: boolean, force: boolean): $CancellablePromise<$models.SkillState> {
+    return $Call.ByID(2431325808, root, agentsFile, force);
 }
 
 /**
@@ -1010,6 +1054,13 @@ export function SignInMFA(server: string, email: string, challenge: string, code
  */
 export function SignInSSH(server: string, email: string): $CancellablePromise<void> {
     return $Call.ByID(2025107512, server, email);
+}
+
+/**
+ * SkillStatus reports the skill of a clone.
+ */
+export function SkillStatus(root: string): $CancellablePromise<$models.SkillState> {
+    return $Call.ByID(2937199847, root);
 }
 
 /**
