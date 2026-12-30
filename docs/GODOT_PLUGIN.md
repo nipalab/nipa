@@ -653,6 +653,12 @@ binding generator), git (FetchContent). `gcovr` for the coverage gate
 
 ## Release
 
+Set the version in `addons/nipa/plugin.cfg` and `core/version.h` (a core test
+keeps them equal), rename "Unreleased" in `plugins/godot/CHANGELOG.md` to it
+(not needed for a prerelease such as `0.1.0-rc1`), and tag the merged commit on
+a clean tree with `make release-godot version=v0.1.0`, which checks all three.
+Pushing the `godot-v0.1.0` tag publishes the release.
+
 `.github/workflows/godot-release.yml` runs on a `godot-vX.Y.Z` tag (or by hand
 with `tag`):
 

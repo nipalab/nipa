@@ -13,7 +13,7 @@ REVISION   ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 LDFLAGS    := $(if $(VERSION),-X 'github.com/nipalab/nipa/internal/version.Version=$(VERSION)') \
               $(if $(REVISION),-X 'github.com/nipalab/nipa/internal/version.Revision=$(REVISION)')
 
-.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack jenkins-test jenkins-build godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server release-jenkins release-vscode
+.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack jenkins-test jenkins-build godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server release-jenkins release-vscode release-godot
 
 GOLANGCI_LINT_IMAGE ?= docker.io/golangci/golangci-lint:latest
 GCOVR ?= gcovr
@@ -181,6 +181,28 @@ release-vscode:
 	@if git rev-parse -q --verify "refs/tags/code-$(version)" >/dev/null; then echo "tag code-$(version) already exists"; exit 1; fi
 	git tag -a "code-$(version)" -m "VS Code extension release $(version)"
 	@echo "created tag code-$(version); publish it with: git push origin code-$(version)"
+
+## Tag a Godot plugin release on a clean HEAD, e.g. `make release-godot
+## version=v0.1.0`: godot-release.yml builds every editor library from the
+## godot-v0.1.0 tag and attaches nipa-godot-v0.1.0.zip to that tag's GitHub
+## release. A version such as v0.1.0-rc1 becomes a prerelease and may leave the
+## changelog at "Unreleased". Plugin versions are independent of the v* product
+## versions (godot-v* tags do not match v*).
+release-godot:
+	$(check-release-args)
+	@want="$${version#v}"; \
+	h=$$(sed -n 's/.*kPluginVersion = "\(.*\)";/\1/p' plugins/godot/core/version.h); \
+	if [ "$(GODOT_PLUGIN_VERSION)" != "$$want" ] || [ "$$h" != "$$want" ]; then \
+		echo "plugins/godot/addons/nipa/plugin.cfg ($(GODOT_PLUGIN_VERSION)) and core/version.h ($$h) must both name $$want"; exit 1; \
+	fi; \
+	case "$$want" in *-*) exit 0 ;; esac; \
+	c=$$(sed -n 's/^## \(.*\)$$/\1/p' plugins/godot/CHANGELOG.md | head -1); \
+	if [ "$$c" != "$$want" ]; then \
+		echo "plugins/godot/CHANGELOG.md ($$c) must name $$want"; exit 1; \
+	fi
+	@if git rev-parse -q --verify "refs/tags/godot-$(version)" >/dev/null; then echo "tag godot-$(version) already exists"; exit 1; fi
+	git tag -a "godot-$(version)" -m "Godot plugin release $(version)"
+	@echo "created tag godot-$(version); publish it with: git push origin godot-$(version)"
 
 proto:
 	protoc --go_out=internal/grpc --go-grpc_out=internal/grpc internal/grpc/proto/server.proto

@@ -88,6 +88,7 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `nipa.gdextension`; optional companion `nipa` CLI, macOS signing/notarization
   gated on secrets), smoke-loads the zip in Godot 4.4 and attaches it to the
   release with `--latest=false` (the desktop updater owns `releases/latest`).
+  `make release-godot version=vX.Y.Z` checks the versions and makes the tag.
 - **VS Code extension** (`plugins/vscode`, Apache 2.0, design in
   `docs/VSCODE_EXTENSION.md`): TypeScript client of the daemon JSON bridge
   (`src/daemon`: endpoint, connector (attach or start `nipa serve`), NDJSON
