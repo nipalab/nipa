@@ -2,6 +2,16 @@
 
 Agent-oriented implementation notes (moved from AGENTS.md). User-facing design docs live one level up in `docs/`.
 
+The agent skill has one source, `plugins/agent/skills/nipa` (the Claude Code
+plugin, listed by the root `.claude-plugin/marketplace.json`). `plugins/agent/embed.go`
+embeds it for `nipa skill install|show` (`cli/skill.go`, files and the AGENTS.md
+block in `internal/client/agentskill`). `internal/client/mcp/instructions.go` is
+the short version sent on MCP initialize; keep the two consistent. When a
+command, flag or MCP tool changes, update the skill: `cmd/nipa/skill_test.go`
+parses every `nipa` line in it against the cobra tree, and
+`mcp/instructions_test.go` checks the tool names. `plugin.json` has no
+`version` on purpose, so installs follow the commit.
+
 Flow for `nipa mcp` (reference in `docs/AI.md`): `internal/client/mcp` is a
 go-sdk MCP server over stdio (`Serve`/`NewServer`; `cmd/nipa/mcp.go` wires a
 `nonInteractiveInput` prompter, since a login prompt would corrupt stdout).

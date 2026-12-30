@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "nipa": {
+      "command": "nipa",
+      "args": ["mcp"]
+    }
+  }
+}

@@ -62,7 +62,9 @@ enterprise).
   (C++17 core + GDExtension, `make godot-test`/`godot-build`), VS Code
   `plugins/vscode` (`make vscode-test`; never call `UnwatchRepo`); Jenkins
   `plugins/jenkins` (REST + webhooks + `nipa` CLI checkout, not the bridge;
-  `make jenkins-test`).
+  `make jenkins-test`). `plugins/agent` is the AI agent skill + Claude Code
+  plugin, embedded in `nipa` (`docs/internals/ai.md`); update the skill when a
+  command it names changes.
 
 ## Where the details are
 

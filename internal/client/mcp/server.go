@@ -114,7 +114,7 @@ func NewServer(opts Options) *mcp.Server {
 func newServer(opts Options) (*server, *mcp.Server) {
 	s := &server{opts: opts}
 	s.keepAlive = newKeepAlive(opts.newTicker, s.renewLock)
-	srv := mcp.NewServer(&mcp.Implementation{Name: "nipa", Version: opts.Version}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "nipa", Version: opts.Version}, &mcp.ServerOptions{Instructions: instructions})
 	addReadTools(srv, s)
 	addIssueTools(srv, s)
 	addMRReadTools(srv, s)

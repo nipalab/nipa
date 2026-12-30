@@ -619,6 +619,22 @@ In a clone made with `nipa clone --root <folder>` the prefixes are relative to
 that folder (`list` prints `root: <folder>/` first), and `disable` checks out
 the whole root, never the rest of the project.
 
+## AI coding agents
+
+`nipa skill install` teaches AI coding agents (Claude Code, Copilot, Gemini CLI
+and others) how to use Nipa by writing a skill into `.claude/skills/nipa` and
+`.agents/skills/nipa` of the working copy.
+
+| Flag | Meaning |
+| --- | --- |
+| `--global` | Install into your home folder, for every project. |
+| `--agent <name,...>` | Only install the folders these agents read. |
+| `--agents-md` | Also add a short Nipa section to the root `AGENTS.md`. |
+| `--force` | Overwrite skill files that were edited. |
+
+`nipa skill show [reference]` prints the text instead. See
+[AI.md](AI.md#the-nipa-skill) for the Claude Code plugin and the MCP server.
+
 ## Migrating from Git
 
 `nipa import git <git-path-or-url> <nipa-url>` copies the history, branches

@@ -57,6 +57,44 @@ from `repo`, then `--repo`, then the server's working directory, each walking
 up to 32 parent directories for `.nipa/config`, so one server can serve
 several clones.
 
+## The Nipa skill
+
+The MCP server gives an agent tools; the skill tells it how Nipa works: a push
+is the commit, binaries are locked before editing, `git` is not used. It is one
+folder in the Agent Skills format (`plugins/agent/skills/nipa`), embedded in the
+`nipa` binary, so its text matches the installed version.
+
+```sh
+nipa skill install                  # into the working copy
+nipa skill install --agents-md      # and a short section in AGENTS.md
+nipa skill install --global         # into your home folder, for every project
+nipa skill show [reference]         # print it, for any other tool
+```
+
+| Folder | Read by |
+| --- | --- |
+| `.claude/skills/nipa` | Claude Code |
+| `.agents/skills/nipa` | GitHub Copilot, Gemini CLI, OpenCode and other agents that use the shared folder |
+
+`--agent claude,codex,...` installs only the folders those agents need. Push the
+installed files to share them with the team. Run the command again after
+upgrading `nipa`: unedited files are updated, and edited ones stop the command
+before it writes anything unless `--force` is given (`.nipa-skill.json` records
+what was installed). `--agents-md` replaces only the text between its
+`<!-- nipa:begin -->` and `<!-- nipa:end -->` markers.
+
+**Claude Code plugin.** It bundles the skill with the read-only MCP server and
+needs `nipa` on the `PATH`:
+
+```
+/plugin marketplace add nipalab/nipa
+/plugin install nipa@nipalab
+```
+
+To give the agent write tools as well, register your own server with `--allow`
+as shown above. Without the skill, MCP clients still get a short version of the
+rules in the server's `instructions`.
+
 ## Capabilities
 
 ```sh

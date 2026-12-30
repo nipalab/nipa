@@ -1,0 +1,12 @@
+{
+  "name": "nipa",
+  "description": "Teaches Claude the Nipa version control system and connects its read-only MCP tools",
+  "author": {
+    "name": "Nipalab",
+    "url": "https://github.com/nipalab"
+  },
+  "homepage": "https://github.com/nipalab/nipa/blob/main/docs/AI.md",
+  "repository": "https://github.com/nipalab/nipa",
+  "license": "Apache-2.0",
+  "keywords": ["nipa", "version-control", "gamedev", "assets"]
+}
