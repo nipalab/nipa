@@ -1,5 +1,8 @@
 #include <doctest.h>
 
+#include <fstream>
+#include <string>
+
 #include "core/version.h"
 
 TEST_CASE("version_older compares dotted numbers") {
@@ -21,6 +24,17 @@ TEST_CASE("version_older ignores unknown minimums and development builds") {
     CHECK_FALSE(version_older("", "1.0.0"));
 }
 
-TEST_CASE("plugin version is set") {
-    CHECK(std::string(nipa::kPluginVersion) == "0.1.0");
+TEST_CASE("plugin version matches plugin.cfg") {
+    std::ifstream cfg(NIPA_PLUGIN_CFG);
+    REQUIRE(cfg.is_open());
+    const std::string key = "version=\"";
+    std::string line;
+    std::string version;
+    while (std::getline(cfg, line)) {
+        if (line.rfind(key, 0) == 0) {
+            version = line.substr(key.size(), line.find('"', key.size()) - key.size());
+        }
+    }
+    CHECK_FALSE(version.empty());
+    CHECK(version == nipa::kPluginVersion);
 }

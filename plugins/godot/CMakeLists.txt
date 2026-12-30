@@ -95,6 +95,8 @@ if(NIPA_BUILD_TESTS)
   )
   target_include_directories(nipa_core_tests SYSTEM PRIVATE ${NIPA_THIRDPARTY}/doctest)
   target_link_libraries(nipa_core_tests PRIVATE nipa_core)
+  target_compile_definitions(nipa_core_tests PRIVATE
+    NIPA_PLUGIN_CFG="${CMAKE_CURRENT_SOURCE_DIR}/addons/nipa/plugin.cfg")
   if(NIPA_COVERAGE AND NOT MSVC)
     target_compile_options(nipa_core_tests PRIVATE --coverage -O0 -g)
     target_link_options(nipa_core_tests PRIVATE --coverage)
