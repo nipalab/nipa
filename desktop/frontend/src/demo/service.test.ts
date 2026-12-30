@@ -189,6 +189,17 @@ describe("demo service", () => {
     expect(none.newlyUnused).toEqual([]);
   });
 
+  it("installs the agent skill", async () => {
+    const s = createService("default");
+    expect((await s.SkillStatus(ROOT)).status).toBe("missing");
+    expect(await s.InstallSkill(ROOT, true, false)).toMatchObject({ status: "current", agentsFile: true });
+    expect(await s.InstallSkill(ROOT, false, false)).toMatchObject({ agentsFile: true });
+    expect((await s.GlobalSkillStatus()).status).toBe("current");
+    expect((await s.InstallGlobalSkill(false)).status).toBe("current");
+    expect((await s.CommandLine()).status).toBe("ready");
+    expect((await s.InstallCommandLine()).status).toBe("ready");
+  });
+
   it("models AI settings and drafts", async () => {
     const s = createService("default");
     expect((await s.LLMSettings())!.configured).toBe(true);

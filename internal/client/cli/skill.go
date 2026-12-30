@@ -16,8 +16,6 @@ import (
 	agentplugin "github.com/nipalab/nipa/plugins/agent"
 )
 
-const agentsFile = "AGENTS.md"
-
 func (c *Cli) setupSkillCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skill",
@@ -55,33 +53,17 @@ func (c *Cli) setupSkillInstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Planned first: a broken AGENTS.md must not leave half an install.
-			var block agentskill.Block
-			if agentsMD {
-				if block, err = agentskill.PlanBlock(filepath.Join(base, agentsFile)); err != nil {
-					return err
-				}
-			}
-			results, err := agentskill.Install(base, dirs, agentplugin.Skill(), force)
+			results, err := agentskill.InstallAll(base, dirs, agentplugin.Skill(), agentsMD, force)
 			if err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
 			var changed []string
-			report := func(path string, status agentskill.Status) {
-				_, _ = fmt.Fprintf(out, "%s: %s\n", filepath.Join(base, filepath.FromSlash(path)), status)
-				if status != agentskill.StatusUnchanged {
-					changed = append(changed, path)
-				}
-			}
 			for _, r := range results {
-				report(r.Dir, r.Status)
-			}
-			if agentsMD {
-				if err := block.Write(); err != nil {
-					return err
+				_, _ = fmt.Fprintf(out, "%s: %s\n", filepath.Join(base, filepath.FromSlash(r.Path)), r.Status)
+				if r.Status != agentskill.StatusUnchanged {
+					changed = append(changed, r.Path)
 				}
-				report(agentsFile, block.Status)
 			}
 			if !global && len(changed) > 0 {
 				_, _ = fmt.Fprintf(out, "To share it with the team, run: nipa add %s\n", strings.Join(changed, " "))

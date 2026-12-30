@@ -26,6 +26,9 @@ const api = vi.hoisted(() => ({
   setLLMKey: vi.fn(),
   clearLLMKey: vi.fn(),
   testLLM: vi.fn(),
+  globalSkillStatus: vi.fn(),
+  installGlobalSkill: vi.fn(),
+  commandLine: vi.fn(),
   setZoom: vi.fn(),
 }));
 vi.mock("@/api/desktop", () => ({ desktop: api }));
@@ -48,6 +51,8 @@ beforeEach(() => {
   api.updateStatus.mockResolvedValue(idle);
   api.onUpdate.mockReturnValue(() => {});
   api.llmSettings.mockResolvedValue(noLLM);
+  api.globalSkillStatus.mockResolvedValue({ status: "missing", edited: [], agentsFile: false });
+  api.commandLine.mockResolvedValue({ status: "ready", path: "/usr/local/bin/nipa" });
   api.setZoom.mockResolvedValue(undefined);
 });
 
@@ -84,6 +89,17 @@ describe("SettingsDialog interface", () => {
 });
 
 describe("SettingsDialog sections", () => {
+  it("installs the agent skill for every project without saving the form", async () => {
+    api.installGlobalSkill.mockResolvedValue({ status: "current", edited: [], agentsFile: false });
+    render();
+    await openTab("AI assistance");
+    await userEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(api.installGlobalSkill).toHaveBeenCalledWith(false);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Skill installed", "success"));
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    expect(screen.getByText("Terminals find it at /usr/local/bin/nipa.")).toBeVisible();
+  });
+
   it("shows one section at a time and keeps edits across sections", async () => {
     render();
     const general = await screen.findByRole("tab", { name: "General" });

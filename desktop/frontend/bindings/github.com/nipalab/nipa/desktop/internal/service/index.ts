@@ -130,6 +130,7 @@ export type {
     ShelfList,
     ShelveInput,
     SignInResult,
+    SkillState,
     SvgCompare,
     SvgSide,
     SvgViewBox,

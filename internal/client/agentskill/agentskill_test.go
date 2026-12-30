@@ -197,3 +197,54 @@ func TestBlock_Errors(t *testing.T) {
 	require.ErrorContains(t, err, "without")
 	require.Equal(t, blockBegin+"\nno end\n", read(t, name))
 }
+
+func TestInstallAll(t *testing.T) {
+	base := t.TempDir()
+	skill := skillFS(map[string]string{"SKILL.md": "one"})
+	res, err := InstallAll(base, []string{claudeDir}, skill, true, false)
+	require.NoError(t, err)
+	require.Equal(t, []Result{{claudeDir, StatusInstalled}, {AgentsFile, StatusInstalled}}, res)
+	res, err = InstallAll(base, []string{claudeDir}, skill, false, false)
+	require.NoError(t, err)
+	require.Equal(t, []Result{{claudeDir, StatusUnchanged}}, res)
+
+	broken := t.TempDir()
+	write(t, blockBegin, broken, AgentsFile)
+	_, err = InstallAll(broken, []string{claudeDir}, skill, true, false)
+	require.Error(t, err)
+	require.NoDirExists(t, filepath.Join(broken, ".claude"))
+}
+
+func TestCheck(t *testing.T) {
+	base := t.TempDir()
+	v1 := skillFS(map[string]string{"SKILL.md": "one"})
+	v2 := skillFS(map[string]string{"SKILL.md": "two"})
+	check := func(skill fs.FS) State {
+		t.Helper()
+		st, err := Check(base, skill)
+		require.NoError(t, err)
+		return st
+	}
+	write(t, "# Rules\n", base, AgentsFile)
+	require.Equal(t, State{}, check(v1))
+
+	_, err := InstallAll(base, []string{claudeDir}, v1, true, false)
+	require.NoError(t, err)
+	require.Equal(t, State{Dirs: []string{claudeDir}, Block: true}, check(v1))
+	require.Equal(t, State{Dirs: []string{claudeDir}, Block: true, Outdated: true}, check(v2))
+
+	write(t, blockBegin+"\nold\n"+blockEnd, base, AgentsFile)
+	require.True(t, check(v1).Outdated, "an old section counts too")
+	write(t, blockBegin, base, AgentsFile)
+	require.Equal(t, State{Dirs: []string{claudeDir}}, check(v1), "a damaged section is not an error here")
+
+	write(t, "mine", base, claudeDir, "SKILL.md")
+	require.Equal(t, State{Dirs: []string{claudeDir}, Outdated: true, Edited: []string{claudeDir + "/SKILL.md"}}, check(v1))
+
+	_, err = Check(base, brokenFS{})
+	require.Error(t, err)
+	require.NoError(t, os.Remove(filepath.Join(base, claudeDir, "SKILL.md")))
+	require.NoError(t, os.Mkdir(filepath.Join(base, claudeDir, "SKILL.md"), 0o755))
+	_, err = Check(base, v1)
+	require.Error(t, err)
+}

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppWindow, Bell, Download, FolderOpen, Gauge, Monitor, Moon, Palette, Plus, RotateCw, Settings2, Sparkles, Sun, X, type LucideIcon } from "lucide-react";
 import { desktop, type LLMSettings, type Settings, type Tool } from "@/api/desktop";
+import { AgentsGroup } from "@/components/agents/Agents";
 import { Button } from "@/components/ui/button";
 import { UpdatesSection } from "@/components/settings/UpdatesSection";
 import { AISection, aiFormValid, type AIForm } from "@/components/settings/AISection";
@@ -220,6 +221,7 @@ function SettingsForm({ initial, initialWorkers, initialDownloads, initialLLM, o
 
           <Panel id="aIAssistance" active={section === "aIAssistance"}>
             <AISection value={ai} onChange={(patch) => setAI((f) => ({ ...f, ...patch }))} keySaved={initialLLM.keySaved} configured={initialLLM.configured} notify={notify} />
+            <AgentsGroup notify={notify} />
           </Panel>
 
           <Panel id="externalTools" active={section === "externalTools"}>

@@ -6,6 +6,7 @@ import { BranchesView } from "@/components/branches/BranchesView";
 import { ChangesView } from "@/components/changes/ChangesView";
 import { useSyncGuard, type SyncAction } from "@/components/changes/SyncGuard";
 import { SparseDialog } from "@/components/clone/SparseDialog";
+import { AgentsCard } from "@/components/agents/Agents";
 import { StorageCard } from "@/components/details/StorageCard";
 import { ConflictsView } from "@/components/conflicts/ConflictsView";
 import { ExternalsView } from "@/components/externals/ExternalsView";
@@ -776,6 +777,9 @@ function Details({ repo, busy, notify, onEditSparse }: { repo: Repo; busy: boole
       </section>
       <section aria-label={t("repoView.ignoreRules")} className="m-5 max-w-xl rounded-lg border border-border bg-card p-4 text-xs">
         <IgnoreRulesEditor root={repo.root} notify={notify} />
+      </section>
+      <section aria-label={t("agents.title")} className="m-5 max-w-xl rounded-lg border border-border bg-card p-4 text-xs">
+        <AgentsCard root={repo.root} busy={busy} notify={notify} />
       </section>
     </div>
   );

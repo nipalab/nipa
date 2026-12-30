@@ -28,6 +28,9 @@ const (
 
 	blockBegin = "<!-- nipa:begin -->"
 	blockEnd   = "<!-- nipa:end -->"
+
+	// AgentsFile is the instructions file at the root of a working copy.
+	AgentsFile = "AGENTS.md"
 )
 
 // agentDirs maps an agent to the skill folder it reads, relative to the
@@ -81,8 +84,9 @@ const (
 	StatusUnchanged Status = "up to date"
 )
 
+// Result is what happened to one path: a skill folder or AgentsFile.
 type Result struct {
-	Dir    string
+	Path   string
 	Status Status
 }
 
@@ -124,9 +128,68 @@ func Install(base string, dirs []string, skill fs.FS, force bool) ([]Result, err
 		if err := p.apply(base); err != nil {
 			return results, err
 		}
-		results = append(results, Result{Dir: p.dir, Status: p.status})
+		results = append(results, Result{Path: p.dir, Status: p.status})
 	}
 	return results, nil
+}
+
+// InstallAll installs the skill and, with block set, adds the Nipa section to
+// the AgentsFile of base. A file it cannot update fails before any write.
+func InstallAll(base string, dirs []string, skill fs.FS, block, force bool) ([]Result, error) {
+	var b Block
+	if block {
+		var err error
+		if b, err = PlanBlock(filepath.Join(base, AgentsFile)); err != nil {
+			return nil, err
+		}
+	}
+	results, err := Install(base, dirs, skill, force)
+	if err != nil || !block {
+		return results, err
+	}
+	if err := b.Write(); err != nil {
+		return results, err
+	}
+	return append(results, Result{Path: AgentsFile, Status: b.Status}), nil
+}
+
+// State says what an install below a base folder looks like now.
+type State struct {
+	// Dirs are the skill folders that hold a copy; empty means not installed.
+	Dirs []string
+	// Outdated is set when installing again would change a file.
+	Outdated bool
+	// Edited lists the files only a forced install replaces.
+	Edited []string
+	// Block is set when AgentsFile has the Nipa section.
+	Block bool
+}
+
+// Check compares what is installed below base with skill. It writes nothing.
+func Check(base string, skill fs.FS) (State, error) {
+	files, err := readSkill(skill)
+	if err != nil {
+		return State{}, err
+	}
+	var st State
+	for _, dir := range []string{claudeDir, sharedDir} {
+		p, err := planDir(base, dir, files)
+		if err != nil {
+			return State{}, err
+		}
+		if p.status == StatusInstalled {
+			continue
+		}
+		st.Dirs = append(st.Dirs, dir)
+		st.Edited = append(st.Edited, p.edited...)
+		st.Outdated = st.Outdated || p.status == StatusUpdated
+	}
+	// A damaged section is reported when someone installs, not here.
+	if b, err := PlanBlock(filepath.Join(base, AgentsFile)); err == nil && b.Present {
+		st.Block = true
+		st.Outdated = st.Outdated || b.Status == StatusUpdated
+	}
+	return st, nil
 }
 
 func readSkill(skill fs.FS) (map[string][]byte, error) {
@@ -253,8 +316,10 @@ This project uses Nipa, not Git. Do not run ` + "`git`" + ` for its history.
 // Block is a planned change of an instructions file.
 type Block struct {
 	Status Status
-	name   string
-	next   string
+	// Present is set when the file already holds the block.
+	Present bool
+	name    string
+	next    string
 }
 
 // PlanBlock works out how to add the Nipa block to the instructions file at
@@ -292,7 +357,7 @@ func PlanBlock(name string) (Block, error) {
 		next = strings.TrimRight(old, "\r\n") + eol + eol + block + eol
 	}
 	if next == old {
-		return Block{Status: StatusUnchanged}, nil
+		return Block{Status: StatusUnchanged, Present: true}, nil
 	}
 	if status == StatusUpdated {
 		f, err := os.OpenFile(name, os.O_WRONLY, 0)
@@ -303,7 +368,7 @@ func PlanBlock(name string) (Block, error) {
 			return Block{}, err
 		}
 	}
-	return Block{Status: status, name: name, next: next}, nil
+	return Block{Status: status, Present: begin >= 0, name: name, next: next}, nil
 }
 
 // Write applies the planned change.

@@ -83,6 +83,9 @@ before it writes anything unless `--force` is given (`.nipa-skill.json` records
 what was installed). `--agents-md` replaces only the text between its
 `<!-- nipa:begin -->` and `<!-- nipa:end -->` markers.
 
+The desktop app does the same from a clone's Details tab and, for the home
+folder, from Settings → AI assistance.
+
 **Claude Code plugin.** It bundles the skill with the read-only MCP server and
 needs `nipa` on the `PATH`:
 

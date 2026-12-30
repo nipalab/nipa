@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   metaWarnings: vi.fn(),
   pushChecks: vi.fn(),
   diskUsage: vi.fn(),
+  skillStatus: vi.fn(),
+  commandLine: vi.fn(),
   cleanUp: vi.fn(),
   llmSettings: vi.fn(),
   generateCommitMessage: vi.fn(),
@@ -158,6 +160,8 @@ beforeEach(() => {
   api.metaWarnings.mockResolvedValue([]);
   api.pushChecks.mockResolvedValue({ violations: [], broken: [], newlyUnused: [], warnings: [], truncated: false, scanned: 0 });
   api.llmSettings.mockResolvedValue({ endpoint: "", model: "", keySaved: false, configured: false });
+  api.skillStatus.mockResolvedValue({ status: "current", edited: [], agentsFile: true });
+  api.commandLine.mockResolvedValue({ status: "ready", path: "/usr/local/bin/nipa" });
   api.diskUsage.mockResolvedValue({ workingFiles: 2, workingBytes: 2048, cacheObjects: 1, cacheBytes: 512, pins: [], sparse: [] });
   api.lockStatus.mockResolvedValue({ userId: "me", branch: "main", defaultBranch: true, lockScope: "branch", canReleaseAny: false, locks: [], files: [] });
   api.assetRefs.mockImplementation(async (_root: string, path: string) => ({ path, asset: false, uses: [], usedBy: [], unknown: [], scanned: 0, truncated: false, partial: false }));
