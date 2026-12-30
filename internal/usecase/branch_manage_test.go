@@ -595,7 +595,7 @@ func TestBranch_FastForward_ProtectedAlwaysDenied(t *testing.T) {
 		Return(&domain.Branch{ID: 3, ProjectID: 1, Name: "feature", CommitID: &sourceHead}, nil)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.True(t, domain.IsErrorNoPermission(err))
 	require.Contains(t, err.Error(), "merge request")
 }

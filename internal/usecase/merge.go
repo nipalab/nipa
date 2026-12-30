@@ -117,8 +117,10 @@ func (b *Branch) mergeBase(ctx context.Context, projectID snow.ID, target, sourc
 	return info, nil
 }
 
-func (b *Branch) FastForward(ctx context.Context, projectID snow.ID, targetBranch, sourceBranch string) (*domain.Branch, error) {
-	return b.fastForward(ctx, projectID, targetBranch, sourceBranch, false, nil)
+// FastForward moves the target to the source head. A non-nil pinnedSource
+// refuses the move once the source has another head.
+func (b *Branch) FastForward(ctx context.Context, projectID snow.ID, targetBranch, sourceBranch string, pinnedSource *snow.ID) (*domain.Branch, error) {
+	return b.fastForward(ctx, projectID, targetBranch, sourceBranch, false, pinnedSource)
 }
 
 // FastForwardForMergeRequest lands a merge request. Unlike FastForward it may
@@ -168,7 +170,7 @@ func (b *Branch) fastForward(ctx context.Context, projectID snow.ID, targetBranc
 		return nil, domain.NewErrorConflict(fmt.Sprintf("cannot fast-forward empty branch %q", targetBranch))
 	}
 	if pinnedSource != nil && *source.CommitID != *pinnedSource {
-		return nil, domain.NewErrorConflict(fmt.Sprintf("source branch %q changed since the merge request was checked; review it again", sourceBranch))
+		return nil, domain.NewErrorConflict(fmt.Sprintf("source branch %q changed since it was checked; review the changes and try again", sourceBranch))
 	}
 
 	base, err := b.findMergeBase(ctx, projectID, target.CommitID, source.CommitID)

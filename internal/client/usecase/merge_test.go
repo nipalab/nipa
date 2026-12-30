@@ -29,9 +29,10 @@ type stubMergeClient struct {
 	baseErr  error
 	lastBase *struct{ target, source string }
 
-	ffBranch *serverDomain.Branch
-	ffErr    error
-	lastFF   *struct{ target, source string }
+	ffBranch     *serverDomain.Branch
+	ffErr        error
+	lastFF       *struct{ target, source string }
+	lastFFCommit string
 
 	download    map[serverDomain.Hash][]byte
 	downloadErr error
@@ -95,7 +96,8 @@ func (s *stubMergeClient) GetMergeBase(_ context.Context, _, _ string, target, s
 	return s.baseInfo, s.baseErr
 }
 
-func (s *stubMergeClient) MergeFastForward(_ context.Context, _, _, target, source string) (*serverDomain.Branch, error) {
+func (s *stubMergeClient) MergeFastForward(_ context.Context, _, _, target, source, sourceCommitID string) (*serverDomain.Branch, error) {
+	s.lastFFCommit = sourceCommitID
 	if s.lastFF == nil {
 		s.lastFF = &struct{ target, source string }{}
 	}
@@ -257,7 +259,7 @@ func TestMerge_Run_FastForward(t *testing.T) {
 	client := &stubMergeClient{
 		baseInfo: &domain.MergeBaseInfo{
 			TargetCommitID:    "T1",
-			SourceCommitID:    "F1",
+			SourceCommitID:    id.Base36(),
 			SourceCommitHash:  ffHash.String(),
 			MergeBaseCommitID: "T1", // base == target head → fast-forward possible
 		},

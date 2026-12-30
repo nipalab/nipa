@@ -1198,7 +1198,9 @@ Merge and revert refuse to replace local changes (`usecase/threeway_guard.go`:
 `revert_state` is saved (`refuseLocalChanges`), and the remaining ones on
 `--continue`/`--skip` (`refuseRemaining`, leaving out the stopped step's own
 files). A fast-forward runs its sync with `checkOnly` before
-`MergeFastForward` moves the server branch, then reuses that manifest.
+`MergeFastForward` moves the server branch, passes the checked commit as
+`source_commit_id` so the server refuses a source that moved since, then
+reuses that manifest.
 
 Flow for `nipa restore <path>...` (git-restore equivalent, `internal/client/usecase/restore.go`):
 `WorkingCopy.Restore` loads the local snapshot, expands file/directory targets

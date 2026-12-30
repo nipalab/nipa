@@ -578,7 +578,7 @@ func (f fakeSyncClient) GetMergeBase(context.Context, string, string, domain.Mer
 	return f.mergeBase, f.err
 }
 
-func (fakeSyncClient) MergeFastForward(context.Context, string, string, string, string) (*serverDomain.Branch, error) {
+func (fakeSyncClient) MergeFastForward(context.Context, string, string, string, string, string) (*serverDomain.Branch, error) {
 	return nil, errors.New("not expected")
 }
 

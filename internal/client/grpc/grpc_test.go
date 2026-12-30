@@ -1235,13 +1235,14 @@ func TestClient_MergeFastForward_Success(t *testing.T) {
 	c := NewClient(NewTransport(), &stubSession{accessToken: "tok"})
 	require.NoError(t, c.Connect(context.Background(), addr))
 
-	got, err := c.MergeFastForward(context.Background(), "default", "sample", "main", "feature")
+	got, err := c.MergeFastForward(context.Background(), "default", "sample", "main", "feature", "src1")
 	require.NoError(t, err)
 	require.NotNil(t, fs.lastFFReq)
 	require.Equal(t, "default", fs.lastFFReq.GetContext().GetOrg())
 	require.Equal(t, "sample", fs.lastFFReq.GetContext().GetProject())
 	require.Equal(t, "main", fs.lastFFReq.GetTargetBranch())
 	require.Equal(t, "feature", fs.lastFFReq.GetSourceBranch())
+	require.Equal(t, "src1", fs.lastFFReq.GetSourceCommitId())
 
 	require.NotNil(t, got)
 	require.Equal(t, snow.ID(42), got.ID)
@@ -1255,7 +1256,7 @@ func TestClient_MergeFastForward_Error(t *testing.T) {
 	c := NewClient(NewTransport(), &stubSession{accessToken: "tok"})
 	require.NoError(t, c.Connect(context.Background(), addr))
 
-	_, err := c.MergeFastForward(context.Background(), "default", "sample", "main", "feature")
+	_, err := c.MergeFastForward(context.Background(), "default", "sample", "main", "feature", "src1")
 	require.Error(t, err)
 
 	var domErr *domain.Error
@@ -1267,7 +1268,7 @@ func TestClient_MergeFastForward_Error(t *testing.T) {
 func TestClient_MergeFastForward_NotConnected(t *testing.T) {
 	c := NewClient(NewTransport(), &stubSession{accessToken: "tok"})
 
-	_, err := c.MergeFastForward(context.Background(), "default", "sample", "main", "feature")
+	_, err := c.MergeFastForward(context.Background(), "default", "sample", "main", "feature", "src1")
 	require.Error(t, err)
 	require.Equal(t, "not connected to a nipa server", err.Error())
 }

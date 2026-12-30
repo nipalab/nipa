@@ -20,7 +20,7 @@ type mergeClient interface {
 	GetTreeNodeManifest(ctx context.Context, org, project, branch string, paths []string) (*serverDomain.TreeNode, error)
 	DownloadChunks(ctx context.Context, scope domain.ChunkScope, hashes []serverDomain.Hash, onChunk func(h serverDomain.Hash, data []byte) error) error
 	GetMergeBase(ctx context.Context, org, project string, target, source domain.MergeRef) (*domain.MergeBaseInfo, error)
-	MergeFastForward(ctx context.Context, org, project, target, source string) (*serverDomain.Branch, error)
+	MergeFastForward(ctx context.Context, org, project, target, source, sourceCommitID string) (*serverDomain.Branch, error)
 }
 
 type mergeLocalRepo interface {
@@ -199,13 +199,15 @@ func (m *Merge) fastForward(ctx context.Context, root string, url *domain.NipaUr
 	if err := syncWorkingCopyOpts(ctx, m.client, m.localRepo, root, targetTree, scope, opts, progress...); err != nil {
 		return nil, err
 	}
-	branch, err := m.client.MergeFastForward(ctx, url.Org, url.Project, targetBranch, sourceBranch)
+	branch, err := m.client.MergeFastForward(ctx, url.Org, url.Project, targetBranch, sourceBranch, info.SourceCommitID)
 	if err != nil {
 		return nil, err
 	}
-	commitID := commitIDString(branch)
+	commitID, commitHash := commitIDString(branch), info.SourceCommitHash
 	if commitID != info.SourceCommitID {
-		// The source branch moved on since the merge base was read.
+		// An older server moved the branch to a source head pushed since the
+		// merge base was read, whose hash is not known here.
+		commitHash = ""
 		if targetTree, view, err = m.headManifest(ctx, url, commitID, targetBranch); err != nil {
 			return nil, err
 		}
@@ -218,7 +220,7 @@ func (m *Merge) fastForward(ctx context.Context, root string, url *domain.NipaUr
 	if err := m.saveFastForwardTree(targetTree, commitID, view); err != nil {
 		return nil, err
 	}
-	if err := m.localRepo.SaveCommit(commitID, info.SourceCommitHash); err != nil {
+	if err := m.localRepo.SaveCommit(commitID, commitHash); err != nil {
 		return nil, err
 	}
 	return &Outcome{FastForwarded: true}, nil

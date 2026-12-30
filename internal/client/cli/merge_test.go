@@ -71,7 +71,7 @@ func (f *fakeMergeClient) GetMergeBase(_ context.Context, _, _ string, _, _ doma
 	return f.baseInfo, f.mergeBaseErr
 }
 
-func (f *fakeMergeClient) MergeFastForward(_ context.Context, _, _, _, _ string) (*serverDomain.Branch, error) {
+func (f *fakeMergeClient) MergeFastForward(_ context.Context, _, _, _, _, _ string) (*serverDomain.Branch, error) {
 	return f.ffBranch, f.ffErr
 }
 

@@ -64,16 +64,19 @@ func (c *Client) GetMergeBase(ctx context.Context, org, project string, target, 
 }
 
 // MergeFastForward moves the target branch head to the source branch head when
-// fast-forward is possible, returning the updated target branch.
-func (c *Client) MergeFastForward(ctx context.Context, org, project, targetBranch, sourceBranch string) (*serverDomain.Branch, error) {
+// fast-forward is possible, returning the updated target branch. The server
+// refuses when the source head is no longer sourceCommitID; an older server
+// ignores it.
+func (c *Client) MergeFastForward(ctx context.Context, org, project, targetBranch, sourceBranch, sourceCommitID string) (*serverDomain.Branch, error) {
 	client, err := c.transport.NipaServiceClient()
 	if err != nil {
 		return nil, err
 	}
 	res, err := client.MergeFastForward(ctx, &pb.MergeFastForwardRequest{
-		Context:      &pb.ProjectContext{Org: org, Project: project},
-		TargetBranch: targetBranch,
-		SourceBranch: sourceBranch,
+		Context:        &pb.ProjectContext{Org: org, Project: project},
+		TargetBranch:   targetBranch,
+		SourceBranch:   sourceBranch,
+		SourceCommitId: sourceCommitID,
 	})
 	if err != nil {
 		return nil, toDomainError(err)

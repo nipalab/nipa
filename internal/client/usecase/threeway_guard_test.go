@@ -201,6 +201,8 @@ func TestMerge_FastForward_FetchesTheManifestOnce(t *testing.T) {
 	require.True(t, outcome.FastForwarded)
 	require.Equal(t, "two", string(readRepoFile(t, root, "a.txt")))
 	require.Equal(t, []string{"feature"}, client.manifestFor)
+	require.Equal(t, client.baseInfo.SourceCommitID, client.lastFFCommit, "the server moves to the checked commit only")
+	require.Equal(t, "h", local.savedCommitHash)
 }
 
 func TestMerge_FastForward_SourceMovedMeanwhile(t *testing.T) {
@@ -210,6 +212,8 @@ func TestMerge_FastForward_SourceMovedMeanwhile(t *testing.T) {
 	_, err := newTestMerge(t, client, local, nil).Run(context.Background(), root, "feature", MergeOptions{})
 	require.NoError(t, err)
 	require.Equal(t, []string{"feature", "main"}, client.manifestFor)
+	require.Equal(t, snow.ID(42).Base36(), local.savedCommitID)
+	require.Empty(t, local.savedCommitHash, "the old head's hash is not the new head's")
 
 	root, client, local = ffSeed(t)
 	client.baseInfo.SourceCommitID = "F1"

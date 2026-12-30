@@ -232,7 +232,7 @@ func TestBranch_StorageGateRefusesMerges(t *testing.T) {
 	uc.WithStorageGate(gate)
 	perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).Return(true).AnyTimes()
 
-	_, err := uc.FastForward(ctx, snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(ctx, snow.ID(1), "main", "feature", nil)
 	require.ErrorIs(t, err, gate.err)
 	_, err = uc.FastForwardForMergeRequest(ctx, snow.ID(1), "main", "feature")
 	require.ErrorIs(t, err, gate.err)
