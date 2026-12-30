@@ -97,6 +97,7 @@ void NipaSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("is_connected"), &NipaSession::is_connected);
     ClassDB::bind_method(D_METHOD("get_version"), &NipaSession::get_version);
     ClassDB::bind_method(D_METHOD("get_status_entries"), &NipaSession::get_status_entries);
+    ClassDB::bind_method(D_METHOD("select_changes", "clone_paths"), &NipaSession::select_changes);
     ClassDB::bind_method(D_METHOD("get_branch_name"), &NipaSession::get_branch_name);
     ClassDB::bind_method(D_METHOD("get_branch_names"), &NipaSession::get_branch_names);
     ClassDB::bind_method(D_METHOD("get_remote_names"), &NipaSession::get_remote_names);
@@ -132,6 +133,8 @@ void NipaSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_head"), &NipaSession::get_head);
     ClassDB::bind_method(D_METHOD("get_conflicts"), &NipaSession::get_conflicts);
     ClassDB::bind_method(D_METHOD("get_commit_link", "commit_id"), &NipaSession::get_commit_link);
+    ClassDB::bind_method(D_METHOD("get_file_link", "clone_path"), &NipaSession::get_file_link);
+    ClassDB::bind_method(D_METHOD("get_merge_request_link", "number"), &NipaSession::get_merge_request_link);
     ClassDB::bind_method(D_METHOD("request_switch_tag", "tag"), &NipaSession::request_switch_tag);
     ClassDB::bind_method(D_METHOD("request_merge", "source_branch"), &NipaSession::request_merge);
     ClassDB::bind_method(D_METHOD("request_merge_abort"), &NipaSession::request_merge_abort);
@@ -171,6 +174,8 @@ void NipaSession::_bind_methods() {
                           PropertyInfo(Variant::STRING, "message")));
     ADD_SIGNAL(MethodInfo("activity", PropertyInfo(Variant::STRING, "kind"), PropertyInfo(Variant::STRING, "actor"),
                           PropertyInfo(Variant::STRING, "detail"), PropertyInfo(Variant::STRING, "clone_path")));
+    ADD_SIGNAL(MethodInfo("review_requested", PropertyInfo(Variant::INT, "number"),
+                          PropertyInfo(Variant::STRING, "title"), PropertyInfo(Variant::STRING, "actor")));
     ADD_SIGNAL(MethodInfo("activity_summary", PropertyInfo(Variant::INT, "incoming"),
                           PropertyInfo(Variant::INT, "review_requests"), PropertyInfo(Variant::STRING, "error")));
     ADD_SIGNAL(MethodInfo("notice", PropertyInfo(Variant::STRING, "text")));
@@ -286,6 +291,26 @@ Array NipaSession::get_status_entries() const {
         item["area"] = static_cast<int>(entry.area);
         out.push_back(item);
     }
+    return out;
+}
+
+Dictionary NipaSession::select_changes(const PackedStringArray& clone_paths) const {
+    status::Selection selection;
+    if (session_) {
+        std::vector<std::string> list;
+        for (int i = 0; i < clone_paths.size(); ++i) list.push_back(from_godot(clone_paths[i]));
+        selection = status::select_changes(session_->status_cache().snapshot(), list);
+    }
+    auto packed = [](const std::vector<std::string>& from) {
+        PackedStringArray out;
+        for (const auto& path : from) out.push_back(to_godot(path));
+        return out;
+    };
+    Dictionary out;
+    out["stage"] = packed(selection.stage);
+    out["unstage"] = packed(selection.unstage);
+    out["restore"] = packed(selection.restore);
+    out["shelve"] = packed(selection.shelve);
     return out;
 }
 
@@ -529,6 +554,10 @@ void NipaSession::dispatch(const session::Event& event) {
         case EventKind::Activity:
             emit_signal("activity", to_godot(event.name), to_godot(event.actor), to_godot(event.message),
                         to_godot(event.paths.empty() ? std::string() : event.paths.front()));
+            if (event.name == "review_requested") {
+                emit_signal("review_requested", static_cast<int64_t>(event.done), to_godot(event.message),
+                            to_godot(event.actor));
+            }
             break;
         case EventKind::ActivitySummary:
             emit_signal("activity_summary", static_cast<int64_t>(event.done), static_cast<int64_t>(event.total),
@@ -736,6 +765,20 @@ String NipaSession::get_commit_link(const String& commit_id) const {
         return String();
     }
     return to_godot(history::commit_link(session_->remotes().front(), from_godot(commit_id)));
+}
+
+String NipaSession::get_file_link(const String& clone_path) const {
+    if (!session_ || session_->remotes().empty()) {
+        return String();
+    }
+    return to_godot(history::file_link(session_->remotes().front(), from_godot(clone_path)));
+}
+
+String NipaSession::get_merge_request_link(int64_t number) const {
+    if (!session_ || session_->remotes().empty()) {
+        return String();
+    }
+    return to_godot(history::merge_request_link(session_->remotes().front(), number));
 }
 
 Ref<NipaRequest> NipaSession::request_switch_tag(const String& tag) {

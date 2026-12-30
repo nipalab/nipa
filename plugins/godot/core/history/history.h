@@ -33,4 +33,10 @@ nlohmann::json to_json(const Page& page);
 // https://host/org/project or host/org/project; empty when the URL is not one.
 std::string commit_link(const std::string& clone_url, const std::string& commit_id);
 
+// The Files tab at a clone-relative file or folder; empty path = the top.
+std::string file_link(const std::string& clone_url, const std::string& path);
+
+// A merge request, or the list when `number` is not positive.
+std::string merge_request_link(const std::string& clone_url, long long number);
+
 }  // namespace nipa::history

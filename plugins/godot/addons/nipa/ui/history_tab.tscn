@@ -45,6 +45,11 @@ layout_mode = 2
 disabled = true
 text = "Compare with previous"
 
+[node name="RevertButton" type="Button" parent="Actions"]
+layout_mode = 2
+disabled = true
+text = "Revert..."
+
 [node name="Detail" type="Label" parent="Actions"]
 layout_mode = 2
 size_flags_horizontal = 3

@@ -56,6 +56,8 @@ public:
     bool is_connected() const;
     godot::String get_version() const;
     godot::Array get_status_entries() const;
+    // {stage, unstage, restore, shelve}: the changes under the files and folders, sidecars included.
+    godot::Dictionary select_changes(const godot::PackedStringArray& clone_paths) const;
     godot::String get_branch_name() const;
     godot::PackedStringArray get_branch_names() const;
     godot::PackedStringArray get_remote_names() const;
@@ -78,6 +80,8 @@ public:
     godot::Dictionary get_head() const;
     godot::Dictionary get_conflicts() const;
     godot::String get_commit_link(const godot::String& commit_id) const;
+    godot::String get_file_link(const godot::String& clone_path) const;
+    godot::String get_merge_request_link(int64_t number) const;
     godot::Ref<NipaRequest> request_switch_tag(const godot::String& tag);
     godot::Ref<NipaRequest> request_merge(const godot::String& source_branch);
     godot::Ref<NipaRequest> request_merge_abort();

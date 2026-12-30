@@ -101,6 +101,24 @@ Settings:
     locks have **Renew**, which extends them by the configured time (one hour
     when the setting is 0). Locks taken elsewhere with a TTL show it too.
 
+- **FileSystem menu**, for files, a multi-selection or folders (everything
+  below them), each entry only when it applies:
+  - **Nipa: Stage** / **Unstage**, sidecars included. Conflicted and
+    just-resolved files are left to the Conflicts tab.
+  - **Nipa: Restore...** discards the changes to tracked files that are not
+    staged, after a confirmation that names them; changed open scenes are
+    reloaded. New files are never touched.
+  - **Nipa: Shelve...** opens the shelve dialog for the selection.
+  - **Nipa: Open in Nipa Desktop** (one file or folder) follows
+    `nipa://<server>/<org>/<project>/file/<path>`.
+
+- **Shelve changes**: the FileSystem menu and the Shelves tab's **Shelve
+  changes...** (every change of the clone) open a dialog with an editable name
+  and one check box per asset (its sidecars go with it, new files included).
+  Open scenes are saved first, then the files go back to the pushed version.
+  It is refused with a toast when there is nothing to shelve or while a merge,
+  revert or shelf apply waits.
+
 - **Shelves**: the dock's Update, branch switch and tag checkout first ask
   `SyncPlan` which local changes the operation would replace. When there are
   any, "Shelve and continue" shelves exactly those (`ShelveCreate`, untracked
@@ -128,9 +146,23 @@ Settings:
     follows the `nipa://<server>/<org>/<project>/commits/<id>` link (a plugin
     cannot select a commit in Godot's own Version Control panel); for images,
     Compare with previous opens the Image diff tab.
+  - **Revert...** (History tab) confirms, asks to save the open scenes and
+    pushes a new commit that undoes the selected one (`Revert{target}`);
+    conflicts open the Conflicts tab. The button is disabled, with the reason
+    as its tooltip, while detached, while an operation waits, with staged
+    changes, and for merge commits (they need `nipa revert --mainline`). The
+    daemon does not protect local edits to files the commit touched, so the
+    confirmation says so and lists what is changed locally.
   - **Image diff tab** (FileSystem menu **Nipa: Compare with last pushed**,
     History, Conflicts): both sides side by side, changed-pixel statistics and
     a threshold slider.
+
+- **Review requests**: a `review_requested` event shows a toast with the number
+  and title (and the actor, which the daemon does not send today). The daemon
+  reports each request once per connection; those already waiting at connect
+  only count. Toasts have no buttons, so while reviews wait the dock shows
+  their number with **Open**, which opens the merge request (or the list) in
+  Nipa Desktop.
 
 - **Setup and distribution** (Phase 4):
   - **Setup checker** (Project › Tools › Nipa: Setup checker..., or the dock's
@@ -376,14 +408,14 @@ The GDScript `EditorPlugin` (`addons/nipa/plugin.cfg`, enabled in
 
 | Surface | Godot API | Purpose | Daemon |
 |---|---|---|---|
-| **Nipa dock** (right, next to Inspector) | `add_control_to_dock`, `.tscn` scene | connection state, branch/tag switcher, operation progress, out-of-date banner with Update, sidecar warnings, detached-tag and pending merge/revert banners, staged-outside-project note | `Status`, `OpEvent`, `WatchEvents`, `MetaWarnings` |
-| **Nipa bottom panel** | `add_control_to_bottom_panel` | tabs Locks, Conflicts, History (per file), Image diff, Shelves | `ProxyListFileLocks`, `ProxyLockRequestRelease`, `Conflicts`, `ProxyCommitLog{path}`, `Preview`, `ShelveList`/`ShelveApply`/`ShelveDrop` |
-| FileSystem context menu | `EditorContextMenuPlugin` (`CONTEXT_SLOT_FILESYSTEM`) | Nipa › Stage, Restore, Lock, Unlock, History, Open in Nipa Desktop | as named |
-| Scene tabs menu | `CONTEXT_SLOT_SCENE_TABS` | Lock / Unlock this scene | `ProxyLockFile` |
+| **Nipa dock** (right, next to Inspector) | `add_control_to_dock`, `.tscn` scene | connection state, branch/tag switcher, operation progress, out-of-date banner with Update, waiting reviews, sidecar warnings, detached-tag and pending merge/revert banners, staged-outside-project note | `Status`, `OpEvent`, `WatchEvents`, `MetaWarnings` |
+| **Nipa bottom panel** | `add_control_to_bottom_panel` | tabs Locks, Conflicts, History (per file), Image diff, Shelves | `ProxyListFileLocks`, `ProxyLockRequestRelease`, `Conflicts`, `ProxyCommitLog{path}`, `Preview`, `Revert`, `ShelveCreate`/`ShelveList`/`ShelveApply`/`ShelveDrop` |
+| FileSystem context menu | `EditorContextMenuPlugin` (`CONTEXT_SLOT_FILESYSTEM`) | Nipa: Stage, Unstage, Restore, Shelve, Lock, Unlock, Ask to release, Notify me when free, History, Compare with last pushed, Open in Nipa Desktop | as named |
+| Scene tabs menu | `CONTEXT_SLOT_SCENE_TABS` | Lock / Unlock this scene, Ask to release, Notify me when free | `ProxyLockFile` |
 | Inspector header | `EditorInspectorPlugin._parse_begin` | lock state of the edited resource's file, Lock / Unlock buttons | `LockStatus` |
 | Scene toolbar badge | `add_control_to_container(CONTAINER_CANVAS_EDITOR_MENU / CONTAINER_SPATIAL_EDITOR_MENU)` | 🔒 mine / 🔒 holder for the open scene | lock cache |
-| Notifications | `EditorToaster.push_toast` | op results, teammate push, review requests, lock conflicts | `WatchEvents` |
-| Menu | `add_tool_menu_item` (Project › Tools › Nipa) | Open Nipa Desktop, Setup checker, Reconnect | — |
+| Notifications | `EditorToaster.push_toast` | op results, review requests, lock conflicts (teammate pushes show in the dock banner) | `WatchEvents` |
+| Menu | `add_tool_menu_item` (Project › Tools › Nipa) | Setup checker, Reconnect | — |
 | Settings | `ProjectSettings` (shared, `nipa/…`) and `EditorSettings` (per user, `nipa/…`) registered with `add_property_info` + `set_initial_value` | see Settings | — |
 
 ### Locks (Perforce-style checkout)
@@ -559,6 +591,7 @@ plugins/godot/
   addons/nipa/           what users install
     plugin.cfg  nipa_plugin.gd  nipa.gdextension  bin/<platform>/
     ui/  dock.tscn/.gd  bottom_panel.tscn/.gd  conflicts_tab  history_tab  image_diff_tab  lock_badge  setup_checker  setup_row
+         shelves_tab.gd  shelve_dialog.gd  change_actions.gd  release_request_dialog.gd
     context_menu.gd  inspector_plugin.gd  settings.gd  filesystem_decorator.gd
     LICENSE.md  CHANGELOG.md
   tests/project/         headless smoke project (gdUnit4) loading addons/nipa
@@ -582,7 +615,7 @@ streams, so hot reload is safe.
 - `locks_changed(guarded_paths)` (files strict mode just made read-only or writable)
 - `commit_locks_needed(message, clone_paths)`
 - `conflicts_changed()`, `tags_changed()`
-- `activity(kind, actor, detail)`
+- `activity(kind, actor, detail, clone_path)`, `review_requested(number, title, actor)`
 - `warnings_changed()`
 
 Its methods return `NipaRequest` handles (`RefCounted` with a `completed(ok,

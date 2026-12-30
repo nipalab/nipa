@@ -2,6 +2,8 @@
 extends TabContainer
 
 signal release_requested(clone_paths: PackedStringArray, holders: Dictionary)
+signal shelve_requested
+signal revert_requested(commit: Dictionary)
 
 const ShelvesTab := preload("res://addons/nipa/ui/shelves_tab.gd")
 const EXPIRY_TICK_SEC := 30.0
@@ -55,6 +57,8 @@ func _ready() -> void:
 	shelves_tab = ShelvesTab.new()
 	add_child(shelves_tab)
 	shelves_tab.conflicts_requested.connect(show_conflicts)
+	shelves_tab.shelve_requested.connect(func(): shelve_requested.emit())
+	history_tab.revert_requested.connect(func(commit: Dictionary): revert_requested.emit(commit))
 	conflicts_tab.compare_requested.connect(show_image_diff)
 	history_tab.compare_requested.connect(show_image_diff)
 	_session = Engine.get_singleton("Nipa") if Engine.has_singleton("Nipa") else null

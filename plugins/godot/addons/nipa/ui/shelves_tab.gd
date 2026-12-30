@@ -4,6 +4,7 @@ extends VBoxContainer
 # Local shelves of the clone: apply (drop or keep), delete, and abort a waiting apply.
 
 signal conflicts_requested
+signal shelve_requested
 
 const SHELF_OPS := ["shelve", "shelve-apply", "shelve-abort", "shelve-drop"]
 
@@ -15,6 +16,7 @@ var _stale := true
 
 var _summary: Label
 var _tree: Tree
+var _shelve_button: Button
 var _apply_button: Button
 var _keep_button: Button
 var _delete_button: Button
@@ -40,7 +42,7 @@ static func summary_for(shelves: Array, applying: String) -> String:
 	if not applying.is_empty():
 		return "A shelf apply waits on conflicts: resolve them in Conflicts or abort it."
 	if shelves.is_empty():
-		return "No shelves. Update and Switch offer to shelve the changes they would replace."
+		return "No shelves. Shelve changes to put them aside."
 	return "%d shelf(s)." % shelves.size()
 
 
@@ -51,6 +53,7 @@ func _init() -> void:
 	_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary.clip_text = true
 	toolbar.add_child(_summary)
+	_shelve_button = _button(toolbar, "Shelve changes...", func(): shelve_requested.emit())
 	_apply_button = _button(toolbar, "Apply", _on_apply.bind(false))
 	_keep_button = _button(toolbar, "Apply and keep", _on_apply.bind(true))
 	_delete_button = _button(toolbar, "Delete", _on_delete)
@@ -145,6 +148,7 @@ func _selected() -> Dictionary:
 func _update_actions() -> void:
 	var has := not _selected().is_empty()
 	var waiting := not _applying.is_empty()
+	_shelve_button.disabled = waiting
 	_apply_button.disabled = not has or waiting
 	_keep_button.disabled = not has or waiting
 	_delete_button.disabled = not has or _selected().get("id", "") == _applying
