@@ -40,8 +40,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   VCS mapping and cache, `diff` model and Myers (`diff::File.approximate`
   mirrors the daemon's `counts_approximate`), `locks` (`LockPolicy` port of
   Unity's covering/scope/push-check rules with asset+sidecar lock units, and
-  `ReadOnlyGuard` for strict read-only mode, state in `.godot/nipa/readonly.json`),
-  `session` worker, stream loops, lock cache/lock/unlock/blocking push check,
+  `lock_expiry` ttl range and time-left text, `ReadOnlyGuard` for strict read-only mode, state in `.godot/nipa/readonly.json`),
+  `session` worker, stream loops, lock cache/lock/renew/unlock/blocking push check,
   merge/revert/conflicts/resolve/`MergeGodotResource`, merge-tool temp files,
   tags, paged history and assembled `Preview` PNGs (data ops finish with
   `Event.data`/`bytes`, surfaced by `NipaRequest.get_result()`), `conflicts`
@@ -57,7 +57,7 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   (`NipaVCSInterface` extends `EditorVCSInterface`, singleton `Nipa` =
   `NipaSession`, `NipaRequest`; editor-only, `make godot-build`). `addons/nipa/`
   holds the GDScript `EditorPlugin` (auto-lock on edit, save warnings, lock
-  refresh on focus/timer, Project › Tools › Nipa: Setup checker...),
+  refresh on focus/timer/next lock expiry, Project › Tools › Nipa: Setup checker...),
   `settings.gd` (`nipa/locking/*`, `nipa/merge_tool`,
   `nipa/decorate_filesystem_dock`), `filesystem_decorator.gd` (opt-in,
   version/shape-guarded colors and tooltips on the FileSystem dock's own

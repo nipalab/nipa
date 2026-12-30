@@ -14,3 +14,10 @@ text = "Not locked"
 layout_mode = 2
 flat = true
 text = "Lock"
+
+[node name="RenewButton" type="Button" parent="."]
+visible = false
+layout_mode = 2
+tooltip_text = "Extend the lock's expiry"
+flat = true
+text = "Renew"

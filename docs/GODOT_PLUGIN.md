@@ -58,6 +58,7 @@ Settings:
 | `nipa/poll_interval_sec` | Project Settings (shared) | 60, clamped to 15–3600 |
 | `nipa/locking/auto_lock_on_edit` | Project Settings (shared) | true |
 | `nipa/locking/strict_read_only` | Project Settings (shared) | false |
+| `nipa/locking/expiry_hours` | Project Settings (shared) | 0 (locks never expire), at most 168 |
 | `nipa/locking/extensions` | Project Settings (shared) | `tscn,tres,scn,res,glb,gltf,blend,fbx,png,jpg,exr,wav,ogg` |
 
 ## Using
@@ -93,6 +94,12 @@ Settings:
     (`nipa/lock_watches`). A `lock_released` event that covers one (exact path,
     folder lock, or the asset of a sidecar) drops the watch and asks
     "Lock now".
+
+  - **Lock expiry:** with `nipa/locking/expiry_hours` set, locks taken from
+    Godot (menus, badge, auto-lock, Lock and commit) expire after that time.
+    The Locks tab and the lock badge show the time left, and your expiring
+    locks have **Renew**, which extends them by the configured time (one hour
+    when the setting is 0). Locks taken elsewhere with a TTL show it too.
 
 - **Shelves**: the dock's Update, branch switch and tag checkout first ask
   `SyncPlan` which local changes the operation would replace. When there are
@@ -424,7 +431,18 @@ one lock unit.
   - `theirs` blocks the commit and names the holders (`popup_error`).
   - `needed` emits `commit_locks_needed`; the dock opens a `ConfirmationDialog`
     "Lock N files and commit", which locks them and then pushes.
-- **Lock cache refresh:** on connect, on window focus
+- **Expiry and renew.** New locks send `ttl_seconds` from
+  `nipa/locking/expiry_hours`. `submit_lock_renew` re-locks every expiring
+  lock I hold on the asset and its sidecars, each on its own branch, with that
+  ttl (one hour without one); permanent locks are left alone. A folder lock is
+  renewed from the Locks tab, not from a file it covers. The lock state stays
+  what the server last reported, but the server announces no expiry, so the
+  plugin refreshes `LockStatus` one second after the next lock runs out (every
+  60 s while a lock stays listed past its expiry, i.e. clock skew). Until that
+  reply an expired lock of mine reads "expired", an edit locks the file again,
+  and `submit_lock` refreshes first and no longer skips it. The time left is
+  repainted every 30 s, only while something shown expires.
+- **Lock cache refresh:** on connect, when a lock expires, on window focus
   (`NOTIFICATION_APPLICATION_FOCUS_IN`), after lock/unlock, push, update and
   switch, on every `WatchEvents` reply (including `lock_released`) and on a
   timer at the poll interval.
@@ -510,6 +528,7 @@ setup checker lists them all.
 | `nipa/poll_interval_sec` | `ProjectSettings` (`project.godot`, shared) | 60, clamped 15–3600 |
 | `nipa/locking/auto_lock_on_edit` | `ProjectSettings` | true |
 | `nipa/locking/strict_read_only` | `ProjectSettings` | false |
+| `nipa/locking/expiry_hours` | `ProjectSettings` | 0 (never), clamped 0–168 |
 | `nipa/locking/extensions` | `ProjectSettings` (`PackedStringArray`) | `tscn,tres,scn,res,glb,gltf,blend,fbx,png,jpg,exr,wav,ogg` |
 
 `editor/version_control/plugin_name = "NipaVCSInterface"` and

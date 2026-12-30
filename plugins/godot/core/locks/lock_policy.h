@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <set>
 #include <string>
 #include <vector>
@@ -16,7 +17,9 @@ struct LockDetail {
     bool global = false;
     std::string held_by;
     std::string held_by_name;
+    std::int64_t expires_at = 0;  // unix seconds; 0 = never expires
 
+    bool expired(std::int64_t now) const { return expires_at > 0 && expires_at <= now; }
     const std::string& holder() const { return held_by_name.empty() ? held_by : held_by_name; }
 };
 
@@ -55,6 +58,7 @@ struct LockInfo {
     std::string holder;
     std::string lock_path;
     std::string lock_id;
+    std::int64_t expires_at = 0;  // unix seconds; 0 = never expires
 };
 
 struct PushCheck {
@@ -91,7 +95,14 @@ public:
     bool can_release(const LockDetail& lock) const;
 
     LockInfo lookup(const std::string& clone_path) const;
-    bool held_by_me(const std::string& clone_path) const;
+    // Locks past their expiry at `now` (unix seconds) do not count; 0 ignores expiry.
+    bool held_by_me(const std::string& clone_path, std::int64_t now = 0) const;
+
+    // An in-scope lock is past its expiry: the server no longer lists it, so the cache is stale.
+    bool has_expired(std::int64_t now) const;
+
+    // My in-scope expiring locks whose asset matches one of `clone_paths`.
+    std::vector<LockDetail> renewable(const std::vector<std::string>& clone_paths) const;
 
     // Extension in the configured list, or a changed binary LockStatus reports.
     bool lock_relevant(const std::string& clone_path) const;

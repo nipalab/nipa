@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Lock expiry
+
+- New shared setting `nipa/locking/expiry_hours` (0 = never, at most 168):
+  locks taken from Godot expire after that time.
+- The Locks tab, toolbar badge and Inspector header show the time left and
+  offer Renew for your own expiring locks; an asset and its sidecars renew
+  together.
+- The lock cache refreshes when a lock runs out, and editing or locking a file
+  whose lock expired takes a new one.
+
 ### Lock requests, lock watching and shelves
 
 - Ask to release (context menu, lock badge, Locks tab) with an optional note;

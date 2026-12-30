@@ -13,10 +13,12 @@ const ReleaseRequestDialog := preload("res://addons/nipa/ui/release_request_dial
 const RECONNECT_ITEM := "Nipa: Reconnect"
 const SETUP_ITEM := "Nipa: Setup checker..."
 const QUIET_OPS := ["lock", "unlock", "conflicts", "merge-godot", "merge-tool", "history", "preview", "lock-request",
-	"shelve-drop"]
+	"lock-renew", "shelve-drop"]
 const SILENT_OPS := ["conflicts", "merge-godot", "merge-tool", "history", "preview", "setup", "sync-plan", "shelves"]
 # Ops that change no files and run once per file from the Version Control panel: toast failures only.
 const FAILURE_ONLY_OPS := ["stage"]
+# A lock still listed after its expiry (clock skew) is checked again after this long.
+const EXPIRED_RETRY_SEC := 60.0
 
 var dock: Control
 var bottom_panel: Control
@@ -27,6 +29,7 @@ var _context_menus: Array[EditorContextMenuPlugin] = []
 var _inspector_plugin: EditorInspectorPlugin
 var _badges: Array = []
 var _lock_timer: Timer
+var _expiry_timer: Timer
 var _lock_requested := {}
 var _warned := {}
 var _setup_checker: AcceptDialog
@@ -37,7 +40,7 @@ var _watches: RefCounted
 var _release_dialog: ConfirmationDialog
 
 
-# What an edit of a file does: "lock" it, "warn" that someone else holds it, or nothing.
+# What an edit of a file does: "lock" it (free, or my lock ran out), "warn" that someone else holds it, or nothing.
 static func edit_action(info: Dictionary, auto_lock: bool) -> String:
 	if not info.get("relevant", false):
 		return ""
@@ -46,7 +49,21 @@ static func edit_action(info: Dictionary, auto_lock: bool) -> String:
 			return "warn"
 		"free":
 			return "lock" if auto_lock else ""
+		"mine":
+			return "lock" if auto_lock and info.get("expired", false) else ""
 	return ""
+
+
+# Seconds until the next lock of get_locks() runs out, -1 when none expires.
+static func next_expiry_wait(locks: Array, now: float) -> float:
+	var wait := -1.0
+	for lock in locks:
+		var expires_at: float = lock.get("expires_at", 0)
+		if expires_at <= 0:
+			continue
+		var left := expires_at - now + 1.0 if expires_at > now else EXPIRED_RETRY_SEC
+		wait = left if wait < 0 else minf(wait, left)
+	return wait
 
 
 func _enter_tree() -> void:
@@ -86,6 +103,10 @@ func _enter_tree() -> void:
 	_lock_timer.timeout.connect(_on_lock_timer)
 	add_child(_lock_timer)
 	_lock_timer.start()
+	_expiry_timer = Timer.new()
+	_expiry_timer.one_shot = true
+	_expiry_timer.timeout.connect(_on_lock_expired)
+	add_child(_expiry_timer)
 
 	var session := _session()
 	if session:
@@ -109,6 +130,7 @@ func _enter_tree() -> void:
 	_connect_open_project()
 	_apply_lock_settings()
 	_refresh_badges()
+	_arm_expiry_timer()
 	_apply_decoration_setting()
 
 
@@ -148,6 +170,11 @@ func _exit_tree() -> void:
 		remove_child(_lock_timer)
 		_lock_timer.queue_free()
 		_lock_timer = null
+	if _expiry_timer:
+		_expiry_timer.stop()
+		remove_child(_expiry_timer)
+		_expiry_timer.queue_free()
+		_expiry_timer = null
 	for pair in _badges:
 		pair[1].release_requested.disconnect(_ask_release_one)
 		remove_control_from_container(pair[0], pair[1])
@@ -244,7 +271,8 @@ func _connect_open_project() -> void:
 func _apply_lock_settings() -> void:
 	var session := _session()
 	if session:
-		session.configure_locks(NipaSettings.lock_extensions(), NipaSettings.strict_read_only())
+		session.configure_locks(NipaSettings.lock_extensions(), NipaSettings.strict_read_only(),
+			NipaSettings.lock_expiry_hours())
 	if _lock_timer:
 		_lock_timer.wait_time = NipaSettings.poll_interval()
 
@@ -375,7 +403,27 @@ func _on_lock_timer() -> void:
 		session.request_lock_refresh()
 
 
+# The server drops an expired lock without telling anyone, so ask again when one runs out.
+func _arm_expiry_timer() -> void:
+	if _expiry_timer == null:
+		return
+	var session := _session()
+	var wait := next_expiry_wait(session.get_locks() if session and session.is_open() else [],
+		Time.get_unix_time_from_system())
+	if wait < 0:
+		_expiry_timer.stop()
+	else:
+		_expiry_timer.start(wait)
+
+
+func _on_lock_expired() -> void:
+	_on_lock_timer()
+	_refresh_badges()
+	_arm_expiry_timer()
+
+
 func _on_locks_changed(_paths: PackedStringArray) -> void:
+	_arm_expiry_timer()
 	_lock_requested.clear()
 	var session := _session()
 	for clone_path in _warned.keys():

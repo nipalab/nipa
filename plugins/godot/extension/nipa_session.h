@@ -35,6 +35,7 @@ class NipaSession : public godot::Object {
     std::string project_dir_;
     std::vector<std::string> lock_extensions_;
     bool strict_read_only_ = false;
+    int lock_expiry_hours_ = 0;
     bool lock_options_set_ = false;
 
 protected:
@@ -95,10 +96,11 @@ public:
     godot::Ref<NipaRequest> request_preview(const godot::Dictionary& old_ref, const godot::Dictionary& new_ref,
                                             int threshold, int max_size);
 
-    void configure_locks(const godot::PackedStringArray& extensions, bool strict_read_only);
+    void configure_locks(const godot::PackedStringArray& extensions, bool strict_read_only, int expiry_hours);
     godot::Dictionary get_lock_info(const godot::String& clone_path) const;
     godot::Array get_locks() const;
     godot::Ref<NipaRequest> request_lock(const godot::PackedStringArray& clone_paths);
+    godot::Ref<NipaRequest> request_lock_renew(const godot::PackedStringArray& clone_paths);
     godot::Ref<NipaRequest> request_unlock(const godot::PackedStringArray& clone_paths, bool any_holder);
     godot::Ref<NipaRequest> request_lock_refresh();
     godot::Ref<NipaRequest> request_lock_release(const godot::String& clone_path, const godot::String& message);

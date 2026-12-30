@@ -4,20 +4,25 @@ extends HBoxContainer
 signal release_requested(clone_path: String, holder: String)
 
 const ASK := "Ask to release"
+const EXPIRY_TICK_SEC := 30.0
 
 var clone_path := ""
 var _session: Object
+var _expiry_timer: Timer
 
 @onready var _label: Label = $StateLabel
 @onready var _button: Button = $ActionButton
+@onready var _renew_button: Button = $RenewButton
 
 
 static func describe(info: Dictionary) -> String:
+	var expiry: String = info.get("expiry", "")
+	var suffix := "" if expiry.is_empty() else ", " + expiry
 	match info.get("state", "free"):
 		"mine":
-			return "Locked by you"
+			return "Locked by you" + suffix
 		"theirs":
-			return "Locked by %s" % info.get("holder", "")
+			return "Locked by %s" % info.get("holder", "") + suffix
 	return "Not locked"
 
 
@@ -46,6 +51,11 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	_button.pressed.connect(_on_pressed)
+	_renew_button.pressed.connect(_on_renew_pressed)
+	_expiry_timer = Timer.new()
+	_expiry_timer.wait_time = EXPIRY_TICK_SEC
+	_expiry_timer.timeout.connect(refresh)
+	add_child(_expiry_timer)
 	refresh()
 
 
@@ -65,10 +75,27 @@ func refresh() -> void:
 	_label.text = describe(info)
 	_button.text = action_for(info)
 	_button.visible = not _button.text.is_empty()
+	_renew_button.visible = info.get("renewable", false)
+	_tick_expiry(info.get("expires_at", 0) > 0)
+
+
+# Only a lock that expires needs its time left repainted.
+func _tick_expiry(wanted: bool) -> void:
+	if _expiry_timer == null or not _expiry_timer.is_inside_tree():
+		return
+	if not wanted:
+		_expiry_timer.stop()
+	elif _expiry_timer.is_stopped():
+		_expiry_timer.start()
 
 
 func _on_locks_changed(_paths: PackedStringArray) -> void:
 	refresh()
+
+
+func _on_renew_pressed() -> void:
+	if _session and not clone_path.is_empty():
+		_session.request_lock_renew(PackedStringArray([clone_path]))
 
 
 func _on_pressed() -> void:

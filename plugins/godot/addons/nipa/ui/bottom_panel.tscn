@@ -31,10 +31,16 @@ layout_mode = 2
 disabled = true
 text = "Release"
 
+[node name="RenewButton" type="Button" parent="Locks/Toolbar"]
+layout_mode = 2
+tooltip_text = "Extend the lock's expiry"
+disabled = true
+text = "Renew"
+
 [node name="LockTree" type="Tree" parent="Locks"]
 layout_mode = 2
 size_flags_vertical = 3
-columns = 3
+columns = 4
 column_titles_visible = true
 hide_root = true
 

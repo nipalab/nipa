@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <set>
 
+#include "core/locks/lock_expiry.h"
 #include "core/shelves/shelves.h"
 
 namespace nipa::session {
@@ -25,7 +26,8 @@ std::string join(const std::vector<std::string>& parts) {
 std::string fingerprint(const locks::LockStatus& s) {
     std::string out = s.user_id + "|" + s.branch + (s.default_branch ? "|d" : "|b") + (s.global_scope ? "G" : "B") + (s.can_release_any ? "a" : "-");
     for (const auto& l : s.locks) {
-        out += "|" + l.id + ":" + l.path + ":" + l.branch + (l.global ? ":g:" : ":b:") + l.held_by + ":" + l.held_by_name;
+        out += "|" + l.id + ":" + l.path + ":" + l.branch + (l.global ? ":g:" : ":b:") + l.held_by + ":" + l.held_by_name + ":" +
+               std::to_string(l.expires_at);
     }
     for (const auto& f : s.files) {
         out += "|" + f.path + ":" + f.state + ":" + f.lock_path + ":" + f.held_by_name;
@@ -825,6 +827,11 @@ void Session::set_lock_options(std::vector<std::string> extensions, bool strict,
     });
 }
 
+void Session::set_lock_ttl(std::int64_t seconds) {
+    std::lock_guard<std::mutex> guard(mu_);
+    lock_ttl_ = seconds;
+}
+
 locks::LockPolicy Session::locks() const {
     std::lock_guard<std::mutex> guard(mu_);
     return locks_;
@@ -965,7 +972,16 @@ std::int64_t Session::submit_lock(std::vector<std::string> clone_paths) {
         if (!locks().loaded() && !refresh_locks()) {
             return Outcome{false, "lock status is unavailable", {}};
         }
+        const auto now = locks::unix_now();
+        if (locks().has_expired(now)) {
+            refresh_locks();
+        }
         auto policy = locks();
+        std::int64_t ttl = 0;
+        {
+            std::lock_guard<std::mutex> guard(mu_);
+            ttl = lock_ttl_;
+        }
         std::vector<std::string> failures;
         int locked = 0;
         for (const auto& path : clone_paths) {
@@ -974,13 +990,16 @@ std::int64_t Session::submit_lock(std::vector<std::string> clone_paths) {
                 failures.push_back(path + " is locked by " + info.holder);
                 continue;
             }
-            if (policy.held_by_me(path)) {
+            if (policy.held_by_me(path, now)) {
                 continue;
+            }
+            json request = {{"path", path}, {"branch", policy.lock_branch()}};
+            if (ttl > 0) {
+                request["ttl_seconds"] = ttl;
             }
             try {
                 run_on_link([&](const daemon::Client& client) {
-                    client.call("ProxyLockFile",
-                                {{"root", options_.root}, {"request", {{"path", path}, {"branch", policy.lock_branch()}}}},
+                    client.call("ProxyLockFile", {{"root", options_.root}, {"request", request}},
                                 options_.unary_timeout, &cancel_);
                 });
                 ++locked;
@@ -993,6 +1012,42 @@ std::int64_t Session::submit_lock(std::vector<std::string> clone_paths) {
             return Outcome{false, join(failures), {}};
         }
         return Outcome{true, "locked " + std::to_string(locked) + " file(s)", {}};
+    });
+}
+
+std::int64_t Session::submit_lock_renew(std::vector<std::string> clone_paths) {
+    return enqueue("lock-renew", false, [this, clone_paths = std::move(clone_paths)](std::int64_t) {
+        if (!locks().loaded() && !refresh_locks()) {
+            return Outcome{false, "lock status is unavailable", {}};
+        }
+        auto renewable = locks().renewable(clone_paths);
+        if (renewable.empty()) {
+            return Outcome{false, "none of your locks here expire", {}};
+        }
+        std::int64_t ttl = 0;
+        {
+            std::lock_guard<std::mutex> guard(mu_);
+            ttl = locks::renew_ttl_seconds(lock_ttl_);
+        }
+        std::vector<std::string> failures;
+        for (const auto& l : renewable) {
+            try {
+                run_on_link([&](const daemon::Client& client) {
+                    client.call("ProxyLockFile",
+                                {{"root", options_.root},
+                                 {"request",
+                                  {{"path", l.path}, {"branch", l.global ? std::string() : l.branch}, {"ttl_seconds", ttl}}}},
+                                options_.unary_timeout, &cancel_);
+                });
+            } catch (const daemon::DaemonError& error) {
+                failures.push_back(l.path + ": " + error.what());
+            }
+        }
+        refresh_locks();
+        if (!failures.empty()) {
+            return Outcome{false, join(failures), {}};
+        }
+        return Outcome{true, "renewed " + std::to_string(renewable.size()) + " lock(s)", {}};
     });
 }
 

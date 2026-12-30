@@ -1,5 +1,6 @@
 #include <doctest.h>
 
+#include "core/locks/lock_expiry.h"
 #include "core/locks/lock_policy.h"
 #include "core/paths/project_paths.h"
 
@@ -206,4 +207,72 @@ TEST_CASE("lock_scope parses global, branch and the missing field") {
     CHECK(parse_lock_status(json{{"lock_scope", "global"}}).global_scope);
     CHECK_FALSE(parse_lock_status(json{{"lock_scope", "branch"}}).global_scope);
     CHECK_FALSE(parse_lock_status(json{{"default_branch", false}}).global_scope);
+}
+
+TEST_CASE("lock ttl follows the configured hours and the server's range") {
+    using namespace nipa::locks;
+    CHECK(lock_ttl_seconds(0) == 0);
+    CHECK(lock_ttl_seconds(-4) == 0);
+    CHECK(lock_ttl_seconds(8) == 8 * 3600);
+    CHECK(lock_ttl_seconds(1000000) == kMaxTtlSeconds);
+    CHECK(renew_ttl_seconds(0) == 3600);
+    CHECK(renew_ttl_seconds(7200) == 7200);
+    CHECK(renew_ttl_seconds(5) == kMinTtlSeconds);
+    CHECK(renew_ttl_seconds(kMaxTtlSeconds + 1) == kMaxTtlSeconds);
+}
+
+TEST_CASE("expiry text rounds minutes up and drops zero parts") {
+    using nipa::locks::describe_expiry;
+    CHECK(describe_expiry(0, 100).empty());
+    CHECK(describe_expiry(100, 100) == "expired");
+    CHECK(describe_expiry(99, 100) == "expired");
+    CHECK(describe_expiry(101, 100) == "expires in 1m");
+    CHECK(describe_expiry(100 + 61, 100) == "expires in 2m");
+    CHECK(describe_expiry(100 + 3600, 100) == "expires in 1h");
+    CHECK(describe_expiry(100 + 3 * 3600 + 120, 100) == "expires in 3h 2m");
+    CHECK(describe_expiry(100 + 86400 + 59 * 60, 100) == "expires in 1d");
+    CHECK(describe_expiry(100 + 2 * 86400 + 5 * 3600, 100) == "expires in 2d 5h");
+}
+
+TEST_CASE("expiry is parsed from protojson and reported by lookup") {
+    json reply = {{"user_id", "me"},
+                  {"default_branch", true},
+                  {"locks",
+                   {{{"path", "a.png"}, {"global", true}, {"held_by", "me"}, {"expires_at", "2026-01-02T03:04:05.123456Z"}},
+                    {{"path", "b.png"}, {"global", true}, {"held_by", "u2"}, {"expires_at", nullptr}},
+                    {{"path", "c.png"}, {"global", true}, {"held_by", "u2"}, {"expires_at", "1970-01-01T00:01:00Z"}}}}};
+    LockPolicy policy(parse_lock_status(reply), default_extensions());
+    CHECK(policy.lookup("a.png.import").expires_at == 1767323045);
+    CHECK(policy.lookup("b.png").expires_at == 0);
+    CHECK(policy.lookup("c.png").expires_at == 60);
+    CHECK(policy.has_expired(60));
+    CHECK_FALSE(policy.has_expired(59));
+}
+
+TEST_CASE("an expired lock is not held by me any more") {
+    auto expiring = lock("art/a.png", "me");
+    expiring.expires_at = 1000;
+    LockPolicy policy(status({expiring, lock("art/b.png", "me")}), default_extensions());
+    CHECK(policy.held_by_me("art/a.png"));
+    CHECK(policy.held_by_me("art/a.png", 999));
+    CHECK_FALSE(policy.held_by_me("art/a.png", 1000));
+    CHECK(policy.held_by_me("art/b.png", 1000));
+}
+
+TEST_CASE("renewable picks my expiring locks on the unit") {
+    auto with_expiry = [](LockDetail l) {
+        l.expires_at = 1000;
+        return l;
+    };
+    LockPolicy policy(status({with_expiry(lock("art/a.png", "me")), with_expiry(lock("art/a.png.import", "me")),
+                              lock("art/a.png.uid", "me"), with_expiry(lock("art/b.png", "u2")),
+                              with_expiry(lock("levels", "me"))}),
+                      default_extensions());
+    auto unit = policy.renewable({"art/a.png.import"});
+    REQUIRE(unit.size() == 2);
+    CHECK(unit[0].path == "art/a.png");
+    CHECK(unit[1].path == "art/a.png.import");
+    CHECK(policy.renewable({"art/b.png"}).empty());
+    CHECK(policy.renewable({"levels/one.tscn"}).empty());
+    CHECK(policy.renewable({"levels"}).size() == 1);
 }

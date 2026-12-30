@@ -778,6 +778,16 @@ bool has_kind(const Events& events, EventKind kind) {
     return std::any_of(events.begin(), events.end(), [kind](const Event& e) { return e.kind == kind; });
 }
 
+std::vector<json> lock_requests(Harness& h) {
+    std::vector<json> out;
+    for (const auto& r : h.fake.requests()) {
+        if (r.method == "ProxyLockFile") {
+            out.push_back(r.body["request"]);
+        }
+    }
+    return out;
+}
+
 bool writable(const std::filesystem::path& path) {
     return (std::filesystem::status(path).permissions() & std::filesystem::perms::owner_write) !=
            std::filesystem::perms::none;
@@ -824,6 +834,97 @@ TEST_CASE("lock acquires free paths, skips mine and refuses theirs") {
     CHECK(h.wait([&](const Events&) { return h.op_finished(ok) != nullptr; }));
     CHECK(h.op_finished(ok)->ok);
     CHECK(h.op_finished(ok)->message == "locked 1 file(s)");
+}
+
+TEST_CASE("new locks carry the configured ttl, and none without one") {
+    LockServer server;
+    Harness h;
+    server.install(h.fake);
+    h.start();
+    auto plain = h.session->submit_lock({"art/b.png"});
+    REQUIRE(h.wait([&](const Events&) { return h.finished(plain, true); }));
+    h.session->set_lock_ttl(7200);
+    auto timed = h.session->submit_lock({"art/c.png"});
+    REQUIRE(h.wait([&](const Events&) { return h.finished(timed, true); }));
+    auto requests = lock_requests(h);
+    REQUIRE(requests.size() == 2);
+    CHECK_FALSE(requests[0].contains("ttl_seconds"));
+    CHECK(requests[1]["ttl_seconds"] == 7200);
+}
+
+TEST_CASE("renew re-locks my expiring unit with its own branch and announces the new expiry") {
+    LockServer server;
+    server.status["default_branch"] = false;
+    server.status["branch"] = "feature";
+    server.set({{{"id", "1"}, {"path", "art/m.png"}, {"branch", "feature"}, {"held_by", "me"}, {"expires_at", "2100-01-01T00:00:00Z"}},
+                {{"id", "2"}, {"path", "art/m.png.import"}, {"branch", "feature"}, {"held_by", "me"}, {"expires_at", "2100-01-01T00:00:00Z"}},
+                {{"id", "3"}, {"path", "art/keep.png"}, {"branch", "feature"}, {"held_by", "me"}}});
+    Harness h;
+    server.install(h.fake);
+    h.fake.on_unary("ProxyLockFile", [&server](const json& body) {
+        std::lock_guard<std::mutex> guard(server.mu);
+        for (auto& l : server.status["locks"]) {
+            if (l["path"] == body["request"]["path"]) {
+                l["expires_at"] = "2100-01-02T00:00:00Z";
+            }
+        }
+        return Reply{200, {{"response", json::object()}}};
+    });
+    h.start();
+    REQUIRE(h.wait([&](const Events& e) { return has_kind(e, EventKind::LocksChanged); }));
+    auto before = h.session->locks().lookup("art/m.png").expires_at;
+    int changes = h.count(EventKind::LocksChanged);
+
+    auto id = h.session->submit_lock_renew({"art/m.png"});
+    REQUIRE(h.wait([&](const Events&) { return h.finished(id, true); }));
+    CHECK(h.op_finished(id)->name == "lock-renew");
+    CHECK(h.op_finished(id)->message == "renewed 2 lock(s)");
+    auto requests = lock_requests(h);
+    REQUIRE(requests.size() == 2);
+    CHECK(requests[0] == json{{"path", "art/m.png"}, {"branch", "feature"}, {"ttl_seconds", 3600}});
+    CHECK(requests[1]["path"] == "art/m.png.import");
+    CHECK(h.session->locks().lookup("art/m.png").expires_at == before + 86400);
+    CHECK(h.count(EventKind::LocksChanged) == changes + 1);
+
+    h.session->set_lock_ttl(7200);
+    auto again = h.session->submit_lock_renew({"art/m.png"});
+    REQUIRE(h.wait([&](const Events&) { return h.finished(again, true); }));
+    CHECK(lock_requests(h).back()["ttl_seconds"] == 7200);
+
+    auto permanent = h.session->submit_lock_renew({"art/keep.png"});
+    CHECK(h.wait([&](const Events&) { return h.finished(permanent, false); }));
+}
+
+TEST_CASE("a refused renewal and an unavailable lock status are reported") {
+    LockServer server;
+    server.set({{{"id", "1"}, {"path", "art/denied.png"}, {"global", true}, {"held_by", "me"}, {"expires_at", "2100-01-01T00:00:00Z"}}});
+    Harness h;
+    server.install(h.fake);
+    h.start();
+    auto refused = h.session->submit_lock_renew({"art/denied.png"});
+    REQUIRE(h.wait([&](const Events&) { return h.finished(refused, false); }));
+    CHECK(h.op_finished(refused)->message.find("art/denied.png: ") == 0);
+
+    Harness down;
+    down.fake.on_unary("LockStatus", [](const json&) { return Reply{500, {{"code", "Internal"}, {"message", "boom"}}}; });
+    down.start();
+    auto unavailable = down.session->submit_lock_renew({"art/m.png"});
+    REQUIRE(down.wait([&](const Events&) { return down.finished(unavailable, false); }));
+    CHECK(down.op_finished(unavailable)->message == "lock status is unavailable");
+}
+
+TEST_CASE("locking after my lock expired refreshes first and takes it again") {
+    LockServer server;
+    server.set({{{"id", "1"}, {"path", "art/m.png"}, {"global", true}, {"held_by", "me"}, {"expires_at", "2020-01-01T00:00:00Z"}},
+                {{"id", "2"}, {"path", "art/a.png"}, {"global", true}, {"held_by", "u2"}, {"expires_at", "2020-01-01T00:00:00Z"}}});
+    Harness h;
+    server.install(h.fake);
+    h.start();
+    REQUIRE(h.wait([&](const Events& e) { return has_kind(e, EventKind::LocksChanged); }));
+    server.set(json::array());
+    auto id = h.session->submit_lock({"art/m.png", "art/a.png"});
+    REQUIRE(h.wait([&](const Events&) { return h.finished(id, true); }));
+    CHECK(h.op_finished(id)->message == "locked 2 file(s)");
 }
 
 TEST_CASE("unlock releases my locks on the unit and tolerates a missing lock") {

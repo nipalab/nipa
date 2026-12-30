@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/daemon/messages.h"
 #include "core/diff/diff.h"
 #include "core/paths/project_paths.h"
 #include "core/status/status.h"
@@ -55,41 +56,6 @@ Dictionary diff_file_dict(EditorVCSInterface* vcs, const diff::File& file) {
         hunks = {diff::placeholder_hunk(file)};
     }
     return vcs->add_diff_hunks_into_diff_file(file_dict, hunks_array(vcs, hunks));
-}
-
-bool digits_at(const std::string& text, std::size_t at, std::size_t count, int64_t& value) {
-    if (text.size() < at + count) {
-        return false;
-    }
-    value = 0;
-    for (std::size_t i = at; i < at + count; ++i) {
-        if (text[i] < '0' || text[i] > '9') {
-            return false;
-        }
-        value = value * 10 + (text[i] - '0');
-    }
-    return true;
-}
-
-// Seconds since the epoch for an RFC 3339 timestamp such as 2026-01-02T03:04:05Z; 0 when malformed.
-int64_t unix_time_of(const std::string& rfc3339) {
-    int64_t year = 0;
-    int64_t month = 0;
-    int64_t day = 0;
-    int64_t hour = 0;
-    int64_t minute = 0;
-    int64_t second = 0;
-    if (!digits_at(rfc3339, 0, 4, year) || !digits_at(rfc3339, 5, 2, month) || !digits_at(rfc3339, 8, 2, day) ||
-        !digits_at(rfc3339, 11, 2, hour) || !digits_at(rfc3339, 14, 2, minute) || !digits_at(rfc3339, 17, 2, second)) {
-        return 0;
-    }
-    year -= month <= 2 ? 1 : 0;
-    int64_t era = (year >= 0 ? year : year - 399) / 400;
-    int64_t year_of_era = year - era * 400;
-    int64_t day_of_year = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
-    int64_t day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    int64_t days = era * 146097 + day_of_era - 719468;
-    return days * 86400 + hour * 3600 + minute * 60 + second;
 }
 
 // Host part of the clone URL in `.nipa/config`, e.g. "nipa.example.com".
@@ -279,7 +245,7 @@ TypedArray<Dictionary> NipaVCSInterface::_get_previous_commits(int32_t p_max_com
             break;
         }
         out.push_back(create_commit(to_godot(commit.message), to_godot(commit.author_name),
-                                    to_godot(commit.commit_id), unix_time_of(commit.created_at), 0));
+                                    to_godot(commit.commit_id), daemon::parse_timestamp(commit.created_at), 0));
     }
     return out;
 }

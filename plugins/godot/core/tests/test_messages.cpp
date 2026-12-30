@@ -176,3 +176,13 @@ TEST_CASE("diff files parse sides, counts, hunks and omissions") {
     auto unavailable = parse_diff_file({{"content_unavailable", true}});
     CHECK(unavailable.omitted);
 }
+
+TEST_CASE("timestamps parse to unix seconds and malformed ones to 0") {
+    using nipa::daemon::parse_timestamp;
+    CHECK(parse_timestamp("1970-01-01T00:00:01Z") == 1);
+    CHECK(parse_timestamp("2024-02-29T12:00:00.5Z") == 1709208000);
+    CHECK(parse_timestamp("2026-12-30T00:00:00Z") == 1798588800);
+    CHECK(parse_timestamp("") == 0);
+    CHECK(parse_timestamp("2026-01-02") == 0);
+    CHECK(parse_timestamp("2026-xx-02T03:04:05Z") == 0);
+}
