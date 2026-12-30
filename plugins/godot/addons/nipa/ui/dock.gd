@@ -494,7 +494,11 @@ func _on_notice(text: String) -> void:
 
 func _on_open_desktop_pressed() -> void:
 	if _session and _session.is_open():
-		OS.shell_open("nipa://open?root=" + _session.get_clone_root().uri_encode())
+		var link: String = _session.get_changes_link()
+		if link.is_empty():
+			_on_notice("No Nipa Desktop link for this clone.")
+		else:
+			OS.shell_open(link)
 
 
 # The sidecar banner for get_sidecar_warnings(): {visible, text, stage_paths}.

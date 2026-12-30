@@ -75,7 +75,7 @@ Settings:
   current branch, then the dock switches to it.
 - **Nipa dock**: connection state with Reconnect, the branch, operation
   progress, an out-of-date banner with Update, a note for staged files outside
-  the project, and "Open in Nipa Desktop".
+  the project, and "Open in Nipa Desktop" (the project's Changes tab).
 - Operations run in the background. Results appear as editor toasts; the
   editor never waits on the network beyond a 2 s start-up budget (diffs and
   line diffs wait at most 1 s).

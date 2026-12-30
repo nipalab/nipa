@@ -81,6 +81,7 @@ public:
     godot::Dictionary get_conflicts() const;
     godot::String get_commit_link(const godot::String& commit_id) const;
     godot::String get_file_link(const godot::String& clone_path) const;
+    godot::String get_changes_link() const;
     godot::String get_merge_request_link(int64_t number) const;
     godot::Ref<NipaRequest> request_switch_tag(const godot::String& tag);
     godot::Ref<NipaRequest> request_merge(const godot::String& source_branch);

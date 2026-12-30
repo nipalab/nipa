@@ -12,6 +12,11 @@
 - Review requests show a toast, and the dock shows how many wait with a link
   to Nipa Desktop.
 
+### Fixes
+
+- The dock's Open in Nipa Desktop button opens the project's Changes tab; its
+  old link was rejected by the desktop app.
+
 ### Lock expiry
 
 - New shared setting `nipa/locking/expiry_hours` (0 = never, at most 168):

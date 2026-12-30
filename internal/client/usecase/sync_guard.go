@@ -118,10 +118,15 @@ func hashWorkingLayout(root, path, encoding string) (domain.Hash, []domain.Chunk
 	return hash, chunks, err
 }
 
-// localChangesError refuses a sync that would overwrite local changes.
-func localChangesError(paths []string) error {
+// localChangesError refuses an operation that would overwrite local changes;
+// canForce tells whether it has a --force to discard them.
+func localChangesError(paths []string, canForce bool) error {
+	action := "push or shelve the changes first"
+	if canForce {
+		action += ", or run again with --force to discard them"
+	}
 	return clientDomain.NewUserError(fmt.Sprintf("local changes to %d file(s) would be overwritten:%s", len(paths), listPaths(paths))).
-		WithHint("nothing was changed in the working copy", "push or shelve the changes first, or run again with --force to discard them")
+		WithHint("nothing was changed in the working copy", action)
 }
 
 // listPaths is the paths one per line, cut after maxListedLocalChanges.

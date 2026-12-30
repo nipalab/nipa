@@ -109,7 +109,7 @@ func ffFixture(t *testing.T) (*stubMergeClient, *stubLocalRepo, snow.ID) {
 	hash := serverDomain.Hash{0xaa}
 	local := &stubLocalRepo{loadConfig: &domain.Config{Url: "http://example.com/org/project", Branch: "main"}}
 	client := &stubMergeClient{
-		baseInfo: &domain.MergeBaseInfo{TargetCommitID: "T1", SourceCommitID: "F1", SourceCommitHash: hash.String(), MergeBaseCommitID: "T1"},
+		baseInfo: &domain.MergeBaseInfo{TargetCommitID: "T1", SourceCommitID: id.Base36(), SourceCommitHash: hash.String(), MergeBaseCommitID: "T1"},
 		treeByBranch: map[string]*serverDomain.TreeNode{
 			"main": treeWithFiles(map[string]serverDomain.File{"a.txt": fileOf("a.txt", hash, nil)}),
 		},
@@ -137,14 +137,14 @@ func TestMerge_FastForwardRecordsTheView(t *testing.T) {
 // A fast-forward to a branch without commits asks by name and records
 // nothing; a repository without the record gets the plain tree.
 func TestMerge_FastForwardWithoutRecord(t *testing.T) {
-	stub, local, _ := ffFixture(t)
+	stub, local, id := ffFixture(t)
 	stub.ffBranch = &serverDomain.Branch{Name: "main"}
 	client := &viewMergeClient{stubMergeClient: stub}
 	merger := newTestMerge(t, stub, local, nil)
 	merger.client = client
 	_, err := merger.Run(context.Background(), t.TempDir(), "feature", MergeOptions{})
 	require.NoError(t, err)
-	require.Equal(t, []treedelta.Target{{Branch: "main"}}, client.targets)
+	require.Equal(t, []treedelta.Target{{CommitID: id.Base36()}, {Branch: "main"}}, client.targets, "checked against the source, then asked by name")
 	require.Nil(t, local.syncedTree)
 
 	stub, local, _ = ffFixture(t)

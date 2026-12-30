@@ -134,6 +134,7 @@ void NipaSession::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_conflicts"), &NipaSession::get_conflicts);
     ClassDB::bind_method(D_METHOD("get_commit_link", "commit_id"), &NipaSession::get_commit_link);
     ClassDB::bind_method(D_METHOD("get_file_link", "clone_path"), &NipaSession::get_file_link);
+    ClassDB::bind_method(D_METHOD("get_changes_link"), &NipaSession::get_changes_link);
     ClassDB::bind_method(D_METHOD("get_merge_request_link", "number"), &NipaSession::get_merge_request_link);
     ClassDB::bind_method(D_METHOD("request_switch_tag", "tag"), &NipaSession::request_switch_tag);
     ClassDB::bind_method(D_METHOD("request_merge", "source_branch"), &NipaSession::request_merge);
@@ -772,6 +773,13 @@ String NipaSession::get_file_link(const String& clone_path) const {
         return String();
     }
     return to_godot(history::file_link(session_->remotes().front(), from_godot(clone_path)));
+}
+
+String NipaSession::get_changes_link() const {
+    if (!session_ || session_->remotes().empty()) {
+        return String();
+    }
+    return to_godot(history::changes_link(session_->remotes().front()));
 }
 
 String NipaSession::get_merge_request_link(int64_t number) const {

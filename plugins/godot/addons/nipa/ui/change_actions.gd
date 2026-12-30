@@ -86,7 +86,7 @@ static func revert_text(commit: Dictionary, branch: String, changed: PackedStrin
 	var title := String(commit.get("message", "")).strip_edges().get_slice("\n", 0)
 	var text := "Revert %s \"%s\"?\n\nThis pushes a new commit to %s on the server that undoes it; the history is kept." % [
 		commit.get("id", ""), title, branch]
-	text += "\n\nLocal changes to files this commit touched are overwritten: commit or shelve them first."
+	text += "\n\nCommit or shelve local changes to the files this commit touched first."
 	if not changed.is_empty():
 		text += "\nLocally changed now:\n%s" % path_list(changed)
 	return text

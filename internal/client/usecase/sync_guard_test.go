@@ -217,7 +217,7 @@ func TestLocalChangesError_CapsTheList(t *testing.T) {
 	for i := range maxListedLocalChanges + 5 {
 		paths = append(paths, fmt.Sprintf("file%02d.bin", i))
 	}
-	msg := localChangesError(paths).Error()
+	msg := localChangesError(paths, true).Error()
 	require.Contains(t, msg, "local changes to 25 file(s)")
 	require.Contains(t, msg, "\n  file19.bin\n  ... and 5 more")
 	require.NotContains(t, msg, "file20.bin")

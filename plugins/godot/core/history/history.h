@@ -36,6 +36,9 @@ std::string commit_link(const std::string& clone_url, const std::string& commit_
 // The Files tab at a clone-relative file or folder; empty path = the top.
 std::string file_link(const std::string& clone_url, const std::string& path);
 
+// The project's Changes tab.
+std::string changes_link(const std::string& clone_url);
+
 // A merge request, or the list when `number` is not positive.
 std::string merge_request_link(const std::string& clone_url, long long number);
 

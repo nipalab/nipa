@@ -100,6 +100,10 @@ std::string file_link(const std::string& clone_url, const std::string& path) {
     return project_link(clone_url, path.empty() ? "files" : "file/" + encode_path(path));
 }
 
+std::string changes_link(const std::string& clone_url) {
+    return project_link(clone_url, "changes");
+}
+
 std::string merge_request_link(const std::string& clone_url, long long number) {
     return project_link(clone_url, number > 0 ? "merge-requests/" + std::to_string(number) : "merge-requests");
 }

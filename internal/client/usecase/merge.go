@@ -163,7 +163,7 @@ func (m *Merge) Run(ctx context.Context, root, sourceBranch string, opts MergeOp
 		if opts.DryRun {
 			return m.planFastForward(ctx, nipaUrl, cfg.Branch, sourceBranch)
 		}
-		return m.fastForward(ctx, root, nipaUrl, cfg.Branch, sourceBranch, info.SourceCommitHash, progress...)
+		return m.fastForward(ctx, root, nipaUrl, cfg.Branch, sourceBranch, info, progress...)
 	}
 
 	return m.trueMerge(ctx, root, nipaUrl, cfg.Branch, sourceBranch, info, opts)
@@ -187,40 +187,54 @@ func (m *Merge) planFastForward(ctx context.Context, url *domain.NipaUrl, target
 	return &Outcome{Plan: plan}, nil
 }
 
-func (m *Merge) fastForward(ctx context.Context, root string, url *domain.NipaUrl, targetBranch, sourceBranch, sourceCommitHash string, progress ...DownloadProgress) (*Outcome, error) {
+func (m *Merge) fastForward(ctx context.Context, root string, url *domain.NipaUrl, targetBranch, sourceBranch string, info *domain.MergeBaseInfo, progress ...DownloadProgress) (*Outcome, error) {
+	// Local changes in the way are found before the branch moves on the
+	// server, which nothing here could take back.
+	targetTree, view, err := m.headManifest(ctx, url, info.SourceCommitID, sourceBranch)
+	if err != nil {
+		return nil, err
+	}
+	scope := domain.ChunkScope{Org: url.Org, Project: url.Project, CommitIDs: commitIDs(info.SourceCommitID)}
+	opts := syncOptions{keepLocalChanges: true, noForce: true, checkOnly: true}
+	if err := syncWorkingCopyOpts(ctx, m.client, m.localRepo, root, targetTree, scope, opts, progress...); err != nil {
+		return nil, err
+	}
 	branch, err := m.client.MergeFastForward(ctx, url.Org, url.Project, targetBranch, sourceBranch)
 	if err != nil {
 		return nil, err
 	}
-	// Asked by the commit the branch now points at, like a clone: the tree is
-	// then recorded as that commit's full manifest with its view token, so
-	// the next update or switch can ask for a delta against it.
 	commitID := commitIDString(branch)
-	target := treedelta.Target{CommitID: commitID}
-	if commitID == "" {
-		target.Branch = targetBranch
+	if commitID != info.SourceCommitID {
+		// The source branch moved on since the merge base was read.
+		if targetTree, view, err = m.headManifest(ctx, url, commitID, targetBranch); err != nil {
+			return nil, err
+		}
+		scope.CommitIDs = commitIDs(commitID)
 	}
-	targetTree, view, err := fetchManifest(ctx, m.client, url.Org, url.Project, target, nil, func() (*serverDomain.TreeNode, error) {
-		return m.client.GetTreeNodeManifest(ctx, url.Org, url.Project, targetBranch, nil)
-	})
-	if err != nil {
-		return nil, err
-	}
-	scope := domain.ChunkScope{
-		Org:       url.Org,
-		Project:   url.Project,
-		CommitIDs: commitIDs(commitID),
-	}
-	if err := syncWorkingCopy(ctx, m.client, m.localRepo, root, targetTree, scope, progress...); err != nil {
+	opts.checkOnly = false
+	if err := syncWorkingCopyOpts(ctx, m.client, m.localRepo, root, targetTree, scope, opts, progress...); err != nil {
 		return nil, err
 	}
 	if err := m.saveFastForwardTree(targetTree, commitID, view); err != nil {
 		return nil, err
 	}
-	if err := m.localRepo.SaveCommit(commitIDString(branch), sourceCommitHash); err != nil {
+	if err := m.localRepo.SaveCommit(commitID, info.SourceCommitHash); err != nil {
 		return nil, err
 	}
 	return &Outcome{FastForwarded: true}, nil
+}
+
+// headManifest fetches the manifest of a branch head, asked by its commit like
+// a clone: the tree is then recorded as that commit's full manifest with its
+// view token, so the next update or switch can ask for a delta against it.
+func (m *Merge) headManifest(ctx context.Context, url *domain.NipaUrl, commitID, branch string) (*serverDomain.TreeNode, []byte, error) {
+	target := treedelta.Target{CommitID: commitID}
+	if commitID == "" {
+		target.Branch = branch
+	}
+	return fetchManifest(ctx, m.client, url.Org, url.Project, target, nil, func() (*serverDomain.TreeNode, error) {
+		return m.client.GetTreeNodeManifest(ctx, url.Org, url.Project, branch, nil)
+	})
 }
 
 // saveFastForwardTree saves the fast-forwarded head's manifest, recorded as
@@ -273,6 +287,11 @@ func (m *Merge) trueMerge(ctx context.Context, root string, url *domain.NipaUrl,
 			Changes:      planChanges(ours, applied.Files),
 		}
 		return &Outcome{Conflicts: applied.Conflicted, Plan: plan}, nil
+	}
+	guard := newThreeWayGuard(root, baseByPath)
+	guard.add(res)
+	if err := guard.check(ctx, m.localRepo, nil); err != nil {
+		return nil, err
 	}
 	applied, err := applyThreeWay(ctx, m.client, m.localRepo, root, ours, baseByPath, res, scope, true)
 	if err != nil {

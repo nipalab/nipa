@@ -160,6 +160,10 @@ func (r *Revert) Run(ctx context.Context, root, target string, opts RevertOption
 		return r.plan(ctx, root, nipaUrl, cfg.Branch, refs, merge.Flatten(headTree), opts.Mainline)
 	}
 
+	if err := r.refuseLocalChanges(ctx, root, nipaUrl, refs, opts.Mainline, merge.Flatten(headTree), nil); err != nil {
+		return nil, err
+	}
+
 	state := &domain.RevertState{
 		Targets:          refs,
 		CurrentTreeHash:  headHash,
@@ -421,6 +425,9 @@ func (r *Revert) resume(ctx context.Context, root string, url *domain.NipaUrl, b
 		if err != nil {
 			return nil, err
 		}
+		if err := r.refuseRemaining(ctx, root, url, state, ours); err != nil {
+			return nil, err
+		}
 	} else {
 		headTree, err := r.client.GetTreeNodeManifest(ctx, url.Org, url.Project, branch, nil)
 		if err != nil {
@@ -430,6 +437,9 @@ func (r *Revert) resume(ctx context.Context, root string, url *domain.NipaUrl, b
 			return nil, domain.NewUserError(fmt.Sprintf("branch %q has no commits", branch))
 		}
 		ours = merge.Flatten(headTree)
+		if err := r.refuseRemaining(ctx, root, url, state, ours); err != nil {
+			return nil, err
+		}
 
 		staged, err := r.localRepo.ListStaged()
 		if err != nil {
@@ -558,6 +568,9 @@ func (r *Revert) skip(ctx context.Context, root string, url *domain.NipaUrl, bra
 	}
 	// Read before the sync takes out the names this machine cannot store.
 	ours := merge.Flatten(headTree)
+	if err := r.refuseRemaining(ctx, root, url, state, ours); err != nil {
+		return nil, err
+	}
 	if err := syncWorkingCopy(ctx, r.client, r.localRepo, root, headTree, scope, downloadProgressOf(progress)...); err != nil {
 		return nil, err
 	}

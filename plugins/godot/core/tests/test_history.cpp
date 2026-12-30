@@ -46,6 +46,8 @@ TEST_CASE("file and merge request links") {
     CHECK(h::file_link("host/acme/game", "\xc3\xa9.gd") == "nipa://host/acme/game/file/%C3%A9.gd");
     CHECK(h::file_link("host/acme/game", "") == "nipa://host/acme/game/files");
     CHECK(h::file_link("host/acme", "a.gd").empty());
+    CHECK(h::changes_link("https://host/acme/game/") == "nipa://host/acme/game/changes");
+    CHECK(h::changes_link("host") == "");
     CHECK(h::merge_request_link("host/acme/game", 12) == "nipa://host/acme/game/merge-requests/12");
     CHECK(h::merge_request_link("host/acme/game", 0) == "nipa://host/acme/game/merge-requests");
     CHECK(h::merge_request_link("", 3).empty());
