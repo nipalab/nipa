@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 ### FileSystem actions, shelving, revert and reviews
 

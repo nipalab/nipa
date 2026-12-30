@@ -4,7 +4,7 @@
 
 namespace nipa {
 
-inline constexpr const char* kPluginVersion = "0.1.0-rc1";
+inline constexpr const char* kPluginVersion = "0.1.0";
 
 // True when `version` is a numbered release older than `minimum`. Empty or
 // unparsable minimums never fail, and development builds ("dev-<sha>") count
