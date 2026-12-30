@@ -29,6 +29,7 @@ add_library(nipa_core STATIC
   core/daemon/messages.cpp
   core/daemon/spawn.cpp
   core/paths/project_paths.cpp
+  core/locks/lock_expiry.cpp
   core/locks/lock_policy.cpp
   core/locks/readonly_guard.cpp
   core/status/status.cpp

@@ -18,6 +18,7 @@
 #include "core/decor/decor.h"
 #include "core/setup/ignore.h"
 #include "core/history/history.h"
+#include "core/locks/lock_expiry.h"
 #include "core/status/status.h"
 #include "nipa_util.h"
 
@@ -112,10 +113,12 @@ void NipaSession::_bind_methods() {
                          &NipaSession::request_sign_in);
     ClassDB::bind_method(D_METHOD("request_refresh"), &NipaSession::request_refresh);
     ClassDB::bind_method(D_METHOD("expand_sidecars", "clone_paths"), &NipaSession::expand_sidecars);
-    ClassDB::bind_method(D_METHOD("configure_locks", "extensions", "strict_read_only"), &NipaSession::configure_locks);
+    ClassDB::bind_method(D_METHOD("configure_locks", "extensions", "strict_read_only", "expiry_hours"),
+                         &NipaSession::configure_locks);
     ClassDB::bind_method(D_METHOD("get_lock_info", "clone_path"), &NipaSession::get_lock_info);
     ClassDB::bind_method(D_METHOD("get_locks"), &NipaSession::get_locks);
     ClassDB::bind_method(D_METHOD("request_lock", "clone_paths"), &NipaSession::request_lock);
+    ClassDB::bind_method(D_METHOD("request_lock_renew", "clone_paths"), &NipaSession::request_lock_renew);
     ClassDB::bind_method(D_METHOD("request_unlock", "clone_paths", "any_holder"), &NipaSession::request_unlock);
     ClassDB::bind_method(D_METHOD("request_lock_refresh"), &NipaSession::request_lock_refresh);
     ClassDB::bind_method(D_METHOD("request_lock_release", "clone_path", "message"), &NipaSession::request_lock_release);
@@ -549,12 +552,13 @@ void NipaSession::dispatch(const session::Event& event) {
     }
 }
 
-void NipaSession::configure_locks(const PackedStringArray& extensions, bool strict_read_only) {
+void NipaSession::configure_locks(const PackedStringArray& extensions, bool strict_read_only, int expiry_hours) {
     lock_extensions_.clear();
     for (int i = 0; i < extensions.size(); ++i) {
         lock_extensions_.push_back(from_godot(extensions[i]));
     }
     strict_read_only_ = strict_read_only;
+    lock_expiry_hours_ = expiry_hours;
     lock_options_set_ = true;
     apply_lock_options();
 }
@@ -563,8 +567,22 @@ void NipaSession::apply_lock_options() {
     if (!session_ || !lock_options_set_) {
         return;
     }
+    session_->set_lock_ttl(locks::lock_ttl_seconds(lock_expiry_hours_));
     session_->set_lock_options(lock_extensions_, strict_read_only_, project_dir_ + "/.godot/nipa/readonly.json");
 }
+
+namespace {
+
+// expires_at (unix seconds, 0 = never), expiry ("expires in 3h", "expired" or empty), expired, renewable.
+void put_expiry(Dictionary& out, std::int64_t expires_at, bool renewable) {
+    const auto now = locks::unix_now();
+    out["expires_at"] = expires_at;
+    out["expiry"] = to_godot(locks::describe_expiry(expires_at, now));
+    out["expired"] = expires_at > 0 && expires_at <= now;
+    out["renewable"] = renewable;
+}
+
+}  // namespace
 
 Dictionary NipaSession::get_lock_info(const String& clone_path) const {
     Dictionary out;
@@ -572,6 +590,7 @@ Dictionary NipaSession::get_lock_info(const String& clone_path) const {
     out["holder"] = "";
     out["lock_path"] = "";
     out["relevant"] = false;
+    put_expiry(out, 0, false);
     if (!session_) {
         return out;
     }
@@ -582,6 +601,8 @@ Dictionary NipaSession::get_lock_info(const String& clone_path) const {
     out["holder"] = to_godot(info.holder);
     out["lock_path"] = to_godot(info.lock_path);
     out["relevant"] = policy.lock_relevant(path);
+    // A lock on a parent folder is renewed from the Locks tab, not from one of its files.
+    put_expiry(out, info.expires_at, info.state == locks::LockState::Mine && !policy.renewable({path}).empty());
     return out;
 }
 
@@ -604,6 +625,7 @@ Array NipaSession::get_locks() const {
         item["holder"] = to_godot(l.holder());
         item["mine"] = policy.is_mine(l);
         item["can_release"] = policy.can_release(l);
+        put_expiry(item, l.expires_at, policy.is_mine(l) && l.expires_at > 0);
         out.push_back(item);
     }
     return out;
@@ -617,6 +639,12 @@ Ref<NipaRequest> NipaSession::request_lock(const PackedStringArray& clone_paths)
     PackedStringArray expanded = expand_sidecars(clone_paths);
     for (int i = 0; i < expanded.size(); ++i) list.push_back(from_godot(expanded[i]));
     return track(session_->submit_lock(std::move(list)));
+}
+
+Ref<NipaRequest> NipaSession::request_lock_renew(const PackedStringArray& clone_paths) {
+    std::vector<std::string> list;
+    for (int i = 0; i < clone_paths.size(); ++i) list.push_back(from_godot(clone_paths[i]));
+    return track_or_closed([&](session::Session& s) { return s.submit_lock_renew(std::move(list)); });
 }
 
 Ref<NipaRequest> NipaSession::request_unlock(const PackedStringArray& clone_paths, bool any_holder) {

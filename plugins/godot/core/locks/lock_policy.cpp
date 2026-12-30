@@ -45,6 +45,14 @@ std::string extension_of(const std::string& path) {
     return lower(path.substr(dot + 1));
 }
 
+std::set<std::string> assets_of(const std::vector<std::string>& clone_paths) {
+    std::set<std::string> assets;
+    for (const auto& p : clone_paths) {
+        assets.insert(paths::asset_of(trim(p)));
+    }
+    return assets;
+}
+
 bool json_bool(const nlohmann::json& j, const char* key) {
     auto found = j.find(key);
     return found != j.end() && found->is_boolean() && found->get<bool>();
@@ -72,6 +80,7 @@ LockStatus parse_lock_status(const nlohmann::json& j) {
             l.global = json_bool(item, "global");
             l.held_by = json_string(item, "held_by");
             l.held_by_name = json_string(item, "held_by_name");
+            l.expires_at = daemon::parse_timestamp(json_string(item, "expires_at"));
             s.locks.push_back(std::move(l));
         }
     }
@@ -174,10 +183,10 @@ LockInfo LockPolicy::lookup(const std::string& clone_path) const {
                 continue;
             }
             if (!is_mine(l)) {
-                return LockInfo{LockState::Theirs, l.holder(), l.path, l.id};
+                return LockInfo{LockState::Theirs, l.holder(), l.path, l.id, l.expires_at};
             }
             if (!have_mine) {
-                mine = LockInfo{LockState::Mine, l.holder(), l.path, l.id};
+                mine = LockInfo{LockState::Mine, l.holder(), l.path, l.id, l.expires_at};
                 have_mine = true;
             }
         }
@@ -185,9 +194,25 @@ LockInfo LockPolicy::lookup(const std::string& clone_path) const {
     return mine;
 }
 
-bool LockPolicy::held_by_me(const std::string& clone_path) const {
-    return std::any_of(scoped_.begin(), scoped_.end(),
-                       [&](const LockDetail& l) { return is_mine(l) && covers(l.path, clone_path); });
+bool LockPolicy::held_by_me(const std::string& clone_path, std::int64_t now) const {
+    return std::any_of(scoped_.begin(), scoped_.end(), [&](const LockDetail& l) {
+        return is_mine(l) && !l.expired(now) && covers(l.path, clone_path);
+    });
+}
+
+bool LockPolicy::has_expired(std::int64_t now) const {
+    return std::any_of(scoped_.begin(), scoped_.end(), [&](const LockDetail& l) { return l.expired(now); });
+}
+
+std::vector<LockDetail> LockPolicy::renewable(const std::vector<std::string>& clone_paths) const {
+    auto assets = assets_of(clone_paths);
+    std::vector<LockDetail> out;
+    for (const auto& l : scoped_) {
+        if (is_mine(l) && l.expires_at > 0 && assets.count(paths::asset_of(l.path)) > 0) {
+            out.push_back(l);
+        }
+    }
+    return out;
 }
 
 bool LockPolicy::lock_relevant(const std::string& clone_path) const {
@@ -223,10 +248,7 @@ std::set<std::string> LockPolicy::theirs_paths() const {
 }
 
 std::vector<LockDetail> LockPolicy::releasable(const std::vector<std::string>& clone_paths, bool any_holder) const {
-    std::set<std::string> assets;
-    for (const auto& p : clone_paths) {
-        assets.insert(paths::asset_of(trim(p)));
-    }
+    auto assets = assets_of(clone_paths);
     std::vector<LockDetail> out;
     for (const auto& l : scoped_) {
         bool allowed = any_holder ? can_release(l) : is_mine(l);

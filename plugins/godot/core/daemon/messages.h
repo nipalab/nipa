@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,9 @@ struct OpEvent {
 // Protojson writes int64 as a JSON string; both forms are accepted.
 long long json_int(const nlohmann::json& j, const char* key, long long fallback = 0);
 std::string json_string(const nlohmann::json& j, const char* key);
+// Seconds since the epoch for a UTC RFC 3339 timestamp such as 2026-01-02T03:04:05Z
+// (protojson, fractions dropped); 0 when malformed.
+std::int64_t parse_timestamp(const std::string& rfc3339);
 std::vector<std::string> json_strings(const nlohmann::json& j, const char* key);
 
 status::Snapshot parse_status(const nlohmann::json& j);

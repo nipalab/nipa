@@ -14,7 +14,41 @@ const nlohmann::json& field(const nlohmann::json& j, const char* key) {
     return found == j.end() ? kNull : *found;
 }
 
+bool digits_at(const std::string& text, std::size_t at, std::size_t count, std::int64_t& value) {
+    if (text.size() < at + count) {
+        return false;
+    }
+    value = 0;
+    for (std::size_t i = at; i < at + count; ++i) {
+        if (text[i] < '0' || text[i] > '9') {
+            return false;
+        }
+        value = value * 10 + (text[i] - '0');
+    }
+    return true;
+}
+
 }  // namespace
+
+std::int64_t parse_timestamp(const std::string& rfc3339) {
+    std::int64_t year = 0;
+    std::int64_t month = 0;
+    std::int64_t day = 0;
+    std::int64_t hour = 0;
+    std::int64_t minute = 0;
+    std::int64_t second = 0;
+    if (!digits_at(rfc3339, 0, 4, year) || !digits_at(rfc3339, 5, 2, month) || !digits_at(rfc3339, 8, 2, day) ||
+        !digits_at(rfc3339, 11, 2, hour) || !digits_at(rfc3339, 14, 2, minute) || !digits_at(rfc3339, 17, 2, second)) {
+        return 0;
+    }
+    year -= month <= 2 ? 1 : 0;
+    std::int64_t era = (year >= 0 ? year : year - 399) / 400;
+    std::int64_t year_of_era = year - era * 400;
+    std::int64_t day_of_year = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+    std::int64_t day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    std::int64_t days = era * 146097 + day_of_era - 719468;
+    return days * 86400 + hour * 3600 + minute * 60 + second;
+}
 
 long long json_int(const nlohmann::json& j, const char* key, long long fallback) {
     const auto& value = field(j, key);

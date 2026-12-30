@@ -8,6 +8,8 @@ const MERGE_TOOL_SETTING := "nipa/merge_tool"
 const DECORATE_SETTING := "nipa/decorate_filesystem_dock"
 const AUTO_LOCK_SETTING := "nipa/locking/auto_lock_on_edit"
 const STRICT_SETTING := "nipa/locking/strict_read_only"
+const EXPIRY_SETTING := "nipa/locking/expiry_hours"
+const MAX_EXPIRY_HOURS := 168
 const EXTENSIONS_SETTING := "nipa/locking/extensions"
 const DEFAULT_EXTENSIONS: PackedStringArray = [
 	"tscn", "tres", "scn", "res", "glb", "gltf", "blend", "fbx", "png", "jpg", "exr", "wav", "ogg",
@@ -22,6 +24,11 @@ static func register() -> void:
 	})
 	_register_project_setting(AUTO_LOCK_SETTING, true, {"type": TYPE_BOOL})
 	_register_project_setting(STRICT_SETTING, false, {"type": TYPE_BOOL})
+	_register_project_setting(EXPIRY_SETTING, 0, {
+		"type": TYPE_INT,
+		"hint": PROPERTY_HINT_RANGE,
+		"hint_string": "0,%d,1" % MAX_EXPIRY_HOURS,
+	})
 	_register_project_setting(EXTENSIONS_SETTING, DEFAULT_EXTENSIONS, {"type": TYPE_PACKED_STRING_ARRAY})
 	var editor := EditorInterface.get_editor_settings()
 	for setting in [BINARY_SETTING, MERGE_TOOL_SETTING]:
@@ -63,6 +70,11 @@ static func auto_lock() -> bool:
 
 static func strict_read_only() -> bool:
 	return ProjectSettings.get_setting(STRICT_SETTING, false)
+
+
+# Hours until locks taken from Godot expire; 0 keeps them until they are released.
+static func lock_expiry_hours() -> int:
+	return clampi(ProjectSettings.get_setting(EXPIRY_SETTING, 0), 0, MAX_EXPIRY_HOURS)
 
 
 static func lock_extensions() -> PackedStringArray:

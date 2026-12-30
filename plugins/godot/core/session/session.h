@@ -132,10 +132,14 @@ public:
 
     // Lock-relevant extensions and strict read-only mode; `guard_state_path` persists the guarded files.
     void set_lock_options(std::vector<std::string> extensions, bool strict, std::string guard_state_path);
+    // ttl_seconds of the locks submit_lock takes; 0 = they never expire.
+    void set_lock_ttl(std::int64_t seconds);
     locks::LockPolicy locks() const;
     std::int64_t submit_locks();
     // Locks each clone path (callers pass the whole unit: asset plus its sidecars).
     std::int64_t submit_lock(std::vector<std::string> clone_paths);
+    // Extends my expiring locks on the assets of `clone_paths` by the lock ttl (one hour without one).
+    std::int64_t submit_lock_renew(std::vector<std::string> clone_paths);
     // Releases my locks on the assets of `clone_paths`; `any_holder` also releases others' when allowed.
     std::int64_t submit_unlock(std::vector<std::string> clone_paths, bool any_holder);
     // Asks the holder of the lock covering `clone_path` to release it (someone else's lock only).
@@ -254,6 +258,7 @@ private:
     locks::LockPolicy locks_;
     std::string locks_fingerprint_;
     std::vector<std::string> lock_extensions_ = locks::default_extensions();
+    std::int64_t lock_ttl_ = 0;
     bool strict_ = false;
     std::string guard_state_path_;
     std::unique_ptr<locks::ReadOnlyGuard> guard_;  // worker thread only
