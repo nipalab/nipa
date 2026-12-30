@@ -29,6 +29,7 @@ struct Commit {
     std::string commit_id;
     std::string commit_hash;
     std::string parent_1_id;
+    std::string parent_2_id;  // set for merge commits
     std::string author_name;
     std::string author_email;
     std::string message;

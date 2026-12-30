@@ -44,6 +44,19 @@ struct VcsEntry {
 // docs/GODOT_PLUGIN.md; a conflict that is not resolved is UNMERGED.
 std::vector<VcsEntry> to_vcs_entries(const Snapshot& snapshot);
 
+// What the FileSystem menu can do with the changes under a selection. Paths are
+// clone-relative, sorted and unique.
+struct Selection {
+    std::vector<std::string> stage;
+    std::vector<std::string> unstage;
+    std::vector<std::string> restore;  // tracked and not staged: the daemon refuses staged paths
+    std::vector<std::string> shelve;   // everything but conflicts
+};
+
+// Changes of the selected files (with their sidecars) and of everything below
+// the selected folders; an empty path selects the whole clone.
+Selection select_changes(const Snapshot& snapshot, const std::vector<std::string>& clone_paths);
+
 class StatusCache {
 public:
     // Replaces the snapshot and returns the clone-relative paths whose entry changed.

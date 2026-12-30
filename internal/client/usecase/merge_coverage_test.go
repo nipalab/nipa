@@ -232,7 +232,7 @@ func TestMerge_Run_FF_NilBranch(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, outcome.FastForwarded)
 	require.Equal(t, "", local.savedCommitID)
-	require.Equal(t, "src-hash", local.savedCommitHash)
+	require.Empty(t, local.savedCommitHash, "no commit id, no hash")
 }
 
 func TestMerge_Run_FF_BranchWithoutCommitID(t *testing.T) {

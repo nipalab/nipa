@@ -28,6 +28,9 @@ TEST_CASE("parse_tags and history pages") {
     auto out = h::to_json(full);
     CHECK(out["commits"][0]["author"] == "Ann");
     CHECK(out["next"] == "c1");
+    CHECK(out["commits"][0]["merge"] == false);
+    reply["response"]["commits"][0]["parent_2_id"] = "c0";
+    CHECK(h::to_json(h::parse_page(reply, 1))["commits"][0]["merge"] == true);
 }
 
 TEST_CASE("commit_link builds a nipa:// deep link from the clone URL") {
@@ -36,6 +39,18 @@ TEST_CASE("commit_link builds a nipa:// deep link from the clone URL") {
     CHECK(h::commit_link("host/org", "c1").empty());
     CHECK(h::commit_link("host/org/proj", "").empty());
     CHECK(h::commit_link("host//org/proj", "c1").empty());
+}
+
+TEST_CASE("file and merge request links") {
+    CHECK(h::file_link("https://host/acme/game", "art/my hero#1.png") == "nipa://host/acme/game/file/art/my%20hero%231.png");
+    CHECK(h::file_link("host/acme/game", "\xc3\xa9.gd") == "nipa://host/acme/game/file/%C3%A9.gd");
+    CHECK(h::file_link("host/acme/game", "") == "nipa://host/acme/game/files");
+    CHECK(h::file_link("host/acme", "a.gd").empty());
+    CHECK(h::changes_link("https://host/acme/game/") == "nipa://host/acme/game/changes");
+    CHECK(h::changes_link("host") == "");
+    CHECK(h::merge_request_link("host/acme/game", 12) == "nipa://host/acme/game/merge-requests/12");
+    CHECK(h::merge_request_link("host/acme/game", 0) == "nipa://host/acme/game/merge-requests");
+    CHECK(h::merge_request_link("", 3).empty());
 }
 
 TEST_CASE("base64 round trip and result summaries") {

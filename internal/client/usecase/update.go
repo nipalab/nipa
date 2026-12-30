@@ -404,6 +404,12 @@ type syncOptions struct {
 	// restoreMissing makes a delta sync also write back every tracked file
 	// that is gone from disk, which the full sync always does.
 	restoreMissing bool
+	// noForce drops the --force advice from a refusal, for an operation
+	// without that flag.
+	noForce bool
+	// checkOnly stops after the checks, before anything is downloaded or
+	// written.
+	checkOnly bool
 }
 
 // syncWorkingCopy brings the working copy to tree, replacing whatever is in
@@ -607,7 +613,10 @@ func (p *syncPlan) run(ctx context.Context, client chunkDownloader, lr workingCo
 		return err
 	}
 	if len(conflicts) > 0 {
-		return localChangesError(conflicts)
+		return localChangesError(conflicts, !p.opts.noForce)
+	}
+	if p.opts.checkOnly {
+		return nil
 	}
 	if len(jobFiles) > 0 || len(removals) > 0 {
 		if err := clearSyncedTree(lr); err != nil {

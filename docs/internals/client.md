@@ -1192,6 +1192,16 @@ conflicts) and return; `--continue` commits the resolved step and resumes,
 applies to the working copy without committing (single commit, `-m` sets the
 message). Reverts are forward-only; history is never rewritten.
 
+Merge and revert refuse to replace local changes (`usecase/threeway_guard.go`:
+`threeWayGuard` collects the `KeepTheirs`/`TextMerge` paths and asks
+`localChangeConflicts`, like a sync). Revert checks all targets before
+`revert_state` is saved (`refuseLocalChanges`), and the remaining ones on
+`--continue`/`--skip` (`refuseRemaining`, leaving out the stopped step's own
+files). A fast-forward runs its sync with `checkOnly` before
+`MergeFastForward` moves the server branch, passes the checked commit as
+`source_commit_id` so the server refuses a source that moved since, then
+reuses that manifest.
+
 Flow for `nipa restore <path>...` (git-restore equivalent, `internal/client/usecase/restore.go`):
 `WorkingCopy.Restore` loads the local snapshot, expands file/directory targets
 over tracked paths (unknown paths error `not tracked`), refuses any target with

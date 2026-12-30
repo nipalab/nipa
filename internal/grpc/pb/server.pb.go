@@ -5018,12 +5018,13 @@ func (x *GetMergeBaseResponse) GetSourceCommitHash() string {
 }
 
 type MergeFastForwardRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Context       *ProjectContext        `protobuf:"bytes,1,opt,name=context,proto3" json:"context,omitempty"`
-	TargetBranch  string                 `protobuf:"bytes,2,opt,name=target_branch,json=targetBranch,proto3" json:"target_branch,omitempty"`
-	SourceBranch  string                 `protobuf:"bytes,3,opt,name=source_branch,json=sourceBranch,proto3" json:"source_branch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Context        *ProjectContext        `protobuf:"bytes,1,opt,name=context,proto3" json:"context,omitempty"`
+	TargetBranch   string                 `protobuf:"bytes,2,opt,name=target_branch,json=targetBranch,proto3" json:"target_branch,omitempty"`
+	SourceBranch   string                 `protobuf:"bytes,3,opt,name=source_branch,json=sourceBranch,proto3" json:"source_branch,omitempty"`
+	SourceCommitId string                 `protobuf:"bytes,4,opt,name=source_commit_id,json=sourceCommitId,proto3" json:"source_commit_id,omitempty"` // optional base36 snow ID: refuse (conflict) unless the source head is still this commit
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *MergeFastForwardRequest) Reset() {
@@ -5073,6 +5074,13 @@ func (x *MergeFastForwardRequest) GetTargetBranch() string {
 func (x *MergeFastForwardRequest) GetSourceBranch() string {
 	if x != nil {
 		return x.SourceBranch
+	}
+	return ""
+}
+
+func (x *MergeFastForwardRequest) GetSourceCommitId() string {
+	if x != nil {
+		return x.SourceCommitId
 	}
 	return ""
 }
@@ -14237,11 +14245,12 @@ const file_internal_grpc_proto_server_proto_rawDesc = "" +
 	"\x14merge_base_commit_id\x18\x05 \x01(\tR\x11mergeBaseCommitId\x12;\n" +
 	"\x0fmerge_base_tree\x18\x06 \x01(\v2\x13.greet.TreeManifestR\rmergeBaseTree\x12,\n" +
 	"\x12target_commit_hash\x18\a \x01(\tR\x10targetCommitHash\x12,\n" +
-	"\x12source_commit_hash\x18\b \x01(\tR\x10sourceCommitHash\"\x94\x01\n" +
+	"\x12source_commit_hash\x18\b \x01(\tR\x10sourceCommitHash\"\xbe\x01\n" +
 	"\x17MergeFastForwardRequest\x12/\n" +
 	"\acontext\x18\x01 \x01(\v2\x15.greet.ProjectContextR\acontext\x12#\n" +
 	"\rtarget_branch\x18\x02 \x01(\tR\ftargetBranch\x12#\n" +
-	"\rsource_branch\x18\x03 \x01(\tR\fsourceBranch\"n\n" +
+	"\rsource_branch\x18\x03 \x01(\tR\fsourceBranch\x12(\n" +
+	"\x10source_commit_id\x18\x04 \x01(\tR\x0esourceCommitId\"n\n" +
 	"\x18MergeFastForwardResponse\x12%\n" +
 	"\x06branch\x18\x01 \x01(\v2\r.greet.BranchR\x06branch\x12+\n" +
 	"\x12moved_to_commit_id\x18\x02 \x01(\tR\x0fmovedToCommitId\"\x99\x03\n" +

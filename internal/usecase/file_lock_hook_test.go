@@ -50,7 +50,7 @@ func TestBranch_FastForward_FileLocks(t *testing.T) {
 	)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t)).WithFileLocks(gate)
-	got, err := uc.FastForward(permissionCtx(7), snow.ID(1), "main", "feature")
+	got, err := uc.FastForward(permissionCtx(7), snow.ID(1), "main", "feature", nil)
 	require.NoError(t, err)
 	require.Equal(t, updated, got)
 }
@@ -86,7 +86,7 @@ func TestBranch_FastForward_FileLocksReject(t *testing.T) {
 	gate.EXPECT().EnsureLocks(gomock.Any(), snow.ID(1), target, nil, []string{"tex.png"}, snow.ID(7)).Return(wantErr)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t)).WithFileLocks(gate)
-	_, err := uc.FastForward(permissionCtx(7), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(permissionCtx(7), snow.ID(1), "main", "feature", nil)
 	require.ErrorIs(t, err, wantErr)
 }
 
@@ -464,7 +464,7 @@ func TestBranch_FastForward_FileLocksNoClaim(t *testing.T) {
 	repo.EXPECT().ListFileMetaByTree(gomock.Any(), int64(101)).Return(nil, nil).AnyTimes()
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t)).WithFileLocks(gate)
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.True(t, domain.IsErrorNoPermission(err))
 }
 
@@ -501,7 +501,7 @@ func TestBranch_FastForward_FileLocksReleaseError(t *testing.T) {
 	gate.EXPECT().ReleaseLanded(gomock.Any(), snow.ID(1), target, []string{"tex.png"}, snow.ID(7)).Return(wantErr)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t)).WithFileLocks(gate)
-	_, err := uc.FastForward(permissionCtx(7), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(permissionCtx(7), snow.ID(1), "main", "feature", nil)
 	require.ErrorIs(t, err, wantErr)
 }
 

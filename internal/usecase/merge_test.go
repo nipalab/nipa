@@ -22,7 +22,7 @@ func TestBranch_FastForward_NoPermission(t *testing.T) {
 		Return(false)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.True(t, domain.IsErrorNoPermission(err))
 }
 
@@ -56,7 +56,7 @@ func TestBranch_FastForward_PathWriteDenied(t *testing.T) {
 		Return(&domain.TreeNode{ID: 102, Name: "root"}, nil)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.True(t, domain.IsErrorNoPermission(err))
 }
 
@@ -73,7 +73,7 @@ func TestBranch_FastForward_TargetNotFound(t *testing.T) {
 		Return(nil, domain.NewErrorRecordNotFound())
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.Equal(t, `branch "main" not found`, err.Error())
 }
 
@@ -95,7 +95,7 @@ func TestBranch_FastForward_SourceNotFound(t *testing.T) {
 	)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.Equal(t, `branch "feature" not found`, err.Error())
 }
 
@@ -118,7 +118,7 @@ func TestBranch_FastForward_SourceEmpty(t *testing.T) {
 	)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.True(t, domain.IsErrorConflict(err))
 	require.Contains(t, err.Error(), "no commits")
 }
@@ -142,7 +142,7 @@ func TestBranch_FastForward_TargetEmpty(t *testing.T) {
 	)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.True(t, domain.IsErrorConflict(err))
 	require.Contains(t, err.Error(), "empty branch")
 }
@@ -172,7 +172,7 @@ func TestBranch_FastForward_Diverged(t *testing.T) {
 	)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.True(t, domain.IsErrorConflict(err))
 	require.Contains(t, err.Error(), "diverged")
 }
@@ -210,7 +210,7 @@ func TestBranch_FastForward_Success(t *testing.T) {
 	repo.EXPECT().GetByProjectIDAndID(gomock.Any(), snow.ID(1), snow.ID(2)).Return(updated, nil)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	got, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	got, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.NoError(t, err)
 	require.Equal(t, updated, got)
 }
@@ -246,7 +246,7 @@ func TestBranch_FastForward_UpdateConflict(t *testing.T) {
 		Return(domain.NewErrorConflict("branch has moved; refresh and try again"))
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.True(t, domain.IsErrorConflict(err))
 }
 
@@ -658,7 +658,7 @@ func TestBranch_FastForward_RepoErrors(t *testing.T) {
 		repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(1), "main").Return(nil, wantErr)
 
 		uc := NewBranch(perm, repo, newTestBranchNode(t))
-		_, err := uc.FastForward(ctx, snow.ID(1), "main", "feature")
+		_, err := uc.FastForward(ctx, snow.ID(1), "main", "feature", nil)
 		require.ErrorIs(t, err, wantErr)
 	})
 
@@ -673,7 +673,7 @@ func TestBranch_FastForward_RepoErrors(t *testing.T) {
 		repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(1), "feature").Return(nil, wantErr)
 
 		uc := NewBranch(perm, repo, newTestBranchNode(t))
-		_, err := uc.FastForward(ctx, snow.ID(1), "main", "feature")
+		_, err := uc.FastForward(ctx, snow.ID(1), "main", "feature", nil)
 		require.ErrorIs(t, err, wantErr)
 	})
 }
@@ -696,7 +696,7 @@ func TestBranch_FastForward_MergeBaseError(t *testing.T) {
 	repo.EXPECT().GetCommit(gomock.Any(), sourceHead).Return(nil, wantErr)
 
 	uc := NewBranch(perm, repo, newTestBranchNode(t))
-	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature")
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", nil)
 	require.ErrorIs(t, err, wantErr)
 }
 
@@ -877,4 +877,24 @@ func TestBranch_CommitChanges_Errors(t *testing.T) {
 		_, err := uc.commitChanges(ctx, projectID, nil, &commitID)
 		require.ErrorIs(t, err, wantErr)
 	})
+}
+
+func TestBranch_FastForward_PinnedSourceMoved(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	perm := newAllowAllPerm(ctrl)
+	repo := NewMockbranchRepository(ctrl)
+	targetHead, sourceHead, checked := snow.ID(11), snow.ID(13), snow.ID(12)
+	perm.EXPECT().HasProjectAccess(gomock.Any(), snow.ID(1), domain.PermissionWrite).Return(true)
+	repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(1), "main").
+		Return(&domain.Branch{ID: 2, ProjectID: 1, Name: "main", CommitID: &targetHead}, nil)
+	repo.EXPECT().GetBranchByName(gomock.Any(), snow.ID(1), "feature").
+		Return(&domain.Branch{ID: 3, ProjectID: 1, Name: "feature", CommitID: &sourceHead}, nil)
+
+	uc := NewBranch(perm, repo, newTestBranchNode(t))
+	_, err := uc.FastForward(context.Background(), snow.ID(1), "main", "feature", &checked)
+
+	var domainErr *domain.Error
+	require.ErrorAs(t, err, &domainErr)
+	require.Equal(t, 409, domainErr.Code)
+	require.Contains(t, domainErr.Message, "changed since it was checked")
 }

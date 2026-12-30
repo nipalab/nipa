@@ -10,6 +10,7 @@ const ContextMenu := preload("res://addons/nipa/context_menu.gd")
 const InspectorPlugin := preload("res://addons/nipa/inspector_plugin.gd")
 const LockWatch := preload("res://addons/nipa/lock_watch.gd")
 const ReleaseRequestDialog := preload("res://addons/nipa/ui/release_request_dialog.gd")
+const ChangeActions := preload("res://addons/nipa/ui/change_actions.gd")
 const RECONNECT_ITEM := "Nipa: Reconnect"
 const SETUP_ITEM := "Nipa: Setup checker..."
 const QUIET_OPS := ["lock", "unlock", "conflicts", "merge-godot", "merge-tool", "history", "preview", "lock-request",
@@ -38,6 +39,7 @@ var _decoration_failed := false
 var _vcs_refresh_queued := false
 var _watches: RefCounted
 var _release_dialog: ConfirmationDialog
+var _actions: Node
 
 
 # What an edit of a file does: "lock" it (free, or my lock ran out), "warn" that someone else holds it, or nothing.
@@ -79,6 +81,13 @@ func _enter_tree() -> void:
 	bottom_panel.watches = _watches
 	bottom_panel.release_requested.connect(_ask_release)
 	dock.conflicts_requested.connect(_show_conflicts)
+	_actions = ChangeActions.new()
+	_actions.ask_save = dock._ask_save_then
+	_actions.refused.connect(_on_action_refused)
+	_actions.conflicts_requested.connect(_show_conflicts)
+	EditorInterface.get_base_control().add_child(_actions)
+	bottom_panel.shelve_requested.connect(_actions.ask_shelve_all)
+	bottom_panel.revert_requested.connect(_actions.ask_revert)
 	dock.setup_requested.connect(show_setup_checker)
 	add_tool_menu_item(RECONNECT_ITEM, reconnect)
 	add_tool_menu_item(SETUP_ITEM, show_setup_checker)
@@ -88,6 +97,7 @@ func _enter_tree() -> void:
 		menu.history_requested.connect(_show_history)
 		menu.compare_requested.connect(_show_image_diff)
 		menu.release_request_requested.connect(_ask_release)
+		menu.change_requested.connect(_actions.run)
 		menu.watches = _watches
 		add_context_menu_plugin(slot, menu)
 		_context_menus.append(menu)
@@ -119,6 +129,7 @@ func _enter_tree() -> void:
 		session.branches_changed.connect(_queue_vcs_refresh)
 		session.activity.connect(_on_activity)
 	_release_dialog.session = session
+	_actions.session = session
 	scene_saved.connect(_on_scene_saved)
 	scene_changed.connect(_on_scene_changed)
 	resource_saved.connect(_on_resource_saved)
@@ -187,6 +198,7 @@ func _exit_tree() -> void:
 		menu.history_requested.disconnect(_show_history)
 		menu.compare_requested.disconnect(_show_image_diff)
 		menu.release_request_requested.disconnect(_ask_release)
+		menu.change_requested.disconnect(_actions.run)
 		menu.watches = null
 		remove_context_menu_plugin(menu)
 	_context_menus.clear()
@@ -194,6 +206,8 @@ func _exit_tree() -> void:
 	remove_tool_menu_item(SETUP_ITEM)
 	if bottom_panel:
 		bottom_panel.release_requested.disconnect(_ask_release)
+		bottom_panel.shelve_requested.disconnect(_actions.ask_shelve_all)
+		bottom_panel.revert_requested.disconnect(_actions.ask_revert)
 		bottom_panel.watches = null
 		remove_control_from_bottom_panel(bottom_panel)
 		bottom_panel.queue_free()
@@ -213,6 +227,11 @@ func _exit_tree() -> void:
 	if _release_dialog:
 		_release_dialog.queue_free()
 		_release_dialog = null
+	if _actions:
+		_actions.session = null
+		_actions.ask_save = Callable()
+		_actions.queue_free()
+		_actions = null
 	_watches = null
 
 
@@ -354,6 +373,10 @@ func _on_activity(kind: String, actor: String, detail: String, clone_path: Strin
 				return
 			_confirm("Release requested", release_prompt_text(clone_path, actor, detail), "Release lock",
 				func(): session.request_unlock(PackedStringArray([clone_path]), false))
+
+
+func _on_action_refused(text: String) -> void:
+	EditorInterface.get_editor_toaster().push_toast("Nipa: %s" % text, EditorToaster.SEVERITY_WARNING)
 
 
 func _confirm(title: String, text: String, ok_text: String, action: Callable) -> void:

@@ -143,3 +143,42 @@ TEST_CASE("cache reports changed paths between snapshots") {
     auto unchanged = cache.apply(second);
     CHECK(unchanged.empty());
 }
+
+TEST_CASE("select_changes offers what applies to files, sidecars and folders") {
+    Snapshot s;
+    s.modified = {"art/a.png.import", "main.gd", "art2/x.png"};
+    s.untracked = {"art/new.png", "art/new.png.import"};
+    s.missing = {"art/sub/gone.wav"};
+    s.staged = {"art/done.tres"};
+    s.conflicts = {"art/fight.tscn", "art/fixed.tscn"};
+    s.resolved = {"art/fixed.tscn"};
+    using List = std::vector<std::string>;
+
+    auto asset = select_changes(s, {"art/a.png"});
+    CHECK(asset.stage == List{"art/a.png.import"});
+    CHECK(asset.restore == List{"art/a.png.import"});
+    CHECK(asset.shelve == List{"art/a.png.import"});
+    CHECK(asset.unstage.empty());
+
+    auto folder = select_changes(s, {"art"});
+    CHECK(folder.stage == List{"art/a.png.import", "art/new.png", "art/new.png.import", "art/sub/gone.wav"});
+    CHECK(folder.unstage == List{"art/done.tres"});
+    CHECK(folder.restore == List{"art/a.png.import", "art/sub/gone.wav"});
+    CHECK(folder.shelve ==
+          List{"art/a.png.import", "art/done.tres", "art/new.png", "art/new.png.import", "art/sub/gone.wav"});
+
+    CHECK(select_changes(s, {""}).shelve.size() == 7);
+    CHECK(select_changes(s, {"main.gd", "art/new.png"}).stage == List{"art/new.png", "art/new.png.import", "main.gd"});
+    CHECK(select_changes(s, {"art/fight.tscn", "clean.gd"}).shelve.empty());
+    CHECK(select_changes(s, {}).shelve.empty());
+}
+
+TEST_CASE("select_changes never restores a path that is also staged") {
+    Snapshot s;
+    s.staged = {"a.gd"};
+    s.missing = {"a.gd"};
+    auto out = select_changes(s, {"a.gd"});
+    CHECK(out.restore.empty());
+    CHECK(out.unstage == std::vector<std::string>{"a.gd"});
+    CHECK(out.shelve == std::vector<std::string>{"a.gd"});
+}

@@ -2,7 +2,9 @@
 extends VBoxContainer
 
 signal compare_requested(old_ref: Dictionary, new_ref: Dictionary, title: String)
+signal revert_requested(commit: Dictionary)
 
+const ChangeActions := preload("res://addons/nipa/ui/change_actions.gd")
 const PAGE_SIZE := 30
 const IMAGE_EXTENSIONS := ["png", "jpg", "jpeg", "webp", "bmp", "tga", "exr", "hdr", "dds", "ktx2", "psd", "svg"]
 
@@ -19,6 +21,7 @@ var _stale := false
 @onready var _tree: Tree = $CommitTree
 @onready var _open_button: Button = $Actions/OpenButton
 @onready var _compare_button: Button = $Actions/CompareButton
+@onready var _revert_button: Button = $Actions/RevertButton
 @onready var _detail: Label = $Actions/Detail
 
 
@@ -41,17 +44,26 @@ func _ready() -> void:
 	_more_button.pressed.connect(_load_page)
 	_open_button.pressed.connect(_open_selected)
 	_compare_button.pressed.connect(_compare_selected)
+	_revert_button.pressed.connect(func(): revert_requested.emit(_selected()))
 	visibility_changed.connect(_reload_if_stale)
 	_session = Engine.get_singleton("Nipa") if Engine.has_singleton("Nipa") else null
 	if _session:
 		_session.commits_changed.connect(_on_commits_changed)
+		_session.status_changed.connect(_on_status_changed)
 	_update_actions()
 
 
 func _exit_tree() -> void:
 	if _session and _session.commits_changed.is_connected(_on_commits_changed):
 		_session.commits_changed.disconnect(_on_commits_changed)
+	if _session and _session.status_changed.is_connected(_on_status_changed):
+		_session.status_changed.disconnect(_on_status_changed)
 	_session = null
+
+
+func _on_status_changed(_paths: PackedStringArray) -> void:
+	if is_visible_in_tree():
+		_update_revert()
 
 
 func _on_commits_changed() -> void:
@@ -62,6 +74,7 @@ func _on_commits_changed() -> void:
 
 
 func _reload_if_stale() -> void:
+	_update_revert()
 	if _stale and is_visible_in_tree():
 		show_history(_clone_path)
 
@@ -124,7 +137,16 @@ func _update_actions() -> void:
 	_open_button.disabled = commit.is_empty()
 	_compare_button.visible = is_image(_clone_path)
 	_compare_button.disabled = commit.is_empty() or String(commit.get("parent", "")).is_empty()
+	_update_revert()
 	_detail.text = "" if commit.is_empty() else "%s by %s" % [commit.get("id", ""), commit.get("author", "")]
+
+
+func _update_revert() -> void:
+	var open: bool = _session != null and _session.is_open()
+	var blocked := ChangeActions.revert_blocked(
+		_session.get_head(), _selected(), _session.get_status_entries()) if open else "Not connected."
+	_revert_button.disabled = not blocked.is_empty()
+	_revert_button.tooltip_text = blocked if not blocked.is_empty() else "Push a new commit that undoes this one."
 
 
 func _open_selected() -> void:

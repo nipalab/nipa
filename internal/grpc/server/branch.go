@@ -269,7 +269,15 @@ func (n *nipaServer) MergeFastForward(ctx context.Context, req *pb.MergeFastForw
 		return nil, handleError(err)
 	}
 
-	branch, err := n.uc.Branch().FastForward(ctx, project.ID, req.TargetBranch, req.SourceBranch)
+	var pinnedSource *snow.ID
+	if req.GetSourceCommitId() != "" {
+		id, err := snow.ParseBase36(req.GetSourceCommitId())
+		if err != nil {
+			return nil, handleError(domain.NewErrorUser("invalid source_commit_id"))
+		}
+		pinnedSource = &id
+	}
+	branch, err := n.uc.Branch().FastForward(ctx, project.ID, req.TargetBranch, req.SourceBranch, pinnedSource)
 	if err != nil {
 		return nil, handleError(err)
 	}

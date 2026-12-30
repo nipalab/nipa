@@ -148,6 +148,7 @@ std::vector<Commit> parse_commits(const nlohmann::json& j) {
         c.commit_id = json_string(item, "commit_id");
         c.commit_hash = json_string(item, "commit_hash");
         c.parent_1_id = json_string(item, "parent_1_id");
+        c.parent_2_id = json_string(item, "parent_2_id");
         c.author_name = json_string(item, "author_name");
         c.author_email = json_string(item, "author_email");
         c.message = json_string(item, "message");

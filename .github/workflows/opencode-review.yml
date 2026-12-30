@@ -62,7 +62,10 @@ jobs:
           PR_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          OPENCODE_CONFIG_CONTENT: '{"permission":{"edit":"deny","external_directory":{"/tmp/*":"allow"}}}'
+          # websearch stays off: with no provider configured, the first search
+          # opens a provider-selection form that `opencode run` cancels and then
+          # reports as a failed run even after the review completed.
+          OPENCODE_CONFIG_CONTENT: '{"websearch":false,"permissions":[{"action":"edit","resource":"*","effect":"deny"},{"action":"external_directory","resource":"/tmp/*","effect":"allow"},{"action":"webfetch","resource":"*","effect":"deny"}]}'
           MODEL: opencode-go/deepseek-v4.1-flash
           PROMPT: |
             You are reviewing pull request #${{ github.event.pull_request.number }}
@@ -82,9 +85,11 @@ jobs:
             - Only read files changed in this PR, tightly scoped around each
               diff hunk (+-60 lines) plus minimal surrounding context.
             - Do all work inline; never spawn subagents (no `task` tool).
-            - Do NOT run go build, go vet, gofmt, go test or golangci-lint —
-              CI runs them on the same push. Judge code statically; only
-              report what you can see in the code.
+            - Do NOT run builds, tests, format checks or linters for any
+              language/toolchain (Go, TypeScript/npm/vitest/tsc, C++/CMake/
+              doctest/gcovr, C#/.NET/NUnit, Java/Maven, Godot/gdUnit4, make,
+              etc.) — CI runs them on the same push. Judge code statically;
+              only report what you can see in the code.
 
             Use these values:
               PR_REPO="${{ github.repository }}"
@@ -180,28 +185,102 @@ jobs:
             - Data consistency: operations that must be atomic but are not.
             - Performance: only significant problems (e.g. O(n²) over 10k+
               manifests), not micro-optimizations.
+            - Over-engineering / unnecessary complexity: abstractions,
+              wrappers, generic frameworks, configuration knobs, modes, state
+              machines, speculative extensibility, hand-rolled helpers, or
+              parallel implementations that are more complicated than the
+              change needs. This repo explicitly rejects over-engineered and
+              over-complicated implementations. Report it when you can name a
+              concrete simpler approach and the maintenance or correctness
+              cost — it is a finding, not a stylistic nit.
 
-            This repo's conventions — violations are findings:
+            This repo's conventions — violations are findings. This is a
+            polyglot monorepo: apply the rules for each changed file's
+            language/area, never Go rules to other languages.
+
+            Go (root module + desktop/ nested module):
             - User-facing errors use the domain.Error constructors
               (NewErrorNotFound / NewErrorNoPermission / NewErrorUser on the
               server, NewUserError / NewTokenError on the client), not
               fmt.Errorf.
-            - SQL: no full-table DELETE without WHERE (SonarQube), no
-              multi-statement :exec queries (sqlc truncates them), and .sql
-              changes must come with regenerated sqlc code that compiles.
             - New/edited Go files must be gofmt-clean. Never reformat
               internal/client/domain/url_test.go (intentionally unformatted).
+            - Import order: stdlib, third-party, then github.com/nipalab/nipa/*.
             - Any client path that hashes file content must go through
               chunker.Encode / chunker.ConfigForFile so hashes stay consistent
               with the stored encoding.
-            - Import order: stdlib, third-party, then github.com/nipalab/nipa/*.
+            - Keep the free/enterprise boundary: internal/ never imports ee/;
+              postgres/S3 code stays under ee/ and is wired from ee/cmd/*.
+            - Repositories touched by audited writes must stay dbtx-aware (no
+              private BeginTx).
             - Changed behavior must keep tests passing; new logic should have
-              tests (testify + gomock).
+              tests (testify + gomock on the server, stubs for client
+              usecases, Go tests in desktop/internal) and at least 80% new
+              code coverage.
+
+            SQL (SQLite, PostgreSQL, client localrepo):
+            - No full-table DELETE without WHERE (SonarQube) and no
+              multi-statement :exec queries (sqlc truncates them). .sql
+              changes must come with regenerated sqlc Go code that compiles.
+            - Every localrepo schema change is a new upgrade step in
+              localrepo/upgrade.go plus schema.sql — never edit an existing
+              upgrade step.
+            - Server SQL changes must keep SQLite and PostgreSQL dialect
+              dirs/queries in sync; on postgres quote keyword arg names and
+              cast nullable filters and LIMIT/OFFSET params.
+
+            C++ (plugins/godot/core C++17 + plugins/godot/extension):
+            - core/ stays engine-free C++17 (no Godot/godot-cpp headers);
+              extension/ is the thin godot-cpp GDExtension layer.
+            - Check ownership/lifetime, null derefs, unchecked errors, and
+              data races in the session worker. Tests are doctest
+              (make godot-test, 80% gcovr gate; session tests run under TSan).
+
+            GDScript (plugins/godot/addons/nipa):
+            - Godot 4.4+ EditorPlugin/add-on scripts. Check null/typed values,
+              signal connect/disconnect symmetry, long work staying off the
+              editor main thread through NipaSession/request, and cleanup in
+              _exit_tree. Tests are gdUnit4 specs in plugins/godot/tests/project.
+
+            C# (plugins/unity):
+            - Editor/Core is engine-free netstandard2.1 and C# 9 compatible —
+              never reference UnityEngine/UnityEditor there; Editor/ holds
+              only thin Unity glue.
+            - Check async/await usage (no blocking calls on the Unity main
+              thread), IDisposable/event leaks, and threading rules. Tests are
+              NUnit + coverlet with an 80% gate.
+
+            TypeScript/React (web/, desktop/frontend/, plugins/vscode/):
+            - Web UI: Primer React v38 (Stack/Banner; no Box/Flex/sx), Banner
+              requires a title prop, react-is stays pinned to React's major
+              (18), dark-only theme; keep web/src/api/endpoints.ts in sync
+              with internal/http/.
+            - Desktop: Wails v3 + React/Vite/Tailwind; generated bindings in
+              desktop/frontend/bindings are committed; new UI text must land
+              in every desktop/frontend/src/i18n/locales/*.json catalog.
+            - VS Code: daemon JSON bridge; never call UnwatchRepo (not
+              ref-counted; it would unwatch the desktop's clone). Check
+              missing awaits/unhandled promises, hook cleanup/stale closures,
+              and test coverage (each package has its own npm lint/test;
+              vitest is used across web, desktop and vscode).
+
+            Java (plugins/jenkins):
+            - Java 21 / Maven Jenkins plugin. Never log tokens or secrets
+              (CLI output is masked via MaskingOutputStream); keep webhook
+              HMAC verification and token handling intact.
+            - Check thread safety, resource closing, non-blocking Jenkins
+              steps, SpotBugs, and the JaCoCo 80% gate; tests use JenkinsRule.
+
+            Other files (shell, Python, CMake, YAML/JSON, Markdown):
+            - Review quoting/command injection, unsafe path handling, secret
+              exposure, and drift from the code/config/docs they invoke.
 
             Do NOT report: stylistic preferences, minor refactor suggestions,
-            subjective architecture opinions, speculative issues without a
-            concrete failure scenario, or anything already covered by an
-            existing comment or already fixed.
+            subjective architecture opinions that do not amount to
+            over-engineering with a concrete simpler alternative, speculative
+            issues without a concrete failure scenario, accepted architecture
+            or trade-offs documented in AGENTS.md or docs/internals, or
+            anything already covered by an existing comment or already fixed.
 
             ============================================================
             4. POST NEW FINDINGS

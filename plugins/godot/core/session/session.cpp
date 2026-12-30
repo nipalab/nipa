@@ -368,6 +368,7 @@ void Session::watch_activity_body(const daemon::Client& client) {
                     e.name = daemon::json_string(team, "kind");
                     e.actor = daemon::json_string(team, "actor");
                     e.message = daemon::json_string(team, "message");
+                    e.done = daemon::json_int(team, "number");
                     std::string path = daemon::json_string(team, "path");
                     if (!path.empty()) {
                         e.paths.push_back(path);

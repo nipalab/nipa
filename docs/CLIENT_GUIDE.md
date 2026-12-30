@@ -388,6 +388,11 @@ conflict: when one side converted a file to CRLF (or LF) and the other edited
 it, the result has the edits in the converted style, and when both sides
 changed the endings yours win.
 
+Like `nipa update`, a merge refuses before changing anything, on the server
+too, when a file it would replace has local changes (an edit or an untracked
+file in the way). Push or shelve them first. Edits to other files never block
+it.
+
 | Flag | Meaning |
 | --- | --- |
 | `--no-ff` | Always create a merge commit. |
@@ -420,6 +425,10 @@ nipa revert <merge-commit> --mainline 1
 | `--skip` | Drop the conflicting commit and continue. |
 | `--abort` | Restore the pre-revert tree and pin. |
 | `--dry-run` | Report conflicts and changes without applying. |
+
+A revert refuses before changing anything when a file it would replace has
+local changes; a range is checked as a whole, and `--continue` and `--skip`
+check the commits still to revert. Push or shelve the changes first.
 
 A conflicted single-commit revert can also be finished with a plain
 `nipa push`; multi-target sequences must use `nipa revert --continue` or

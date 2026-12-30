@@ -602,6 +602,7 @@ message MergeFastForwardRequest {
     ProjectContext context = 1;
     string target_branch = 2;
     string source_branch = 3;
+    string source_commit_id = 4; // optional base36 snow ID: refuse (conflict) unless the source head is still this commit
 }
 
 message MergeFastForwardResponse {

@@ -40,7 +40,7 @@ struct Event {
     std::string message;  // version, reason, phase, result text or error
     std::string actor;
     bool ok = false;
-    long long done = 0;
+    long long done = 0;  // Activity: merge request number of review_requested
     long long total = 0;
     std::vector<std::string> paths;
     nlohmann::json data;                       // OpFinished: structured result of data ops

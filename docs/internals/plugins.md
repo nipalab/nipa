@@ -62,8 +62,13 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `nipa/decorate_filesystem_dock`), `filesystem_decorator.gd` (opt-in,
   version/shape-guarded colors and tooltips on the FileSystem dock's own
   Tree/ItemList, restored on disable),
-  `context_menu.gd` (FileSystem/scene-tab Lock/Unlock, History, Compare with
-  last pushed), `inspector_plugin.gd`, and the dock (branch/tag switcher,
+  `context_menu.gd` (FileSystem/scene-tab Lock/Unlock; FileSystem only: Stage,
+  Unstage, Restore, Shelve from `select_changes` (core `status::select_changes`),
+  History, Compare with last pushed, Open in Nipa Desktop),
+  `ui/change_actions.gd` (confirms and runs restore, shelve and revert for the
+  menu, Shelves and History tabs; `revert_blocked` holds the refusal reasons,
+  because the daemon's revert overwrites local edits and needs a mainline for
+  merge commits), `inspector_plugin.gd`, and the dock (branch/tag switcher,
   Merge branch..., detached-tag, pending merge/revert and sidecar banners),
   `Dock.sync_guard_step` after `request_sync_plan` (fails closed: a failed
   check opens the "Could not check local changes" dialog, a cancelled one or

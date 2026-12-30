@@ -147,7 +147,7 @@ func TestBuildUsecases_ChunkStores(t *testing.T) {
 	require.Equal(t, 402, errorCode(uc.Chunk.RequireWritable(ctx, snow.ID(1))))
 	admin := domain.ContextWithClaim(ctx, domain.Claims{UserID: 1, IsSuperAdmin: true})
 	require.Equal(t, 402, errorCode(uc.Push.CheckTarget(admin, snow.ID(1), "main", "msg", "")))
-	_, err = uc.Branch.FastForward(admin, snow.ID(1), "main", "feature")
+	_, err = uc.Branch.FastForward(admin, snow.ID(1), "main", "feature", nil)
 	require.Equal(t, 402, errorCode(err))
 }
 

@@ -26,6 +26,7 @@ var _guard_label := ""
 var _guard_paths := PackedStringArray()
 var _shelve_dialog: ConfirmationDialog
 var _unchecked_dialog: ConfirmationDialog
+var _review_number := 0  # the one request waiting when it was announced, 0 for the list
 
 @onready var _state_label: Label = $Header/StateLabel
 @onready var _reconnect_button: Button = $Header/ReconnectButton
@@ -33,6 +34,9 @@ var _unchecked_dialog: ConfirmationDialog
 @onready var _out_of_date: HBoxContainer = $OutOfDate
 @onready var _out_of_date_label: Label = $OutOfDate/OutOfDateLabel
 @onready var _update_button: Button = $OutOfDate/UpdateButton
+@onready var _reviews: HBoxContainer = $Reviews
+@onready var _reviews_label: Label = $Reviews/ReviewsLabel
+@onready var _reviews_button: Button = $Reviews/ReviewsButton
 @onready var _op_label: Label = $OpLabel
 @onready var _op_progress: ProgressBar = $OpProgress
 @onready var _outside_note: Label = $OutsideNote
@@ -66,6 +70,7 @@ var _session: Object
 func _ready() -> void:
 	_reconnect_button.pressed.connect(_on_reconnect_pressed)
 	_update_button.pressed.connect(request_update)
+	_reviews_button.pressed.connect(_on_reviews_pressed)
 	_open_desktop_button.pressed.connect(_on_open_desktop_pressed)
 	_save_dialog.confirmed.connect(_on_save_confirmed)
 	_lock_commit_dialog.confirmed.connect(_on_lock_commit_confirmed)
@@ -104,6 +109,7 @@ func _ready() -> void:
 		_session.op_finished.connect(_on_op_finished)
 		_session.activity_summary.connect(_on_activity_summary)
 		_session.notice.connect(_on_notice)
+		_session.review_requested.connect(_on_review_requested)
 		_session.locks_changed.connect(_on_locks_changed)
 		_session.commit_locks_needed.connect(_on_commit_locks_needed)
 		_session.tags_changed.connect(_refresh_refs)
@@ -127,6 +133,7 @@ func _exit_tree() -> void:
 		[_session.op_finished, _on_op_finished],
 		[_session.activity_summary, _on_activity_summary],
 		[_session.notice, _on_notice],
+		[_session.review_requested, _on_review_requested],
 		[_session.locks_changed, _on_locks_changed],
 		[_session.commit_locks_needed, _on_commit_locks_needed],
 		[_session.tags_changed, _refresh_refs],
@@ -451,11 +458,34 @@ func _on_op_finished(id: int, ok: bool, _message: String, _paths: PackedStringAr
 	_refresh_branch()
 
 
-func _on_activity_summary(incoming: int, _review_requests: int, error: String) -> void:
+func _on_activity_summary(incoming: int, review_requests: int, error: String) -> void:
+	if review_requests != 1:
+		_review_number = 0
+	_reviews.visible = review_requests > 0
+	_reviews_label.text = "%d merge request(s) waiting for your review." % review_requests
 	_out_of_date.visible = incoming > 0
 	_out_of_date_label.text = "%d new commit(s) on this branch." % incoming
 	if not error.is_empty():
 		_out_of_date_label.text += " (%s)" % error
+
+
+# "Review requested: #12 Fix the door (by Ann)"; the daemon may not name the actor.
+static func review_text(number: int, title: String, actor: String) -> String:
+	var text := "Review requested: #%d %s" % [number, title]
+	return text + " (by %s)" % actor if not actor.is_empty() else text
+
+
+# The daemon sends each request once per connection, after a baseline of those already waiting.
+func _on_review_requested(number: int, title: String, actor: String) -> void:
+	_review_number = number
+	_on_notice("%s. Open it from the Nipa dock." % review_text(number, title, actor))
+
+
+func _on_reviews_pressed() -> void:
+	if _session and _session.is_open():
+		var link: String = _session.get_merge_request_link(_review_number)
+		if not link.is_empty():
+			OS.shell_open(link)
 
 
 func _on_notice(text: String) -> void:
@@ -464,7 +494,11 @@ func _on_notice(text: String) -> void:
 
 func _on_open_desktop_pressed() -> void:
 	if _session and _session.is_open():
-		OS.shell_open("nipa://open?root=" + _session.get_clone_root().uri_encode())
+		var link: String = _session.get_changes_link()
+		if link.is_empty():
+			_on_notice("No Nipa Desktop link for this clone.")
+		else:
+			OS.shell_open(link)
 
 
 # The sidecar banner for get_sidecar_warnings(): {visible, text, stage_paths}.

@@ -3,6 +3,7 @@ extends EditorContextMenuPlugin
 
 signal history_requested(clone_path: String)
 signal compare_requested(old_ref: Dictionary, new_ref: Dictionary, title: String)
+signal change_requested(action: String, clone_paths: PackedStringArray)
 signal release_request_requested(clone_paths: PackedStringArray, holders: Dictionary)
 
 const LOCK := "Nipa: Lock"
@@ -12,6 +13,14 @@ const WATCH := "Nipa: Notify me when free"
 const UNWATCH := "Nipa: Stop notifying when free"
 const HISTORY := "Nipa: History"
 const COMPARE := "Nipa: Compare with last pushed"
+const OPEN := "Nipa: Open in Nipa Desktop"
+# Menu entry of each select_changes() list, in menu order.
+const CHANGE_ENTRIES := {
+	"stage": "Nipa: Stage",
+	"unstage": "Nipa: Unstage",
+	"restore": "Nipa: Restore...",
+	"shelve": "Nipa: Shelve...",
+}
 const IMAGE_EXTENSIONS := ["png", "jpg", "jpeg", "webp", "bmp", "tga", "exr", "hdr", "dds", "ktx2", "psd", "svg"]
 
 var slot := CONTEXT_SLOT_FILESYSTEM
@@ -66,6 +75,15 @@ static func file_entries(paths: PackedStringArray) -> PackedStringArray:
 	return out
 
 
+# The actions of CHANGE_ENTRIES that have something to act on in a select_changes() result.
+static func change_actions(selection: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	for action in CHANGE_ENTRIES:
+		if not selection.get(action, PackedStringArray()).is_empty():
+			out.append(action)
+	return out
+
+
 func _popup_menu(paths: PackedStringArray) -> void:
 	var session := _session()
 	_clone_paths = PackedStringArray()
@@ -76,6 +94,10 @@ func _popup_menu(paths: PackedStringArray) -> void:
 		var clone_path: String = session.to_clone_path(path)
 		_clone_paths.append(clone_path)
 		_infos.append(session.get_lock_info(clone_path))
+	if slot == CONTEXT_SLOT_FILESYSTEM:
+		var selection: Dictionary = session.select_changes(_clone_paths)
+		for action in change_actions(selection):
+			add_context_menu_item(CHANGE_ENTRIES[action], _on_change.bind(action, selection[action]))
 	for entry in entries_for(_infos):
 		match entry:
 			LOCK:
@@ -97,6 +119,8 @@ func _popup_menu(paths: PackedStringArray) -> void:
 		return
 	for entry in file_entries(paths):
 		add_context_menu_item(entry, _on_history if entry == HISTORY else _on_compare)
+	if paths.size() == 1 and not session.get_file_link(_clone_paths[0]).is_empty():
+		add_context_menu_item(OPEN, _on_open)
 
 
 func _session() -> Object:
@@ -109,6 +133,16 @@ func _paths_in(state: String) -> PackedStringArray:
 		if _infos[i].get("state", "free") == state:
 			out.append(_clone_paths[i])
 	return out
+
+
+func _on_change(_arg: Variant, action: String, clone_paths: PackedStringArray) -> void:
+	change_requested.emit(action, clone_paths)
+
+
+func _on_open(_arg: Variant) -> void:
+	var session := _session()
+	if session and _clone_paths.size() == 1:
+		OS.shell_open(session.get_file_link(_clone_paths[0]))
 
 
 func _on_lock(_arg: Variant) -> void:

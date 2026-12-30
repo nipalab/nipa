@@ -41,6 +41,7 @@ nlohmann::json to_json(const Page& page) {
         commits.push_back({{"id", c.commit_id},
                            {"hash", c.commit_hash},
                            {"parent", c.parent_1_id},
+                           {"merge", !c.parent_2_id.empty()},
                            {"author", c.author_name},
                            {"email", c.author_email},
                            {"message", c.message},
@@ -49,7 +50,10 @@ nlohmann::json to_json(const Page& page) {
     return {{"commits", commits}, {"next", page.next}};
 }
 
-std::string commit_link(const std::string& clone_url, const std::string& commit_id) {
+namespace {
+
+// nipa://<server>/<org>/<project>/<section>; empty when `clone_url` names no project.
+std::string project_link(const std::string& clone_url, const std::string& section) {
     std::string rest = clone_url;
     auto scheme = rest.find("://");
     if (scheme != std::string::npos) {
@@ -62,10 +66,46 @@ std::string commit_link(const std::string& clone_url, const std::string& commit_
     for (char c : rest) {
         slashes += c == '/' ? 1 : 0;
     }
-    if (slashes < 2 || commit_id.empty() || rest.find("//") != std::string::npos) {
+    if (slashes < 2 || rest.find("//") != std::string::npos) {
         return {};
     }
-    return "nipa://" + rest + "/commits/" + commit_id;
+    return "nipa://" + rest + "/" + section;
+}
+
+// Percent-encodes everything but unreserved characters and '/'.
+std::string encode_path(const std::string& path) {
+    static const char* kHex = "0123456789ABCDEF";
+    static const std::string kPlain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/";
+    std::string out;
+    for (char c : path) {
+        if (kPlain.find(c) != std::string::npos) {
+            out += c;
+            continue;
+        }
+        auto byte = static_cast<unsigned char>(c);
+        out += '%';
+        out += kHex[byte >> 4];
+        out += kHex[byte & 15];
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string commit_link(const std::string& clone_url, const std::string& commit_id) {
+    return commit_id.empty() ? std::string() : project_link(clone_url, "commits/" + commit_id);
+}
+
+std::string file_link(const std::string& clone_url, const std::string& path) {
+    return project_link(clone_url, path.empty() ? "files" : "file/" + encode_path(path));
+}
+
+std::string changes_link(const std::string& clone_url) {
+    return project_link(clone_url, "changes");
+}
+
+std::string merge_request_link(const std::string& clone_url, long long number) {
+    return project_link(clone_url, number > 0 ? "merge-requests/" + std::to_string(number) : "merge-requests");
 }
 
 }  // namespace nipa::history

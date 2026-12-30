@@ -5,6 +5,8 @@
 #include <set>
 #include <tuple>
 
+#include "core/paths/project_paths.h"
+
 namespace nipa::status {
 namespace {
 
@@ -62,6 +64,42 @@ std::vector<VcsEntry> to_vcs_entries(const Snapshot& snapshot) {
         result.push_back(entry.second);
     }
     return result;
+}
+
+Selection select_changes(const Snapshot& snapshot, const std::vector<std::string>& clone_paths) {
+    std::set<std::string> selected;
+    for (const auto& path : clone_paths) {
+        selected.insert(paths::asset_of(path));
+    }
+    auto covered = [&](const std::string& path) {
+        std::string at = paths::asset_of(path);
+        while (!selected.count(at)) {
+            if (at.empty()) {
+                return false;
+            }
+            auto slash = at.find_last_of('/');
+            at = slash == std::string::npos ? std::string() : at.substr(0, slash);
+        }
+        return true;
+    };
+    std::set<std::string> resolved(snapshot.resolved.begin(), snapshot.resolved.end());
+    std::set<std::string> stage, unstage, restore, shelve;
+    for (const auto& entry : to_vcs_entries(snapshot)) {
+        if (entry.change == kUnmerged || resolved.count(entry.path) || !covered(entry.path)) {
+            continue;
+        }
+        shelve.insert(entry.path);
+        if (entry.area == kStaged) {
+            unstage.insert(entry.path);
+            continue;
+        }
+        stage.insert(entry.path);
+        if (entry.change != kNew && !unstage.count(entry.path)) {
+            restore.insert(entry.path);
+        }
+    }
+    auto list = [](const std::set<std::string>& from) { return std::vector<std::string>(from.begin(), from.end()); };
+    return {list(stage), list(unstage), list(restore), list(shelve)};
 }
 
 std::vector<std::string> StatusCache::apply(Snapshot snapshot) {

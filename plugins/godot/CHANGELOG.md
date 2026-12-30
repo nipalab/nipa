@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### FileSystem actions, shelving, revert and reviews
+
+- FileSystem menu: Stage, Unstage, Restore (confirmed), Shelve and Open in
+  Nipa Desktop for files, selections and folders, sidecars included.
+- Shelve changes under a name of your choice from the FileSystem menu or the
+  Shelves tab, picking the assets that go in.
+- Revert a commit from the History tab; conflicts open the Conflicts tab.
+- Review requests show a toast, and the dock shows how many wait with a link
+  to Nipa Desktop.
+
+### Fixes
+
+- The dock's Open in Nipa Desktop button opens the project's Changes tab; its
+  old link was rejected by the desktop app.
+
 ### Lock expiry
 
 - New shared setting `nipa/locking/expiry_hours` (0 = never, at most 168):

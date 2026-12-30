@@ -1264,9 +1264,10 @@ func TestMergeFastForward_Success(t *testing.T) {
 		Return(&domain.Branch{ID: 1, ProjectID: projectID, Name: "main", CommitID: &head}, nil)
 
 	resp, err := srv.MergeFastForward(context.Background(), &pb.MergeFastForwardRequest{
-		Context:      &pb.ProjectContext{Org: "org", Project: "proj"},
-		TargetBranch: "main",
-		SourceBranch: "feature",
+		Context:        &pb.ProjectContext{Org: "org", Project: "proj"},
+		TargetBranch:   "main",
+		SourceBranch:   "feature",
+		SourceCommitId: head.Base36(),
 	})
 	require.NoError(t, err)
 	require.Equal(t, "main", resp.Branch.Name)
@@ -1300,6 +1301,19 @@ func TestMergeFastForward_Diverged(t *testing.T) {
 		SourceBranch: "feature",
 	})
 	require.Error(t, err)
+}
+
+func TestMergeFastForward_InvalidSourceCommitID(t *testing.T) {
+	branch, _, _ := newTestBranchUc(t)
+	srv := New(newMockUsecaseContainer(t, branch))
+
+	_, err := srv.MergeFastForward(context.Background(), &pb.MergeFastForwardRequest{
+		Context:        &pb.ProjectContext{Org: "org", Project: "proj"},
+		TargetBranch:   "main",
+		SourceBranch:   "feature",
+		SourceCommitId: "not an id!",
+	})
+	require.ErrorContains(t, err, "invalid source_commit_id")
 }
 
 func TestMergeFastForward_ResolveError(t *testing.T) {

@@ -462,7 +462,7 @@ TEST_CASE("activity events and summaries are forwarded") {
         if (polls++ == 0) {
             StreamScript script;
             script.lines = {
-                R"({"events":[{"kind":"pushed","actor":"Bo","message":"fix","path":""},{"kind":"lock_released","actor":"Cy","path":"hero.png"}],"incoming":2,"review_requests":1,"error":""})",
+                R"({"events":[{"kind":"pushed","actor":"Bo","message":"fix","path":""},{"kind":"lock_released","actor":"Cy","path":"hero.png"},{"kind":"review_requested","message":"Fix door","number":"12"}],"incoming":2,"review_requests":1,"error":""})",
             };
             return script;
         }
@@ -477,6 +477,11 @@ TEST_CASE("activity events and summaries are forwarded") {
     const Event* release = h.find(EventKind::Activity, "lock_released");
     REQUIRE(release != nullptr);
     CHECK(release->paths == std::vector<std::string>{"hero.png"});
+    const Event* review = h.find(EventKind::Activity, "review_requested");
+    REQUIRE(review != nullptr);
+    CHECK(review->done == 12);
+    CHECK(review->message == "Fix door");
+    CHECK(review->actor.empty());
     const Event* summary = h.find(EventKind::ActivitySummary);
     CHECK(summary->done == 2);
     CHECK(summary->total == 1);
