@@ -135,19 +135,39 @@ func TestInstall_Errors(t *testing.T) {
 	require.Error(t, err, "a folder in the way of a file")
 }
 
-func TestWriteBlock(t *testing.T) {
+func writeBlock(name string) (Status, error) {
+	b, err := PlanBlock(name)
+	if err != nil {
+		return "", err
+	}
+	return b.Status, b.Write()
+}
+
+func TestPlanBlock_ReadOnlyFile(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "AGENTS.md")
-	status, err := WriteBlock(name)
+	write(t, "# Rules\n", name)
+	require.NoError(t, os.Chmod(name, 0o444))
+	if f, err := os.OpenFile(name, os.O_WRONLY, 0); err == nil {
+		_ = f.Close()
+		t.Skip("this user can write read-only files")
+	}
+	_, err := PlanBlock(name)
+	require.ErrorIs(t, err, fs.ErrPermission)
+}
+
+func TestBlock(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "AGENTS.md")
+	status, err := writeBlock(name)
 	require.NoError(t, err)
 	require.Equal(t, StatusInstalled, status)
 	require.True(t, strings.HasPrefix(read(t, name), blockBegin+"\n## Version control: Nipa\n"))
 
-	status, err = WriteBlock(name)
+	status, err = writeBlock(name)
 	require.NoError(t, err)
 	require.Equal(t, StatusUnchanged, status)
 
 	write(t, "# Rules\n\n"+blockBegin+"\nold text\n"+blockEnd+"\n\nAfter.\n", name)
-	status, err = WriteBlock(name)
+	status, err = writeBlock(name)
 	require.NoError(t, err)
 	require.Equal(t, StatusUpdated, status)
 	text := read(t, name)
@@ -156,24 +176,24 @@ func TestWriteBlock(t *testing.T) {
 	require.NotContains(t, text, "old text")
 }
 
-func TestWriteBlock_AppendsWithTheFilesLineEndings(t *testing.T) {
+func TestBlock_AppendsWithTheFilesLineEndings(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "AGENTS.md")
 	write(t, "# Rules\r\nBe kind.\r\n", name)
-	_, err := WriteBlock(name)
+	_, err := writeBlock(name)
 	require.NoError(t, err)
 	text := read(t, name)
 	require.True(t, strings.HasPrefix(text, "# Rules\r\nBe kind.\r\n\r\n"+blockBegin+"\r\n"))
 	require.Equal(t, strings.Count(text, "\n"), strings.Count(text, "\r\n"))
 }
 
-func TestWriteBlock_Errors(t *testing.T) {
+func TestBlock_Errors(t *testing.T) {
 	dir := t.TempDir()
-	_, err := WriteBlock(dir)
+	_, err := writeBlock(dir)
 	require.Error(t, err)
 
 	name := filepath.Join(dir, "AGENTS.md")
 	write(t, blockBegin+"\nno end\n", name)
-	_, err = WriteBlock(name)
+	_, err = writeBlock(name)
 	require.ErrorContains(t, err, "without")
 	require.Equal(t, blockBegin+"\nno end\n", read(t, name))
 }

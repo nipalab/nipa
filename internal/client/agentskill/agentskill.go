@@ -250,15 +250,24 @@ This project uses Nipa, not Git. Do not run ` + "`git`" + ` for its history.
 - Run ` + "`nipa skill show`" + ` for the full guide.
 `
 
-// WriteBlock adds the Nipa block to the instructions file at name, or replaces
-// the one it already holds. Everything around the block is kept.
-func WriteBlock(name string) (Status, error) {
+// Block is a planned change of an instructions file.
+type Block struct {
+	Status Status
+	name   string
+	next   string
+}
+
+// PlanBlock works out how to add the Nipa block to the instructions file at
+// name, or replace the one it already holds. Everything around the block is
+// kept. It writes nothing, so a caller can find a file it cannot update before
+// changing anything else.
+func PlanBlock(name string) (Block, error) {
 	data, err := os.ReadFile(name)
 	status := StatusUpdated
 	if errors.Is(err, fs.ErrNotExist) {
 		status = StatusInstalled
 	} else if err != nil {
-		return "", err
+		return Block{}, err
 	}
 	old := string(data)
 	eol := "\n"
@@ -273,7 +282,7 @@ func WriteBlock(name string) (Status, error) {
 	case begin >= 0:
 		length := strings.Index(old[begin:], blockEnd)
 		if length < 0 {
-			return "", domain.NewUserError(fmt.Sprintf("%s has %q without %q", filepath.Base(name), blockBegin, blockEnd)).
+			return Block{}, domain.NewUserError(fmt.Sprintf("%s has %q without %q", filepath.Base(name), blockBegin, blockEnd)).
 				WithHint("remove the incomplete block and run the command again", "")
 		}
 		next = old[:begin] + block + old[begin+length+len(blockEnd):]
@@ -283,7 +292,24 @@ func WriteBlock(name string) (Status, error) {
 		next = strings.TrimRight(old, "\r\n") + eol + eol + block + eol
 	}
 	if next == old {
-		return StatusUnchanged, nil
+		return Block{Status: StatusUnchanged}, nil
 	}
-	return status, os.WriteFile(name, []byte(next), 0o644)
+	if status == StatusUpdated {
+		f, err := os.OpenFile(name, os.O_WRONLY, 0)
+		if err != nil {
+			return Block{}, err
+		}
+		if err := f.Close(); err != nil {
+			return Block{}, err
+		}
+	}
+	return Block{Status: status, name: name, next: next}, nil
+}
+
+// Write applies the planned change.
+func (b Block) Write() error {
+	if b.Status == StatusUnchanged {
+		return nil
+	}
+	return os.WriteFile(b.name, []byte(b.next), 0o644)
 }

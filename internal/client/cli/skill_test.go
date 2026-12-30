@@ -37,6 +37,16 @@ func TestSkillInstall_WorkingCopy(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestSkillInstall_BrokenAgentsFileWritesNothing(t *testing.T) {
+	root := setupRepo(t, "main")
+	writeFile(t, root, "AGENTS.md", "<!-- nipa:begin -->\n")
+
+	_, err := runCmdInDir(t, root, newStageCli().setupSkillCmd(), "install", "--agents-md")
+	require.ErrorContains(t, err, "without")
+	require.NoDirExists(t, filepath.Join(root, ".claude"))
+	require.NoDirExists(t, filepath.Join(root, ".agents"))
+}
+
 func TestSkillInstall_GlobalAndAgent(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

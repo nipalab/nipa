@@ -55,6 +55,13 @@ func (c *Cli) setupSkillInstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Planned first: a broken AGENTS.md must not leave half an install.
+			var block agentskill.Block
+			if agentsMD {
+				if block, err = agentskill.PlanBlock(filepath.Join(base, agentsFile)); err != nil {
+					return err
+				}
+			}
 			results, err := agentskill.Install(base, dirs, agentplugin.Skill(), force)
 			if err != nil {
 				return err
@@ -71,11 +78,10 @@ func (c *Cli) setupSkillInstallCmd() *cobra.Command {
 				report(r.Dir, r.Status)
 			}
 			if agentsMD {
-				status, err := agentskill.WriteBlock(filepath.Join(base, agentsFile))
-				if err != nil {
+				if err := block.Write(); err != nil {
 					return err
 				}
-				report(agentsFile, status)
+				report(agentsFile, block.Status)
 			}
 			if !global && len(changed) > 0 {
 				_, _ = fmt.Fprintf(out, "To share it with the team, run: nipa add %s\n", strings.Join(changed, " "))
