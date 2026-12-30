@@ -105,6 +105,7 @@ and flag.
 | `nipa group ...`            | Manage groups and their members (`create`, `list`, `add-member`, `remove-member`). |
 | `nipa serve`                | Run the local daemon that GUI clients and engine plugins connect to. See [`docs/DAEMON.md`](docs/DAEMON.md). |
 | `nipa mcp [--repo <dir>] [--allow <caps>] [--allow-write] [--no-agent-trailer]` | Serve the working copy to AI agents as a Model Context Protocol server over stdio: read and asset-aware tools plus the generation prompts always, write tools per capability (`stage`, `push`, `sync`, `branch`, `lock`, `mr`, `merge`) with `--allow` or all with `--allow-write`. See [`docs/AI.md`](docs/AI.md). |
+| `nipa skill install` / `nipa skill show` | Install the Nipa skill for AI coding agents into the working copy (`--global` for your home folder, `--agents-md` for a section in `AGENTS.md`), or print it. See [`docs/AI.md`](docs/AI.md#the-nipa-skill). |
 | `nipa version [--server] [url]` | Print the client version and, with `--server`, the server's version.     |
 
 ### Branches and tags
@@ -192,6 +193,10 @@ nipa serve   # publishes its endpoint and token in ~/.config/nipa/daemon.json
 Nipa can be driven by scripts and AI agents as well as by people. Everything
 runs client-side; the server never calls an LLM.
 
+- **Skill** — `nipa skill install` teaches an AI coding agent how Nipa works.
+  For Claude Code there is also a plugin with the skill and the read-only MCP
+  tools: `/plugin marketplace add nipalab/nipa`, then
+  `/plugin install nipa@nipalab`.
 - **MCP server** — `nipa mcp` serves a clone over stdio (Model Context
   Protocol) for Claude Code, Cursor and other MCP clients, e.g.
   `claude mcp add nipa -- nipa mcp --allow mr,lock`. Read tools (status,

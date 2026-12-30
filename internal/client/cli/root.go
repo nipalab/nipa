@@ -46,6 +46,11 @@ func NewCli(useCase usecaseContainer, connector connector) *Cli {
 }
 
 func (c *Cli) Run(extra ...*cobra.Command) error {
+	return c.Command(extra...).Execute()
+}
+
+// Command builds the whole command tree, with extra added to the root.
+func (c *Cli) Command(extra ...*cobra.Command) *cobra.Command {
 	var rootCmd = &cobra.Command{
 		Use:     "nipa",
 		Short:   "nipa is centralized version control system for your project",
@@ -82,6 +87,7 @@ func (c *Cli) Run(extra ...*cobra.Command) error {
 	rootCmd.AddCommand(c.setupImportCmd())
 	rootCmd.AddCommand(c.setupVersionCmd())
 	rootCmd.AddCommand(c.setupExternalsCmd())
+	rootCmd.AddCommand(c.setupSkillCmd())
 	rootCmd.AddCommand(extra...)
-	return rootCmd.Execute()
+	return rootCmd
 }

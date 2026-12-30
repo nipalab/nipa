@@ -1,0 +1,16 @@
+{
+  "name": "nipalab",
+  "description": "Plugins for the Nipa version control system",
+  "owner": {
+    "name": "Nipalab",
+    "url": "https://github.com/nipalab"
+  },
+  "plugins": [
+    {
+      "name": "nipa",
+      "source": "./plugins/agent",
+      "description": "Teaches Claude the Nipa version control system and connects its read-only MCP tools",
+      "category": "development"
+    }
+  ]
+}
