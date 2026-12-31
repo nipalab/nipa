@@ -1,0 +1,119 @@
+name: Unity package release
+
+# On a unity-v* tag (made with `make release-unity version=vX.Y.Z`): checks the
+# .meta files, runs the Editor/Core tests, packs com.nipalab.nipa-X.Y.Z.tgz (see
+# `make unity-pack`), writes its checksum and attaches both to the GitHub
+# release of that tag. Tags with a suffix (unity-v0.2.0-rc.1) are published as
+# prereleases.
+on:
+  push:
+    tags:
+      - 'unity-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, e.g. unity-v0.1.0
+        required: true
+
+permissions: {}
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Test and pack the tarball
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Version from the tag
+        id: version
+        run: |
+          case "$TAG" in
+            unity-v*) ;;
+            *) echo "::error::$TAG is not a unity-v* tag"; exit 1 ;;
+          esac
+          version="${TAG#unity-v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$TAG must look like unity-vX.Y.Z or unity-vX.Y.Z-suffix"
+            exit 1
+          fi
+          go run ./tests/cmd/unitypkg release "$version" plugins/unity/com.nipalab.nipa
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check the .meta files
+        run: make unity-check
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test
+        run: make unity-test
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Pack and check the tarball
+        run: make unity-pack
+
+      - name: Name and checksum
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp "bin/com.nipalab.nipa-$VERSION.tgz" dist/
+          (cd dist && sha256sum "com.nipalab.nipa-$VERSION.tgz" > "com.nipalab.nipa-$VERSION.tgz.sha256")
+          cat "dist/com.nipalab.nipa-$VERSION.tgz.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nipa-unity
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Attach to the GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: nipa-unity
+          path: dist
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          prerelease=""
+          case "$TAG" in unity-v*-*) prerelease="--prerelease" ;; esac
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            # --latest=false keeps releases/latest on the desktop app (its updater polls it).
+            gh release create "$TAG" --verify-tag --latest=false --title "Nipa Unity package ${TAG#unity-}" \
+              --notes "Unity 2022.3+ editor package. Add https://github.com/$GH_REPO.git?path=/plugins/unity/com.nipalab.nipa#$TAG in the Package Manager, or install com.nipalab.nipa-$VERSION.tgz (verify it against its .sha256), see docs/UNITY_PLUGIN.md." $prerelease
+          fi
+          gh release upload "$TAG" dist/* --clobber

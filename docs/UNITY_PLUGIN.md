@@ -22,13 +22,16 @@ resolved from the setting below, `NIPA_BIN`, then `PATH`).
 git URL**, or in `Packages/manifest.json`:
 
 ```json
-"com.nipalab.nipa": "https://github.com/nipalab/nipa.git?path=/plugins/unity/com.nipalab.nipa#unity-v0.1.0"
+"com.nipalab.nipa": "https://github.com/nipalab/nipa.git?path=/plugins/unity/com.nipalab.nipa#unity-vX.Y.Z"
 ```
 
-Replace `unity-v0.1.0` with the release tag (`unity-vX.Y.Z`, matching
-`package.json`). Without a `#tag` Unity tracks the default branch.
+Replace `unity-vX.Y.Z` with a tag from the
+[releases page](https://github.com/nipalab/nipa/releases) (Unity releases are
+the ones tagged `unity-v*`). If there is none yet, leave `#unity-vX.Y.Z` out:
+Unity then takes the current default branch and locks that commit.
 
-**Tarball:** `make unity-pack` (needs npm) writes
+**Tarball:** download `com.nipalab.nipa-X.Y.Z.tgz` from the release, or build it
+with `make unity-pack` (needs npm and Go), which writes
 `bin/com.nipalab.nipa-<version>.tgz`; CI uploads the same file as the
 `unity-package` artifact. Add it with **Package Manager › + › Add package from
 tarball**.
@@ -267,9 +270,49 @@ needs the .NET 8 SDK) over `Editor/Core`. The Unity glue is covered by the
 EditMode tests in `Tests/Editor` (Window › General › Test Runner).
 
 CI: `.github/workflows/unity-plugin.yml` runs `make unity-test` on every PR and
-main push that touches `plugins/unity/**` and fails when `Editor/Core` line
-coverage drops below 80%, then builds the tarball (`make unity-pack`) and
-uploads it. The `editmode` job runs the EditMode tests through game-ci in a
+main push that touches `plugins/unity/**` and fails when a `.meta` file is
+wrong (`make unity-check`) or `Editor/Core` line coverage drops below 80%, then
+builds the tarball (`make unity-pack`, which checks its content) and uploads it. The `editmode` job runs the EditMode tests through game-ci in a
 generated project; it only runs for pushes and same-repo PRs (forks get no secrets), and only when the repository variable
 `UNITY_LICENSE_ENABLED` is `true` and the `UNITY_LICENSE`, `UNITY_EMAIL` and
 `UNITY_PASSWORD` secrets are set.
+It installs the package from a `file:` path, which Unity may write to, so it
+does not notice missing `.meta` files.
+
+## `.meta` files
+
+Every file and folder of the package needs a committed `.meta`. Packages
+installed from a git URL or tarball are read-only: Unity cannot create the
+missing ones there and ignores the asset, so its script never compiles.
+
+- After adding a file or folder, run `make unity-meta` (needs Go) and commit the
+  result, or open the package from disk in Unity. The command only creates
+  missing files for folders, `.cs`, `.asmdef`, `.json`, `.md` and `.txt`; for
+  anything else let Unity write the `.meta`.
+- GUIDs are permanent, because projects refer to assets by them. Never
+  regenerate one; move or rename a `.meta` together with its asset.
+- Names starting with `.` or ending in `~` (`Documentation~`) get no `.meta`,
+  and neither does the package root.
+- `make unity-check` (`tests/cmd/unitypkg`) fails on a missing or orphan `.meta`
+  and on an invalid or duplicate GUID. `make unity-pack` runs the same check on
+  the packed tarball.
+
+## Release
+
+Set the version in `package.json`, rename "Unreleased" in the package's
+`CHANGELOG.md` to it (not needed for a prerelease such as `0.1.0-rc.1`), and tag
+the merged commit on a clean tree with `make release-unity version=vX.Y.Z`. It
+refuses when the version, the changelog's first section, the `.meta` files or
+the working tree do not fit, or when the tag exists. Pushing the `unity-vX.Y.Z`
+tag publishes the release and makes the git URL above work.
+
+`.github/workflows/unity-release.yml` runs on a `unity-v*` tag (or by hand with
+`tag`):
+
+1. The tag, `package.json` and the changelog must name the same version.
+2. The `.meta` check and `make unity-test` run, then `make unity-pack`.
+3. The tarball and its `.sha256` are attached to the GitHub release of the tag,
+   created with `--latest=false` so `releases/latest` stays on the desktop app
+   (its updater reads it). Tags such as `unity-v0.2.0-rc.1` become prereleases.
+
+Package versions are independent of the `v*` product versions.

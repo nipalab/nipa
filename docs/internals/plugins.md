@@ -32,7 +32,16 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   coverlet, fake daemon over `HttpListener`); `Editor/` holds the thin Unity
   glue (`[VersionControl("Nipa")]` provider with overlays/menus/settings,
   `NipaHost`, `NipaWindow`). Keep Core free of `UnityEngine`/`UnityEditor`
-  and C# 9 compatible.
+  and C# 9 compatible. Every file and folder Unity imports needs a committed
+  `.meta` (git URL and tarball installs are read-only, Unity skips assets
+  without one): run `make unity-meta` after adding files, never change an
+  existing GUID, move a `.meta` with its asset. `tests/cmd/unitypkg` holds that
+  helper, the check (`make unity-check`, also on the tarball in
+  `make unity-pack`) and the version check of `make release-unity
+  version=vX.Y.Z`, which tags `unity-vX.Y.Z`;
+  `.github/workflows/unity-release.yml` tests, packs and attaches the `.tgz` and
+  `.sha256` with `--latest=false`. `unity-v*` tags do not match the `v*`
+  workflows or `git describe`.
 - **Godot plugin** (`plugins/godot`, Apache 2.0, design in `docs/GODOT_PLUGIN.md`):
   Godot 4.4+ add-on `addons/nipa` over
   the daemon JSON bridge. `core/` is engine-free C++17 (`daemon` client,

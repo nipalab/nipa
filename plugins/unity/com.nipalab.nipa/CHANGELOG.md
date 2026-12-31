@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: the package now ships its `.meta` files. Without them Unity ignored
+  every script when the package was installed from a git URL or tarball.
 - Merge another branch into the current one, and create or delete branches,
   from the branch switcher.
 - Update, branch switch, tag checkout, merge and the merge/revert/shelf banners
