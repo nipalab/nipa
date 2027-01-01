@@ -1,9 +1,9 @@
 import { memo, useMemo, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ExternalLink, MessageSquarePlus } from "lucide-react";
+import { ExternalLink, ListX, MessageSquarePlus, Undo2 } from "lucide-react";
 import type { FileDiff } from "@/api/desktop";
 import type { BlameCell, BlameCells } from "@/lib/blame";
-import { splitRows, unifiedRows, type SplitCell, type SplitRow, type UnifiedRow } from "@/lib/diff";
+import { discardables, lineKey, splitRows, unifiedRows, type Discardable, type LineSelection, type SplitCell, type SplitRow, type UnifiedRow } from "@/lib/diff";
 import { highlightLine, languageFor, MAX_HIGHLIGHT_LINE_CHARS } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
@@ -37,9 +37,12 @@ function AddComment({ anchor, comments }: { anchor: LineAnchor; comments?: LineC
   );
 }
 
+// DiscardLines lets a viewer of working changes discard some of them.
+export type DiscardLines = { run: (lines: LineSelection) => void; disabled?: boolean };
+
 // LineTools are the per-line extras of a text viewer: the blame gutter on
-// the new side and opening the working file at a line.
-export type LineTools = { blame?: BlameCells; onSelectCommit?: (id: string) => void; onOpenLine?: (line: number) => void };
+// the new side, opening the working file at a line and discarding changes.
+export type LineTools = { blame?: BlameCells; onSelectCommit?: (id: string) => void; onOpenLine?: (line: number) => void; discard?: DiscardLines };
 
 function BlameGutter({ cell, onSelect }: { cell?: BlameCell; onSelect?: (id: string) => void }) {
   const base = "w-44 shrink-0 select-none truncate border-r border-border px-2 text-left font-sans text-[11px] leading-5";
@@ -74,6 +77,32 @@ function OpenLine({ line, tools }: { line: number; tools?: LineTools }) {
     >
       <ExternalLink className="size-3" />
     </button>
+  );
+}
+
+function DiscardButtons({ at, line, discard }: { at?: Discardable; line: number; discard?: DiscardLines }) {
+  const { t } = useTranslation();
+  if (!at || !discard) return null;
+  const several = Math.max(at.block.oldLines.length, at.block.newLines.length) > 1;
+  const style = "rounded bg-muted p-0.5 text-muted-foreground hover:text-danger disabled:opacity-50";
+  return (
+    <span className="absolute right-7 top-0.5 flex gap-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+      {at.line && (
+        <button type="button" disabled={discard.disabled} aria-label={translate("textDiff.discardLine", { line })} title={t("textDiff.discardThisLine")} onClick={() => discard.run(at.line!)} className={style}>
+          <Undo2 className="size-3" />
+        </button>
+      )}
+      <button
+        type="button"
+        disabled={discard.disabled}
+        aria-label={translate(several ? "textDiff.discardBlock" : "textDiff.discardChange", { line })}
+        title={several ? t("textDiff.discardThisBlock") : t("textDiff.discardThisChange")}
+        onClick={() => discard.run(at.block)}
+        className={style}
+      >
+        {several ? <ListX className="size-3" /> : <Undo2 className="size-3" />}
+      </button>
+    </span>
   );
 }
 
@@ -115,7 +144,7 @@ function HunkRow({ header }: { header: string }) {
   return <div className="flex h-full items-center bg-accent-soft/60 px-3 font-mono text-[11px] text-muted-foreground">{header}</div>;
 }
 
-function UnifiedLine({ row, language, comments, tools }: { row: Extract<UnifiedRow, { type: "line" }>; language?: string; comments?: LineComments; tools?: LineTools }) {
+function UnifiedLine({ row, language, comments, tools, changes }: { row: Extract<UnifiedRow, { type: "line" }>; language?: string; comments?: LineComments; tools?: LineTools; changes?: Map<string, Discardable> }) {
   const sign = row.kind === "added" ? "+" : row.kind === "removed" ? "−" : " ";
   const anchor = anchorOf(row.kind, row.old, row.new);
   return (
@@ -124,6 +153,7 @@ function UnifiedLine({ row, language, comments, tools }: { row: Extract<UnifiedR
         {tools?.blame && <BlameGutter cell={row.new ? tools.blame.get(row.new) : undefined} onSelect={tools.onSelectCommit} />}
         <AddComment anchor={anchor} comments={comments} />
         <OpenLine line={row.new} tools={tools} />
+        {row.kind !== "context" && <DiscardButtons at={changes?.get(lineKey(row.kind, row.old, row.new))} line={row.new || row.old} discard={tools?.discard} />}
         <span className={cn("w-12 shrink-0 select-none pr-2 text-right", gutterTone[row.kind])}>{row.old || ""}</span>
         <span className={cn("w-12 shrink-0 select-none pr-2 text-right", gutterTone[row.kind])}>{row.new || ""}</span>
         <span className={cn("w-4 shrink-0 select-none text-center", gutterTone[row.kind])}>{sign}</span>
@@ -140,7 +170,7 @@ const splitAnchor = (cell: SplitCell, side: "old" | "new"): LineAnchor | null =>
   return { oldLine: 0, newLine: cell.line };
 };
 
-function SplitHalf({ cell, language, side, comments, tools }: { cell: SplitCell; language?: string; side: "old" | "new"; comments?: LineComments; tools?: LineTools }) {
+function SplitHalf({ cell, language, side, comments, tools, at }: { cell: SplitCell; language?: string; side: "old" | "new"; comments?: LineComments; tools?: LineTools; at?: Discardable }) {
   const blame = side === "new" ? tools?.blame : undefined;
   if (!cell) return <div className={cn("flex w-1/2 min-w-0 bg-muted/50", side === "old" && "border-r border-border")}>{blame && <BlameGutter />}</div>;
   const anchor = splitAnchor(cell, side);
@@ -150,20 +180,24 @@ function SplitHalf({ cell, language, side, comments, tools }: { cell: SplitCell;
       {blame && <BlameGutter cell={blame.get(cell.line)} onSelect={tools?.onSelectCommit} />}
       {anchor && <AddComment anchor={anchor} comments={comments} />}
       {side === "new" && <OpenLine line={cell.line} tools={tools} />}
+      <DiscardButtons at={at} line={cell.line} discard={tools?.discard} />
       <span className={cn("w-12 shrink-0 select-none pr-2 text-right", gutterTone[cell.kind])}>{cell.line || ""}</span>
       <Code text={cell.text} language={language} noNewline={cell.noNewline} />
     </div>
   );
 }
 
-function SplitLine({ row, language, comments, tools }: { row: Extract<SplitRow, { type: "pair" }>; language?: string; comments?: LineComments; tools?: LineTools }) {
+function SplitLine({ row, language, comments, tools, changes }: { row: Extract<SplitRow, { type: "pair" }>; language?: string; comments?: LineComments; tools?: LineTools; changes?: Map<string, Discardable> }) {
+  // The new side offers the discard, the old one only where nothing took the
+  // place of a removed line.
+  const at = (cell: SplitCell) => (cell && cell.kind !== "context" ? changes?.get(lineKey(cell.kind, cell.line, cell.line)) : undefined);
   const left = splitAnchor(row.left, "old");
   const right = splitAnchor(row.right, "new");
   return (
     <>
       <div className="flex min-h-full">
-        <SplitHalf cell={row.left} language={language} side="old" comments={comments} />
-        <SplitHalf cell={row.right} language={language} side="new" comments={comments} tools={tools} />
+        <SplitHalf cell={row.left} language={language} side="old" comments={comments} tools={{ discard: tools?.discard }} at={row.right ? undefined : at(row.left)} />
+        <SplitHalf cell={row.right} language={language} side="new" comments={comments} tools={tools} at={at(row.right)} />
       </div>
       {left && comments?.render(left)}
       {right && comments?.render(right)}
@@ -174,6 +208,8 @@ function SplitLine({ row, language, comments, tools }: { row: Extract<SplitRow, 
 export function TextDiff({ diff, layout, comments, tools }: { diff: FileDiff; layout: DiffLayout; comments?: LineComments; tools?: LineTools }) {
   const hunks = diff.hunks ?? [];
   const rows = useMemo(() => (layout === "split" ? splitRows(hunks) : unifiedRows(hunks)), [hunks, layout]);
+  const discarding = !!tools?.discard;
+  const changes = useMemo(() => (discarding ? discardables(hunks) : undefined), [hunks, discarding]);
   const language = languageFor(diff.path);
   const parent = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -200,9 +236,9 @@ export function TextDiff({ diff, layout, comments, tools }: { diff: FileDiff; la
               {row.type === "hunk" ? (
                 <HunkRow header={row.header} />
               ) : row.type === "line" ? (
-                <UnifiedLine row={row} language={language} comments={comments} tools={tools} />
+                <UnifiedLine row={row} language={language} comments={comments} tools={tools} changes={changes} />
               ) : (
-                <SplitLine row={row} language={language} comments={comments} tools={tools} />
+                <SplitLine row={row} language={language} comments={comments} tools={tools} changes={changes} />
               )}
             </div>
           );

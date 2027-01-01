@@ -37,4 +37,16 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(onDismiss).toHaveBeenCalledOnce();
   });
+
+  it("offers an action for longer and closes when it runs", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const run = vi.fn();
+    render(<Toast message="Discarded" tone="success" action={{ label: "Undo", run }} onDismiss={onDismiss} />);
+    act(() => vi.advanceTimersByTime(9000));
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
 });

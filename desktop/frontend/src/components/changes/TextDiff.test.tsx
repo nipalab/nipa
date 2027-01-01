@@ -1,4 +1,5 @@
 import { act, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { FileDiff } from "@/api/desktop";
 import { MAX_HIGHLIGHT_LINE_CHARS } from "@/lib/highlight";
@@ -56,5 +57,60 @@ describe("TextDiff", () => {
     });
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
+  });
+});
+
+describe("discarding lines", () => {
+  const change = (lines: NonNullable<NonNullable<FileDiff["hunks"]>[number]["lines"]>): FileDiff => ({
+    ...diff(""),
+    status: "modified",
+    hunks: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 3, lines }],
+  });
+  const block = change([
+    { kind: "context", old: 1, new: 1, text: "a" },
+    { kind: "removed", old: 2, new: 0, text: "x: 1" },
+    { kind: "removed", old: 3, new: 0, text: "y: 2" },
+    { kind: "added", old: 0, new: 2, text: "x: 10" },
+    { kind: "added", old: 0, new: 3, text: "y: 20" },
+  ]);
+
+  for (const layout of ["unified", "split"] as const) {
+    it(`discards one line or the whole block (${layout})`, async () => {
+      const run = vi.fn();
+      renderWithProviders(<TextDiff diff={block} layout={layout} tools={{ discard: { run } }} />);
+      await userEvent.click(screen.getAllByRole("button", { name: "Discard only the change on line 3" })[0]);
+      expect(run).toHaveBeenLastCalledWith({ oldLines: [3], newLines: [3] });
+      await userEvent.click(screen.getAllByRole("button", { name: "Discard the block of changes at line 2" })[0]);
+      expect(run).toHaveBeenLastCalledWith({ oldLines: [2, 3], newLines: [2, 3] });
+      expect(screen.queryByRole("button", { name: /line 1$/ })).not.toBeInTheDocument();
+    });
+  }
+
+  it("offers a removed line on the old side of the split layout", async () => {
+    const run = vi.fn();
+    renderWithProviders(<TextDiff diff={change([{ kind: "removed", old: 5, new: 0, text: "gone" }])} layout="split" tools={{ discard: { run } }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Discard the change on line 5" }));
+    expect(run).toHaveBeenCalledWith({ oldLines: [5], newLines: [] });
+  });
+
+  it("says it discards the block when its lines do not pair up", async () => {
+    const run = vi.fn();
+    const uneven = change([
+      { kind: "removed", old: 1, new: 0, text: "a" },
+      { kind: "added", old: 0, new: 1, text: "b" },
+      { kind: "added", old: 0, new: 2, text: "c" },
+    ]);
+    renderWithProviders(<TextDiff diff={uneven} layout="unified" tools={{ discard: { run } }} />);
+    expect(screen.queryByRole("button", { name: /Discard (only )?the change/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Discard the block of changes at line 2" }));
+    expect(run).toHaveBeenCalledWith({ oldLines: [1], newLines: [1, 2] });
+  });
+
+  it("is disabled while busy and absent in read-only diffs", () => {
+    const { unmount } = renderWithProviders(<TextDiff diff={block} layout="split" tools={{ discard: { run: vi.fn(), disabled: true } }} />);
+    for (const b of screen.getAllByRole("button", { name: /Discard/ })) expect(b).toBeDisabled();
+    unmount();
+    renderWithProviders(<TextDiff diff={block} layout="split" />);
+    expect(screen.queryByRole("button", { name: /Discard/ })).not.toBeInTheDocument();
   });
 });

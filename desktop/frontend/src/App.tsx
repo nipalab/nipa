@@ -11,7 +11,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { DaemonError, Splash } from "@/components/StatusScreens";
 import { ModePrompt } from "@/components/tour/ModePrompt";
 import { Tour } from "@/components/tour/Tour";
-import { Toast, type ToastTone } from "@/components/Toast";
+import { Toast, type ToastAction, type ToastTone } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { UpdateBanner } from "@/components/UpdateBanner";
 import { Welcome } from "@/components/Welcome";
@@ -51,8 +51,8 @@ export default function App() {
   }, []);
   const [intent, setIntent] = useState<(Intent & { root: string }) | undefined>();
   const seq = useRef(0);
-  const [toast, setToastState] = useState<{ message: string; tone: ToastTone } | null>(null);
-  const notify = useCallback<Notify>((message, tone = "error") => setToastState({ message, tone }), []);
+  const [toast, setToastState] = useState<{ message: string; tone: ToastTone; action?: ToastAction } | null>(null);
+  const notify = useCallback<Notify>((message, tone = "error", action?: ToastAction) => setToastState({ message, tone, action }), []);
   const dismiss = useCallback(() => setToastState(null), []);
   const setToast = (message: string) => notify(message);
 
@@ -242,7 +242,7 @@ export default function App() {
       {shortcutsOpen && <ShortcutsSheet onClose={() => setShortcutsOpen(false)} />}
       {storedMode === null && <ModePrompt />}
       {storedMode !== null && current && !current.error && <Tour />}
-      {toast && <Toast message={toast.message} tone={toast.tone} onDismiss={dismiss} />}
+      {toast && <Toast message={toast.message} tone={toast.tone} action={toast.action} onDismiss={dismiss} />}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { ArrowDownUp, ChevronDown, ChevronUp, FileText, Loader2, Search, Table2 
 import { desktop, type FileDiff, type TableColumn, type TableCompare, type TableRow, type TableSheet } from "@/api/desktop";
 import { imageRefs, viewerKey } from "@/components/changes/ImageDiff";
 import { MetaDiff } from "@/components/changes/Notices";
-import { TextDiff, type DiffLayout, type LineComments } from "@/components/changes/TextDiff";
+import { TextDiff, type DiffLayout, type LineComments, type LineTools } from "@/components/changes/TextDiff";
 import { Group, Notice, ToolButton } from "@/components/changes/Toolbar";
 import { ColumnResizer } from "@/components/ui/resize-handle";
 import { useColumnWidths } from "@/hooks/useColumnWidths";
@@ -17,13 +17,13 @@ import { withAbort } from "@/lib/abort";
 
 type Mode = "table" | "text";
 
-type TableDiffProps = { root: string; diff: FileDiff; layout: DiffLayout; comments?: LineComments };
+type TableDiffProps = { root: string; diff: FileDiff; layout: DiffLayout; comments?: LineComments; tools?: LineTools };
 
 export function TableDiff(props: TableDiffProps) {
   return <FileTableDiff key={viewerKey(props.root, props.diff, "table").join("\u0000")} {...props} />;
 }
 
-function FileTableDiff({ root, diff, layout, comments }: TableDiffProps) {
+function FileTableDiff({ root, diff, layout, comments, tools }: TableDiffProps) {
   const { t } = useTranslation();
   const hasText = (diff.hunks ?? []).length > 0;
   const [mode, setMode] = useState<Mode>(comments && hasText ? "text" : "table");
@@ -52,7 +52,7 @@ function FileTableDiff({ root, diff, layout, comments }: TableDiffProps) {
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center border-b border-border px-3 py-1.5">{switcher}</div>
         <div className="min-h-0 flex-1">
-          <TextDiff diff={diff} layout={layout} comments={comments} />
+          <TextDiff diff={diff} layout={layout} comments={comments} tools={tools} />
         </div>
       </div>
     );

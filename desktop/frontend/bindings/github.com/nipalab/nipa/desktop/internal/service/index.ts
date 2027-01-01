@@ -76,6 +76,8 @@ export type {
     LLMSettings,
     LineEndingFiles,
     LineEndingReport,
+    LineSelection,
+    LinesDiscarded,
     LockFailure,
     LockRequest,
     LockResult,

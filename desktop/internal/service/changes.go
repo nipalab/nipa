@@ -153,6 +153,45 @@ func (s *Service) Discard(ctx context.Context, root string, paths []string) (Cha
 	})
 }
 
+// LineSelection names changed lines of one file's FileDiff. Hash is the new
+// side's hash, so lines of a file that changed since are refused.
+type LineSelection struct {
+	Path     string  `json:"path"`
+	Hash     string  `json:"hash"`
+	OldLines []int32 `json:"oldLines"` // removed lines to bring back
+	NewLines []int32 `json:"newLines"` // added lines to drop
+}
+
+// LinesDiscarded is the outcome of DiscardLines; UndoID goes to
+// UndoDiscardLines.
+type LinesDiscarded struct {
+	Changes Changes `json:"changes"`
+	UndoID  string  `json:"undoId"`
+}
+
+// DiscardLines discards the selected changed lines of one file and keeps its
+// other changes.
+func (s *Service) DiscardLines(ctx context.Context, root string, sel LineSelection) (LinesDiscarded, error) {
+	var undoID string
+	changes, err := s.statusCall(ctx, root, func(c daemonpb.NipaDaemonClient) (*daemonpb.StatusResponse, error) {
+		resp, err := c.RestoreLines(ctx, &daemonpb.RestoreLinesRequest{Root: root, Path: sel.Path, Hash: sel.Hash, OldLines: sel.OldLines, NewLines: sel.NewLines})
+		undoID = resp.GetUndoId()
+		return resp.GetStatus(), err
+	})
+	if err != nil {
+		return LinesDiscarded{}, err
+	}
+	return LinesDiscarded{Changes: changes, UndoID: undoID}, nil
+}
+
+// UndoDiscardLines takes back the last DiscardLines of a clone, unless the
+// file changed since.
+func (s *Service) UndoDiscardLines(ctx context.Context, root, undoID string) (Changes, error) {
+	return s.statusCall(ctx, root, func(c daemonpb.NipaDaemonClient) (*daemonpb.StatusResponse, error) {
+		return c.UndoRestoreLines(ctx, &daemonpb.UndoRestoreLinesRequest{Root: root, UndoId: undoID})
+	})
+}
+
 func (s *Service) statusCall(ctx context.Context, root string, call func(daemonpb.NipaDaemonClient) (*daemonpb.StatusResponse, error)) (Changes, error) {
 	client, err := s.client(ctx, root)
 	if err != nil {

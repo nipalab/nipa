@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   stage: vi.fn(),
   unstage: vi.fn(),
   discard: vi.fn(),
+  discardLines: vi.fn(),
+  undoDiscardLines: vi.fn(),
   ignorePaths: vi.fn(),
   fileDiff: vi.fn(),
   metaWarnings: vi.fn(),
@@ -544,6 +546,48 @@ describe("Changes view", () => {
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(api.discard).toHaveBeenCalledWith("/work/game", ["art/hero.png"]);
     await waitFor(() => expect(within(list).queryByTitle("art/hero.png")).not.toBeInTheDocument());
+  });
+
+  describe("discarding part of a file", () => {
+    const unstaged = changeSet({ staged: [], unstaged: [{ path: "src/player.go", status: "modified", kind: "text" }] });
+    const button = { name: "Discard the change on line 2" };
+
+    it("discards the line, offers Undo and brings it back", async () => {
+      api.changes.mockResolvedValue(unstaged);
+      api.discardLines.mockResolvedValue({ changes: unstaged, undoId: "u1" });
+      api.undoDiscardLines.mockResolvedValue(unstaged);
+      view();
+      await userEvent.click((await screen.findAllByRole("button", button))[0]);
+      expect(api.discardLines).toHaveBeenCalledWith("/work/game", { path: "src/player.go", hash: "bb", oldLines: [2], newLines: [2] });
+      await waitFor(() => expect(notify).toHaveBeenCalledWith("Discarded part of the changes in src/player.go", "success", expect.objectContaining({ label: "Undo" })));
+      expect(api.fileDiff.mock.calls.length).toBeGreaterThan(1);
+
+      act(() => notify.mock.lastCall![2].run());
+      await waitFor(() => expect(notify).toHaveBeenLastCalledWith("The changes in src/player.go are back", "success"));
+      expect(api.undoDiscardLines).toHaveBeenCalledWith("/work/game", "u1");
+    });
+
+    it("reads the diff again when the file changed meanwhile", async () => {
+      api.changes.mockResolvedValue(unstaged);
+      api.discardLines.mockRejectedValue(new Error("src/player.go changed since; nothing was restored"));
+      view();
+      const [first] = await screen.findAllByRole("button", button);
+      const before = api.fileDiff.mock.calls.length;
+      await userEvent.click(first);
+      await waitFor(() => expect(notify).toHaveBeenCalledWith("src/player.go changed since; nothing was restored"));
+      await waitFor(() => expect(api.fileDiff.mock.calls.length).toBeGreaterThan(before));
+    });
+
+    it("is not offered for staged or conflicted files", async () => {
+      const { unmount } = view();
+      await screen.findByRole("table", { name: "Diff of src/player.go" });
+      expect(screen.queryByRole("button", button)).not.toBeInTheDocument();
+      unmount();
+      api.changes.mockResolvedValue({ ...unstaged, conflicts: ["src/player.go"] });
+      view();
+      await screen.findByRole("table", { name: "Diff of src/player.go" });
+      expect(screen.queryByRole("button", button)).not.toBeInTheDocument();
+    });
   });
 
   it("warns about referrers when discarding or deleting a used asset and jumps to them", async () => {

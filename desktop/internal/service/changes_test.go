@@ -59,6 +59,8 @@ type opsDaemon struct {
 	callErr   error
 	lastStage *daemonpb.StageRequest
 	restored  []string
+	lines     *daemonpb.RestoreLinesRequest
+	undone    string
 	diff      []*daemonpb.DiffFileEvent
 	diffErr   error
 	blob      []*daemonpb.BlobEvent
@@ -79,6 +81,19 @@ func (d *opsDaemon) Stage(_ context.Context, req *daemonpb.StageRequest, _ ...gr
 
 func (d *opsDaemon) Restore(_ context.Context, req *daemonpb.RestoreRequest, _ ...grpc.CallOption) (*daemonpb.StatusResponse, error) {
 	d.restored = req.GetPaths()
+	return d.status, d.callErr
+}
+
+func (d *opsDaemon) RestoreLines(_ context.Context, req *daemonpb.RestoreLinesRequest, _ ...grpc.CallOption) (*daemonpb.RestoreLinesResponse, error) {
+	d.lines = req
+	if d.callErr != nil {
+		return nil, d.callErr
+	}
+	return &daemonpb.RestoreLinesResponse{Status: d.status, UndoId: "u1"}, nil
+}
+
+func (d *opsDaemon) UndoRestoreLines(_ context.Context, req *daemonpb.UndoRestoreLinesRequest, _ ...grpc.CallOption) (*daemonpb.StatusResponse, error) {
+	d.undone = req.GetUndoId()
 	return d.status, d.callErr
 }
 
@@ -224,6 +239,28 @@ func TestService_StageUnstageDiscard(t *testing.T) {
 	d.callErr = status.Error(codes.InvalidArgument, "c has staged changes")
 	_, err = svc.Discard(ctx, "/work/game", []string{"c"})
 	require.EqualError(t, err, "c has staged changes")
+}
+
+func TestService_DiscardLines(t *testing.T) {
+	svc, d, _, _ := newOps(t)
+	d.status = &daemonpb.StatusResponse{Branch: "main", Modified: []string{"a.txt"}}
+	sel := LineSelection{Path: "a.txt", Hash: "h1", OldLines: []int32{2}, NewLines: []int32{2, 3}}
+
+	res, err := svc.DiscardLines(ctx, "/work/game", sel)
+	require.NoError(t, err)
+	require.Equal(t, "u1", res.UndoID)
+	require.Len(t, res.Changes.Unstaged, 1)
+	require.Equal(t, "/work/game", d.lines.GetRoot())
+	require.Equal(t, sel, LineSelection{Path: d.lines.GetPath(), Hash: d.lines.GetHash(), OldLines: d.lines.GetOldLines(), NewLines: d.lines.GetNewLines()})
+
+	changes, err := svc.UndoDiscardLines(ctx, "/work/game", "u1")
+	require.NoError(t, err)
+	require.Len(t, changes.Unstaged, 1)
+	require.Equal(t, "u1", d.undone)
+
+	d.callErr = status.Error(codes.FailedPrecondition, "a.txt changed since")
+	_, err = svc.DiscardLines(ctx, "/work/game", sel)
+	require.EqualError(t, err, "a.txt changed since")
 }
 
 func TestService_ReconnectRewatches(t *testing.T) {

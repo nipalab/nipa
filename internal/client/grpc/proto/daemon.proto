@@ -105,6 +105,26 @@ message RestoreRequest {
     repeated string paths = 2; // files/directories to restore from the last synced tree
 }
 
+// RestoreLinesRequest undoes some changed lines of one modified text file. The
+// line numbers are those of the DiffFiles hunks (no whitespace options).
+message RestoreLinesRequest {
+    string root = 1;
+    string path = 2;
+    string hash = 3; // DiffFile.new.hash the lines were picked from; a file changed since is refused (FAILED_PRECONDITION)
+    repeated int32 old_lines = 4; // removed lines to bring back
+    repeated int32 new_lines = 5; // added lines to drop
+}
+
+message RestoreLinesResponse {
+    StatusResponse status = 1;
+    string undo_id = 2; // for UndoRestoreLines; only the last one of a clone is kept, in memory
+}
+
+message UndoRestoreLinesRequest {
+    string root = 1;
+    string undo_id = 2;
+}
+
 message IgnoreTarget {
     string path = 1; // relative to the working-copy folder
     bool dir = 2; // ignore the folder and everything under it
@@ -1452,6 +1472,8 @@ service NipaDaemon {
     rpc Status(StatusRequest) returns (StatusResponse);
     rpc Stage(StageRequest) returns (StatusResponse);
     rpc Restore(RestoreRequest) returns (StatusResponse);
+    rpc RestoreLines(RestoreLinesRequest) returns (RestoreLinesResponse);
+    rpc UndoRestoreLines(UndoRestoreLinesRequest) returns (StatusResponse);
     rpc IgnorePaths(IgnorePathsRequest) returns (IgnorePathsResponse);
 
     rpc Update(UpdateRequest) returns (stream OpEvent);

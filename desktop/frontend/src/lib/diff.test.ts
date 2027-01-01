@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DiffHunk } from "@/api/desktop";
-import { formatBytes, hunkHeader, splitPath, splitRows, unifiedRows } from "./diff";
+import { discardables, formatBytes, hunkHeader, splitPath, splitRows, unifiedRows } from "./diff";
 
 const hunk: DiffHunk = {
   oldStart: 1,
@@ -74,5 +74,46 @@ describe("formatting helpers", () => {
   it("splits paths", () => {
     expect(splitPath("art/hero.png")).toEqual({ dir: "art/", name: "hero.png" });
     expect(splitPath("README")).toEqual({ dir: "", name: "README" });
+  });
+});
+
+describe("discardables", () => {
+  const lines = (kinds: string): DiffHunk => {
+    let old = 0;
+    let next = 0;
+    return {
+      oldStart: 1,
+      oldLines: 0,
+      newStart: 1,
+      newLines: 0,
+      lines: [...kinds].map((k) => {
+        if (k === "-") return { kind: "removed", old: ++old, new: 0, text: "" };
+        if (k === "+") return { kind: "added", old: 0, new: ++next, text: "" };
+        return { kind: "context", old: ++old, new: ++next, text: "" };
+      }),
+    };
+  };
+
+  it("offers a single replaced line as one change", () => {
+    const at = discardables([lines(" -+ ")]);
+    expect([...at.keys()]).toEqual(["o2", "n2"]);
+    expect(at.get("o2")).toEqual({ block: { oldLines: [2], newLines: [2] }, line: undefined });
+  });
+
+  it("pairs the lines of an evenly replaced block", () => {
+    const at = discardables([lines("--++ +")]);
+    expect(at.get("o2")).toEqual({ block: { oldLines: [1, 2], newLines: [1, 2] }, line: { oldLines: [2], newLines: [2] } });
+    expect(at.get("n1")!.line).toEqual({ oldLines: [1], newLines: [1] });
+    expect(at.get("n4")).toEqual({ block: { oldLines: [], newLines: [4] }, line: undefined });
+  });
+
+  it("offers each line of pure additions and removals", () => {
+    expect(discardables([lines(" ++")]).get("n3")!.line).toEqual({ oldLines: [], newLines: [3] });
+    expect(discardables([lines("-- ")]).get("o1")!.line).toEqual({ oldLines: [1], newLines: [] });
+  });
+
+  it("offers only the block when the lines do not pair up", () => {
+    const at = discardables([lines("--+"), { ...lines(""), lines: null as never }]);
+    expect(at.get("o1")).toEqual({ block: { oldLines: [1, 2], newLines: [1] }, line: undefined });
   });
 });

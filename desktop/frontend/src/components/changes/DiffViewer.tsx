@@ -10,7 +10,7 @@ import { MetaDiff, Notice } from "@/components/changes/Notices";
 import { SceneDiff } from "@/components/changes/SceneDiff";
 import { SvgDiff } from "@/components/changes/SvgDiff";
 import { TableDiff } from "@/components/changes/TableDiff";
-import { TextDiff, type DiffLayout, type LineComments, type LineTools } from "@/components/changes/TextDiff";
+import { TextDiff, type DiffLayout, type DiscardLines, type LineComments, type LineTools } from "@/components/changes/TextDiff";
 import { VideoDiff } from "@/components/changes/VideoDiff";
 import { useTextTools } from "@/hooks/useTextTools";
 import { describeEndingsChange } from "@/lib/endingReport";
@@ -59,9 +59,11 @@ type DiffViewerProps = {
   layout: DiffLayout;
   onLayout: (layout: DiffLayout) => void;
   comments?: LineComments;
+  // discard is set for working changes that can be discarded in part.
+  discard?: DiscardLines;
 };
 
-export function DiffViewer({ root, diff, layout, onLayout, comments }: DiffViewerProps) {
+export function DiffViewer({ root, diff, layout, onLayout, comments, discard }: DiffViewerProps) {
   const { t } = useTranslation();
   const Viewer = viewerFor(diff);
   const showsText = useShowsText(Viewer);
@@ -108,7 +110,7 @@ export function DiffViewer({ root, diff, layout, onLayout, comments }: DiffViewe
       )}
       <div className="min-h-0 flex-1">
         <Suspense fallback={null}>
-          <Viewer root={root} diff={diff} layout={layout} comments={comments} tools={tools} />
+          <Viewer root={root} diff={diff} layout={layout} comments={comments} tools={{ ...tools, discard }} />
         </Suspense>
       </div>
     </div>
