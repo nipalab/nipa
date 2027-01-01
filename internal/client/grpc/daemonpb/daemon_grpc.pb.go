@@ -29,6 +29,7 @@ const (
 	NipaDaemon_Stage_FullMethodName                          = "/nipadaemon.NipaDaemon/Stage"
 	NipaDaemon_Restore_FullMethodName                        = "/nipadaemon.NipaDaemon/Restore"
 	NipaDaemon_RestoreLines_FullMethodName                   = "/nipadaemon.NipaDaemon/RestoreLines"
+	NipaDaemon_RestoreProperty_FullMethodName                = "/nipadaemon.NipaDaemon/RestoreProperty"
 	NipaDaemon_UndoRestoreLines_FullMethodName               = "/nipadaemon.NipaDaemon/UndoRestoreLines"
 	NipaDaemon_IgnorePaths_FullMethodName                    = "/nipadaemon.NipaDaemon/IgnorePaths"
 	NipaDaemon_Update_FullMethodName                         = "/nipadaemon.NipaDaemon/Update"
@@ -134,6 +135,7 @@ type NipaDaemonClient interface {
 	Stage(ctx context.Context, in *StageRequest, opts ...grpc.CallOption) (*StatusResponse, error)
 	Restore(ctx context.Context, in *RestoreRequest, opts ...grpc.CallOption) (*StatusResponse, error)
 	RestoreLines(ctx context.Context, in *RestoreLinesRequest, opts ...grpc.CallOption) (*RestoreLinesResponse, error)
+	RestoreProperty(ctx context.Context, in *RestorePropertyRequest, opts ...grpc.CallOption) (*RestoreLinesResponse, error)
 	UndoRestoreLines(ctx context.Context, in *UndoRestoreLinesRequest, opts ...grpc.CallOption) (*StatusResponse, error)
 	IgnorePaths(ctx context.Context, in *IgnorePathsRequest, opts ...grpc.CallOption) (*IgnorePathsResponse, error)
 	Update(ctx context.Context, in *UpdateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpEvent], error)
@@ -327,6 +329,16 @@ func (c *nipaDaemonClient) RestoreLines(ctx context.Context, in *RestoreLinesReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RestoreLinesResponse)
 	err := c.cc.Invoke(ctx, NipaDaemon_RestoreLines_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nipaDaemonClient) RestoreProperty(ctx context.Context, in *RestorePropertyRequest, opts ...grpc.CallOption) (*RestoreLinesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestoreLinesResponse)
+	err := c.cc.Invoke(ctx, NipaDaemon_RestoreProperty_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1426,6 +1438,7 @@ type NipaDaemonServer interface {
 	Stage(context.Context, *StageRequest) (*StatusResponse, error)
 	Restore(context.Context, *RestoreRequest) (*StatusResponse, error)
 	RestoreLines(context.Context, *RestoreLinesRequest) (*RestoreLinesResponse, error)
+	RestoreProperty(context.Context, *RestorePropertyRequest) (*RestoreLinesResponse, error)
 	UndoRestoreLines(context.Context, *UndoRestoreLinesRequest) (*StatusResponse, error)
 	IgnorePaths(context.Context, *IgnorePathsRequest) (*IgnorePathsResponse, error)
 	Update(*UpdateRequest, grpc.ServerStreamingServer[OpEvent]) error
@@ -1554,6 +1567,9 @@ func (UnimplementedNipaDaemonServer) Restore(context.Context, *RestoreRequest) (
 }
 func (UnimplementedNipaDaemonServer) RestoreLines(context.Context, *RestoreLinesRequest) (*RestoreLinesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RestoreLines not implemented")
+}
+func (UnimplementedNipaDaemonServer) RestoreProperty(context.Context, *RestorePropertyRequest) (*RestoreLinesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RestoreProperty not implemented")
 }
 func (UnimplementedNipaDaemonServer) UndoRestoreLines(context.Context, *UndoRestoreLinesRequest) (*StatusResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method UndoRestoreLines not implemented")
@@ -2019,6 +2035,24 @@ func _NipaDaemon_RestoreLines_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(NipaDaemonServer).RestoreLines(ctx, req.(*RestoreLinesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NipaDaemon_RestoreProperty_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestorePropertyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NipaDaemonServer).RestoreProperty(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NipaDaemon_RestoreProperty_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NipaDaemonServer).RestoreProperty(ctx, req.(*RestorePropertyRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3524,6 +3558,10 @@ var NipaDaemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RestoreLines",
 			Handler:    _NipaDaemon_RestoreLines_Handler,
+		},
+		{
+			MethodName: "RestoreProperty",
+			Handler:    _NipaDaemon_RestoreProperty_Handler,
 		},
 		{
 			MethodName: "UndoRestoreLines",

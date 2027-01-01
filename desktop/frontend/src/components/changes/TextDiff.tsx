@@ -37,12 +37,13 @@ function AddComment({ anchor, comments }: { anchor: LineAnchor; comments?: LineC
   );
 }
 
-// DiscardLines lets a viewer of working changes discard some of them.
-export type DiscardLines = { run: (lines: LineSelection) => void; disabled?: boolean };
+// DiscardPart lets a viewer of working changes discard some of them: lines of
+// a text, or one property of a scene object.
+export type DiscardPart = { run: (lines: LineSelection) => void; property?: (object: string, property: string) => void; disabled?: boolean };
 
 // LineTools are the per-line extras of a text viewer: the blame gutter on
 // the new side, opening the working file at a line and discarding changes.
-export type LineTools = { blame?: BlameCells; onSelectCommit?: (id: string) => void; onOpenLine?: (line: number) => void; discard?: DiscardLines };
+export type LineTools = { blame?: BlameCells; onSelectCommit?: (id: string) => void; onOpenLine?: (line: number) => void; discard?: DiscardPart };
 
 function BlameGutter({ cell, onSelect }: { cell?: BlameCell; onSelect?: (id: string) => void }) {
   const base = "w-44 shrink-0 select-none truncate border-r border-border px-2 text-left font-sans text-[11px] leading-5";
@@ -80,7 +81,7 @@ function OpenLine({ line, tools }: { line: number; tools?: LineTools }) {
   );
 }
 
-function DiscardButtons({ at, line, discard }: { at?: Discardable; line: number; discard?: DiscardLines }) {
+function DiscardButtons({ at, line, discard }: { at?: Discardable; line: number; discard?: DiscardPart }) {
   const { t } = useTranslation();
   if (!at || !discard) return null;
   const several = Math.max(at.block.oldLines.length, at.block.newLines.length) > 1;

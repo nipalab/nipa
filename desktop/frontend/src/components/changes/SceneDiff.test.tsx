@@ -87,6 +87,35 @@ describe("SceneCompareView", () => {
     expect(within(tree).getByRole("treeitem", { name: "Hero > Transform" })).toBeInTheDocument();
   });
 
+  it("discards one property where that is possible", async () => {
+    const one = compare({
+      changes: [
+        {
+          status: "changed",
+          id: "101",
+          path: "Hero > Transform",
+          type: "Transform",
+          props: [
+            { key: "m_LocalPosition", old: "{x: 0}", new: "{x: 2}", restorable: true },
+            { key: "parent", old: "Hero", new: "(root)" },
+          ],
+        },
+      ],
+    });
+    const property = vi.fn();
+    const name = "Discard the change to m_LocalPosition of Hero > Transform";
+    const { unmount } = renderWithProviders(<SceneCompareView compare={one} discard={{ run: vi.fn(), property }} />);
+    expect(screen.getAllByRole("button", { name: /^Discard/ })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name }));
+    expect(property).toHaveBeenCalledWith("101", "m_LocalPosition");
+    unmount();
+    const busy = renderWithProviders(<SceneCompareView compare={one} discard={{ run: vi.fn(), property, disabled: true }} />);
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+    busy.unmount();
+    renderWithProviders(<SceneCompareView compare={one} />);
+    expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+  });
+
   it("shows empty scenes and parse errors", () => {
     const { unmount } = renderWithProviders(<SceneCompareView compare={compare({ objects: [], changes: [], refs: null, added: 0, removed: 0, changed: 0, engine: "custom" })} />);
     expect(screen.getByText("No object changes.")).toBeInTheDocument();

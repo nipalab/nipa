@@ -84,6 +84,7 @@ describe("demo service", () => {
     const dropped = await s.Discard(ROOT, [path]);
     expect(dropped.unstaged!.map((f) => f.path)).not.toContain(path);
     const part = await s.DiscardLines(ROOT, { path: "a", hash: "h", oldLines: [1], newLines: [1] });
+    expect(await s.DiscardProperty(ROOT, { path: "a", hash: "h", object: "1", property: "x" })).toEqual(part);
     expect(part.changes).toEqual(dropped);
     expect(await s.UndoDiscardLines(ROOT, part.undoId)).toEqual(dropped);
   });

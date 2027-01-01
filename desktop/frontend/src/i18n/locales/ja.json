@@ -936,6 +936,7 @@
   "textDiff.discardThisChange": "この変更を破棄",
   "textDiff.discardThisBlock": "この変更ブロックを破棄",
   "textDiff.discardThisLine": "この行だけを破棄",
+  "sceneDiff.discardProperty": "{{path}} の {{key}} の変更を破棄",
   "videoDiff.theVideoCouldNotBe": "動画を読み込めませんでした：{{value}}",
   "videoDiff.thereIsNoPreviewFor": "この動画にはプレビューがありません。",
   "videoDiff.text": "{{label}}: {{statsError}}",

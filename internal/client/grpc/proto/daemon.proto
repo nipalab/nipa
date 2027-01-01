@@ -115,6 +115,16 @@ message RestoreLinesRequest {
     repeated int32 new_lines = 5; // added lines to drop
 }
 
+// RestorePropertyRequest puts one property of an object of a modified Unity or
+// Godot text file back to its last synced value.
+message RestorePropertyRequest {
+    string root = 1;
+    string path = 2;
+    string hash = 3; // as in RestoreLinesRequest
+    string object = 4; // object id: a Unity fileID, a Godot node path or the id of another section
+    string property = 5; // property key as the scene comparison names it, e.g. m_LocalPosition or m_Materials[0]
+}
+
 message RestoreLinesResponse {
     StatusResponse status = 1;
     string undo_id = 2; // for UndoRestoreLines; only the last one of a clone is kept, in memory
@@ -1473,6 +1483,7 @@ service NipaDaemon {
     rpc Stage(StageRequest) returns (StatusResponse);
     rpc Restore(RestoreRequest) returns (StatusResponse);
     rpc RestoreLines(RestoreLinesRequest) returns (RestoreLinesResponse);
+    rpc RestoreProperty(RestorePropertyRequest) returns (RestoreLinesResponse);
     rpc UndoRestoreLines(UndoRestoreLinesRequest) returns (StatusResponse);
     rpc IgnorePaths(IgnorePathsRequest) returns (IgnorePathsResponse);
 

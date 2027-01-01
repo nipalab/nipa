@@ -47,6 +47,8 @@ type unityDoc struct {
 	stripped bool
 	typ      string
 	body     *yaml.Node
+	// start and end are where the body is in the file, below the header.
+	start, end int
 }
 
 func (d *unityDoc) field(key string) *yaml.Node {
@@ -87,6 +89,7 @@ type unityParser struct {
 // resolve maps an asset GUID to its project path; it may be nil, and an
 // unresolved GUID renders as guid:<guid>.
 func ParseUnityYAML(data []byte, resolve func(guid string) string) (*Scene, error) {
+	file := data
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	if len(bytes.TrimSpace(data)) == 0 {
 		return &Scene{Engine: "unity", Objects: []SceneObject{}}, nil
@@ -98,7 +101,7 @@ func ParseUnityYAML(data []byte, resolve func(guid string) string) (*Scene, erro
 		resolve = func(string) string { return "" }
 	}
 	p := &unityParser{resolve: resolve, docs: map[string]*unityDoc{}, owner: map[string]string{}, xform: map[string]string{}, paths: map[string]string{}, refs: map[string]bool{}}
-	if err := p.split(data); err != nil {
+	if err := p.split(data, len(file)-len(data)); err != nil {
 		return nil, err
 	}
 	for _, d := range p.order {
@@ -113,7 +116,7 @@ func ParseUnityYAML(data []byte, resolve func(guid string) string) (*Scene, erro
 			}
 		}
 	}
-	scene := &Scene{Engine: "unity", Objects: make([]SceneObject, 0, len(p.order))}
+	scene := &Scene{Engine: "unity", Objects: make([]SceneObject, 0, len(p.order)), source: &unitySource{data: file, p: p, layouts: map[string]*objectLayout{}}}
 	for _, d := range p.order {
 		obj := SceneObject{ID: d.id, Type: p.typeOf(d), Path: p.path(d.id, 0), Parent: p.parent(d), Props: map[string]string{}}
 		if err := p.flattenDoc(d, obj.Props); err != nil {
@@ -125,7 +128,7 @@ func ParseUnityYAML(data []byte, resolve func(guid string) string) (*Scene, erro
 	return scene, nil
 }
 
-func (p *unityParser) split(data []byte) error {
+func (p *unityParser) split(data []byte, offset int) error {
 	var cur *unityDoc
 	var body []byte
 	flush := func() error {
@@ -146,6 +149,7 @@ func (p *unityParser) split(data []byte) error {
 		}
 		return nil
 	}
+	size := offset + len(data)
 	for len(data) > 0 {
 		line := data
 		if i := bytes.IndexByte(data, '\n'); i >= 0 {
@@ -156,6 +160,7 @@ func (p *unityParser) split(data []byte) error {
 		if !bytes.HasPrefix(line, []byte("--- ")) {
 			if cur != nil {
 				body = append(body, line...)
+				cur.end = size - len(data)
 			}
 			continue
 		}
@@ -169,6 +174,7 @@ func (p *unityParser) split(data []byte) error {
 		if len(p.order) >= MaxSceneObjects {
 			return fmt.Errorf("%w: more than %d objects", errSceneTooLarge, MaxSceneObjects)
 		}
+		d.start, d.end = size-len(data), size-len(data)
 		cur, body = d, body[:0]
 	}
 	return flush()
@@ -381,32 +387,37 @@ func (p *unityParser) flattenModification(mod *yaml.Node, props map[string]strin
 			continue
 		}
 		for _, m := range seqItems(val) {
-			target := "?"
-			if id, g, ok := refOf(mapValue(m, "target")); ok {
-				target = id
-				if g != "" {
-					p.dependency(g)
-				}
-			}
-			prop := ""
-			if n := mapValue(m, "propertyPath"); n != nil {
-				prop = n.Value
-			}
-			value := ""
-			if n := mapValue(m, "value"); n != nil && n.Kind == yaml.ScalarNode {
-				value = n.Value
+			name, value := unityOverride(m)
+			if _, g, ok := refOf(mapValue(m, "target")); ok && g != "" {
+				p.dependency(g)
 			}
 			if n := mapValue(m, "objectReference"); n != nil {
 				if id, _, ok := refOf(n); ok && id != "0" {
 					value = p.renderRef(n)
 				}
 			}
-			if err := p.set(props, "override "+target+"."+prop, clip(value)); err != nil {
+			if err := p.set(props, name, clip(value)); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// unityOverride names a prefab override by its target and property path and
+// returns its plain value.
+func unityOverride(m *yaml.Node) (name, value string) {
+	target, prop := "?", ""
+	if id, _, ok := refOf(mapValue(m, "target")); ok {
+		target = id
+	}
+	if n := mapValue(m, "propertyPath"); n != nil {
+		prop = n.Value
+	}
+	if n := mapValue(m, "value"); n != nil && n.Kind == yaml.ScalarNode {
+		value = n.Value
+	}
+	return "override " + target + "." + prop, value
 }
 
 func (p *unityParser) set(props map[string]string, key, value string) error {

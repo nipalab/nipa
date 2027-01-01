@@ -452,15 +452,15 @@ export const scene: SceneCompare = {
     { id: "400", path: "Forest/Old Signpost", type: "GameObject", parent: "100" },
   ],
   changes: [
-    { status: "changed", id: "211", path: "Forest/Lantern > Transform", type: "Transform", props: [{ key: "m_LocalPosition", old: "{x: 4.2, y: 1.1, z: -2}", new: "{x: 4.2, y: 1.4, z: -2.5}" }] },
+    { status: "changed", id: "211", path: "Forest/Lantern > Transform", type: "Transform", props: [{ key: "m_LocalPosition", old: "{x: 4.2, y: 1.1, z: -2}", new: "{x: 4.2, y: 1.4, z: -2.5}", restorable: true }] },
     {
       status: "changed",
       id: "212",
       path: "Forest/Lantern > Light",
       type: "Light",
       props: [
-        { key: "m_Color", old: "{r: 1, g: 0.8, b: 0.5, a: 1}", new: "{r: 1, g: 0.7, b: 0.4, a: 1}" },
-        { key: "m_Intensity", old: "1.2", new: "1.6" },
+        { key: "m_Color", old: "{r: 1, g: 0.8, b: 0.5, a: 1}", new: "{r: 1, g: 0.7, b: 0.4, a: 1}", restorable: true },
+        { key: "m_Intensity", old: "1.2", new: "1.6", restorable: true },
       ],
     },
     { status: "added", id: "300", path: "Forest/Firefly Swarm", type: "GameObject", props: [{ key: "m_Name", old: "", new: "Firefly Swarm" }] },

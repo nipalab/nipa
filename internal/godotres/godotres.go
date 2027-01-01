@@ -24,7 +24,13 @@ type Prop struct {
 	sep      string
 	post     string
 	parsed   bool
+	start    int
+	end      int
 }
+
+// Span returns where a parsed property is in the data given to Parse, from
+// the start of its first line, indent included, to the end of its last.
+func (p Prop) Span() (start, end int) { return p.start, p.end }
 
 type Section struct {
 	Kind  string
@@ -34,7 +40,12 @@ type Section struct {
 	head  string
 	kind0 string
 	attr0 []Attr
+	end   int
 }
+
+// HeaderEnd returns where the header of a parsed section ends, its line
+// included, in the data given to Parse.
+func (s *Section) HeaderEnd() int { return s.end }
 
 // File is a parsed resource. Props holds the lines before the first section
 // (project.godot keeps config_version there) and Header the gd_scene or
@@ -200,6 +211,7 @@ func Parse(data []byte) (*File, error) {
 				return nil, err
 			}
 			s.lead = string(data[lead:start])
+			s.end = p.pos
 			s.head = string(data[start:p.pos])
 			lead = p.pos
 			if cur == nil && f.Header == nil && (s.Kind == "gd_scene" || s.Kind == "gd_resource") {
@@ -214,6 +226,7 @@ func Parse(data []byte) (*File, error) {
 			if err != nil {
 				return nil, err
 			}
+			pr.start = start
 			pr.lead = string(data[lead:k])
 			lead = p.pos
 			if cur == nil {
@@ -335,7 +348,7 @@ func (p *parser) prop() (Prop, error) {
 	if err := p.rest(); err != nil {
 		return Prop{}, err
 	}
-	return Prop{Key: key, Raw: raw, sep: string(p.data[sepStart:valStart]), post: string(p.data[postStart:p.pos]), parsed: true}, nil
+	return Prop{Key: key, Raw: raw, sep: string(p.data[sepStart:valStart]), post: string(p.data[postStart:p.pos]), parsed: true, end: p.pos}, nil
 }
 
 func (p *parser) skipString() error {

@@ -56,6 +56,7 @@ export function createService(scenario: string): typeof Real {
       return ok(clone(state));
     },
     DiscardLines: () => ok({ changes: clone(state), undoId: "undo" }),
+    DiscardProperty: () => ok({ changes: clone(state), undoId: "undo" }),
     UndoDiscardLines: () => ok(clone(state)),
     FileDiff: (_root, path) => ok(diffFor(path)),
     ImageDiff: (_root, old, next) => {

@@ -84,7 +84,7 @@ func TestDiffGodotScenes(t *testing.T) {
 		byID[c.ID] = c
 	}
 	assert.Equal(t, []PropChange{{Key: "groups", Old: `["solid"]`, New: `["solid", "ground"]`}}, byID["Floor"].Props)
-	assert.Equal(t, []PropChange{{Key: "size", Old: "Vector2(32, 32)", New: "Vector2(32, 48)"}}, byID["sub:RectangleShape2D#RectangleShape2D_ab12c"].Props)
+	assert.Equal(t, []PropChange{{Key: "size", Old: "Vector2(32, 32)", New: "Vector2(32, 48)", Restorable: true}}, byID["sub:RectangleShape2D#RectangleShape2D_ab12c"].Props)
 	assert.Equal(t, "removed", byID["Background"].Status)
 	assert.Equal(t, "added", byID["Floor/Body/Shape"].Status)
 	assert.Equal(t, "removed", byID["Body/Shape"].Status)

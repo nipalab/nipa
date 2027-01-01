@@ -83,8 +83,8 @@ func TestService_SceneDiff(t *testing.T) {
 	assert.Equal(t, 2, out.Changed)
 	require.Len(t, out.Changes, 2)
 	assert.Equal(t, SceneChange{Status: "changed", ID: "102", Path: "Player > PlayerController", Type: "PlayerController", Props: []PropChange{
-		{Key: "speed", Old: "5", New: "7"},
-		{Key: "weapon", New: "guid:aa11bb22cc33dd44ee55ff6677889900"},
+		{Key: "speed", Old: "5", New: "7", Restorable: true},
+		{Key: "weapon", New: "guid:aa11bb22cc33dd44ee55ff6677889900", Restorable: true},
 	}}, out.Changes[0])
 	assert.Equal(t, []RefChange{{Path: "guid:aa11bb22cc33dd44ee55ff6677889900", Status: "added"}}, out.Refs)
 	assert.Contains(t, out.Objects, SceneObject{ID: "100", Path: "Player", Type: "GameObject"})
@@ -214,7 +214,7 @@ func TestService_SceneDiffGodot(t *testing.T) {
 	assert.Equal(t, 2, out.Added)
 	assert.Equal(t, 1, out.Changed)
 	assert.Equal(t, []RefChange{{Path: "res://sword.tscn", Status: "added"}}, out.Refs)
-	assert.Contains(t, out.Changes, SceneChange{Status: "changed", ID: "Player", Path: "Main/Player", Type: "CharacterBody2D", Props: []PropChange{{Key: "speed", Old: "5", New: "7"}}})
+	assert.Contains(t, out.Changes, SceneChange{Status: "changed", ID: "Player", Path: "Main/Player", Type: "CharacterBody2D", Props: []PropChange{{Key: "speed", Old: "5", New: "7", Restorable: true}}})
 	assert.Contains(t, out.Changes, SceneChange{Status: "added", ID: "Player/Sword", Path: "Main/Player/Sword", Type: "res://sword.tscn", Props: []PropChange{}})
 	assert.Contains(t, out.Objects, SceneObject{ID: ".", Path: "Main", Type: "Node2D"})
 

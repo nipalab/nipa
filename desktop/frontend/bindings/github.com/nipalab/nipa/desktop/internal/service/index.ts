@@ -104,6 +104,7 @@ export type {
     OriginSaved,
     Person,
     PropChange,
+    PropertySelection,
     Provenance,
     PushChecks,
     RefChange,

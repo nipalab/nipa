@@ -146,8 +146,9 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
       notify(translate("changesView.linesBack", { path }), "success");
     },
   });
-  const discardLines = useMutation({
-    mutationFn: (selection: LineSelection & { path: string; hash: string }) => desktop.discardLines(root, selection),
+  const discardPart = useMutation({
+    mutationFn: ({ path, hash, part }: { path: string; hash: string; part: LineSelection | { object: string; property: string } }) =>
+      "property" in part ? desktop.discardProperty(root, { path, hash, ...part }) : desktop.discardLines(root, { path, hash, ...part }),
     onSuccess: ({ changes: next, undoId }, { path }) => {
       applyChanges.onSuccess(next);
       notify(translate("changesView.linesDiscarded", { path }), "success", { label: translate("changesView.undo"), run: () => undoLines.mutate({ undoId, path }) });
@@ -223,7 +224,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
     }
   };
 
-  const working = stage.isPending || unstage.isPending || discard.isPending || discardLines.isPending || undoLines.isPending || ignoring || !!op;
+  const working = stage.isPending || unstage.isPending || discard.isPending || discardPart.isPending || undoLines.isPending || ignoring || !!op;
   const step = (by: number) => {
     const next = nextFile(rows, selected, by);
     if (next) pickFile(next);
@@ -254,12 +255,16 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
   const blocked = detached ? headIsAt(detached) : maintenance.writes;
   const openConflicts = c.conflicts.filter((p) => !c.resolved.includes(p)).length;
   const lockIssue = stagedLockIssue(c, lockStates, lockPaths, lock.isPending);
-  // Lines can be discarded where the whole file can, in a text file that
+  // Parts can be discarded where the whole file can, in a text file that
   // exists on both sides. A diff being read again may have other line numbers.
-  const linesOf = (d: FileDiff) => {
+  const discardOf = (d: FileDiff) => {
     const hash = d.new?.hash;
     if (!selected || selected.staged || d.status !== "modified" || !hash || c.conflicts.includes(d.path)) return undefined;
-    return { run: (lines: LineSelection) => discardLines.mutate({ path: d.path, hash, ...lines }), disabled: busy || diff.isFetching };
+    return {
+      run: (part: LineSelection) => discardPart.mutate({ path: d.path, hash, part }),
+      property: (object: string, property: string) => discardPart.mutate({ path: d.path, hash, part: { object, property } }),
+      disabled: busy || diff.isFetching,
+    };
   };
   const selectFirst = (paths: string[]) => {
     for (const path of paths) {
@@ -354,7 +359,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
           ) : diff.isError ? (
             <Centered icon={<AlertTriangle className="size-5 text-danger" />} title={t("changesView.couldNotLoadTheDiff")} detail={errorMessage(diff.error)} />
           ) : diff.data ? (
-            <DiffViewer root={root} diff={diff.data} layout={layout} onLayout={setLayout} discard={linesOf(diff.data)} />
+            <DiffViewer root={root} diff={diff.data} layout={layout} onLayout={setLayout} discard={discardOf(diff.data)} />
           ) : (
             <Centered icon={<CheckCircle2 className="size-6 text-success" />} title={t("changesView.noChanges")} detail={translate("changesView.thisFileMatchesTheLast")} />
           )}

@@ -22,6 +22,7 @@ type Scene struct {
 	Engine  string
 	Objects []SceneObject
 	Refs    []string
+	source  sceneSource // nil when properties cannot be restored from it
 }
 
 type SceneObject struct {
@@ -31,6 +32,8 @@ type SceneObject struct {
 
 type PropChange struct {
 	Key, Old, New string
+	// Restorable is set when RestoreProperty can put this one back.
+	Restorable bool
 }
 
 type SceneChange struct {
@@ -78,6 +81,9 @@ func DiffScenes(old, new *Scene) *SceneCompare {
 			continue
 		}
 		props := diffProps(prev.Props, o.Props)
+		for i := range props {
+			_, props[i].Restorable = planRestore(old, new, o.ID, props[i].Key)
+		}
 		if prev.Type != o.Type {
 			props = append([]PropChange{{Key: "type", Old: prev.Type, New: o.Type}}, props...)
 		}
