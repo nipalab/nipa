@@ -6,10 +6,12 @@ on:
       - main
     paths:
       - 'plugins/unity/**'
+      - 'tests/cmd/unitypkg/**'
       - '.github/workflows/unity-plugin.yml'
   pull_request:
     paths:
       - 'plugins/unity/**'
+      - 'tests/cmd/unitypkg/**'
       - '.github/workflows/unity-plugin.yml'
     types: [opened, synchronize, reopened]
 
@@ -18,6 +20,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Git URL and tarball installs are read-only in Unity, which skips every
+      # asset without a .meta there; the editmode job (a file: path) cannot see it.
+      - name: Check the .meta files
+        run: make unity-check
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -33,7 +44,7 @@ jobs:
           echo "line coverage: $rate"
           awk -v r="$rate" 'BEGIN { exit (r >= 0.8) ? 0 : 1 }' || { echo "Editor/Core coverage below 80%"; exit 1; }
 
-      - name: Pack
+      - name: Pack and check the tarball
         run: make unity-pack
 
       - name: Upload coverage

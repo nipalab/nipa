@@ -9,6 +9,7 @@ namespace Nipa.Editor.Core.Session
         Run,
         ConfirmOverwrite,
         ConfirmUnchecked,
+        SignIn,
         Stop,
     }
 
@@ -22,6 +23,8 @@ namespace Nipa.Editor.Core.Session
         {
             if (!sessionOpen || error is OperationCanceledException || error is ObjectDisposedException)
                 return SyncGuardStep.Stop;
+            if (SignIn.IsRequired(error))
+                return SyncGuardStep.SignIn;
             if (error != null || overwritten == null)
                 return SyncGuardStep.ConfirmUnchecked;
             return overwritten.Count == 0 ? SyncGuardStep.Run : SyncGuardStep.ConfirmOverwrite;

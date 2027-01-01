@@ -13,12 +13,14 @@ REVISION   ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 LDFLAGS    := $(if $(VERSION),-X 'github.com/nipalab/nipa/internal/version.Version=$(VERSION)') \
               $(if $(REVISION),-X 'github.com/nipalab/nipa/internal/version.Revision=$(REVISION)')
 
-.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-pack vscode-test vscode-pack jenkins-test jenkins-build godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server release-jenkins release-vscode release-godot
+.PHONY: sqlc mock migrate-up migrate-down migrate-up-postgres migrate-down-postgres migrate-create build build-all build-server build-server-ee build-client test test-ee test-client test-client-ee test-client-both unity-test unity-check unity-meta unity-pack vscode-test vscode-pack jenkins-test jenkins-build godot-test godot-build godot-pack lint web web-dev web-install desktop desktop-dev desktop-release desktop-test desktop-screenshots marketing-dist bench-upload bench-delta bench-download bench-scale bench-scale-files bench-scale-files-ee bench-manifest bench-small-change bench-small-update bench-small-commands bench-mr bench-mr-ee bench-blame bench-blame-ee bench-everyday-ee bench-unit fuzz load-test release release-server release-jenkins release-vscode release-godot release-unity
 
 GOLANGCI_LINT_IMAGE ?= docker.io/golangci/golangci-lint:latest
 GCOVR ?= gcovr
 GODOT_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 GODOT_PLUGIN_VERSION ?= $(shell sed -n 's/^version="\(.*\)"/\1/p' plugins/godot/addons/nipa/plugin.cfg)
+UNITY_PACKAGE := plugins/unity/com.nipalab.nipa
+UNITY_PACKAGE_VERSION ?= $(shell sed -n 's/^  "version": "\(.*\)",/\1/p' $(UNITY_PACKAGE)/package.json)
 
 ## Generate Go code from SQL queries via sqlc.
 sqlc:
@@ -204,6 +206,22 @@ release-godot:
 	git tag -a "godot-$(version)" -m "Godot plugin release $(version)"
 	@echo "created tag godot-$(version); publish it with: git push origin godot-$(version)"
 
+## Tag a Unity package release on a clean HEAD, e.g. `make release-unity
+## version=v0.1.0`: unity-release.yml tests and packs
+## com.nipalab.nipa-0.1.0.tgz from the unity-v0.1.0 tag and attaches it to that
+## tag's GitHub release; the same tag is the git URL users install from. A
+## version such as v0.1.0-rc.1 becomes a prerelease and may leave the changelog
+## at "Unreleased". Package versions are independent of the v* product versions
+## (unity-v* tags do not match v*).
+release-unity:
+	$(check-release-args)
+	@go run ./tests/cmd/unitypkg release "$(version)" $(UNITY_PACKAGE)
+	@if [ -n "$$(git status --porcelain -- $(UNITY_PACKAGE))" ]; then echo "$(UNITY_PACKAGE) has files that are not committed:"; git status --short -- $(UNITY_PACKAGE); exit 1; fi
+	@go run ./tests/cmd/unitypkg check $(UNITY_PACKAGE)
+	@if git rev-parse -q --verify "refs/tags/unity-$(version)" >/dev/null; then echo "tag unity-$(version) already exists"; exit 1; fi
+	git tag -a "unity-$(version)" -m "Unity package release $(version)"
+	@echo "created tag unity-$(version); publish it with: git push origin unity-$(version)"
+
 proto:
 	protoc --go_out=internal/grpc --go-grpc_out=internal/grpc internal/grpc/proto/server.proto
 	protoc -I . --go_out=internal/client/grpc --go-grpc_out=internal/client/grpc \
@@ -223,10 +241,20 @@ test-ee:
 unity-test:
 	dotnet test plugins/unity/dotnet --collect "XPlat Code Coverage"
 
-## Build the Unity package tarball into bin/ (needs npm).
+## Check the Unity package's .meta files (missing, orphan, bad or duplicate GUID).
+unity-check:
+	go run ./tests/cmd/unitypkg check $(UNITY_PACKAGE)
+
+## Create the .meta files of newly added Unity package files; existing ones (and
+## their GUIDs, which are permanent) are never changed.
+unity-meta:
+	go run ./tests/cmd/unitypkg fix $(UNITY_PACKAGE)
+
+## Build the Unity package tarball into bin/ (needs npm) and check its .meta files.
 unity-pack:
 	mkdir -p bin
-	cd plugins/unity/com.nipalab.nipa && npm pack --pack-destination ../../../bin
+	cd $(UNITY_PACKAGE) && npm pack --pack-destination ../../../bin
+	go run ./tests/cmd/unitypkg check -tarball bin/com.nipalab.nipa-$(UNITY_PACKAGE_VERSION).tgz $(UNITY_PACKAGE)
 
 ## Run the VS Code extension tests with the 80% coverage gate (needs Node 20+).
 vscode-test:

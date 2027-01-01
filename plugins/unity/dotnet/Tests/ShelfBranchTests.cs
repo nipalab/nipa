@@ -135,6 +135,8 @@ namespace Nipa.Core.Tests
             Assert.That(SyncGuard.Decide(null, new OperationCanceledException(), true), Is.EqualTo(SyncGuardStep.Stop));
             Assert.That(SyncGuard.Decide(null, new TaskCanceledException(), true), Is.EqualTo(SyncGuardStep.Stop));
             Assert.That(SyncGuard.Decide(null, new ObjectDisposedException("session"), true), Is.EqualTo(SyncGuardStep.Stop));
+            Assert.That(SyncGuard.Decide(null, new DaemonException(401, "sign in to this server first"), true), Is.EqualTo(SyncGuardStep.SignIn));
+            Assert.That(SyncGuard.Decide(null, new DaemonException(401, "sign in to this server first"), false), Is.EqualTo(SyncGuardStep.Stop));
             Assert.That(SyncGuard.Decide(none, null, false), Is.EqualTo(SyncGuardStep.Stop));
             Assert.That(SyncGuard.Decide(some, null, false), Is.EqualTo(SyncGuardStep.Stop));
         }

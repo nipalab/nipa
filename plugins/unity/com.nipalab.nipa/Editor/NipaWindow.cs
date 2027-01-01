@@ -8,7 +8,9 @@ using Nipa.Editor.Core.Paths;
 using Nipa.Editor.Core.Session;
 using Nipa.Editor.Core.Status;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Nipa.Editor
 {
@@ -26,6 +28,7 @@ namespace Nipa.Editor
         List<Row> stagedRows = new List<Row>();
         int conflictCount;
         bool blocked;
+        bool signInRequired;
         string message = string.Empty;
         Vector2 scroll;
         int tab;
@@ -105,6 +108,8 @@ namespace Nipa.Editor
                 return;
             RebuildRows(session);
             LoadWarnings(session);
+            if (Event.current.type == EventType.Layout)
+                signInRequired = session.SignInRequired;
             DrawBanners();
             if (Event.current.type == EventType.Layout)
                 setupCount = NipaSetup.Check(session, warnings).Count;
@@ -203,7 +208,7 @@ namespace Nipa.Editor
                 if (NipaHost.Error != null)
                     EditorGUILayout.HelpBox(NipaHost.Error, MessageType.Warning);
                 else if (!NipaHost.Connecting)
-                    EditorGUILayout.HelpBox("Set Project Settings > Editor > Version Control > Mode to Nipa.", MessageType.Info);
+                    EditorGUILayout.HelpBox("Set Project Settings > Version Control > Mode to Nipa.", MessageType.Info);
                 EditorGUILayout.HelpBox(NipaSetup.VersionText(null), MessageType.None);
                 if (GUILayout.Button("Connect"))
                     NipaHost.Reconnect();
@@ -213,8 +218,9 @@ namespace Nipa.Editor
         void DrawBanners()
         {
             var cache = NipaHost.Session.Cache;
+            DrawAccount(NipaHost.Session);
             if (cache.Head != null)
-                EditorGUILayout.HelpBox("HEAD is detached at " + cache.Head.Kind + " \"" + cache.Head.Name + "\". Switch to a branch to push.", MessageType.Warning);
+                EditorGUILayout.HelpBox("HEAD is detached at " + HeadNames.Describe(cache.Head) + ". Switch to a branch to push.", MessageType.Warning);
             if (!string.IsNullOrEmpty(cache.Pending))
                 DrawPending(cache);
             if (conflictCount > 0)
@@ -237,6 +243,24 @@ namespace Nipa.Editor
                     if (stage.Count > 0 && GUILayout.Button(new GUIContent("Stage " + stage.Count + " .meta file(s)", string.Join("\n", stage))))
                         NipaSetup.StageMeta(stage);
                 }
+            }
+        }
+
+        void DrawAccount(Core.Session.NipaSession session)
+        {
+            if (signInRequired)
+            {
+                EditorGUILayout.HelpBox(session.AccountText, MessageType.Warning);
+                if (GUILayout.Button("Sign in..."))
+                    NipaSignIn.Open();
+                return;
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label(new GUIContent(session.AccountText, session.Server), EditorStyles.miniLabel, GUILayout.MinWidth(80));
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button(session.Account?.SignedIn == true ? "Switch account..." : "Sign in...", EditorStyles.miniButton))
+                    NipaSignIn.Open();
             }
         }
 
@@ -355,6 +379,8 @@ namespace Nipa.Editor
                         }
                         if (f.Viewer == "image" && GUILayout.Button(new GUIContent("Compare", "Show mine and theirs side by side"), GUILayout.Width(64)))
                             CompareConflict(f.Path);
+                        if (!f.Resolved && GUILayout.Button(new GUIContent("Mark as resolved", "Keep the file as it is on disk, for a conflict you fixed by hand"), GUILayout.Width(112)))
+                            MarkResolved(session, f);
                         if (GUILayout.Button("Mine", GUILayout.Width(48)))
                             Resolve(f.Path, "ours");
                         if (GUILayout.Button("Theirs", GUILayout.Width(56)))
@@ -375,6 +401,48 @@ namespace Nipa.Editor
         static void Resolve(string path, string choice)
         {
             NipaHost.Run("Resolve", (s, _) => s.ResolveAsync(path, choice), refreshAssets: true);
+        }
+
+        static void MarkResolved(Core.Session.NipaSession session, ConflictFile file, bool allowMissing = false)
+        {
+            var asset = session.Paths.ToUnityPath(file.Path);
+            if (HasUnsavedChanges(asset))
+            {
+                if (!NipaHost.SaveOpenScenes())
+                    return;
+                if (HasUnsavedChanges(asset))
+                {
+                    EditorUtility.DisplayDialog("Nipa: Mark as resolved", asset + " has unsaved changes in the editor. Save or discard them first: the file on disk is what gets resolved.", "OK");
+                    return;
+                }
+            }
+            var path = file.Path;
+            var binary = file.Binary;
+            var state = WorkingState.Ready;
+            NipaHost.Run("Mark as resolved", async (s, _) => state = await s.ResolveWorkingAsync(path, binary, allowMissing), refreshAssets: true, onSuccess: () =>
+            {
+                if (state == WorkingState.Markers)
+                    EditorUtility.DisplayDialog("Nipa: Mark as resolved", path + " still has conflict markers. Fix them first, or pick Mine or Theirs.", "OK");
+                else if (state == WorkingState.Missing && !allowMissing
+                    && EditorUtility.DisplayDialog("Nipa: Mark as resolved", path + " is not on disk. Resolve the conflict by deleting it?", "Delete it", "Cancel"))
+                    MarkResolved(session, file, true);
+            });
+        }
+
+        static bool HasUnsavedChanges(string asset)
+        {
+            if (string.IsNullOrEmpty(asset))
+                return false;
+            for (var i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (scene.isDirty && scene.path == asset)
+                    return true;
+            }
+            var prefab = PrefabStageUtility.GetCurrentPrefabStage();
+            if (prefab != null && prefab.assetPath == asset && prefab.scene.isDirty)
+                return true;
+            return AssetDatabase.IsMainAssetAtPathLoaded(asset) && EditorUtility.IsDirty(AssetDatabase.LoadMainAssetAtPath(asset));
         }
 
         void RunMergeTool(string path, string tool)
@@ -403,7 +471,7 @@ namespace Nipa.Editor
         void DrawHistory(Core.Session.NipaSession session)
         {
             var selected = NipaHost.SelectedClonePaths().FirstOrDefault();
-            var key = session.Root + "|" + session.Cache.Branch + "|" + session.Cache.Head?.Name + "|" + session.Cache.Version;
+            var key = session.Root + "|" + HeadNames.Describe(session.Cache) + "|" + session.SignInRequired + "|" + session.Cache.Version;
             if (selected != historyPath || key != historyKey)
             {
                 historyPath = selected;
@@ -614,7 +682,11 @@ namespace Nipa.Editor
         {
             try
             {
-                return PushChecks.Warnings(await s.PushPlanAsync());
+                var plan = await s.PushPlanAsync();
+                var skipped = PushChecks.Skipped(plan);
+                if (skipped != null)
+                    Debug.Log("[Nipa] " + skipped);
+                return PushChecks.Warnings(plan);
             }
             catch (DaemonException e) when (e.Maintenance != null)
             {

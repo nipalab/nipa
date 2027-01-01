@@ -25,14 +25,36 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `Preview` image compare for conflicts and Compare with Last Pushed
   (`NipaImageCompare`, `snapshot` vs `working`, `ImageFiles`), Setup tab
   `.meta` row with Stage N files (`SetupChecker.StagePaths`, `meta-not-staged`)
-  and daemon/plugin/CLI versions (`SetupChecker.VersionText`); locks surface through
+  and daemon/plugin/CLI versions (`SetupChecker.VersionText`), sign-in
+  (`SignInFlow` over `Login`/`LoginSSH`, window `NipaSignIn`: typed fields are
+  `[NonSerialized]`; `NipaSession.SignInRequired` is set by any 401
+  (`SignIn.IsRequired`, not the daemon's own "invalid daemon token") and
+  cleared by a sign-in or a successful `LockStatus`, never derived from
+  `AccountStatus`, which does not know expired sessions or service tokens;
+  background 401s only show the banner, `NipaHost.Run`/`Sync` open the window
+  and retry the operation), detached heads (`HeadNames`; `HeadCommitAsync`
+  resolves a tag, takes a commit head's name as the id and throws on an
+  unknown kind), **Mark as resolved** (`ResolveWorkingAsync`, marker lines as
+  in VS Code) and the externals warning (`OpSummary.Externals`, shown by
+  `NipaHost.Sync` for every Update/switch path); locks surface through
   `AssetModificationProcessor`, overlays, the Inspector header and a Locks
   tab, fed by `LockStatus`/`ProxyLockFile`/`ProxyUnlockFile`/`WatchEvents`) compiled as `netstandard2.1` by
   `plugins/unity/dotnet/Core` and tested there (`make unity-test`, NUnit +
   coverlet, fake daemon over `HttpListener`); `Editor/` holds the thin Unity
   glue (`[VersionControl("Nipa")]` provider with overlays/menus/settings,
   `NipaHost`, `NipaWindow`). Keep Core free of `UnityEngine`/`UnityEditor`
-  and C# 9 compatible.
+  and C# 9 compatible. Every file and folder Unity imports needs a committed
+  `.meta` (git URL and tarball installs are read-only, Unity skips assets
+  without one): run `make unity-meta` after adding files, never change an
+  existing GUID, move a `.meta` with its asset. The `<asmdef name>.globalconfig`
+  files turn off Unity's static cleanup analyzer (UAL0010/UAL0013): the plugin's
+  statics must outlive Play mode. `tests/cmd/unitypkg` holds that
+  helper, the check (`make unity-check`, also on the tarball in
+  `make unity-pack`) and the version check of `make release-unity
+  version=vX.Y.Z`, which tags `unity-vX.Y.Z`;
+  `.github/workflows/unity-release.yml` tests, packs and attaches the `.tgz` and
+  `.sha256` with `--latest=false`. `unity-v*` tags do not match the `v*`
+  workflows or `git describe`.
 - **Godot plugin** (`plugins/godot`, Apache 2.0, design in `docs/GODOT_PLUGIN.md`):
   Godot 4.4+ add-on `addons/nipa` over
   the daemon JSON bridge. `core/` is engine-free C++17 (`daemon` client,

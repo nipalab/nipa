@@ -10,10 +10,10 @@ namespace Nipa.Editor
     {
         static NipaInspectorBar()
         {
-            Editor.finishedDefaultHeaderGUI += Draw;
+            UnityEditor.Editor.finishedDefaultHeaderGUI += Draw;
         }
 
-        static void Draw(Editor editor)
+        static void Draw(UnityEditor.Editor editor)
         {
             var session = NipaHost.Session;
             if (session == null || editor == null || editor.target == null)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Nipa.Editor.Core.Daemon;
+using Nipa.Editor.Core.Status;
 using UnityEditor;
 
 namespace Nipa.Editor
@@ -21,7 +22,7 @@ namespace Nipa.Editor
             var cache = NipaHost.Session?.Cache;
             if (cache == null)
                 return "Nipa";
-            return cache.Head != null ? "tag " + cache.Head.Name : cache.Branch ?? "?";
+            return HeadNames.Describe(cache) ?? "?";
         }
 
         public static void Load(bool force = false)
@@ -81,7 +82,7 @@ namespace Nipa.Editor
             foreach (var t in tags.OrderBy(t => t.Name, StringComparer.Ordinal))
             {
                 var name = t.Name;
-                menu.AddItem(new UnityEngine.GUIContent("Tags/" + name), session.Cache.Head?.Name == name, () => Switch(null, name));
+                menu.AddItem(new UnityEngine.GUIContent("Tags/" + name), HeadNames.IsTag(session.Cache.Head, name), () => Switch(null, name));
             }
             if (branches.Count == 0 && tags.Count == 0)
                 menu.AddDisabledItem(new UnityEngine.GUIContent(loading ? "Loading..." : "No branches"));
@@ -120,7 +121,7 @@ namespace Nipa.Editor
             var session = NipaHost.Session;
             if (session == null || NipaHost.Busy != null || Blocked(session, "New branch"))
                 return;
-            var from = session.Cache.Head != null ? "tag " + session.Cache.Head.Name : session.Cache.Branch;
+            var from = HeadNames.Describe(session.Cache);
             NipaPrompt.Ask("Nipa: New branch", "Create a branch from " + from + " and switch to it.", string.Empty, "Create", false, name =>
                 NipaHost.Run("New branch", (s, _) => s.CreateBranchAsync(name), onSuccess: () =>
                 {

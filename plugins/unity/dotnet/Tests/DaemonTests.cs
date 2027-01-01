@@ -226,6 +226,28 @@ namespace Nipa.Core.Tests
         }
 
         [Test]
+        public async Task CallsGetThroughWhileBothWatchStreamsAreOpen()
+        {
+            fake.On("WatchChanges", new Reply { Lines = new[] { "{\"paths\":[\"a\"]}" }, Hold = true });
+            fake.On("WatchEvents", new Reply { Lines = new[] { "{}" }, Hold = true });
+            fake.On("Status", "{\"branch\":\"main\"}");
+            using var c = new DaemonClient(fake.Endpoint()) { UnaryTimeout = TimeSpan.FromSeconds(3) };
+            await using var changes = c.StreamAsync<WatchChangesRequest, RepoChange>("WatchChanges", new WatchChangesRequest()).GetAsyncEnumerator();
+            await using var events = c.StreamAsync<WatchEventsRequest, RepoActivity>("WatchEvents", new WatchEventsRequest()).GetAsyncEnumerator();
+            Assert.That(await changes.MoveNextAsync());
+            Assert.That(await events.MoveNextAsync());
+
+            var res = await c.CallAsync<StatusRequest, StatusResponse>("Status", new StatusRequest());
+
+            Assert.That(res.Branch, Is.EqualTo("main"));
+            // .NET has no limit of two, so check the one Unity's Mono applies.
+#pragma warning disable SYSLIB0014
+            var point = System.Net.ServicePointManager.FindServicePoint(new Uri("http://127.0.0.1:" + fake.Port));
+#pragma warning restore SYSLIB0014
+            Assert.That(point.ConnectionLimit, Is.GreaterThan(2));
+        }
+
+        [Test]
         public async Task OpsReturnsResultAndReportsEvents()
         {
             fake.On("Push", new Reply { Lines = new[] { "{\"started\":{\"phase\":\"scan\"}}", "{\"progress\":{\"phase\":\"upload\",\"bytes_done\":5}}", "{\"result\":{\"push\":{\"commit_id\":\"abc\"}}}" } });

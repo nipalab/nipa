@@ -87,7 +87,7 @@ func Lint(fsys fs.FS, changes []Change, oldMeta func(string) ([]byte, error)) []
 	}
 	sort.Strings(paths)
 	for _, p := range paths {
-		if assets, ok := l.assetsRoot(p); ok && !ignored(strings.TrimPrefix(p, assets+"/")) {
+		if assets, ok := l.assetsRoot(p); ok && !Ignored(strings.TrimPrefix(p, assets+"/")) {
 			l.check(p, assets)
 		}
 	}
@@ -115,7 +115,9 @@ func (l *linter) assetsRoot(p string) (string, bool) {
 	return "", false
 }
 
-func ignored(rel string) bool {
+// Ignored reports whether Unity skips rel, a slash separated path below an
+// imported folder: hidden names, names ending in "~", "cvs" and .tmp files.
+func Ignored(rel string) bool {
 	for _, part := range strings.Split(rel, "/") {
 		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, "~") || strings.EqualFold(part, "cvs") || strings.EqualFold(path.Ext(part), ".tmp") {
 			return true

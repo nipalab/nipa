@@ -154,8 +154,20 @@ namespace Nipa.Core.Tests
             Assert.That(w[4], Is.EqualTo("s.unity: broken reference to abc"));
             Assert.That(w[5], Is.EqualTo("u0: no longer used by anything"));
             Assert.That(w, Does.Contain("2 more file(s) no longer used by anything"));
-            Assert.That(w, Does.Contain("The reference scan stopped early; some references were not checked."));
             Assert.That(w.Last(), Is.EqualTo("budget file invalid"));
+        }
+
+        [Test]
+        public void SkippedFilesAreANoteNotAWarning()
+        {
+            var plan = new PushPlanResponse { AssetImpact = new AssetImpact { Scanned = 352, Truncated = true } };
+            Assert.That(PushChecks.Warnings(plan), Is.Empty);
+            Assert.That(PushChecks.Skipped(plan), Does.StartWith("Checked 352 asset files"));
+
+            plan.AssetImpact.Truncated = false;
+            Assert.That(PushChecks.Skipped(plan), Is.Null);
+            Assert.That(PushChecks.Skipped(new PushPlanResponse()), Is.Null);
+            Assert.That(PushChecks.Skipped(null), Is.Null);
         }
     }
 

@@ -64,12 +64,19 @@ namespace Nipa.Editor
             var session = NipaHost.Session;
             string status;
             if (session != null)
-                status = "Connected to " + session.Repo?.Url + " (" + session.Cache.Branch + ")";
+                status = "Connected to " + session.Repo?.Url + " (" + HeadNames.Describe(session.Cache) + ")";
             else if (NipaHost.Connecting)
                 status = "Connecting to the nipa daemon...";
             else
                 status = NipaHost.Error ?? "Not connected";
             EditorGUILayout.HelpBox(status, session != null ? MessageType.Info : MessageType.Warning);
+
+            if (session != null)
+            {
+                EditorGUILayout.HelpBox(session.AccountText, session.SignInRequired ? MessageType.Warning : MessageType.None);
+                if (GUILayout.Button("Sign in..."))
+                    NipaSignIn.Open();
+            }
 
             EditorGUI.BeginChangeCheck();
             var binary = EditorGUILayout.TextField(

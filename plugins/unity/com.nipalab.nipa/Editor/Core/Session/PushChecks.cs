@@ -24,10 +24,18 @@ namespace Nipa.Editor.Core.Session
                 result.Add(u + ": no longer used by anything");
             if (unused.Count > MaxUnused)
                 result.Add((unused.Count - MaxUnused) + " more file(s) no longer used by anything");
-            if (impact != null && impact.Truncated)
-                result.Add("The reference scan stopped early; some references were not checked.");
             result.AddRange((plan.Warnings ?? new List<string>()).Where(w => !string.IsNullOrWhiteSpace(w)));
             return result;
+        }
+
+        // A note, not a warning: a project with one oversized scene would
+        // otherwise be asked to confirm every push.
+        public static string Skipped(PushPlanResponse plan)
+        {
+            var impact = plan?.AssetImpact;
+            if (impact == null || !impact.Truncated)
+                return null;
+            return "Checked " + impact.Scanned + " asset files for broken references. Some were skipped, usually because they are over 8 MB.";
         }
 
         static string Violation(AssetViolation v)

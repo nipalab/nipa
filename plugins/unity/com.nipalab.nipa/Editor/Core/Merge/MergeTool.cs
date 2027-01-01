@@ -16,6 +16,13 @@ namespace Nipa.Editor.Core.Merge
         Resolved,
     }
 
+    public enum WorkingState
+    {
+        Ready,
+        Markers,
+        Missing,
+    }
+
     public interface IMergeProcess
     {
         Task<int> RunAsync(string exe, IReadOnlyList<string> args, CancellationToken ct);
@@ -97,6 +104,33 @@ namespace Nipa.Editor.Core.Merge
                     return true;
             }
             return false;
+        }
+
+        // Whether the file on disk can stand as the resolution. A lone =======
+        // is ordinary text once the <<<<<<< and >>>>>>> lines are gone.
+        public static WorkingState CheckWorking(string file, bool binary)
+        {
+            if (!File.Exists(file))
+                return WorkingState.Missing;
+            if (binary)
+                return WorkingState.Ready;
+            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(stream, Encoding.UTF8))
+            {
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    if (IsOuterMarker(line, "<<<<<<<") || IsOuterMarker(line, ">>>>>>>"))
+                        return WorkingState.Markers;
+                }
+            }
+            return WorkingState.Ready;
+        }
+
+        static bool IsOuterMarker(string line, string marker)
+        {
+            return line.StartsWith(marker, StringComparison.Ordinal)
+                && (line.Length == marker.Length || char.IsWhiteSpace(line[marker.Length]));
         }
 
         public static ConflictAction Classify(string kind, bool binary, bool resolved, string path)

@@ -16,6 +16,11 @@ namespace Nipa.Editor.Core.Daemon
     {
         public const string TokenHeader = "x-nipa-daemon-token";
 
+        // Unity's Mono allows two connections per host by default, and the
+        // WatchChanges and WatchEvents streams hold both for the whole session,
+        // so every other call would wait until it times out.
+        const int ConnectionLimit = 16;
+
         public static readonly JsonSerializerSettings JsonSettings = new JsonSerializerSettings
         {
             ContractResolver = new DefaultContractResolver { NamingStrategy = new SnakeCaseNamingStrategy() },
@@ -109,6 +114,10 @@ namespace Nipa.Editor.Core.Daemon
                     JsonConvert.SerializeObject(request, JsonSettings), Encoding.UTF8, "application/json"),
             };
             msg.Headers.TryAddWithoutValidation(TokenHeader, token);
+            // Set per request: an idle ServicePoint is dropped and comes back
+            // with the default. HttpClientHandler.MaxConnectionsPerServer
+            // throws NotImplementedException on Unity's Mono.
+            ServicePointManager.FindServicePoint(msg.RequestUri).ConnectionLimit = ConnectionLimit;
             return msg;
         }
 

@@ -88,6 +88,20 @@ namespace Nipa.Editor.Tests
         }
 
         [Test]
+        public void SignInWindowKeepsNothingTyped()
+        {
+            var type = EditorType("NipaSignIn");
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            foreach (var name in new[] { "email", "password", "code", "keyPath", "passphrase", "flow" })
+                Assert.That(type.GetField(name, flags).IsNotSerialized, Is.True, name);
+            var w = (EditorWindow)ScriptableObject.CreateInstance(type);
+            type.GetField("password", flags).SetValue(w, "x");
+            type.GetMethod("OnDisable", flags).Invoke(w, null);
+            Assert.That(type.GetField("password", flags).GetValue(w), Is.Empty);
+            Object.DestroyImmediate(w);
+        }
+
+        [Test]
         public void MaintenanceGateAllowsWithoutSession()
         {
             var host = EditorType("NipaHost");
@@ -103,16 +117,27 @@ namespace Nipa.Editor.Tests
             return m.Invoke(null, args);
         }
 
+        // Unity looks the callbacks up like this and drops one that is overloaded
+        // or has other parameters.
+        [TestCase("IsOpenForEdit", typeof(string), typeof(string))]
+        [TestCase("MakeEditable", typeof(string[]), typeof(string), typeof(System.Collections.Generic.List<string>))]
+        [TestCase("CanOpenForEdit", typeof(string[]), typeof(System.Collections.Generic.List<string>), typeof(StatusQueryOptions))]
+        public void UnityFindsAssetProcessorCallback(string method, params System.Type[] parameters)
+        {
+            var m = typeof(NipaAssetProcessor).GetMethod(method, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            Assert.That(m, Is.Not.Null);
+            Assert.That(m.ReturnType, Is.EqualTo(typeof(bool)));
+            Assert.That(m.GetParameters().Select(p => p.ParameterType.IsByRef ? p.ParameterType.GetElementType() : p.ParameterType), Is.EqualTo(parameters));
+        }
+
         [Test]
         public void AssetProcessorAllowsEverythingWithoutSession()
         {
             var args = new object[] { "Assets/a.prefab", null };
             Assert.That((bool)Call("IsOpenForEdit", args), Is.True);
-            Assert.That((bool)Call("MakeEditable", new object[] { new[] { "Assets/a.prefab" } }), Is.True);
             var notEditable = new System.Collections.Generic.List<string>();
             Assert.That((bool)Call("MakeEditable", new object[] { new[] { "Assets/a.prefab" }, "", notEditable }), Is.True);
             Assert.That((bool)Call("CanOpenForEdit", new object[] { new[] { "Assets/a.prefab" }, notEditable, StatusQueryOptions.UseCachedIfPossible }), Is.True);
-            Assert.That((bool)Call("IsOpenForEdit", new object[] { "Assets/a.prefab", null, StatusQueryOptions.UseCachedIfPossible }), Is.True);
             Assert.That(notEditable, Is.Empty);
             var paths = new[] { "Assets/a.prefab" };
             Assert.That((string[])Call("OnWillSaveAssets", new object[] { paths }), Is.EqualTo(paths));
