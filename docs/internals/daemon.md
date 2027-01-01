@@ -31,7 +31,11 @@ configured branch and the detached `head` marker); `RestoreLines`
 `diff.RestoreLines`) recomputes the diff with the same budget and no
 whitespace options as `DiffFiles`, so its line numbers match, and refuses when
 the working file's hash is not the one sent or the file is saved meanwhile; the
-replaced content stays in `repo.lineUndo` for `UndoRestoreLines`; `IgnorePaths`
+replaced content stays in `repo.lineUndo` for `UndoRestoreLines`; `RestoreProperty`
+shares all of that and edits through `preview.RestoreProperty`, which swaps the
+original text of the property (never the displayed value), refuses what cannot
+go back alone (shared lines, a container that is gone, references to removed
+objects, lists of scene objects) and re-parses its result; `IgnorePaths`
 (`daemon/ignore.go`, exclusive slot) validates every target with
 `ignore.RuleFor` before writing, then appends the anchored rules with
 `ignore.AppendRules` (`.nipaignore`) or `ignore.AppendLocalRules`

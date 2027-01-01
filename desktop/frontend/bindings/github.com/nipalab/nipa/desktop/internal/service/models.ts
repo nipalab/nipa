@@ -947,8 +947,8 @@ export interface LineSelection {
 }
 
 /**
- * LinesDiscarded is the outcome of DiscardLines; UndoID goes to
- * UndoDiscardLines.
+ * LinesDiscarded is the outcome of DiscardLines and DiscardProperty; UndoID
+ * goes to UndoDiscardLines.
  */
 export interface LinesDiscarded {
     "changes": Changes;
@@ -1312,6 +1312,22 @@ export interface PropChange {
     "key": string;
     "old": string;
     "new": string;
+
+    /**
+     * Restorable is set when DiscardProperty can put this one back.
+     */
+    "restorable"?: boolean;
+}
+
+/**
+ * PropertySelection names one property of an object in a file's SceneCompare;
+ * Hash is as in LineSelection.
+ */
+export interface PropertySelection {
+    "path": string;
+    "hash": string;
+    "object": string;
+    "property": string;
 }
 
 /**

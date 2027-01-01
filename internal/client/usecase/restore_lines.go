@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
+	"github.com/nipalab/nipa/internal/assetdiff"
 	"github.com/nipalab/nipa/internal/chunker"
 	"github.com/nipalab/nipa/internal/client/domain"
 	"github.com/nipalab/nipa/internal/diff"
 	serverDomain "github.com/nipalab/nipa/internal/domain"
+	"github.com/nipalab/nipa/internal/preview"
 )
 
 // LineSelection names changed lines of one modified text file by the line
@@ -23,7 +26,8 @@ type LineSelection struct {
 	NewLines []int // added lines to drop
 }
 
-// LineUndo is what UndoRestoreLines needs to take back one RestoreLines: the
+// LineUndo is what UndoRestoreLines needs to take back one RestoreLines or
+// RestoreProperty: the
 // content it replaced and the hash of the content it wrote.
 type LineUndo struct {
 	Path     string
@@ -31,41 +35,88 @@ type LineUndo struct {
 	Previous []byte
 }
 
+// PropertySelection names one property of one object of a modified Unity or
+// Godot text file, by the ids and keys of its scene comparison.
+type PropertySelection struct {
+	Path     string
+	Hash     string // see LineSelection
+	Object   string
+	Property string
+}
+
 // RestoreLines discards the selected changed lines of one file and keeps its
 // other changes. Like Restore it refuses a file with staged changes.
-func (w *WorkingCopy) RestoreLines(ctx context.Context, sel LineSelection) (undo *LineUndo, err error) {
+func (w *WorkingCopy) RestoreLines(ctx context.Context, sel LineSelection) (*LineUndo, error) {
+	return w.restorePart(ctx, sel.Path, sel.Hash, func(old, current []byte) ([]byte, error) {
+		next, err := diff.RestoreLines(old, current, sel.OldLines, sel.NewLines, diff.DefaultBudget)
+		if errors.Is(err, diff.ErrTooLarge) {
+			return nil, tooLargeForLines(sel.Path)
+		}
+		return next, userError(err)
+	})
+}
+
+// RestoreProperty puts one property of a scene object back to its last synced
+// value and keeps every other change of the file. It is undone like
+// RestoreLines.
+func (w *WorkingCopy) RestoreProperty(ctx context.Context, sel PropertySelection) (*LineUndo, error) {
+	return w.restorePart(ctx, sel.Path, sel.Hash, func(old, current []byte) ([]byte, error) {
+		var scenes [2]*preview.Scene
+		for i, data := range [][]byte{old, current} {
+			var err error
+			if assetdiff.SceneEngine(sel.Path) == "godot" {
+				scenes[i], err = preview.ParseGodotResource(data)
+			} else {
+				scenes[i], err = preview.ParseUnityYAML(data, nil)
+			}
+			if err != nil {
+				return nil, userError(err)
+			}
+		}
+		next, err := preview.RestoreProperty(scenes[0], scenes[1], sel.Object, sel.Property)
+		return next, userError(err)
+	})
+}
+
+func userError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return domain.NewUserError(strings.TrimPrefix(err.Error(), "preview: "))
+}
+
+// restorePart writes what restore makes of the synced and the current
+// content of one text file, if the current one still has the given hash.
+func (w *WorkingCopy) restorePart(ctx context.Context, path, wantHash string, restore func(old, current []byte) ([]byte, error)) (undo *LineUndo, err error) {
 	cached := false
 	defer func() {
 		if cached {
 			pruneAfterSuccess(w.localRepo, err)
 		}
 	}()
-	err = w.editLines(sel.Path, func(f domain.SnapshotFile, current []byte, hash serverDomain.Hash) ([]byte, error) {
-		if hash.String() != sel.Hash {
-			return nil, changedSinceError(sel.Path)
+	err = w.editLines(path, func(f domain.SnapshotFile, current []byte, hash serverDomain.Hash) ([]byte, error) {
+		if hash.String() != wantHash {
+			return nil, changedSinceError(path)
 		}
 		if chunker.IsBinary(current) {
-			return nil, domain.NewUserError(fmt.Sprintf("%s is not a text file", sel.Path))
+			return nil, domain.NewUserError(fmt.Sprintf("%s is not a text file", path))
 		}
 		if f.SizeBytes > int64(diff.DefaultBudget.MaxBytes) {
-			return nil, tooLargeForLines(sel.Path)
+			return nil, tooLargeForLines(path)
 		}
 		old, err := w.snapshotContent(ctx, f, &cached)
 		if err != nil {
 			return nil, err
 		}
-		next, err := diff.RestoreLines(old, current, sel.OldLines, sel.NewLines, diff.DefaultBudget)
-		switch {
-		case errors.Is(err, diff.ErrTooLarge):
-			return nil, tooLargeForLines(sel.Path)
-		case err != nil:
-			return nil, domain.NewUserError(err.Error())
+		next, err := restore(old, current)
+		if err != nil {
+			return nil, err
 		}
 		nextHash, _, _, err := chunkFile(f.Path, next, storedEncoding(f.Encoding))
 		if err != nil {
 			return nil, err
 		}
-		undo = &LineUndo{Path: sel.Path, Hash: nextHash, Previous: current}
+		undo = &LineUndo{Path: path, Hash: nextHash, Previous: current}
 		return next, nil
 	})
 	if err != nil {
@@ -106,7 +157,7 @@ func (w *WorkingCopy) editLines(path string, edit func(f domain.SnapshotFile, cu
 		return err
 	}
 	if staged[p] {
-		return domain.NewUserError(fmt.Sprintf("cannot restore lines of %q with staged changes; unstage it first", disk))
+		return domain.NewUserError(fmt.Sprintf("cannot restore part of %q with staged changes; unstage it first", disk))
 	}
 	tracked, _, err := w.restoreSelection([]string{p})
 	if err != nil {
@@ -185,5 +236,5 @@ func changedSinceError(path string) error {
 }
 
 func tooLargeForLines(path string) error {
-	return domain.NewUserError(fmt.Sprintf("%s is too large to restore by line", path))
+	return domain.NewUserError(fmt.Sprintf("%s is too large to restore in part", path))
 }

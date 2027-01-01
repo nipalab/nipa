@@ -14,6 +14,8 @@ const api = vi.hoisted(() => ({
   unstage: vi.fn(),
   discard: vi.fn(),
   discardLines: vi.fn(),
+  discardProperty: vi.fn(),
+  sceneDiff: vi.fn(),
   undoDiscardLines: vi.fn(),
   ignorePaths: vi.fn(),
   fileDiff: vi.fn(),
@@ -565,6 +567,30 @@ describe("Changes view", () => {
       act(() => notify.mock.lastCall![2].run());
       await waitFor(() => expect(notify).toHaveBeenLastCalledWith("The changes in src/player.go are back", "success"));
       expect(api.undoDiscardLines).toHaveBeenCalledWith("/work/game", "u1");
+    });
+
+    it("discards one property of a scene object", async () => {
+      const path = "Level.unity";
+      const scene = changeSet({ staged: [], unstaged: [{ path, status: "modified", kind: "scene" }] });
+      const side = { path, mode: 420, size: 10, binary: false, hash: "cc" };
+      api.changes.mockResolvedValue(scene);
+      api.fileDiff.mockResolvedValue({ ...textDiff, path, kind: "scene", old: side, new: side });
+      api.sceneDiff.mockResolvedValue({
+        engine: "unity",
+        objects: [{ id: "7", path: "Hero", type: "GameObject", parent: "" }],
+        changes: [{ status: "changed", id: "7", path: "Hero", type: "GameObject", props: [{ key: "speed", old: "5", new: "50", restorable: true }] }],
+        added: 0,
+        removed: 0,
+        changed: 1,
+        refs: [],
+      });
+      api.discardProperty.mockResolvedValue({ changes: scene, undoId: "u2" });
+      view();
+      const discard = await screen.findByRole("button", { name: "Discard the change to speed of Hero" });
+      await waitFor(() => expect(discard).toBeEnabled());
+      await userEvent.click(discard);
+      expect(api.discardProperty).toHaveBeenCalledWith("/work/game", { path, hash: "cc", object: "7", property: "speed" });
+      await waitFor(() => expect(notify).toHaveBeenCalledWith("Discarded part of the changes in Level.unity", "success", expect.objectContaining({ label: "Undo" })));
     });
 
     it("reads the diff again when the file changed meanwhile", async () => {

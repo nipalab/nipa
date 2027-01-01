@@ -125,3 +125,35 @@ func TestChangesWithRealDaemon(t *testing.T) {
 	_, err = svc.Push(ctx, root, "m")
 	require.Error(t, err, "a daemon without runners cannot push")
 }
+
+func TestDiscardPropertyWithRealDaemon(t *testing.T) {
+	scene := func(speed, lives string) string {
+		return "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &7\nMonoBehaviour:\n  m_Name: Hero\n  speed: " + speed + "\n  lives: " + lives + "\n"
+	}
+	root := seedClone(t, "Hero.asset", scene("5", "3"))
+	svc := newRealService(startRealDaemon(t))
+	defer func() { _ = svc.ServiceShutdown() }()
+	path := filepath.Join(root, "Hero.asset")
+	require.NoError(t, os.WriteFile(path, []byte(scene("50", "4")), 0o644))
+	content := func() string {
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		return string(data)
+	}
+
+	diff, err := svc.FileDiff(ctx, root, "Hero.asset")
+	require.NoError(t, err)
+	compare, err := svc.SceneDiff(ctx, root, &ImageRef{Source: "snapshot", Path: "Hero.asset"}, &ImageRef{Source: "working", Path: "Hero.asset"})
+	require.NoError(t, err)
+	require.Len(t, compare.Changes, 1)
+	require.Equal(t, []PropChange{{Key: "lives", Old: "3", New: "4", Restorable: true}, {Key: "speed", Old: "5", New: "50", Restorable: true}}, compare.Changes[0].Props)
+
+	out, err := svc.DiscardProperty(ctx, root, PropertySelection{Path: "Hero.asset", Hash: diff.New.Hash, Object: compare.Changes[0].ID, Property: "speed"})
+	require.NoError(t, err)
+	require.Len(t, out.Changes.Unstaged, 1)
+	require.Equal(t, scene("5", "4"), content(), "only the speed goes back")
+
+	_, err = svc.UndoDiscardLines(ctx, root, out.UndoID)
+	require.NoError(t, err)
+	require.Equal(t, scene("50", "4"), content())
+}

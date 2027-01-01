@@ -936,6 +936,7 @@
   "textDiff.discardThisChange": "放弃此更改",
   "textDiff.discardThisBlock": "放弃此更改块",
   "textDiff.discardThisLine": "仅放弃此行",
+  "sceneDiff.discardProperty": "放弃对 {{path}} 的 {{key}} 的更改",
   "videoDiff.theVideoCouldNotBe": "无法读取视频：{{value}}",
   "videoDiff.thereIsNoPreviewFor": "此视频没有预览。",
   "videoDiff.text": "{{label}}:{{statsError}}",

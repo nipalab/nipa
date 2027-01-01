@@ -29,11 +29,11 @@ func TestDiffScenes_UnityLevel(t *testing.T) {
 	assert.Equal(t, "moved", camera.Status)
 	assert.Equal(t, []PropChange{{Key: "parent", Old: "Player", New: "(root)"}}, camera.Props)
 
-	assert.Equal(t, []PropChange{{Key: "m_Name", Old: "Player", New: "Hero"}}, changeByID(t, d, "100").Props)
+	assert.Equal(t, []PropChange{{Key: "m_Name", Old: "Player", New: "Hero", Restorable: true}}, changeByID(t, d, "100").Props)
 	assert.Equal(t, []PropChange{
-		{Key: "speed", Old: "5", New: "7.5"},
-		{Key: "target", New: "Camera"},
-		{Key: "weapon", Old: "Assets/Data/Sword.asset", New: "guid:bb11bb22cc33dd44ee55ff6677889900"},
+		{Key: "speed", Old: "5", New: "7.5", Restorable: true},
+		{Key: "target", New: "Camera", Restorable: true},
+		{Key: "weapon", Old: "Assets/Data/Sword.asset", New: "guid:bb11bb22cc33dd44ee55ff6677889900", Restorable: true},
 	}, changeByID(t, d, "102").Props)
 
 	removed := changeByID(t, d, "300")
@@ -67,9 +67,9 @@ func TestDiffScenes_Material(t *testing.T) {
 	c := d.Changes[0]
 	assert.Equal(t, "changed", c.Status)
 	assert.Equal(t, []PropChange{
-		{Key: "m_SavedProperties.m_Colors._Color", Old: "{r: 1, g: 1, b: 1, a: 1}", New: "{r: 1, g: 0.25, b: 0.25, a: 1}"},
-		{Key: "m_SavedProperties.m_Floats._Cutoff", New: "0.5"},
-		{Key: "m_SavedProperties.m_TexEnvs._BumpMap.m_Texture", Old: "None", New: "guid:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f"},
+		{Key: "m_SavedProperties.m_Colors._Color", Old: "{r: 1, g: 1, b: 1, a: 1}", New: "{r: 1, g: 0.25, b: 0.25, a: 1}", Restorable: true},
+		{Key: "m_SavedProperties.m_Floats._Cutoff", New: "0.5", Restorable: true},
+		{Key: "m_SavedProperties.m_TexEnvs._BumpMap.m_Texture", Old: "None", New: "guid:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f", Restorable: true},
 	}, c.Props)
 }
 

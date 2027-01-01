@@ -21,6 +21,7 @@ type godotParser struct {
 	next  map[string]int
 	props int
 	scene *Scene
+	src   *godotSource
 }
 
 // ParseGodotResource reads a Godot text scene or resource (.tscn, .tres) or
@@ -30,11 +31,18 @@ func ParseGodotResource(data []byte) (*Scene, error) {
 	if bytes.HasPrefix(data, []byte("RSRC")) || bytes.HasPrefix(data, []byte("RSCC")) {
 		return nil, fmt.Errorf("%w: binary Godot resource, save it as .tscn or .tres", ErrUnsupported)
 	}
-	f, err := godotres.Parse(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}))
+	bom := len(data)
+	text := bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	bom -= len(text)
+	f, err := godotres.Parse(text)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errScene, strings.TrimPrefix(err.Error(), "godotres: "))
 	}
 	p := &godotParser{ext: map[string]string{}, sub: map[string]string{}, refs: map[string]bool{}, ids: map[string]bool{}, next: map[string]int{}, scene: &Scene{Engine: "godot", Objects: []SceneObject{}}}
+	if bom == 0 { // the positions of the properties are those in data
+		p.src = &godotSource{data: data, p: p, objects: map[string]godotText{}}
+		p.scene.source = p.src
+	}
 	for _, s := range f.Sections {
 		switch s.Kind {
 		case "ext_resource":
@@ -51,7 +59,7 @@ func ParseGodotResource(data []byte) (*Scene, error) {
 		}
 	}
 	if len(f.Props) > 0 {
-		if err := p.add("global", "(global)", "section", "", nil, f.Props); err != nil {
+		if err := p.add("global", "(global)", "section", "", nil, godotText{props: f.Props}); err != nil {
 			return nil, err
 		}
 	}
@@ -62,23 +70,23 @@ func ParseGodotResource(data []byte) (*Scene, error) {
 		case "ext_resource":
 		case "sub_resource":
 			ref := p.sub[s.Value("id")]
-			err = p.add(ref, ref, s.Value("type"), "", nil, s.Props)
+			err = p.add(ref, ref, s.Value("type"), "", nil, textOf(s))
 		case "node":
 			err = p.node(s, &root)
 		case "connection":
 			err = p.connection(s, root)
 		case "editable":
 			path := s.Value("path")
-			err = p.add("editable:"+path, "editable "+path, "editable", "", nil, nil)
+			err = p.add("editable:"+path, "editable "+path, "editable", "", nil, textOf(s))
 		case "resource":
 			typ := "Resource"
 			if f.Header != nil && f.Header.Value("type") != "" {
 				typ = f.Header.Value("type")
 			}
-			err = p.add("resource", typ, typ, "", nil, s.Props)
+			err = p.add("resource", typ, typ, "", nil, textOf(s))
 		default:
 			id := s.Identity()
-			err = p.add("section:"+id, "["+clip(id)+"]", "section", "", nil, s.Props)
+			err = p.add("section:"+id, "["+clip(id)+"]", "section", "", nil, textOf(s))
 		}
 		if err != nil {
 			return nil, err
@@ -119,7 +127,7 @@ func (p *godotParser) node(s *godotres.Section, root *string) error {
 			attrs[a.Key] = a.Raw
 		}
 	}
-	return p.add(id, path, typ, parentID, attrs, s.Props)
+	return p.add(id, path, typ, parentID, attrs, textOf(s))
 }
 
 func (p *godotParser) connection(s *godotres.Section, root string) error {
@@ -134,10 +142,12 @@ func (p *godotParser) connection(s *godotres.Section, root string) error {
 			attrs[a.Key] = a.Raw
 		}
 	}
-	return p.add("connection:"+s.Identity(), clip(label), "connection", "", attrs, nil)
+	return p.add("connection:"+s.Identity(), clip(label), "connection", "", attrs, textOf(s))
 }
 
-func (p *godotParser) add(id, path, typ, parent string, attrs map[string]string, props []godotres.Prop) error {
+func textOf(s *godotres.Section) godotText { return godotText{head: s.HeaderEnd(), props: s.Props} }
+
+func (p *godotParser) add(id, path, typ, parent string, attrs map[string]string, text godotText) error {
 	if len(p.scene.Objects) >= MaxSceneObjects {
 		return fmt.Errorf("%w: more than %d objects", errSceneTooLarge, MaxSceneObjects)
 	}
@@ -149,16 +159,19 @@ func (p *godotParser) add(id, path, typ, parent string, attrs map[string]string,
 		p.next[base] = n + 1
 	}
 	p.ids[id] = true
-	obj := SceneObject{ID: id, Path: path, Type: clip(typ), Parent: parent, Props: make(map[string]string, len(attrs)+len(props))}
+	obj := SceneObject{ID: id, Path: path, Type: clip(typ), Parent: parent, Props: make(map[string]string, len(attrs)+len(text.props))}
 	for k, v := range attrs {
 		if err := p.set(obj.Props, k, p.render(v)); err != nil {
 			return err
 		}
 	}
-	for _, pr := range props {
+	for _, pr := range text.props {
 		if err := p.set(obj.Props, pr.Key, p.render(pr.Raw)); err != nil {
 			return err
 		}
+	}
+	if p.src != nil {
+		p.src.objects[id] = text
 	}
 	p.scene.Objects = append(p.scene.Objects, obj)
 	return nil

@@ -162,8 +162,17 @@ type LineSelection struct {
 	NewLines []int32 `json:"newLines"` // added lines to drop
 }
 
-// LinesDiscarded is the outcome of DiscardLines; UndoID goes to
-// UndoDiscardLines.
+// PropertySelection names one property of an object in a file's SceneCompare;
+// Hash is as in LineSelection.
+type PropertySelection struct {
+	Path     string `json:"path"`
+	Hash     string `json:"hash"`
+	Object   string `json:"object"`
+	Property string `json:"property"`
+}
+
+// LinesDiscarded is the outcome of DiscardLines and DiscardProperty; UndoID
+// goes to UndoDiscardLines.
 type LinesDiscarded struct {
 	Changes Changes `json:"changes"`
 	UndoID  string  `json:"undoId"`
@@ -172,9 +181,23 @@ type LinesDiscarded struct {
 // DiscardLines discards the selected changed lines of one file and keeps its
 // other changes.
 func (s *Service) DiscardLines(ctx context.Context, root string, sel LineSelection) (LinesDiscarded, error) {
+	return s.discardPart(ctx, root, func(c daemonpb.NipaDaemonClient) (*daemonpb.RestoreLinesResponse, error) {
+		return c.RestoreLines(ctx, &daemonpb.RestoreLinesRequest{Root: root, Path: sel.Path, Hash: sel.Hash, OldLines: sel.OldLines, NewLines: sel.NewLines})
+	})
+}
+
+// DiscardProperty puts one property of a scene object back to its last synced
+// value and keeps the file's other changes.
+func (s *Service) DiscardProperty(ctx context.Context, root string, sel PropertySelection) (LinesDiscarded, error) {
+	return s.discardPart(ctx, root, func(c daemonpb.NipaDaemonClient) (*daemonpb.RestoreLinesResponse, error) {
+		return c.RestoreProperty(ctx, &daemonpb.RestorePropertyRequest{Root: root, Path: sel.Path, Hash: sel.Hash, Object: sel.Object, Property: sel.Property})
+	})
+}
+
+func (s *Service) discardPart(ctx context.Context, root string, call func(daemonpb.NipaDaemonClient) (*daemonpb.RestoreLinesResponse, error)) (LinesDiscarded, error) {
 	var undoID string
 	changes, err := s.statusCall(ctx, root, func(c daemonpb.NipaDaemonClient) (*daemonpb.StatusResponse, error) {
-		resp, err := c.RestoreLines(ctx, &daemonpb.RestoreLinesRequest{Root: root, Path: sel.Path, Hash: sel.Hash, OldLines: sel.OldLines, NewLines: sel.NewLines})
+		resp, err := call(c)
 		undoID = resp.GetUndoId()
 		return resp.GetStatus(), err
 	})
@@ -184,8 +207,8 @@ func (s *Service) DiscardLines(ctx context.Context, root string, sel LineSelecti
 	return LinesDiscarded{Changes: changes, UndoID: undoID}, nil
 }
 
-// UndoDiscardLines takes back the last DiscardLines of a clone, unless the
-// file changed since.
+// UndoDiscardLines takes back the last DiscardLines or DiscardProperty of a
+// clone, unless the file changed since.
 func (s *Service) UndoDiscardLines(ctx context.Context, root, undoID string) (Changes, error) {
 	return s.statusCall(ctx, root, func(c daemonpb.NipaDaemonClient) (*daemonpb.StatusResponse, error) {
 		return c.UndoRestoreLines(ctx, &daemonpb.UndoRestoreLinesRequest{Root: root, UndoId: undoID})

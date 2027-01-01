@@ -10,7 +10,7 @@ import { MetaDiff, Notice } from "@/components/changes/Notices";
 import { SceneDiff } from "@/components/changes/SceneDiff";
 import { SvgDiff } from "@/components/changes/SvgDiff";
 import { TableDiff } from "@/components/changes/TableDiff";
-import { TextDiff, type DiffLayout, type DiscardLines, type LineComments, type LineTools } from "@/components/changes/TextDiff";
+import { TextDiff, type DiffLayout, type DiscardPart, type LineComments, type LineTools } from "@/components/changes/TextDiff";
 import { VideoDiff } from "@/components/changes/VideoDiff";
 import { useTextTools } from "@/hooks/useTextTools";
 import { describeEndingsChange } from "@/lib/endingReport";
@@ -60,7 +60,7 @@ type DiffViewerProps = {
   onLayout: (layout: DiffLayout) => void;
   comments?: LineComments;
   // discard is set for working changes that can be discarded in part.
-  discard?: DiscardLines;
+  discard?: DiscardPart;
 };
 
 export function DiffViewer({ root, diff, layout, onLayout, comments, discard }: DiffViewerProps) {

@@ -936,6 +936,7 @@
   "textDiff.discardThisChange": "Buang perubahan ini",
   "textDiff.discardThisBlock": "Buang blok perubahan ini",
   "textDiff.discardThisLine": "Buang hanya baris ini",
+  "sceneDiff.discardProperty": "Buang perubahan {{key}} pada {{path}}",
   "videoDiff.theVideoCouldNotBe": "Video tidak dapat dibaca: {{value}}",
   "videoDiff.thereIsNoPreviewFor": "Tidak ada pratinjau untuk video ini.",
   "videoDiff.text": "{{label}}: {{statsError}}",

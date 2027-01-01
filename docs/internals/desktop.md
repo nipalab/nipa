@@ -66,6 +66,8 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   hands it to the text viewers as `LineTools.discard`; `lib/diff.ts`
   `discardables` decides per line between block and single line, the latter
   only where removed and added lines pair up; Undo is a `ToastAction`),
+  one scene property via `DiscardProperty` (daemon `RestoreProperty`; the button
+  shows where `preview.PropChange.Restorable` is set),
   Unity `.meta` warnings via `MetaWarnings` (`internal/unitymeta`),
   warn-only pre-push checks via `PushChecks` (daemon `PushPlan`; the
   collapsible "Checks" block above Push in `CommitBox`, budget violations

@@ -169,3 +169,39 @@ func TestWorkingCopy_RestoreLines_BinaryAndLarge(t *testing.T) {
 	_, err = wc.RestoreLines(ctx, LineSelection{Path: "conf/a.txt", Hash: hash, OldLines: []int{1}})
 	require.ErrorContains(t, err, "too large")
 }
+
+func TestWorkingCopy_RestoreProperty(t *testing.T) {
+	ctx := context.Background()
+	unity := func(body string) string {
+		return "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &1\nMonoBehaviour:\n" + body
+	}
+	godot := func(body string) string { return "[gd_resource type=\"Resource\" format=3]\n\n[resource]\n" + body }
+	for _, tc := range []struct{ path, object, key, old, cur, want string }{
+		{"Main.prefab", "1", "speed", unity("  speed: 5\n  lives: 3\n"), unity("  speed: 50\n  lives: 4\n"), unity("  speed: 5\n  lives: 4\n")},
+		{"main.tres", "resource", "speed", godot("speed = 5\nlives = 3\n"), godot("speed = 50\nlives = 4\n"), godot("speed = 5\nlives = 4\n")},
+	} {
+		root := t.TempDir()
+		writeRepoFile(t, root, tc.path, tc.cur)
+		snap, stored := snapshotFileWithContent(t, tc.path, tc.old, chunker.EncodingRaw)
+		wc := newWorkingCopy(t, &stubLocalRepo{snapshot: &domain.Snapshot{Files: []domain.SnapshotFile{snap}}, storedChunks: stored}, root)
+		hash, err := hashWorkingPath(root, tc.path, chunker.EncodingRaw)
+		require.NoError(t, err)
+		sel := PropertySelection{Path: tc.path, Hash: hash.String(), Object: tc.object, Property: "nope"}
+
+		_, err = wc.RestoreProperty(ctx, sel)
+		requireErrCode(t, err, 400)
+		sel.Property = tc.key
+		undo, err := wc.RestoreProperty(ctx, sel)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, string(readRepoFile(t, root, tc.path)))
+		_, err = wc.RestoreProperty(ctx, sel)
+		requireErrCode(t, err, 409)
+		require.NoError(t, wc.UndoRestoreLines(ctx, *undo))
+		require.Equal(t, tc.cur, string(readRepoFile(t, root, tc.path)))
+	}
+
+	wc, _, _, hash := linesRepo(t, linesOld, linesNew, chunker.EncodingRaw)
+	_, err := wc.RestoreProperty(ctx, PropertySelection{Path: "conf/a.txt", Hash: hash, Object: "1", Property: "speed"})
+	requireErrCode(t, err, 400)
+	require.NotContains(t, err.Error(), "preview:")
+}

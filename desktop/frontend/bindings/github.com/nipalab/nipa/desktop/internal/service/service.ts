@@ -300,6 +300,14 @@ export function DiscardLines(root: string, sel: $models.LineSelection): $Cancell
 }
 
 /**
+ * DiscardProperty puts one property of a scene object back to its last synced
+ * value and keeps the file's other changes.
+ */
+export function DiscardProperty(root: string, sel: $models.PropertySelection): $CancellablePromise<$models.LinesDiscarded> {
+    return $Call.ByID(2531249135, root, sel);
+}
+
+/**
  * DiskUsage reports the tracked project files, the local object cache and the
  * lock pins of a clone.
  */
@@ -1159,8 +1167,8 @@ export function UIState(): $CancellablePromise<{ [_ in string]?: string } | null
 }
 
 /**
- * UndoDiscardLines takes back the last DiscardLines of a clone, unless the
- * file changed since.
+ * UndoDiscardLines takes back the last DiscardLines or DiscardProperty of a
+ * clone, unless the file changed since.
  */
 export function UndoDiscardLines(root: string, undoID: string): $CancellablePromise<$models.Changes> {
     return $Call.ByID(3911153555, root, undoID);

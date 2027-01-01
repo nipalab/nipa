@@ -77,3 +77,31 @@ func TestRepo_LineUndoKeepsTheLast(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "b", undo.Path)
 }
+
+func TestServer_RestoreProperty(t *testing.T) {
+	scene := func(speed string) string {
+		return "[gd_resource type=\"Resource\" format=3]\n\n[resource]\nspeed = " + speed + "\n"
+	}
+	root := newTestCloneWithContent(t, "hero.tres", scene("5"))
+	srv := startTestServer(t, Options{Runners: Runners{New: func(string) RepoOps {
+		return RepoOps{Diff: usecase.NewDiff(nil, nil, localrepo.NewLocalRepo())}
+	}}})
+	ctx := authed(context.Background(), srv.Endpoint().Token)
+	_, err := srv.client.WatchRepo(ctx, &daemonpb.WatchRepoRequest{Root: root})
+	require.NoError(t, err)
+	writeWorkingFile(t, root, "hero.tres", scene("50"))
+	stream, err := srv.client.DiffFiles(ctx, &daemonpb.DiffRequest{Root: root, Paths: []string{"hero.tres"}})
+	require.NoError(t, err)
+	ev, err := stream.Recv()
+	require.NoError(t, err)
+
+	req := &daemonpb.RestorePropertyRequest{Root: root, Path: "hero.tres", Hash: ev.GetFile().GetNew().GetHash(), Object: "resource", Property: "speed"}
+	res, err := srv.client.RestoreProperty(ctx, req)
+	require.NoError(t, err)
+	require.Empty(t, res.GetStatus().GetModified(), "it was the only change")
+	_, err = srv.client.RestoreProperty(ctx, req)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	st, err := srv.client.UndoRestoreLines(ctx, &daemonpb.UndoRestoreLinesRequest{Root: root, UndoId: res.GetUndoId()})
+	require.NoError(t, err)
+	require.Equal(t, []string{"hero.tres"}, st.GetModified())
+}

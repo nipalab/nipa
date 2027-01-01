@@ -58,7 +58,7 @@ Sonar never compile it.
   `AddRepo`, `RemoveRepo`; Files: `Files`, `FileInfo`, `FileView`,
   `RestoreRevision`, `RevealFile`, `FileLink`, `AssetRefs`, `Provenance`,
   `SetProvenance`; Changes screen: `Changes`, `Stage`, `Unstage`,
-  `Discard`, `DiscardLines`, `UndoDiscardLines`, `FileDiff`, `ImageDiff`, `ModelDiff`, `AudioDiff`, `VideoDiff`,
+  `Discard`, `DiscardLines`, `DiscardProperty`, `UndoDiscardLines`, `FileDiff`, `ImageDiff`, `ModelDiff`, `AudioDiff`, `VideoDiff`,
   `OpenMedia`, `HasMedia`, `ReleaseMedia`, `FontDiff`, `SvgDiff`, `TableDiff`, `SceneDiff`, `MetaWarnings`, `PushChecks`, `GenerateCommitMessage`, `Push`, `Update`,
   `Shelves`, `Shelve`, `ApplyShelf`, `AbortShelfApply`, `DropShelf`, `ShelfFiles`, `SyncPlan`; Details: `DiskUsage`, `CleanUp`; Locks: `LockStatus`, `Lock`, `Unlock`,
   `PickFile`, `OpenFile`; People: `Members`, `AssignMergeRequest`, `RequestReview`, `ProjectActivity`; Clone: `AccountStatus`, `SignIn`, `SignInSSH`,
@@ -98,7 +98,8 @@ Sonar never compile it.
   across restarts and collapsed folders per clone), push message + Push with
   progress/cancel, Update in the header. Hovering a changed line in the text
   diff of an unstaged file offers to discard that block of changes, or only
-  that line, without a question but with an Undo in the toast. `FileDiff` turns one `DiffFiles` entry into the viewer model
+  that line, without a question but with an Undo in the toast.
+  The Structure view of a Unity or Godot file offers the same per property. `FileDiff` turns one `DiffFiles` entry into the viewer model
   (line kinds `added`/`removed`/`context`); an untracked text file is read
   with `ReadBlob` and shown as a full addition. `DiffViewer.viewerFor` is the
   viewer registry: text diffs (unified/split, virtualized, per-line

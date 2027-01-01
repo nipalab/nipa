@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, FileText, ListTree, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, ListTree, Loader2, Undo2 } from "lucide-react";
 import { desktop, type FileDiff, type SceneChange, type SceneCompare, type SceneObject } from "@/api/desktop";
 import { imageRefs, viewerKey } from "@/components/changes/ImageDiff";
 import { MetaDiff } from "@/components/changes/Notices";
-import { TextDiff, type DiffLayout, type LineComments, type LineTools } from "@/components/changes/TextDiff";
+import { TextDiff, type DiffLayout, type DiscardPart, type LineComments, type LineTools } from "@/components/changes/TextDiff";
 import { Group, Notice, ToolButton } from "@/components/changes/Toolbar";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
@@ -53,7 +53,7 @@ export function SceneDiff({ root, diff, layout, comments, tools }: { root: strin
   }
   if (query.isError) return <MetaDiff diff={diff} detail={translate("sceneDiff.theSceneCouldNotBe", { value: String((query.error as Error)?.message ?? query.error) })} />;
   if (!query.data) return <MetaDiff diff={diff} detail={translate("sceneDiff.thereIsNoScenePreview")} />;
-  return <SceneCompareView compare={query.data} toolbar={switcher || null} />;
+  return <SceneCompareView compare={query.data} toolbar={switcher || null} discard={tools?.discard} />;
 }
 
 const engines: Record<string, string> = { unity: "Unity", godot: "Godot" };
@@ -85,7 +85,7 @@ function label(node: Node, parent?: SceneObject): string {
   return path;
 }
 
-export function SceneCompareView({ compare, toolbar = null }: { compare: SceneCompare; toolbar?: ReactNode }) {
+export function SceneCompareView({ compare, toolbar = null, discard }: { compare: SceneCompare; toolbar?: ReactNode; discard?: DiscardPart }) {
   const { t } = useTranslation();
   const tree = useMemo(() => buildTree(compare), [compare]);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -115,7 +115,7 @@ export function SceneCompareView({ compare, toolbar = null }: { compare: SceneCo
           ) : (
             <ul role="tree" aria-label={t("sceneDiff.sceneChanges")}>
               {tree.map((n) => (
-                <TreeNode key={n.object.id} node={n} depth={0} collapsed={collapsed} onToggle={toggle} />
+                <TreeNode key={n.object.id} node={n} depth={0} collapsed={collapsed} onToggle={toggle} discard={discard} />
               ))}
             </ul>
           )}
@@ -144,7 +144,8 @@ const badgeTone: Record<string, string> = {
   moved: "bg-accent/15 text-accent",
 };
 
-function TreeNode({ node, parent, depth, collapsed, onToggle }: { node: Node; parent?: SceneObject; depth: number; collapsed: Set<string>; onToggle: (id: string) => void }) {
+function TreeNode({ node, parent, depth, collapsed, onToggle, discard }: { node: Node; parent?: SceneObject; depth: number; collapsed: Set<string>; onToggle: (id: string) => void; discard?: DiscardPart }) {
+  const { t } = useTranslation();
   const { object, change, children } = node;
   const open = !collapsed.has(object.id);
   const expandable = children.length > 0 || (change?.props ?? []).length > 0;
@@ -166,10 +167,10 @@ function TreeNode({ node, parent, depth, collapsed, onToggle }: { node: Node; pa
         {change && <span className={cn("shrink-0 rounded px-1 text-[10px] font-medium", badgeTone[change.status])}>{change.status}</span>}
       </div>
       {open && (change?.props ?? []).length > 0 && (
-        <table className="mb-1 w-full table-fixed text-[11px]" style={{ marginLeft: depth * 14 + 26 }} aria-label={translate("sceneDiff.propertiesOf", { path: object.path })}>
+        <table className="mb-1 table-fixed text-[11px]" style={{ marginLeft: depth * 14 + 26, width: `calc(100% - ${depth * 14 + 26}px)` }} aria-label={translate("sceneDiff.propertiesOf", { path: object.path })}>
           <tbody>
             {(change?.props ?? []).map((p) => (
-              <tr key={p.key} className="align-top">
+              <tr key={p.key} className="group align-top hover:bg-muted/50">
                 <td className="w-2/5 truncate py-0.5 pr-2 font-mono text-muted-foreground" title={p.key}>
                   {p.key}
                 </td>
@@ -178,6 +179,22 @@ function TreeNode({ node, parent, depth, collapsed, onToggle }: { node: Node; pa
                   {change?.status !== "added" && change?.status !== "removed" && <span className="px-1 text-muted-foreground">→</span>}
                   {change?.status !== "removed" && <span className="text-success">{p.new || "—"}</span>}
                 </td>
+                {discard?.property && (
+                  <td className="w-16 py-0.5">
+                    {p.restorable && (
+                      <button
+                        type="button"
+                        disabled={discard.disabled}
+                        aria-label={translate("sceneDiff.discardProperty", { key: p.key, path: object.path })}
+                        title={t("textDiff.discardThisChange")}
+                        onClick={() => discard.property?.(object.id, p.key)}
+                        className="rounded bg-muted p-0.5 text-muted-foreground opacity-0 hover:text-danger focus:opacity-100 disabled:opacity-50 group-hover:opacity-100"
+                      >
+                        <Undo2 className="size-3" />
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -186,7 +203,7 @@ function TreeNode({ node, parent, depth, collapsed, onToggle }: { node: Node; pa
       {open && children.length > 0 && (
         <ul role="group">
           {children.map((c) => (
-            <TreeNode key={c.object.id} node={c} parent={object} depth={depth + 1} collapsed={collapsed} onToggle={onToggle} />
+            <TreeNode key={c.object.id} node={c} parent={object} depth={depth + 1} collapsed={collapsed} onToggle={onToggle} discard={discard} />
           ))}
         </ul>
       )}

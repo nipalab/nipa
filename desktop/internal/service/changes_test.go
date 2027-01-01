@@ -60,6 +60,7 @@ type opsDaemon struct {
 	lastStage *daemonpb.StageRequest
 	restored  []string
 	lines     *daemonpb.RestoreLinesRequest
+	property  *daemonpb.RestorePropertyRequest
 	undone    string
 	diff      []*daemonpb.DiffFileEvent
 	diffErr   error
@@ -90,6 +91,11 @@ func (d *opsDaemon) RestoreLines(_ context.Context, req *daemonpb.RestoreLinesRe
 		return nil, d.callErr
 	}
 	return &daemonpb.RestoreLinesResponse{Status: d.status, UndoId: "u1"}, nil
+}
+
+func (d *opsDaemon) RestoreProperty(_ context.Context, req *daemonpb.RestorePropertyRequest, _ ...grpc.CallOption) (*daemonpb.RestoreLinesResponse, error) {
+	d.property = req
+	return &daemonpb.RestoreLinesResponse{Status: d.status, UndoId: "u2"}, d.callErr
 }
 
 func (d *opsDaemon) UndoRestoreLines(_ context.Context, req *daemonpb.UndoRestoreLinesRequest, _ ...grpc.CallOption) (*daemonpb.StatusResponse, error) {
@@ -252,6 +258,12 @@ func TestService_DiscardLines(t *testing.T) {
 	require.Len(t, res.Changes.Unstaged, 1)
 	require.Equal(t, "/work/game", d.lines.GetRoot())
 	require.Equal(t, sel, LineSelection{Path: d.lines.GetPath(), Hash: d.lines.GetHash(), OldLines: d.lines.GetOldLines(), NewLines: d.lines.GetNewLines()})
+
+	prop := PropertySelection{Path: "a.unity", Hash: "h2", Object: "100", Property: "m_Name"}
+	res, err = svc.DiscardProperty(ctx, "/work/game", prop)
+	require.NoError(t, err)
+	require.Equal(t, "u2", res.UndoID)
+	require.Equal(t, prop, PropertySelection{Path: d.property.GetPath(), Hash: d.property.GetHash(), Object: d.property.GetObject(), Property: d.property.GetProperty()})
 
 	changes, err := svc.UndoDiscardLines(ctx, "/work/game", "u1")
 	require.NoError(t, err)

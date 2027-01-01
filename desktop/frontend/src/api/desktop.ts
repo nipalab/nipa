@@ -49,6 +49,8 @@ import type {
   DiffHunk,
   DiffLine,
   LineSelection as RawLineSelection,
+  LinesDiscarded,
+  PropertySelection,
   Draft,
   Feed as RawFeed,
   FeedEvent,
@@ -278,6 +280,8 @@ export type Cancellable<T> = Promise<T> & { cancel?: () => void };
 
 const pendingOp = (op: string | undefined): PendingOp | "" => (op === "merge" || op === "revert" || op === "shelf" ? op : "");
 
+const discarded = (out: LinesDiscarded) => ({ changes: changeSet(out.changes), undoId: out.undoId });
+
 const changeSet = (c: Changes): ChangeSet => ({
   branch: c.branch,
   detached: c.detached || undefined,
@@ -303,10 +307,9 @@ export const desktop = {
   stage: async (root: string, paths: string[]): Promise<ChangeSet> => changeSet(await Service.Stage(root, paths)),
   unstage: async (root: string, paths: string[]): Promise<ChangeSet> => changeSet(await Service.Unstage(root, paths)),
   discard: async (root: string, paths: string[]): Promise<ChangeSet> => changeSet(await Service.Discard(root, paths)),
-  discardLines: async (root: string, selection: { path: string; hash: string; oldLines: number[]; newLines: number[] }): Promise<{ changes: ChangeSet; undoId: string }> => {
-    const out = await Service.DiscardLines(root, selection satisfies RawLineSelection);
-    return { changes: changeSet(out.changes), undoId: out.undoId };
-  },
+  discardLines: async (root: string, selection: { path: string; hash: string; oldLines: number[]; newLines: number[] }): Promise<{ changes: ChangeSet; undoId: string }> =>
+    discarded(await Service.DiscardLines(root, selection satisfies RawLineSelection)),
+  discardProperty: async (root: string, selection: PropertySelection): Promise<{ changes: ChangeSet; undoId: string }> => discarded(await Service.DiscardProperty(root, selection)),
   undoDiscardLines: async (root: string, undoId: string): Promise<ChangeSet> => changeSet(await Service.UndoDiscardLines(root, undoId)),
   fileDiff: (root: string, path: string): Cancellable<FileDiff | null> => Service.FileDiff(root, path),
   imageDiff: (root: string, old: ImageRef | null, next: ImageRef | null, opts: Partial<ImageOptions> = {}): Cancellable<ImageCompare | null> =>

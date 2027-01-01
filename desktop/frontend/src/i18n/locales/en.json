@@ -953,6 +953,7 @@
   "textDiff.discardThisChange": "Discard this change",
   "textDiff.discardThisBlock": "Discard this block of changes",
   "textDiff.discardThisLine": "Discard only this line",
+  "sceneDiff.discardProperty": "Discard the change to {{key}} of {{path}}",
   "videoDiff.theVideoCouldNotBe": "The video could not be read: {{value}}",
   "videoDiff.thereIsNoPreviewFor": "There is no preview for this video.",
   "videoDiff.text": "{{label}}: {{statsError}}",

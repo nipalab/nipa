@@ -25,6 +25,8 @@ type PropChange struct {
 	Key string `json:"key"`
 	Old string `json:"old"`
 	New string `json:"new"`
+	// Restorable is set when DiscardProperty can put this one back.
+	Restorable bool `json:"restorable,omitempty"`
 }
 
 type SceneChange struct {
@@ -101,7 +103,7 @@ func (s *Service) SceneDiff(ctx context.Context, root string, old, new *ImageRef
 	for i, c := range d.Changes {
 		props := make([]PropChange, len(c.Props))
 		for j, p := range c.Props {
-			props[j] = PropChange{Key: p.Key, Old: p.Old, New: p.New}
+			props[j] = PropChange{Key: p.Key, Old: p.Old, New: p.New, Restorable: p.Restorable}
 		}
 		out.Changes[i] = SceneChange{Status: c.Status, ID: c.ID, Path: c.Path, Type: c.Type, Props: props}
 	}
