@@ -40,7 +40,7 @@ func ParseGodotResource(data []byte) (*Scene, error) {
 	}
 	p := &godotParser{ext: map[string]string{}, sub: map[string]string{}, refs: map[string]bool{}, ids: map[string]bool{}, next: map[string]int{}, scene: &Scene{Engine: "godot", Objects: []SceneObject{}}}
 	if bom == 0 { // the positions of the properties are those in data
-		p.src = &godotSource{data: data, p: p, objects: map[string]godotText{}}
+		p.src = &godotSource{data: data, p: p, objects: map[string]godotText{}, layouts: map[string]*objectLayout{}}
 		p.scene.source = p.src
 	}
 	for _, s := range f.Sections {

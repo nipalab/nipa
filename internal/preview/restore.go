@@ -35,6 +35,7 @@ type sceneSource interface {
 type piece struct {
 	start, end int
 	parent     string
+	pos        int    // position among the entries of parent
 	index      int    // position in a list keyed by index, else -1
 	prefix     string // what precedes it on its first line (indent, "- ")
 	shared     bool   // starts on the line of the list item that holds it
@@ -61,6 +62,7 @@ func (l *objectLayout) add(key string, pc *piece) {
 		return
 	}
 	l.pieces[key] = pc
+	pc.pos = len(l.children[pc.parent])
 	l.children[pc.parent] = append(l.children[pc.parent], key)
 }
 
@@ -99,15 +101,19 @@ func planRestore(old, new *Scene, id, key string) (splice, bool) {
 		if o.shared || len(ol.children[key]) > 0 {
 			return none, false
 		}
-		at, ok := insertAt(ol, nl, key, o)
+		at, ok := insertAt(ol, nl, o)
 		return splice{at, at, o.start, o.end}, ok
 	}
 	return none, false
 }
 
+// maxAnchorSearch bounds how far insertAt looks each way, so comparing files
+// that replaced thousands of entries stays linear.
+const maxAnchorSearch = 1000
+
 // insertAt finds the place for a property the new file lacks: after the
 // nearest entry before it that is still there, or else before the next one.
-func insertAt(ol, nl *objectLayout, key string, o *piece) (int, bool) {
+func insertAt(ol, nl *objectLayout, o *piece) (int, bool) {
 	siblings := nl.children[o.parent]
 	if len(siblings) == 0 {
 		return nl.head, nl.head >= 0
@@ -122,21 +128,14 @@ func insertAt(ol, nl *objectLayout, key string, o *piece) (int, bool) {
 		}
 		return pc
 	}
-	at, seen := -1, false
-	for _, k := range ol.children[o.parent] {
-		if k == key {
-			if at >= 0 {
-				return at, true
-			}
-			seen = true
-			continue
+	entries := ol.children[o.parent]
+	for i := o.pos - 1; i >= max(0, o.pos-maxAnchorSearch); i-- {
+		if pc := fits(entries[i]); pc != nil {
+			return pc.end, true
 		}
-		pc := fits(k)
-		switch {
-		case pc == nil:
-		case !seen:
-			at = pc.end
-		case !pc.shared:
+	}
+	for i := o.pos + 1; i < min(len(entries), o.pos+1+maxAnchorSearch); i++ {
+		if pc := fits(entries[i]); pc != nil && !pc.shared {
 			return pc.start, true
 		}
 	}
@@ -398,6 +397,7 @@ type godotSource struct {
 	data    []byte
 	p       *godotParser
 	objects map[string]godotText
+	layouts map[string]*objectLayout
 }
 
 // godotText is where the properties of an object are; head is the end of its
@@ -412,6 +412,9 @@ func (s *godotSource) bytes() []byte { return s.data }
 func (s *godotSource) parse(data []byte) (*Scene, error) { return ParseGodotResource(data) }
 
 func (s *godotSource) layout(id string) *objectLayout {
+	if l, ok := s.layouts[id]; ok {
+		return l
+	}
 	obj, ok := s.objects[id]
 	if !ok {
 		return nil
@@ -421,6 +424,7 @@ func (s *godotSource) layout(id string) *objectLayout {
 		start, end := pr.Span()
 		l.add(pr.Key, &piece{start: start, end: end, index: -1, own: true, raw: pr.Raw})
 	}
+	s.layouts[id] = l
 	return l
 }
 

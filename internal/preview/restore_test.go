@@ -2,6 +2,7 @@ package preview
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -194,4 +195,55 @@ func TestRestoreProperty_Godot(t *testing.T) {
 	got, err := RestoreProperty(config("4"), config("5"), "global", "config_version")
 	require.NoError(t, err)
 	require.Equal(t, "config_version=4\n\n[application]\n\nconfig/name=\"G\"\n", string(got))
+}
+
+// Godot reads indented properties too; the indent belongs to its own line.
+func TestRestoreProperty_GodotIndented(t *testing.T) {
+	const head = "[resource]\n"
+	for _, tc := range []struct{ name, key, old, new, want string }{
+		{"back before its neighbor", "a", "  a = 1\n  b = 2\n", "  b = 3\n", "  a = 1\n  b = 3\n"},
+		{"back after its neighbor", "b", "  a = 1\n\tb = 2\n", "  a = 3\n", "  a = 3\n\tb = 2\n"},
+		{"default again", "a", "b = 2\n", "    a = 1\nb = 2\n", "b = 2\n"},
+		{"one value", "a", "  a = 1\n  b = 2\n", "  a = 5\n  b = 3\n", "  a = 1\n  b = 3\n"},
+	} {
+		got, err := RestoreProperty(parseScene(t, head+tc.old), parseScene(t, head+tc.new), "resource", tc.key)
+		require.NoError(t, err, tc.name)
+		require.Equal(t, head+tc.want, string(got), tc.name)
+	}
+}
+
+func manyProps(prefix string, n int, value string) string {
+	var b strings.Builder
+	b.WriteString("[resource]\n")
+	for i := range n {
+		b.WriteString(prefix + strconv.Itoa(i) + " = " + value + "\n")
+	}
+	return b.String()
+}
+
+func TestSceneSource_LayoutIsBuiltOnce(t *testing.T) {
+	for id, s := range map[string]*Scene{
+		"resource": parseScene(t, "[resource]\na = 1\n"),
+		"1":        parseScene(t, unityHead+"--- !u!114 &1\nMonoBehaviour:\n  a: 1\n"),
+	} {
+		require.Same(t, s.source.layout(id), s.source.layout(id))
+		require.Nil(t, s.source.layout("nope"))
+	}
+}
+
+func BenchmarkDiffScenes_ManyChangedProps(b *testing.B) {
+	for _, bc := range []struct{ name, old, new string }{
+		{"changed", manyProps("p", 5000, "1"), manyProps("p", 5000, "2")},
+		{"replaced", manyProps("p", 20000, "1"), manyProps("q", 20000, "1")},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			for b.Loop() {
+				old, err := ParseGodotResource([]byte(bc.old))
+				require.NoError(b, err)
+				cur, err := ParseGodotResource([]byte(bc.new))
+				require.NoError(b, err)
+				DiffScenes(old, cur)
+			}
+		})
+	}
 }

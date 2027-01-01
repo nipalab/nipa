@@ -29,7 +29,7 @@ type Prop struct {
 }
 
 // Span returns where a parsed property is in the data given to Parse, from
-// its key to the end of its last line.
+// the start of its first line, indent included, to the end of its last.
 func (p Prop) Span() (start, end int) { return p.start, p.end }
 
 type Section struct {
@@ -226,6 +226,7 @@ func Parse(data []byte) (*File, error) {
 			if err != nil {
 				return nil, err
 			}
+			pr.start = start
 			pr.lead = string(data[lead:k])
 			lead = p.pos
 			if cur == nil {
@@ -347,7 +348,7 @@ func (p *parser) prop() (Prop, error) {
 	if err := p.rest(); err != nil {
 		return Prop{}, err
 	}
-	return Prop{Key: key, Raw: raw, sep: string(p.data[sepStart:valStart]), post: string(p.data[postStart:p.pos]), parsed: true, start: k, end: p.pos}, nil
+	return Prop{Key: key, Raw: raw, sep: string(p.data[sepStart:valStart]), post: string(p.data[postStart:p.pos]), parsed: true, end: p.pos}, nil
 }
 
 func (p *parser) skipString() error {
