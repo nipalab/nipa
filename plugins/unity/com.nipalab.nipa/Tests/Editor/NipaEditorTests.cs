@@ -88,6 +88,20 @@ namespace Nipa.Editor.Tests
         }
 
         [Test]
+        public void SignInWindowKeepsNothingTyped()
+        {
+            var type = EditorType("NipaSignIn");
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            foreach (var name in new[] { "email", "password", "code", "keyPath", "passphrase", "flow" })
+                Assert.That(type.GetField(name, flags).IsNotSerialized, Is.True, name);
+            var w = (EditorWindow)ScriptableObject.CreateInstance(type);
+            type.GetField("password", flags).SetValue(w, "x");
+            type.GetMethod("OnDisable", flags).Invoke(w, null);
+            Assert.That(type.GetField("password", flags).GetValue(w), Is.Empty);
+            Object.DestroyImmediate(w);
+        }
+
+        [Test]
         public void MaintenanceGateAllowsWithoutSession()
         {
             var host = EditorType("NipaHost");

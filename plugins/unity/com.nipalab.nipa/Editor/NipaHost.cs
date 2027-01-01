@@ -57,11 +57,19 @@ namespace Nipa.Editor
         }
 
         public static void Sync(string title, string operation, string branch, string tag,
-            Func<NipaSession, Action<OpEvent>, Task> op, Action onSuccess = null)
+            Func<NipaSession, Action<OpEvent>, Task<OpResult>> op, Action onSuccess = null)
         {
             var session = Session;
             if (session == null || Busy != null || !Allowed(title, true) || !SaveOpenScenes())
                 return;
+            void Again() => Sync(title, operation, branch, tag, op, onSuccess);
+            OpResult result = null;
+            async Task RunSync(NipaSession s, Action<OpEvent> on) => result = await op(s, on).ConfigureAwait(false);
+            void Done()
+            {
+                ReportExternals(title, result);
+                onSuccess?.Invoke();
+            }
             Busy = "Checking local changes";
             BusyProgress = -1f;
             Changed?.Invoke();
@@ -86,16 +94,19 @@ namespace Nipa.Editor
                         case SyncGuardStep.Stop:
                             return;
                         case SyncGuardStep.Run:
-                            Run(title, op, refreshAssets: true, onSuccess: onSuccess);
+                            Run(title, RunSync, refreshAssets: true, onSuccess: Done, retry: Again);
+                            return;
+                        case SyncGuardStep.SignIn:
+                            NipaSignIn.Open(title, Again);
                             return;
                         case SyncGuardStep.ConfirmUnchecked:
                             UnityEngine.Debug.LogWarning("[Nipa] Could not check local changes before " + operation + ": " + failure?.Message);
                             var answer = EditorUtility.DisplayDialogComplex("Nipa: " + title,
                                 SyncGuard.UncheckedText(operation, failure), "Check again", "Cancel", "Continue anyway");
                             if (answer == 0)
-                                Sync(title, operation, branch, tag, op, onSuccess);
+                                Again();
                             else if (answer == 2)
-                                Run(title, op, refreshAssets: true, onSuccess: onSuccess);
+                                Run(title, RunSync, refreshAssets: true, onSuccess: Done, retry: Again);
                             return;
                     }
                     var choice = EditorUtility.DisplayDialogComplex("Nipa: " + title,
@@ -104,17 +115,46 @@ namespace Nipa.Editor
                         return;
                     if (choice == 2)
                     {
-                        Run(title, op, refreshAssets: true, onSuccess: onSuccess);
+                        Run(title, RunSync, refreshAssets: true, onSuccess: Done, retry: Again);
                         return;
                     }
                     var name = OpSummary.ShelfName(operation, DateTime.Now);
                     Run(title, async (s, on) =>
                     {
                         await s.ShelveAsync(name, overwritten, true, on).ConfigureAwait(false);
-                        await op(s, on).ConfigureAwait(false);
-                    }, refreshAssets: true, onSuccess: onSuccess);
+                        await RunSync(s, on).ConfigureAwait(false);
+                    }, refreshAssets: true, onSuccess: Done, retry: Again);
                 });
             });
+        }
+
+        // The update or switch itself succeeded; its externals step may not have.
+        static void ReportExternals(string title, OpResult result)
+        {
+            var notice = OpSummary.Externals(result);
+            if (notice == null)
+                return;
+            foreach (var line in notice.Log)
+                UnityEngine.Debug.LogWarning("[Nipa] Externals: " + line);
+            if (notice.Warning != null)
+                NipaLocks.Tell("Nipa: " + title, title + " finished, but not everything was synced.\n\n" + notice.Warning);
+        }
+
+        // After a successful sign-in: reload what the missing session kept away.
+        public static void SignedIn()
+        {
+            ClearError();
+            Refresh();
+            NipaBranches.Load(true);
+            Changed?.Invoke();
+        }
+
+        // A missing session has its own banner with a Sign in button.
+        static void ShowError(Exception e)
+        {
+            if (!SignIn.IsRequired(e))
+                Error = e.Message;
+            Changed?.Invoke();
         }
 
         public static void NotifyChanged() => Changed?.Invoke();
@@ -205,9 +245,10 @@ namespace Nipa.Editor
                     session.ApplySettings(NipaSettingsStore.LoadProject());
                     session.Cache.Changed += _ => MainThread.Post(OnCacheChanged);
                     session.LocksChanged += () => MainThread.Post(OnCacheChanged);
+                    session.AccountChanged += () => MainThread.Post(OnCacheChanged);
                     session.Activity += a => MainThread.Post(() => OnActivity(a));
                     session.Healthy += () => MainThread.Post(ClearError);
-                    session.WatchFailed += e => MainThread.Post(() => { Error = e.Message; Changed?.Invoke(); });
+                    session.WatchFailed += e => MainThread.Post(() => ShowError(e));
                     await session.StartAsync(token).ConfigureAwait(false);
                     MainThread.Post(() =>
                     {
@@ -273,7 +314,7 @@ namespace Nipa.Editor
                 }
                 catch (Exception e)
                 {
-                    MainThread.Post(() => { Error = e.Message; Changed?.Invoke(); });
+                    MainThread.Post(() => ShowError(e));
                 }
             });
         }
@@ -290,7 +331,7 @@ namespace Nipa.Editor
                 .ToList();
         }
 
-        public static void Run(string title, Func<NipaSession, Action<OpEvent>, Task> op, bool refreshAssets = false, Action onSuccess = null)
+        public static void Run(string title, Func<NipaSession, Action<OpEvent>, Task> op, bool refreshAssets = false, Action onSuccess = null, Action retry = null)
         {
             var session = Session;
             if (session == null)
@@ -306,6 +347,7 @@ namespace Nipa.Editor
             Task.Run(async () =>
             {
                 string error = null;
+                var signIn = false;
                 try
                 {
                     await op(session, ev => MainThread.Post(() => OnOpEvent(ev))).ConfigureAwait(false);
@@ -313,12 +355,19 @@ namespace Nipa.Editor
                 catch (Exception e)
                 {
                     error = MaintenanceNotes.ErrorText(e);
+                    signIn = SignIn.IsRequired(e);
                 }
                 MainThread.Post(() =>
                 {
                     Busy = null;
                     BusyProgress = -1f;
-                    if (error != null)
+                    if (signIn)
+                        NipaSignIn.Open(title, retry ?? (() =>
+                        {
+                            if (!refreshAssets || SaveOpenScenes())
+                                Run(title, op, refreshAssets, onSuccess);
+                        }));
+                    else if (error != null)
                         EditorUtility.DisplayDialog("Nipa: " + title, error, "OK");
                     else if (refreshAssets)
                         AssetDatabase.Refresh();

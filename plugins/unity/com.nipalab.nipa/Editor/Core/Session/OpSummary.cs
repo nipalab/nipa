@@ -1,10 +1,44 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Nipa.Editor.Core.Daemon;
 
 namespace Nipa.Editor.Core.Session
 {
+    public sealed class ExternalsNotice
+    {
+        // The warning to show; null when every external was synced.
+        public string Warning { get; set; }
+        public List<string> Log { get; } = new List<string>();
+    }
+
     public static class OpSummary
     {
+        const int ShownExternals = 20;
+
+        // The externals step never fails the update or switch it follows.
+        public static ExternalsNotice Externals(OpResult result)
+        {
+            var outcome = result?.Sync?.Externals;
+            if (outcome == null)
+                return null;
+            var notice = new ExternalsNotice();
+            notice.Log.AddRange(outcome.Warnings ?? new List<string>());
+            var failed = (outcome.Results ?? new List<ExternalResult>()).Where(r => !string.IsNullOrEmpty(r.Error))
+                .Select(r => r.Path + ": " + r.Error).ToList();
+            var count = Math.Max(outcome.Failed, failed.Count);
+            if (count == 0 && string.IsNullOrEmpty(outcome.Error))
+                return notice;
+            if (!string.IsNullOrEmpty(outcome.Error))
+                notice.Log.Add(outcome.Error);
+            notice.Log.AddRange(failed);
+            notice.Warning = failed.Count == 0
+                ? "The externals were not synced:\n" + (string.IsNullOrEmpty(outcome.Error) ? count + " failed" : outcome.Error)
+                : count + " external(s) not synced:\n" + string.Join("\n", failed.Take(ShownExternals).Select(f => "• " + f))
+                    + (failed.Count > ShownExternals ? "\n… and " + (failed.Count - ShownExternals) + " more, listed in the Console" : string.Empty);
+            return notice;
+        }
+
         public static string Describe(OpResult result)
         {
             if (result?.Merge != null)

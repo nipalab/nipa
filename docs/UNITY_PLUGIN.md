@@ -68,6 +68,31 @@ The top of the tab shows the running daemon's version, the plugin version
 then `NIPA_BIN`, then `PATH`; "not found" when there is none). The same line
 shows in the window while it is disconnected.
 
+## Signing in
+
+The window shows who is signed in on the clone's server (`AccountStatus`);
+the Version Control settings show the same. **Sign in...** (or **Switch
+account...**) opens a window with two ways in:
+
+- **Email and password** (`Login`). An account with two-factor
+  authentication gets a second step for the code or a recovery code; after
+  five wrong codes or when the challenge expires, it starts over with the
+  password.
+- **SSH key** (`LoginSSH`), with an optional email, key file and passphrase.
+  Without a key file the daemon tries the configured key, the SSH agent and
+  `~/.ssh`. The key file needs a full path (`~/` is expanded).
+
+When the server refuses a call because the session is missing or expired
+(401), the window shows a banner with **Sign in...**; background refreshes
+never open a window or dialog. An operation you start yourself opens the
+sign-in window and runs again once you are signed in; closing the window drops
+it. Signing in elsewhere (`nipa login`, Nipa Desktop) clears the banner at the
+next lock refresh.
+
+The daemon keeps the session. The plugin never stores or logs a password,
+passphrase or code, keeps them out of Unity's window serialization, and clears
+the fields when they are sent.
+
 ## Using it
 
 - **Overlays** in the Project window: orange modified, green staged/added, red
@@ -75,7 +100,7 @@ shows in the window while it is disconnected.
   aggregate of their content. An asset and its `.meta` share one icon.
 - **Window › Nipa › Pending Changes**: Changes and Staged lists, Stage /
   Unstage / Restore, commit message with **Push**, **Update**, progress bar,
-  `.meta` warnings banner, detached-tag, pending merge/revert and conflict
+  `.meta` warnings banner, detached-head (tag or commit), pending merge/revert and conflict
   banners, and **Open in Nipa Desktop** (`nipa://` deep link).
 - **Assets › Nipa › Stage / Restore / Refresh** and the same entries in the
   icon right-click menu.
@@ -115,6 +140,11 @@ shows in the window while it is disconnected.
   or **Cancel**. A failed check fails closed: a dialog shows the error and
   offers **Check again**, **Cancel** or **Continue anyway** (local changes
   may be overwritten); a check cancelled by a closing session does nothing.
+- **Externals:** Update, branch switch and tag checkout also sync the clone's
+  externals (`docs/EXTERNALS.md`), including after **Shelve and continue**.
+  When some fail, the operation still succeeded: a warning names each failed
+  external, and the Console has every warning and error
+  (`SyncResult.externals`).
 - **Window › Nipa › Pending Changes › Shelves** lists shelves with their branch,
   file count and time (hover for the files): **Apply** (applies and deletes),
   **Keep** (applies and keeps) and **Delete**. An apply that hits conflicts
@@ -177,14 +207,17 @@ checkout model:
 - **Switcher:** a dropdown in the window toolbar and a Scene view overlay
   ("Nipa") list branches (`ProxyBranchList`) and tags (`ProxyTagList`).
   Choosing one runs `Switch` (`tag` set for tags, guarded by the shelve check
-  above) and refreshes the AssetDatabase. A detached tag shows a banner
-  (`Status.head`) and blocks push.
+  above) and refreshes the AssetDatabase. A detached tag or commit (for
+  example after `nipa switch --commit`) is named in the switcher, shows a
+  banner (`Status.head`) and blocks push.
 - **Merge into current branch** (switcher submenu) merges another branch into
   the checked-out one (`Merge{source_branch}`) and reports the outcome (up to
   date, fast-forwarded, merged); conflicts open the Conflicts tab. Disabled
   while detached or while a merge, revert or shelf apply is pending.
-- **New branch...** creates a branch from the current branch (or the tag's
-  commit when detached, `ProxyBranchCreate`) and switches to it; **Delete
+- **New branch...** creates a branch from the current branch (or the
+  checked-out tag's or commit's commit when detached, `ProxyBranchCreate`) and
+  switches to it; a detached head of a kind the plugin does not know is an
+  error, never the branch tip; **Delete
   branch** removes another non-default branch on the server
   (`ProxyBranchDelete`).
 - **Pending merge/revert banner:** a waiting merge offers Finish (push) and
@@ -201,8 +234,15 @@ checkout model:
   mine and theirs side by side and the pixel difference, decoded by the
   daemon's `Preview` (revisions for merge and revert, the synced version and
   the shelf for a shelf apply).
+- **Mark as resolved** (unresolved files, `ResolveConflict` `working`) keeps
+  the file as it is on disk, for a conflict fixed by hand. It refuses a text
+  file that still has `<<<<<<<` or `>>>>>>>` lines, and an asset with unsaved
+  changes in the editor (an open scene is offered for saving first). A file
+  that is not on disk resolves as deleted, after a question. For
+  delete/modify conflicts Mine or Theirs already deletes the file when that
+  side has none.
 - **History tab:** `ProxyCommitLog` for the selected asset (or the whole
-  project) in pages of 50; **Load more** continues from the last commit's
+  project, from the checked-out tag or commit when detached) in pages of 50; **Load more** continues from the last commit's
   parent. **Diff** opens `nipa://<server>/<org>/<project>/commits/<id>` in
   Nipa Desktop.
 
@@ -225,7 +265,8 @@ plugins/unity/com.nipalab.nipa/
   Editor/Core/   engine-free C# (asmdef noEngineReferences)
     Daemon/      Endpoint (daemon.json), DaemonClient (JSON + NDJSON), Ops,
                  Connector (attach, version check, spawn, poll), Messages
-    Status/      StatusCache (path -> flags, folder aggregates, deltas)
+    Status/      StatusCache (path -> flags, folder aggregates, deltas),
+                 HeadNames (tag and commit heads)
     Paths/       ProjectPaths (project <-> clone paths, .meta pairing)
     Locks/       LockPolicy (covering-lock lookup, scope, strict mode,
                  push pre-check), LockWatches (notify-when-free paths)
@@ -235,11 +276,12 @@ plugins/unity/com.nipalab.nipa/
     Session/     NipaSession (WatchRepo, Status, WatchChanges + WatchEvents
                  loops, ops, lock/unlock/release requests, merge, branches,
                  shelves, SyncPlan), SyncGuard (what a sync does after the
-                 SyncPlan check), OpSummary (result and event text),
-                 NipaSettings
+                 SyncPlan check), SignIn and SignInFlow (401 detection,
+                 password, code and SSH steps), OpSummary (result, externals
+                 and event text), NipaSettings
   Editor/        Unity glue: NipaVersionControl, NipaHost, NipaWindow,
                  NipaMenus, NipaIcons, NipaBranches, NipaSceneOverlay, MainThread, NipaAssetProcessor,
-                 NipaInspectorBar, NipaLocks, NipaSetup, NipaPrompt
+                 NipaInspectorBar, NipaLocks, NipaSetup, NipaPrompt, NipaSignIn
   Tests/Editor/  EditMode smoke tests
 plugins/unity/dotnet/   Core/Nipa.Core.csproj (netstandard2.1 build of Editor/Core)
                         + NUnit tests with a fake daemon over HttpListener

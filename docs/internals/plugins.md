@@ -25,7 +25,18 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   `Preview` image compare for conflicts and Compare with Last Pushed
   (`NipaImageCompare`, `snapshot` vs `working`, `ImageFiles`), Setup tab
   `.meta` row with Stage N files (`SetupChecker.StagePaths`, `meta-not-staged`)
-  and daemon/plugin/CLI versions (`SetupChecker.VersionText`); locks surface through
+  and daemon/plugin/CLI versions (`SetupChecker.VersionText`), sign-in
+  (`SignInFlow` over `Login`/`LoginSSH`, window `NipaSignIn`: typed fields are
+  `[NonSerialized]`; `NipaSession.SignInRequired` is set by any 401
+  (`SignIn.IsRequired`, not the daemon's own "invalid daemon token") and
+  cleared by a sign-in or a successful `LockStatus`, never derived from
+  `AccountStatus`, which does not know expired sessions or service tokens;
+  background 401s only show the banner, `NipaHost.Run`/`Sync` open the window
+  and retry the operation), detached heads (`HeadNames`; `HeadCommitAsync`
+  resolves a tag, takes a commit head's name as the id and throws on an
+  unknown kind), **Mark as resolved** (`ResolveWorkingAsync`, marker lines as
+  in VS Code) and the externals warning (`OpSummary.Externals`, shown by
+  `NipaHost.Sync` for every Update/switch path); locks surface through
   `AssetModificationProcessor`, overlays, the Inspector header and a Locks
   tab, fed by `LockStatus`/`ProxyLockFile`/`ProxyUnlockFile`/`WatchEvents`) compiled as `netstandard2.1` by
   `plugins/unity/dotnet/Core` and tested there (`make unity-test`, NUnit +

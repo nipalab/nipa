@@ -12,6 +12,43 @@ namespace Nipa.Editor.Core.Daemon
         public int Pid { get; set; }
     }
 
+    public sealed class AccountStatusRequest
+    {
+        public string Server { get; set; }
+    }
+
+    public sealed class AccountStatusResponse
+    {
+        public string Host { get; set; }
+        public bool SignedIn { get; set; }
+        public string Email { get; set; }
+        public string UserId { get; set; }
+    }
+
+    public sealed class LoginRequest
+    {
+        public string Host { get; set; }
+        public string Username { get; set; }
+        public string Password { get; set; }
+        public string Otp { get; set; }
+        public string MfaChallenge { get; set; }
+    }
+
+    public sealed class LoginSSHRequest
+    {
+        public string Server { get; set; }
+        public string Email { get; set; }
+        public string KeyPath { get; set; }
+        public string Passphrase { get; set; }
+    }
+
+    public sealed class LoginResponse
+    {
+        public bool MfaRequired { get; set; }
+        public string MfaChallenge { get; set; }
+        public int ExpiresIn { get; set; }
+    }
+
     public sealed class WatchRepoRequest
     {
         public string Root { get; set; }
@@ -162,10 +199,26 @@ namespace Nipa.Editor.Core.Daemon
         public MaintenanceWindow Project { get; set; }
     }
 
+    public sealed class ExternalResult
+    {
+        public string Path { get; set; }
+        public string Action { get; set; }
+        public string Error { get; set; }
+    }
+
+    public sealed class ExternalsOutcome
+    {
+        public List<ExternalResult> Results { get; set; }
+        public List<string> Warnings { get; set; }
+        public int Failed { get; set; }
+        public string Error { get; set; }
+    }
+
     public sealed class SyncResult
     {
         public string Branch { get; set; }
         public string CommitId { get; set; }
+        public ExternalsOutcome Externals { get; set; }
     }
 
     public sealed class PushResult

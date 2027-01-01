@@ -85,7 +85,7 @@ namespace Nipa.Editor
             }
             catch (AggregateException e)
             {
-                error = e.GetBaseException().Message;
+                error = MaintenanceNotes.ErrorText(e);
                 return false;
             }
             if (result.Failed.Count == 0)

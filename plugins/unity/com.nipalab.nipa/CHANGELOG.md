@@ -4,6 +4,15 @@
 
 - Fixed: the package now ships its `.meta` files. Without them Unity ignored
   every script when the package was installed from a git URL or tarball.
+- Fixed: `NipaInspectorBar` did not compile (`Editor` resolved to the
+  `Nipa.Editor` namespace).
+- Fixed: detached at a commit, New branch and History started from the branch
+  tip instead of the checked-out commit, and the commit was shown as a tag.
+- Sign in from Unity with email and password (two-factor codes included) or an
+  SSH key. The window shows the account and server; an expired session shows a
+  banner, and an operation refused for it runs again after signing in.
+- Mark as resolved for conflicts fixed by hand.
+- Update and branch or tag switches warn about externals that failed to sync.
 - Merge another branch into the current one, and create or delete branches,
   from the branch switcher.
 - Update, branch switch, tag checkout, merge and the merge/revert/shelf banners

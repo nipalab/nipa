@@ -157,6 +157,12 @@ namespace Nipa.Editor.Core.Session
 
         public static string ErrorText(Exception e)
         {
+            var text = MessageOf(e);
+            return SignIn.IsRequired(e) ? text + "\n" + SignIn.Hint : text;
+        }
+
+        public static string MessageOf(Exception e)
+        {
             if (e is AggregateException agg)
                 e = agg.GetBaseException();
             if (e is DaemonException d && d.Maintenance != null)

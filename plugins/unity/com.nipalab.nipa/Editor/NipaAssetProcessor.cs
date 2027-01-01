@@ -63,7 +63,10 @@ namespace Nipa.Editor
             if (NipaLocks.LockBlocking(session, needLock.Select(session.Paths.ToClonePath).ToList(), out var error))
                 return true;
             outNotEditablePaths?.AddRange(needLock);
-            NipaLocks.Tell("Nipa: Lock", error);
+            if (session.SignInRequired)
+                EditorApplication.delayCall += () => NipaSignIn.Open();
+            else
+                NipaLocks.Tell("Nipa: Lock", error);
             return false;
         }
 

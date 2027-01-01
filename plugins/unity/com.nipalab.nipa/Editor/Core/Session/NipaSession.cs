@@ -95,6 +95,10 @@ namespace Nipa.Editor.Core.Session
         public int Incoming { get; private set; }
         public int ReviewRequests { get; private set; }
         public MaintenanceState Maintenance { get; private set; }
+        public AccountStatusResponse Account { get; private set; }
+        public bool SignInRequired { get; private set; }
+        public string Server => SignIn.ServerOf(Repo?.Url);
+        public string AccountText => SignIn.AccountText(Server, Account, SignInRequired);
         public TimeSpan? LockTtl => LockExpiry.Ttl(settings.LockTtlHours);
 
         public MaintenanceNotice MaintenanceNotice(DateTimeOffset now) => MaintenanceNotes.Current(Maintenance, now);
@@ -102,6 +106,7 @@ namespace Nipa.Editor.Core.Session
         public event Action<Exception> WatchFailed;
         public event Action Healthy;
         public event Action LocksChanged;
+        public event Action AccountChanged;
         public event Action<RepoActivity> Activity;
 
         public NipaSession(DaemonClient client, ProjectPaths paths,
@@ -127,6 +132,76 @@ namespace Nipa.Editor.Core.Session
                 "WatchRepo", new WatchRepoRequest { Root = Root }, ct).ConfigureAwait(false);
             Repo = watched.Repo;
             await RefreshAsync(ct).ConfigureAwait(false);
+            await RefreshAccountAsync(ct).ConfigureAwait(false);
+            await TryRefreshLocksAsync(ct).ConfigureAwait(false);
+        }
+
+        // The stored session, read by the daemon without asking the server: an
+        // expired one still counts as signed in, so only a refused call sets
+        // SignInRequired. A daemon without the RPC leaves the account unknown.
+        async Task RefreshAccountAsync(CancellationToken ct)
+        {
+            var server = Server;
+            if (server == null)
+                return;
+            try
+            {
+                Account = await CallLeased<AccountStatusRequest, AccountStatusResponse>(
+                    "AccountStatus", new AccountStatusRequest { Server = server }, ct).ConfigureAwait(false);
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                Account = null;
+            }
+            AccountChanged?.Invoke();
+        }
+
+        void SetSignInRequired(bool required)
+        {
+            if (SignInRequired == required)
+                return;
+            SignInRequired = required;
+            AccountChanged?.Invoke();
+        }
+
+        void Observe(Exception e)
+        {
+            if (SignIn.IsRequired(e))
+                SetSignInRequired(true);
+        }
+
+        public async Task<LoginResponse> LoginAsync(string email, string password, CancellationToken ct = default)
+        {
+            var res = await CallLeased<LoginRequest, LoginResponse>("Login",
+                new LoginRequest { Host = RequireServer(), Username = email, Password = password }, ct).ConfigureAwait(false);
+            if (res?.MfaRequired != true)
+                await SignedInAsync(ct).ConfigureAwait(false);
+            return res;
+        }
+
+        public async Task LoginCodeAsync(string email, string challenge, string code, CancellationToken ct = default)
+        {
+            await CallLeased<LoginRequest, LoginResponse>("Login",
+                new LoginRequest { Host = RequireServer(), Username = email, MfaChallenge = challenge, Otp = code }, ct).ConfigureAwait(false);
+            await SignedInAsync(ct).ConfigureAwait(false);
+        }
+
+        public async Task LoginSshAsync(string email, string keyPath, string passphrase, CancellationToken ct = default)
+        {
+            await CallLeased<LoginSSHRequest, LoginResponse>("LoginSSH",
+                new LoginSSHRequest { Server = RequireServer(), Email = email, KeyPath = keyPath, Passphrase = passphrase }, ct).ConfigureAwait(false);
+            await SignedInAsync(ct).ConfigureAwait(false);
+        }
+
+        string RequireServer()
+        {
+            return Server ?? throw new InvalidOperationException("The clone has no server URL.");
+        }
+
+        async Task SignedInAsync(CancellationToken ct)
+        {
+            SetSignInRequired(false);
+            await RefreshAccountAsync(ct).ConfigureAwait(false);
             await TryRefreshLocksAsync(ct).ConfigureAwait(false);
         }
 
@@ -153,6 +228,12 @@ namespace Nipa.Editor.Core.Session
             var status = await Call<LockStatusRequest, LockStatusResponse>(
                 "LockStatus", new LockStatusRequest { Root = Root }, ct).ConfigureAwait(false);
             SetLocks(status);
+            if (SignInRequired)
+            {
+                // Signed in elsewhere, e.g. with nipa login.
+                SetSignInRequired(false);
+                await RefreshAccountAsync(ct).ConfigureAwait(false);
+            }
         }
 
         async Task TryRefreshLocksAsync(CancellationToken ct)
@@ -190,7 +271,7 @@ namespace Nipa.Editor.Core.Session
                                 new ProxyLockFileRequest { Root = Root, Request = new LockFileRequest { Path = p, Branch = locks.LockBranch, TtlSeconds = TtlSeconds(LockTtl) } },
                                 ct).ConfigureAwait(false);
                         }
-                        catch (DaemonException e)
+                        catch (DaemonException e) when (!SignIn.IsRequired(e))
                         {
                             result.Failed.Add(new LockFailure(asset, e.Message));
                             failed = true;
@@ -487,18 +568,32 @@ namespace Nipa.Editor.Core.Session
         {
             var request = new CommitLogRequest { Path = Trim(clonePath ?? string.Empty), Limit = limit, Branch = Cache.Branch, StartCommitId = startCommitId };
             var head = Cache.Head;
-            if (string.IsNullOrEmpty(startCommitId) && head != null && head.Kind == "tag")
-            {
-                var tag = await FindTagAsync(head.Name, ct).ConfigureAwait(false);
-                if (tag == null)
-                    throw new DaemonException(404, "tag " + head.Name + " not found");
-                request.StartCommitId = tag.CommitId;
-            }
+            if (string.IsNullOrEmpty(startCommitId) && head != null)
+                request.StartCommitId = await HeadCommitAsync(head, ct).ConfigureAwait(false);
             var res = await Call<ProxyCommitLogRequest, ProxyCommitLogResponse>("ProxyCommitLog",
                 new ProxyCommitLogRequest { Root = Root, Request = request }, ct).ConfigureAwait(false);
             var commits = res.Response?.Commits ?? new List<CommitLogEntry>();
             var next = limit > 0 && commits.Count >= limit ? commits[commits.Count - 1].Parent1Id : null;
             return new HistoryPage(commits, string.IsNullOrEmpty(next) ? null : next);
+        }
+
+        // The commit id a detached head is checked out at. A commit head carries
+        // the id itself, in the form the server's commit fields take.
+        async Task<string> HeadCommitAsync(StatusHead head, CancellationToken ct)
+        {
+            switch (HeadNames.Kind(head))
+            {
+                case HeadNames.Tag:
+                    var tag = await FindTagAsync(head.Name, ct).ConfigureAwait(false);
+                    if (tag == null)
+                        throw new DaemonException(404, "tag " + head.Name + " not found");
+                    return tag.CommitId;
+                case HeadNames.Commit when !string.IsNullOrEmpty(head.Name):
+                    return head.Name;
+                default:
+                    throw new InvalidOperationException("HEAD is detached at " + HeadNames.Describe(head)
+                        + ", which this version of the Nipa plugin cannot resolve to a commit. Switch to a branch, or update the plugin.");
+            }
         }
 
         public async Task<PushPlanResponse> PushPlanAsync(CancellationToken ct = default)
@@ -560,6 +655,11 @@ namespace Nipa.Editor.Core.Session
                     foreach (var kv in buffers)
                         compare.Side(kv.Key).Png = kv.Value.ToArray();
                 }
+                catch (DaemonException e)
+                {
+                    Observe(e);
+                    throw;
+                }
                 finally
                 {
                     foreach (var b in buffers.Values)
@@ -586,6 +686,16 @@ namespace Nipa.Editor.Core.Session
             var status = await Call<ResolveConflictRequest, StatusResponse>("ResolveConflict",
                 new ResolveConflictRequest { Root = Root, Path = path, Choice = choice, Content = content }, ct).ConfigureAwait(false);
             Cache.Apply(status);
+        }
+
+        // Keeps the file on disk as the resolution. A missing file resolves as
+        // deleted, so it needs allowMissing.
+        public async Task<WorkingState> ResolveWorkingAsync(string path, bool binary, bool allowMissing = false, CancellationToken ct = default)
+        {
+            var state = MergeTool.CheckWorking(Path.Combine(Root, Trim(path)), binary);
+            if (state == WorkingState.Ready || (state == WorkingState.Missing && allowMissing))
+                await ResolveAsync(path, "working", null, ct).ConfigureAwait(false);
+            return state;
         }
 
         public async Task<byte[]> ReadRevisionAsync(string revision, string path, CancellationToken ct = default)
@@ -615,6 +725,11 @@ namespace Nipa.Editor.Core.Session
             catch (DaemonException e) when (e.Code == 404)
             {
                 return null;
+            }
+            catch (DaemonException e)
+            {
+                Observe(e);
+                throw;
             }
             finally
             {
@@ -646,17 +761,10 @@ namespace Nipa.Editor.Core.Session
         {
             var request = new CreateBranchRequest { Name = name };
             var head = Cache.Head;
-            if (head != null && head.Kind == "tag")
-            {
-                var tag = await FindTagAsync(head.Name, ct).ConfigureAwait(false);
-                if (tag == null)
-                    throw new DaemonException(404, "tag " + head.Name + " not found");
-                request.FromCommitId = tag.CommitId;
-            }
+            if (head != null)
+                request.FromCommitId = await HeadCommitAsync(head, ct).ConfigureAwait(false);
             else
-            {
                 request.FromBranch = Cache.Branch;
-            }
             var res = await Call<ProxyBranchCreateRequest, ProxyBranchCreateResponse>("ProxyBranchCreate",
                 new ProxyBranchCreateRequest { Root = Root, Request = request }, ct).ConfigureAwait(false);
             return res.Response?.Branch;
@@ -782,6 +890,11 @@ namespace Nipa.Editor.Core.Session
             try
             {
                 result = await Ops.RunAsync(l.Client, method, req, onEvent, ct).ConfigureAwait(false);
+            }
+            catch (DaemonException e)
+            {
+                Observe(e);
+                throw;
             }
             finally
             {
@@ -926,9 +1039,17 @@ namespace Nipa.Editor.Core.Session
             Retire(current);
         }
 
-        Task<TRes> Call<TReq, TRes>(string method, TReq request, CancellationToken ct)
+        async Task<TRes> Call<TReq, TRes>(string method, TReq request, CancellationToken ct)
         {
-            return CallLeased<TReq, TRes>(method, request, ct);
+            try
+            {
+                return await CallLeased<TReq, TRes>(method, request, ct).ConfigureAwait(false);
+            }
+            catch (DaemonException e)
+            {
+                Observe(e);
+                throw;
+            }
         }
 
         async Task<TRes> CallLeased<TReq, TRes>(string method, TReq request, CancellationToken ct)
