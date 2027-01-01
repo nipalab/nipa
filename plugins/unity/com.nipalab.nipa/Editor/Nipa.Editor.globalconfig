@@ -1,0 +1,5 @@
+is_global = true
+
+# UAL0010/UAL0013 ask whether statics reset on Play. Unmarked statics keep their
+# values, which is what the plugin needs: its session outlives Play mode.
+build_property.UnityEnableAutoStaticsCleanupAnalysis = false

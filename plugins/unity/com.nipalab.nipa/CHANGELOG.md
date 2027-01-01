@@ -6,6 +6,17 @@
   every script when the package was installed from a git URL or tarball.
 - Fixed: `NipaInspectorBar` did not compile (`Editor` resolved to the
   `Nipa.Editor` namespace).
+- Fixed: `NipaHost` did not compile (`Task` was ambiguous with
+  `UnityEditor.VersionControl.Task`), so the Nipa mode was missing.
+- Fixed: "Status timed out" and other calls hanging for 30 seconds while
+  connected. The two live update streams used up Unity's default limit of two
+  connections to the daemon.
+- Fixed: assets were never read-only and editing one never locked it. Unity
+  skipped `IsOpenForEdit` and `MakeEditable` because each had two overloads.
+- No more compiler warnings in Unity 6.7 (static field cleanup, obsolete
+  `externalVersionControl`).
+- Push no longer asks for confirmation only because the reference scan skipped
+  a file over 8 MB; the Console says so instead.
 - Fixed: detached at a commit, New branch and History started from the branch
   tip instead of the checked-out commit, and the commit was shown as a tag.
 - Sign in from Unity with email and password (two-factor codes included) or an

@@ -12,7 +12,7 @@ project may be a subfolder of the clone.
 
 ## Install
 
-Pick one. Whichever you use, afterwards open **Project Settings › Editor ›
+Pick one. Whichever you use, afterwards open **Project Settings ›
 Version Control** and set **Mode** to **Nipa**, and make sure `nipa` is
 installed (the plugin starts the daemon when none is running; the binary is
 resolved from the setting below, `NIPA_BIN`, then `PATH`).
@@ -119,7 +119,8 @@ the fields when they are sent.
   (`PushPlan`). Asset budget violations (`.nipaassets.yml`), broken references
   and assets no longer used by anything are listed in a dialog with **Push
   anyway** / **Cancel**, and in full in the Console. A failed check never
-  blocks the push.
+  blocks the push. Files the reference scan skips (over 8 MB) are only noted in
+  the Console.
 - **Maintenance:** the server's maintenance windows come with every
   `WatchEvents` poll. An active or upcoming window shows a banner with its
   scope, mode, message and estimated end; scheduled, started, updated and
@@ -248,7 +249,7 @@ checkout model:
 
 ## Settings
 
-In **Project Settings › Editor › Version Control** (Nipa section):
+In **Project Settings › Version Control** (Nipa section):
 
 | Setting | Stored in | Notes |
 |---|---|---|

@@ -4,6 +4,8 @@ using UnityEditor;
 
 namespace Nipa.Editor
 {
+    // Unity finds these methods by name and skips a name with two overloads, so
+    // each has exactly one, with the signature Unity checks for.
     public class NipaAssetProcessor : AssetModificationProcessor
     {
         static bool IsOpenForEdit(string assetPath, out string message)
@@ -13,11 +15,6 @@ namespace Nipa.Editor
             if (session == null || !NipaHost.IsManaged(assetPath))
                 return true;
             return session.IsOpenForEdit(session.Paths.ToClonePath(assetPath), out message);
-        }
-
-        static bool IsOpenForEdit(string assetPath, out string message, StatusQueryOptions statusOptions)
-        {
-            return IsOpenForEdit(assetPath, out message);
         }
 
         static bool CanOpenForEdit(string[] paths, List<string> outNotEditablePaths, StatusQueryOptions statusQueryOptions)
@@ -31,11 +28,6 @@ namespace Nipa.Editor
                     outNotEditablePaths.Add(p);
             }
             return !paths.Any(outNotEditablePaths.Contains);
-        }
-
-        static bool MakeEditable(string[] paths)
-        {
-            return MakeEditable(paths, null, new List<string>());
         }
 
         static bool MakeEditable(string[] paths, string prompt, List<string> outNotEditablePaths)

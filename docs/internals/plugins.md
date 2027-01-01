@@ -46,7 +46,9 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   and C# 9 compatible. Every file and folder Unity imports needs a committed
   `.meta` (git URL and tarball installs are read-only, Unity skips assets
   without one): run `make unity-meta` after adding files, never change an
-  existing GUID, move a `.meta` with its asset. `tests/cmd/unitypkg` holds that
+  existing GUID, move a `.meta` with its asset. The `<asmdef name>.globalconfig`
+  files turn off Unity's static cleanup analyzer (UAL0010/UAL0013): the plugin's
+  statics must outlive Play mode. `tests/cmd/unitypkg` holds that
   helper, the check (`make unity-check`, also on the tarball in
   `make unity-pack`) and the version check of `make release-unity
   version=vX.Y.Z`, which tags `unity-vX.Y.Z`;

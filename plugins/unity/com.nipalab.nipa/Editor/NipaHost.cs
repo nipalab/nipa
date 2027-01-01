@@ -9,6 +9,7 @@ using Nipa.Editor.Core.Paths;
 using Nipa.Editor.Core.Session;
 using UnityEditor;
 using UnityEditor.VersionControl;
+using Task = System.Threading.Tasks.Task;
 
 namespace Nipa.Editor
 {

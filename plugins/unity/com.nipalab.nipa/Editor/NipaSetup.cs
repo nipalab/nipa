@@ -26,7 +26,7 @@ namespace Nipa.Editor
             return new SetupInputs
             {
                 ForceText = EditorSettings.serializationMode == SerializationMode.ForceText,
-                VisibleMeta = SetupChecker.IsVisibleMeta(EditorSettings.externalVersionControl),
+                VisibleMeta = SetupChecker.IsVisibleMeta(VersionControlSettings.mode),
                 CloneRoot = session?.Root,
                 ProjectPrefix = session?.Paths.Prefix ?? string.Empty,
                 MetaWarnings = warnings,
@@ -71,7 +71,7 @@ namespace Nipa.Editor
                     EditorSettings.serializationMode = SerializationMode.ForceText;
                     break;
                 case SetupKind.VisibleMeta:
-                    EditorSettings.externalVersionControl = ProviderName;
+                    VersionControlSettings.mode = ProviderName;
                     break;
                 case SetupKind.NipaIgnore:
                     SetupChecker.WriteIgnore(session.Root, session.Paths.Prefix);

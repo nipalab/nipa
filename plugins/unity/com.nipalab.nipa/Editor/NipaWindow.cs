@@ -208,7 +208,7 @@ namespace Nipa.Editor
                 if (NipaHost.Error != null)
                     EditorGUILayout.HelpBox(NipaHost.Error, MessageType.Warning);
                 else if (!NipaHost.Connecting)
-                    EditorGUILayout.HelpBox("Set Project Settings > Editor > Version Control > Mode to Nipa.", MessageType.Info);
+                    EditorGUILayout.HelpBox("Set Project Settings > Version Control > Mode to Nipa.", MessageType.Info);
                 EditorGUILayout.HelpBox(NipaSetup.VersionText(null), MessageType.None);
                 if (GUILayout.Button("Connect"))
                     NipaHost.Reconnect();
@@ -682,7 +682,11 @@ namespace Nipa.Editor
         {
             try
             {
-                return PushChecks.Warnings(await s.PushPlanAsync());
+                var plan = await s.PushPlanAsync();
+                var skipped = PushChecks.Skipped(plan);
+                if (skipped != null)
+                    Debug.Log("[Nipa] " + skipped);
+                return PushChecks.Warnings(plan);
             }
             catch (DaemonException e) when (e.Maintenance != null)
             {
