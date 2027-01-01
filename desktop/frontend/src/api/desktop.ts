@@ -48,6 +48,7 @@ import type {
   DaemonInfo,
   DiffHunk,
   DiffLine,
+  LineSelection as RawLineSelection,
   Draft,
   Feed as RawFeed,
   FeedEvent,
@@ -302,6 +303,11 @@ export const desktop = {
   stage: async (root: string, paths: string[]): Promise<ChangeSet> => changeSet(await Service.Stage(root, paths)),
   unstage: async (root: string, paths: string[]): Promise<ChangeSet> => changeSet(await Service.Unstage(root, paths)),
   discard: async (root: string, paths: string[]): Promise<ChangeSet> => changeSet(await Service.Discard(root, paths)),
+  discardLines: async (root: string, selection: { path: string; hash: string; oldLines: number[]; newLines: number[] }): Promise<{ changes: ChangeSet; undoId: string }> => {
+    const out = await Service.DiscardLines(root, selection satisfies RawLineSelection);
+    return { changes: changeSet(out.changes), undoId: out.undoId };
+  },
+  undoDiscardLines: async (root: string, undoId: string): Promise<ChangeSet> => changeSet(await Service.UndoDiscardLines(root, undoId)),
   fileDiff: (root: string, path: string): Cancellable<FileDiff | null> => Service.FileDiff(root, path),
   imageDiff: (root: string, old: ImageRef | null, next: ImageRef | null, opts: Partial<ImageOptions> = {}): Cancellable<ImageCompare | null> =>
     Service.ImageDiff(root, old, next, { maxSize: 2048, level: 0, face: 0, ...opts }),

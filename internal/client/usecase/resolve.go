@@ -227,22 +227,33 @@ func (c *Conflicts) write(content io.Reader, checkMarkers bool, p string, mode i
 		}
 		content = bytes.NewReader(data)
 	}
-	wt := acquireWorkTree(c.root)
+	perm := os.FileMode(0)
+	if mode != 0 {
+		perm = materializedMode(mode)
+	}
+	return replaceWorkingFile(c.root, p, ".nipa-resolve-", perm, content)
+}
+
+// replaceWorkingFile replaces the working file at disk (relative to the
+// working-copy folder) with content through a temp file in its folder, inside
+// the work tree. A zero perm keeps the permissions of the file there.
+func replaceWorkingFile(root, disk, tempPrefix string, perm os.FileMode, content io.Reader) error {
+	wt := acquireWorkTree(root)
 	defer wt.release()
-	name := filepath.FromSlash(p)
+	name := filepath.FromSlash(disk)
 	dir, done, err := wt.dirOf("write", name, true)
 	if err != nil {
 		return err
 	}
 	defer done()
 	leaf := filepath.Base(name)
-	perm := os.FileMode(0o644)
-	if mode != 0 {
-		perm = materializedMode(mode)
-	} else if info, err := dir.Lstat(leaf); err == nil && info.Mode().IsRegular() {
-		perm = info.Mode().Perm()
+	if perm == 0 {
+		perm = 0o644
+		if info, err := dir.Lstat(leaf); err == nil && info.Mode().IsRegular() {
+			perm = info.Mode().Perm()
+		}
 	}
-	tmp, tmpName, err := createTempIn(dir, ".nipa-resolve-")
+	tmp, tmpName, err := createTempIn(dir, tempPrefix)
 	if err != nil {
 		return err
 	}

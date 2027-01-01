@@ -61,6 +61,11 @@ Agent-oriented implementation notes (moved from AGENTS.md). User-facing design d
   per-clone `.meta` index dropped on `.meta` change notices; Godot
   `.tscn`/`.tres`/`project.godot`/`.import` through
   `preview.ParseGodotResource`),
+  partial discard via `DiscardLines`/`UndoDiscardLines` (daemon
+  `RestoreLines`; only `ChangesView` passes `discard` to `DiffViewer`, which
+  hands it to the text viewers as `LineTools.discard`; `lib/diff.ts`
+  `discardables` decides per line between block and single line, the latter
+  only where removed and added lines pair up; Undo is a `ToastAction`),
   Unity `.meta` warnings via `MetaWarnings` (`internal/unitymeta`),
   warn-only pre-push checks via `PushChecks` (daemon `PushPlan`; the
   collapsible "Checks" block above Push in `CommitBox`, budget violations

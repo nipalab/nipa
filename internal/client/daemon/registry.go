@@ -51,6 +51,9 @@ type repo struct {
 	graphGen uint64
 	graphAt  time.Time
 
+	lineUndoMu sync.Mutex
+	lineUndo   *lineUndo
+
 	watcher    *watcher
 	reconciler *reconciler
 	changes    *changeHub

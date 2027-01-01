@@ -292,6 +292,14 @@ export function Discard(root: string, paths: string[] | null): $CancellablePromi
 }
 
 /**
+ * DiscardLines discards the selected changed lines of one file and keeps its
+ * other changes.
+ */
+export function DiscardLines(root: string, sel: $models.LineSelection): $CancellablePromise<$models.LinesDiscarded> {
+    return $Call.ByID(3366808881, root, sel);
+}
+
+/**
  * DiskUsage reports the tracked project files, the local object cache and the
  * lock pins of a clone.
  */
@@ -1148,6 +1156,14 @@ export function TestLLM(endpoint: string, model: string, key: string): $Cancella
  */
 export function UIState(): $CancellablePromise<{ [_ in string]?: string } | null> {
     return $Call.ByID(1612007927);
+}
+
+/**
+ * UndoDiscardLines takes back the last DiscardLines of a clone, unless the
+ * file changed since.
+ */
+export function UndoDiscardLines(root: string, undoID: string): $CancellablePromise<$models.Changes> {
+    return $Call.ByID(3911153555, root, undoID);
 }
 
 /**

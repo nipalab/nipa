@@ -34,6 +34,7 @@ import { useTranslation } from "react-i18next";
 import { plural, translate } from "@/i18n";
 import { withAbort } from "@/lib/abort";
 import { flattenRows, nextFile } from "@/lib/changeTree";
+import type { LineSelection } from "@/lib/diff";
 import { detachedOf, headIsAt, viewingDetached } from "@/lib/detached";
 import { setChangesView, useChangesView } from "@/lib/changesView";
 
@@ -137,6 +138,26 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
   });
   const unstage = useMutation({ mutationFn: (paths: string[]) => desktop.unstage(root, paths), ...applyChanges });
   const discard = useMutation({ mutationFn: (paths: string[]) => desktop.discard(root, paths), ...applyChanges });
+  const undoLines = useMutation({
+    mutationFn: ({ undoId }: { undoId: string; path: string }) => desktop.undoDiscardLines(root, undoId),
+    ...applyChanges,
+    onSuccess: (next: ChangeSet, { path }) => {
+      applyChanges.onSuccess(next);
+      notify(translate("changesView.linesBack", { path }), "success");
+    },
+  });
+  const discardLines = useMutation({
+    mutationFn: (selection: LineSelection & { path: string; hash: string }) => desktop.discardLines(root, selection),
+    onSuccess: ({ changes: next, undoId }, { path }) => {
+      applyChanges.onSuccess(next);
+      notify(translate("changesView.linesDiscarded", { path }), "success", { label: translate("changesView.undo"), run: () => undoLines.mutate({ undoId, path }) });
+    },
+    // The usual failure is a file saved since its diff was read: show it anew.
+    onError: (err, { path }) => {
+      onError(errorMessage(err));
+      void queryClient.invalidateQueries({ queryKey: ["diff", root, path] });
+    },
+  });
 
   const data = changes.data;
   useEffect(() => {
@@ -202,7 +223,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
     }
   };
 
-  const working = stage.isPending || unstage.isPending || discard.isPending || ignoring || !!op;
+  const working = stage.isPending || unstage.isPending || discard.isPending || discardLines.isPending || undoLines.isPending || ignoring || !!op;
   const step = (by: number) => {
     const next = nextFile(rows, selected, by);
     if (next) pickFile(next);
@@ -233,6 +254,13 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
   const blocked = detached ? headIsAt(detached) : maintenance.writes;
   const openConflicts = c.conflicts.filter((p) => !c.resolved.includes(p)).length;
   const lockIssue = stagedLockIssue(c, lockStates, lockPaths, lock.isPending);
+  // Lines can be discarded where the whole file can, in a text file that
+  // exists on both sides. A diff being read again may have other line numbers.
+  const linesOf = (d: FileDiff) => {
+    const hash = d.new?.hash;
+    if (!selected || selected.staged || d.status !== "modified" || !hash || c.conflicts.includes(d.path)) return undefined;
+    return { run: (lines: LineSelection) => discardLines.mutate({ path: d.path, hash, ...lines }), disabled: busy || diff.isFetching };
+  };
   const selectFirst = (paths: string[]) => {
     for (const path of paths) {
       const staged = c.staged.some((f) => f.path === path);
@@ -326,7 +354,7 @@ export function ChangesView({ root, op, message, onMessage, onPush, onShelve, on
           ) : diff.isError ? (
             <Centered icon={<AlertTriangle className="size-5 text-danger" />} title={t("changesView.couldNotLoadTheDiff")} detail={errorMessage(diff.error)} />
           ) : diff.data ? (
-            <DiffViewer root={root} diff={diff.data} layout={layout} onLayout={setLayout} />
+            <DiffViewer root={root} diff={diff.data} layout={layout} onLayout={setLayout} discard={linesOf(diff.data)} />
           ) : (
             <Centered icon={<CheckCircle2 className="size-6 text-success" />} title={t("changesView.noChanges")} detail={translate("changesView.thisFileMatchesTheLast")} />
           )}

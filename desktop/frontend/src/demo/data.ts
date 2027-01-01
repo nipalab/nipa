@@ -55,7 +55,7 @@ export const repos: Repo[] = [
   { root: "/home/alex/studio/launcher", name: "launcher", url: `${SERVER}/acme/launcher`, branch: "main", sparse: null },
 ];
 
-const side = (path: string, size: number, binary: boolean): FileSide => ({ path, mode: 420, size, binary, hash: "" });
+const side = (path: string, size: number, binary: boolean): FileSide => ({ path, mode: 420, size, binary, hash: binary ? "" : "9f2c41d07be8" });
 
 export const HERO = "Assets/Characters/Hero/hero_albedo.png";
 export const MODEL = "Assets/Characters/Hero/ring_of_dawn.glb";

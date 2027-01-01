@@ -65,6 +65,15 @@ func NewNotFoundError(message string) *Error {
 	}
 }
 
+// NewConflictError reports an operation refused because the state it was based
+// on changed meanwhile.
+func NewConflictError(message string) *Error {
+	return &Error{
+		Code:    409,
+		Message: message,
+	}
+}
+
 func NewTokenError(message string) *Error {
 	return &Error{
 		Code:    401,

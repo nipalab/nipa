@@ -83,6 +83,9 @@ describe("demo service", () => {
     expect(back.unstaged!.map((f) => f.path)).toContain(path);
     const dropped = await s.Discard(ROOT, [path]);
     expect(dropped.unstaged!.map((f) => f.path)).not.toContain(path);
+    const part = await s.DiscardLines(ROOT, { path: "a", hash: "h", oldLines: [1], newLines: [1] });
+    expect(part.changes).toEqual(dropped);
+    expect(await s.UndoDiscardLines(ROOT, part.undoId)).toEqual(dropped);
   });
 
   it("serves diffs and asset comparisons", async () => {

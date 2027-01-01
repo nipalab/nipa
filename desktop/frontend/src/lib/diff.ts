@@ -65,6 +65,47 @@ export function splitRows(hunks: DiffHunk[]): SplitRow[] {
   return rows;
 }
 
+// LineSelection names changed lines the way the daemon takes them: removed
+// lines by their old number, added ones by their new number.
+export type LineSelection = { oldLines: number[]; newLines: number[] };
+
+// Discardable is what can be discarded at one changed line: the block of
+// adjacent changes it belongs to and, in a block of several, the line alone.
+export type Discardable = { block: LineSelection; line?: LineSelection };
+
+export const lineKey = (kind: LineKind, old: number, next: number) => (kind === "removed" ? `o${old}` : `n${next}`);
+
+// discardables maps every changed line (lineKey) to what can be discarded
+// there. A line is offered alone when it is clear what it stands against: the
+// block only adds, only removes, or replaces as many lines as it removes.
+export function discardables(hunks: DiffHunk[]): Map<string, Discardable> {
+  const out = new Map<string, Discardable>();
+  for (const h of hunks) {
+    let removed: number[] = [];
+    let added: number[] = [];
+    const flush = () => {
+      const block = { oldLines: removed, newLines: added };
+      const rows = Math.max(removed.length, added.length);
+      const paired = rows > 1 && (removed.length === added.length || removed.length === 0 || added.length === 0);
+      for (let i = 0; i < rows; i++) {
+        const line = paired ? { oldLines: removed.slice(i, i + 1), newLines: added.slice(i, i + 1) } : undefined;
+        if (i < removed.length) out.set(`o${removed[i]}`, { block, line });
+        if (i < added.length) out.set(`n${added[i]}`, { block, line });
+      }
+      removed = [];
+      added = [];
+    };
+    for (const l of h.lines ?? []) {
+      const kind = kindOf(l.kind);
+      if (kind === "removed") removed.push(l.old);
+      else if (kind === "added") added.push(l.new);
+      else flush();
+    }
+    flush();
+  }
+  return out;
+}
+
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   const units = ["KB", "MB", "GB", "TB"];

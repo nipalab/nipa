@@ -55,6 +55,8 @@ export function createService(scenario: string): typeof Real {
       state = { ...state, unstaged: without(state.unstaged, paths) };
       return ok(clone(state));
     },
+    DiscardLines: () => ok({ changes: clone(state), undoId: "undo" }),
+    UndoDiscardLines: () => ok(clone(state)),
     FileDiff: (_root, path) => ok(diffFor(path)),
     ImageDiff: (_root, old, next) => {
       const entry = imageFor(next) ?? imageFor(old);

@@ -927,6 +927,34 @@ export interface LineEndingReport {
     "toLf"?: LineEndingFiles | null;
 }
 
+/**
+ * LineSelection names changed lines of one file's FileDiff. Hash is the new
+ * side's hash, so lines of a file that changed since are refused.
+ */
+export interface LineSelection {
+    "path": string;
+    "hash": string;
+
+    /**
+     * removed lines to bring back
+     */
+    "oldLines": number[] | null;
+
+    /**
+     * added lines to drop
+     */
+    "newLines": number[] | null;
+}
+
+/**
+ * LinesDiscarded is the outcome of DiscardLines; UndoID goes to
+ * UndoDiscardLines.
+ */
+export interface LinesDiscarded {
+    "changes": Changes;
+    "undoId": string;
+}
+
 export interface LockFailure {
     "path": string;
     "message": string;

@@ -26,7 +26,12 @@ client transport binds one host at a time). `Status`/`Stage` are read-through
 `StatusResponse.line_endings`; a push's report reaches `PushResult` through
 `progressAdapter.LineEndings`; `DiffFile.line_endings` is
 `diff.EndingsChange`; `Status` reports the
-configured branch and the detached `head` marker); `IgnorePaths`
+configured branch and the detached `head` marker); `RestoreLines`
+(`daemon/restore_lines.go`, exclusive slot, `WorkingCopy.RestoreLines` over
+`diff.RestoreLines`) recomputes the diff with the same budget and no
+whitespace options as `DiffFiles`, so its line numbers match, and refuses when
+the working file's hash is not the one sent or the file is saved meanwhile; the
+replaced content stays in `repo.lineUndo` for `UndoRestoreLines`; `IgnorePaths`
 (`daemon/ignore.go`, exclusive slot) validates every target with
 `ignore.RuleFor` before writing, then appends the anchored rules with
 `ignore.AppendRules` (`.nipaignore`) or `ignore.AppendLocalRules`
